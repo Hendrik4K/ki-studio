@@ -49,7 +49,9 @@ export function KeyDialog({
       onOpenChange(false)
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : "Could not save the key"
+        caught instanceof Error
+          ? caught.message
+          : "Der Schlüssel ließ sich nicht speichern"
       )
     } finally {
       setBusy(false)
@@ -74,13 +76,17 @@ export function KeyDialog({
           <DialogHeader>
             <DialogTitle>
               <KeyRound className="mr-2 size-5 shrink-0 text-q-icon-secondary" />{" "}
-              {configured ? "Manage API key" : "Connect API key"}
+              {configured
+                ? "Higgsfield-Schlüssel verwalten"
+                : "Higgsfield-Schlüssel eintragen"}
             </DialogTitle>
           </DialogHeader>
           <DialogBody>
             <div className="flex flex-col gap-3">
               <p className="text-q-body-sm-regular text-q-text-secondary">
-                Paste the API key copied from{" "}
+                Nur für die Higgsfield-Cloud-Modelle – was auf diesem PC oder
+                dem Labor-PC rechnet, braucht keinen Schlüssel. Füge den
+                Schlüssel genau so ein, wie du ihn auf{" "}
                 <a
                   href="https://open.higgsfield.ai/api-keys"
                   target="_blank"
@@ -89,16 +95,16 @@ export function KeyDialog({
                 >
                   open.higgsfield.ai
                 </a>
-                . Paste it as-is. It is stored in an HTTP-only cookie in
-                this browser and used by the server for API requests.
+                {" "}kopiert hast. Er liegt nur in diesem Browser (als
+                HTTP-only-Cookie) und wird vom Server für die Anfragen benutzt.
               </p>
               <Input
                 autoFocus
                 type="password"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder="Paste your API key"
-                aria-label="Higgsfield API key"
+                placeholder="Schlüssel einfügen"
+                aria-label="Higgsfield-Schlüssel"
                 autoComplete="off"
                 spellCheck={false}
                 invalid={error != null}
@@ -119,13 +125,13 @@ export function KeyDialog({
                   onClick={() => void clear()}
                   className="text-q-caption-sm-medium text-q-text-secondary hover:text-q-text-primary disabled:opacity-50"
                 >
-                  Remove API key
+                  Schlüssel entfernen
                 </button>
               ) : undefined
             }
           >
             <Button type="submit" disabled={busy || !apiKey.trim()}>
-              {configured ? "Replace API key" : "Connect API key"}
+              {configured ? "Schlüssel ersetzen" : "Schlüssel speichern"}
             </Button>
           </DialogFooter>
         </form>

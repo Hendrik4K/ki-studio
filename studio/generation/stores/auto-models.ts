@@ -1,7 +1,8 @@
 import { create } from "zustand"
 
-import { registerAutoModels } from "../catalog"
+import { MODELS, defaultModel, registerAutoModels } from "../catalog"
 import type { AutoModelSpec } from "../catalog/auto-models"
+import { useActive } from "./active"
 
 interface AutoModelsState {
   /** Everything the bridge found – also those still testing or not usable. */
@@ -15,9 +16,19 @@ interface AutoModelsState {
 export const useAutoModels = create<AutoModelsState>()((set) => ({
   specs: [],
   version: 0,
-  apply: (specs) =>
+  apply: (specs) => {
     set((state) => ({
       specs,
       version: registerAutoModels(specs) ? state.version + 1 : state.version,
-    })),
+    }))
+    // the model chosen last time is gone from the bridge (file removed, not usable anymore)
+    const chosen = useActive.getState().model
+    const fallback = defaultModel()
+    if (
+      chosen.startsWith("auto-") &&
+      !MODELS.some((m) => m.id === chosen) &&
+      fallback
+    )
+      useActive.getState().setModel(fallback.id)
+  },
 }))

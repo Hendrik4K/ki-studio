@@ -10,7 +10,7 @@ export const PLATFORM_KEY_COOKIE_OPTIONS = {
 
 export class MissingCredentialsError extends Error {
   constructor() {
-    super("Connect your Higgsfield API key")
+    super("Für Cloud-Modelle fehlt der Higgsfield-Schlüssel – in der Seitenleiste unten eintragen.")
     this.name = "MissingCredentialsError"
   }
 }
@@ -37,12 +37,12 @@ export function decodeCredentials(
 
 export function parseCredentialInput(data: unknown): { apiKey: string } {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
-    throw new Error("Enter an API key")
+    throw new Error("Bitte einen Schlüssel eingeben")
   }
   const record = data as { apiKey?: unknown; api_key?: unknown }
   const apiKey = record.apiKey ?? record.api_key
   if (typeof apiKey !== "string" || !apiKey.trim())
-    throw new Error("Enter an API key")
+    throw new Error("Bitte einen Schlüssel eingeben")
   return { apiKey: requireApiKey(apiKey) }
 }
 
@@ -52,8 +52,10 @@ export function toAuthorizationHeader(apiKey: string): string {
 
 function requireApiKey(apiKey: string): string {
   const key = apiKey.trim()
-  if (!key) throw new Error("Enter an API key")
+  if (!key) throw new Error("Bitte einen Schlüssel eingeben")
   if (/[^\x21-\x7E]/.test(key))
-    throw new Error("Paste the API key exactly as copied from open.higgsfield.ai")
+    throw new Error(
+      "Füge den Schlüssel genau so ein, wie er auf open.higgsfield.ai kopiert wurde"
+    )
   return key
 }

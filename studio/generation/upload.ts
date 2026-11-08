@@ -12,7 +12,7 @@ export async function uploadMedia(file: File): Promise<{ url: string }> {
     payload = await res.json()
   } catch {
     throw new Error(
-      `Could not prepare reference upload (${res.status}). Try again.`
+      `Der Upload ließ sich nicht vorbereiten (${res.status}). Versuch es noch einmal.`
     )
   }
   if (!res.ok) {
@@ -23,7 +23,7 @@ export async function uploadMedia(file: File): Promise<{ url: string }> {
     throw new Error(
       typeof message === "string"
         ? message
-        : `Could not prepare reference upload (${res.status}). Try again.`
+        : `Der Upload ließ sich nicht vorbereiten (${res.status}). Versuch es noch einmal.`
     )
   }
   const ticket = parseUploadTicket(payload, contentType)
@@ -36,7 +36,7 @@ export async function uploadMedia(file: File): Promise<{ url: string }> {
   })
   if (!uploaded.ok)
     throw new Error(
-      `Reference upload failed (${uploaded.status}). Try uploading the file again.`
+      `Der Upload ist gescheitert (${uploaded.status}). Lade die Datei noch einmal hoch.`
     )
   return { url: ticket.public_url }
 }

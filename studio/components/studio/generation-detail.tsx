@@ -340,7 +340,7 @@ export function GenerationDetailModal({
             Generation
           </DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">
-            {generation.prompt ?? "Generated media"}
+            {generation.prompt ?? "Erzeugtes Ergebnis"}
           </DialogPrimitive.Description>
           {backdrop ? (
             <img
@@ -367,7 +367,7 @@ export function GenerationDetailModal({
               {isCode ? (
                 <iframe
                   src={generation.src}
-                  title={generation.prompt ?? "Generated page"}
+                  title={generation.prompt ?? "Erzeugte Seite"}
                   sandbox="allow-scripts allow-same-origin allow-modals allow-pointer-lock allow-downloads"
                   className="size-full rounded-xl border-0 bg-white shadow-2xl"
                 />
@@ -594,13 +594,13 @@ export function GenerationDetailModal({
                           )
                         }
                       >
-                        <Download /> Download
+                        <Download /> Herunterladen
                       </Button>
                       {isCode ? (
                         <Button
                           variant="outline"
                           size="icon"
-                          aria-label="Open in new tab"
+                          aria-label="In neuem Tab öffnen"
                           onClick={openTab}
                         >
                           <ExternalLink />
@@ -609,7 +609,7 @@ export function GenerationDetailModal({
                       <Button
                         variant="outline"
                         size="icon"
-                        aria-label="Share"
+                        aria-label="Teilen"
                         onClick={share}
                       >
                         <Share2 />

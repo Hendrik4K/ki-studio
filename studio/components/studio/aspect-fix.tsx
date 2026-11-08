@@ -1,6 +1,11 @@
 "use client"
 
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react"
 import { Check, Expand, Loader2, Scissors } from "lucide-react"
 
 import { parseAspect } from "@/generation/catalog/aspect"
@@ -9,6 +14,7 @@ import {
   loadExtendStatus,
   startExtend,
 } from "@/generation/actions"
+import { isStatusFault } from "@/generation/status-fault"
 import { cn } from "@/lib/utils"
 
 /** width / height of "16:9", "2.39:1" …; null for "auto" or nothing. */
@@ -68,6 +74,20 @@ export function AspectFixBubble({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  // An extension takes a while: meanwhile the dock may have changed (another end picture, a
+  // reference removed) – the result goes in through the dock as it is then, never the old one.
+  // Gone (format changed, picture taken out): the result is not wanted anymore.
+  const replace = useRef(onReplace)
+  const alive = useRef(true)
+  useEffect(() => {
+    replace.current = onReplace
+  })
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   // Zuschneiden: the picture fitted into the box, the frame as large as the shape allows
   const pic = fit(ratio)
@@ -114,19 +134,23 @@ export function AspectFixBubble({
           w: frame.w / pic.w,
           h: frame.h / pic.h,
         })) as { url: string }
-        onReplace(answer.url)
+        if (alive.current) replace.current(answer.url)
         return
       }
       const { id } = (await startExtend({ url: src, aspect })) as { id: string }
       for (;;) {
         await new Promise((done) => setTimeout(done, 1500))
-        const state = (await loadExtendStatus(id)) as {
+        if (!alive.current) return
+        const answer = await loadExtendStatus(id)
+        // asking failed (the bridge restarted, the job unknown to it): it says why
+        if (isStatusFault(answer)) throw new Error(answer.fehler)
+        const state = answer as {
           status: string
           url?: string
           fehler?: string
         }
         if (state.status === "completed" && state.url)
-          return onReplace(state.url)
+          return alive.current ? replace.current(state.url) : undefined
         if (state.status === "failed" || state.status === "canceled")
           throw new Error(state.fehler ?? "Die Erweiterung hat nicht geklappt.")
       }

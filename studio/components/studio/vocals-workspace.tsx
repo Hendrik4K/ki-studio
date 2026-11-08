@@ -35,6 +35,7 @@ import {
   startVocals,
   vocalsAction,
 } from "@/generation/actions"
+import { isStatusFault } from "@/generation/status-fault"
 import { downloadMedia } from "@/lib/studio/download-media"
 import {
   stopVocals,
@@ -1442,7 +1443,10 @@ function SampleField({
           await new Promise((done) => window.setTimeout(done, 1000))
           // removed or replaced meanwhile: its text is no longer wanted
           if (hearingJob.current !== id) return
-          const job = (await loadVocalsStatus(id)) as {
+          const answer = await loadVocalsStatus(id)
+          // asking failed (the bridge restarted, the job unknown to it): it says why
+          if (isStatusFault(answer)) throw new Error(answer.fehler)
+          const job = answer as {
             status: string
             ergebnis?: { text?: string }
             fehler?: string

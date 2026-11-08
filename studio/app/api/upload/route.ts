@@ -13,7 +13,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   // reports "localhost", so comparing against it rejected every upload from http://127.0.0.1:3000.
   const origin = request.headers.get("origin")
   if (origin && new URL(origin).host !== request.headers.get("host"))
-    return failure(403, "Cross-origin upload requests are not allowed.")
+    return failure(403, "Uploads von fremden Seiten sind nicht erlaubt.")
 
   let contentType: string
   try {
@@ -27,8 +27,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     return failure(
       400,
       error instanceof SyntaxError
-        ? "Invalid upload request."
-        : "Unsupported file type. Use JPEG, PNG, WebP, GIF, MP4, or WAV."
+        ? "Ungültige Upload-Anfrage."
+        : "Dieser Dateityp geht nicht. Möglich sind JPEG, PNG, WebP, GIF, MP4 und WAV."
     )
   }
 
@@ -45,13 +45,13 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!credentials)
     return failure(
       401,
-      "Connect your Higgsfield API key in the sidebar before uploading."
+      "Für Uploads in die Higgsfield-Cloud fehlt der Schlüssel – in der Seitenleiste unten eintragen."
     )
   const baseUrl = process.env.HF_API_BASE_URL
   if (!baseUrl)
     return failure(
       503,
-      "Uploads are not configured. Set HF_API_BASE_URL on the server."
+      "Uploads sind nicht eingerichtet: HF_API_BASE_URL fehlt auf dem Server."
     )
 
   try {
@@ -68,16 +68,16 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (status === 401 || status === 403)
       return failure(
         status,
-        "Higgsfield rejected your API key. Update it in the sidebar and try again."
+        "Higgsfield hat den Schlüssel abgelehnt. Trag ihn in der Seitenleiste neu ein und versuch es noch einmal."
       )
     if (status === 429)
       return failure(
         429,
-        "Higgsfield upload rate limit reached. Wait a moment and try again."
+        "Zu viele Uploads auf einmal. Warte kurz und versuch es noch einmal."
       )
     return failure(
       502,
-      "Could not prepare reference upload with Higgsfield. Try again."
+      "Der Upload ließ sich nicht vorbereiten. Versuch es noch einmal."
     )
   }
 }

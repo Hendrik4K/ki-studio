@@ -48,6 +48,9 @@ export const useActive = create<ActiveState>()(
       }),
       onRehydrateStorage: () => (state) => {
         if (!state) return
+        // a model the bridge set up by itself is not in the catalog yet – the first answer of
+        // the bridge decides (useAutoModels.apply), or it was back to the default on every reload
+        if (state.model.startsWith("auto-")) return
         try {
           getModel(state.model)
         } catch {

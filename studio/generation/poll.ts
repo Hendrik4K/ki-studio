@@ -9,9 +9,10 @@ export const POLL_INTERVAL_MS = 4000
     and every "queued" or "in_progress" answer starts the 30 minutes again – runs wait their turn in the
     bridge's queue, so a series of videos would otherwise time out while still waiting. */
 export const POLL_DEADLINE_MS = 30 * 60_000
-/** Rounds allowed to fail back to back before the watches are given up on. One
-    dropped round must not end every generation in flight. */
-const MAX_MISSES = 3
+/** How long status calls may fail back to back before the watches are given up on. One
+    dropped round must not end every generation in flight, and restarting the studio or the
+    bridge takes a while ("Failed to fetch" meanwhile) – the jobs compute on there. */
+const MISS_PATIENCE_MS = 3 * 60_000
 
 type Waiter = {
   deadline: number
@@ -23,8 +24,10 @@ const waiting = new Map<string, Waiter>()
 const inflight = new Map<string, Promise<GenerationStatus>>()
 let timer: ReturnType<typeof setTimeout> | null = null
 let polling = false
-let misses = 0
-/** Errors per request in a row: one failed status call (bridge restarting, busy) must not end the run. */
+/** Since when every round failed (the server action itself), or null. */
+let failingSince: number | null = null
+/** Since when a request's status fails in a row: one failed status call (bridge restarting, busy)
+    must not end the run. */
 const errors = new Map<string, number>()
 
 /** Resolves when the platform reports a terminal status for this request.
@@ -62,7 +65,7 @@ export function watchRequest(
 export function stopWatching(): void {
   if (timer !== null) clearTimeout(timer)
   timer = null
-  misses = 0
+  failingSince = null
   errors.clear()
   waiting.clear()
   inflight.clear()
@@ -80,11 +83,12 @@ async function round(): Promise<void> {
     const results = await getGenerationStatuses({
       requestIds: [...waiting.keys()],
     })
-    misses = 0
+    failingSince = null
     for (const result of results) deliver(result)
     sweep()
   } catch (caught) {
-    if (++misses < MAX_MISSES) return
+    failingSince ??= Date.now()
+    if (Date.now() - failingSince < MISS_PATIENCE_MS) return
     settleAll(caught instanceof Error ? caught : new Error(String(caught)))
   } finally {
     polling = false
@@ -96,9 +100,9 @@ function deliver(result: StatusResult): void {
   const waiter = waiting.get(result.requestId)
   if (!waiter) return
   if ("error" in result) {
-    const count = (errors.get(result.requestId) ?? 0) + 1
-    errors.set(result.requestId, count)
-    if (count < MAX_MISSES) return
+    const since = errors.get(result.requestId) ?? Date.now()
+    errors.set(result.requestId, since)
+    if (Date.now() - since < MISS_PATIENCE_MS) return
     errors.delete(result.requestId)
     waiting.delete(result.requestId)
     waiter.reject(new Error(result.error))
@@ -129,6 +133,6 @@ function settleAll(reason: Error): void {
   const waiters = [...waiting.values()]
   waiting.clear()
   errors.clear()
-  misses = 0
+  failingSince = null
   for (const waiter of waiters) waiter.reject(reason)
 }

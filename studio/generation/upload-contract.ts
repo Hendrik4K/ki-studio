@@ -47,7 +47,7 @@ export function parseUploadTicket(
   contentType: string
 ): UploadTicket {
   const invalid = () =>
-    new Error("Invalid upload response from Higgsfield. Try again.")
+    new Error("Ungültige Antwort zum Upload. Versuch es noch einmal.")
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw invalid()
   const data = value as Record<string, unknown>

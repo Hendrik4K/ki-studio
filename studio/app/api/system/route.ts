@@ -14,7 +14,7 @@ export async function GET(): Promise<NextResponse> {
   const baseUrl = process.env.HF_API_BASE_URL
   if (!baseUrl)
     return NextResponse.json(
-      { error: "Missing HF_API_BASE_URL" },
+      { error: "HF_API_BASE_URL fehlt auf dem Server" },
       { status: 500 }
     )
   const jar = await cookies()
@@ -28,11 +28,17 @@ export async function GET(): Promise<NextResponse> {
       signal: AbortSignal.timeout(3000),
     })
     if (!response.ok)
-      return NextResponse.json({ error: "Bridge error" }, { status: 502 })
+      return NextResponse.json(
+        { error: "Die Brücke meldet einen Fehler" },
+        { status: 502 }
+      )
     return NextResponse.json(await response.json(), {
       headers: { "Cache-Control": "no-store" },
     })
   } catch {
-    return NextResponse.json({ error: "Bridge unreachable" }, { status: 502 })
+    return NextResponse.json(
+      { error: "Die Brücke antwortet nicht" },
+      { status: 502 }
+    )
   }
 }

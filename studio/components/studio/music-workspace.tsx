@@ -143,6 +143,8 @@ const UNDER_WINDOW = 24
 const FORMAT_KEY = "musik.download-format"
 const HUM_MIN = 5
 const HUM_MAX = 30
+/** the last `useMusicJob.ended` this page dealt with – kept while Musik is not shown */
+let handledEnd = 0
 
 function seconds(value: number) {
   return value < 60
@@ -221,11 +223,13 @@ export function MusicWorkspace({
     return () => window.clearTimeout(timer)
   }, [refresh])
 
-  // a song is done (or failed): the library again; an analysis: into the form
-  const seen = useRef(0)
+  // a song is done (or failed): the library again; an analysis: into the form – each ending
+  // once: `ended` outlives this view, and the last failure came back on every visit
+  const seen = useRef(handledEnd)
   useEffect(() => {
     if (!ended || ended.count === seen.current) return
     seen.current = ended.count
+    handledEnd = ended.count
     const { job } = ended
     if (job.art === "song") {
       window.setTimeout(() => {

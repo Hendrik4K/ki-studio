@@ -31,27 +31,45 @@ einem echten Auftrag pro Bereich (Bild mit vier Modellen, drei Werkzeuge, Code, 
 | Stoff-Steckbrief nannte HTML-Standardfarben (Navy → knallblau) | Steckbrief-Prompt | echte, gedeckte Stofffarben; Name und Code getrennt |
 | Englische Überschrift der Vorlage auf der Startseite | `studio/layouts/studio.tsx` | deutsch |
 
-## Offen (nach Schwere)
+## Behoben für v1.0 (08.11.2026, abends)
 
-**Mittel**
-- Werkstatt: „Anhalten“ während Steckbrief/Mappe/Gemma-Anweisung wirkt erst, wenn Gemma fertig ist (bis ~2 min).
-- Werkstatt: Einzelschritt angehalten → „Fortsetzen“ startet den ganzen Ablauf.
-- Werkstatt: Foto in der Pause geändert → „Fortsetzen“ mischt alte und neue Ergebnisse.
-- Werkstatt und 3D: Poll-Fehler oder Neuladen vergessen laufende Brücken-Aufträge (laufen ungesehen weiter).
-- 3D: Wechsel des Werkzeugs verliert den laufenden Auftrag aus der Anzeige.
-- Probebild neuer Auto-Modelle läuft an der Warteschlange vorbei.
-- Veralteter zweiter Studio-Tab kann fertige Ergebnisse auf „läuft“ zurücksetzen.
-- Ohne Higgsfield-Schlüssel-Cookie (zweiter Browser, nach 30 Tagen) gehen Generate, Uploads und Projekt-Löschen nicht.
-- „Erweiterung generieren“ überschreibt inzwischen geänderte Medien im Dock.
-- `serve_file` liest große Dateien bei jeder Range-Anfrage ganz in den Speicher.
+Alle bisher offenen Punkte sind erledigt. Geprüft mit Typecheck, Lint, Build, dem vollen Funktionstest (13/13) und
+gezielten Abbruch-Tests.
 
-**Niedrig**
-- 3D-Abbruch während Vorschau/Drehung wirkt nicht; Text zu 3D lädt das Sprachmodell an der Warteschlange vorbei.
-- Abgebrochene wartende Bildkette meldet „queued“; Bearbeiten-Wiederholung mit Rennen zwischen zwei Tabs.
-- ace-server aus früherer Brücken-Sitzung wird nicht beendet; Song-Versionsbuchstaben doppeln sich nach Löschen.
-- Doppelklick auf „3D-Objekt bauen“ startet zwei Aufträge; Mappe-Einzelschritt nimmt Ergebnisse ausgeschalteter Bausteine.
-- Auto-Modell-Wahl geht beim Neuladen verloren; Umbenennen-Dialog beim zweiten Öffnen leer; alter Musik-Fehler erscheint erneut.
-- X in der Seitenleiste entfernt den Lauf auch, wenn der Abbruch scheitert.
-- Weitere englische Texte der Vorlage (Schlüssel-Zeile, Fehlermeldungen, Projekt-Dialoge, Leerzustände), Platzhalterbilder.
+- Werkstatt: „Anhalten“ hält sofort an, auch bei Steckbrief, Mappe und Anprobe-Text. Die Gemma-Aufrufe und der
+  Abbruch laufen über API-Routen (`/api/werkstatt`, `/api/abbrechen`) statt über Server-Actions, die Next
+  nacheinander ausführt. Die Brücke streamt Gemma und bricht zwischen den Blöcken ab: im Test 10 s nach dem
+  Abbruch, das Laden des Modells läuft noch zu Ende.
+- Werkstatt: „Fortsetzen“ nach einem Einzelschritt rechnet nur diesen Schritt. Ändert sich das Foto, werden alle
+  nachgelagerten Ergebnisse verworfen. Die Mappe nimmt nichts mehr von ausgeschalteten Bausteinen. Die Drehvorschau
+  öffnet schon beim ersten Klick.
+- Werkstatt, 3D, Vocals, Musik: Laufende Aufträge überstehen Abfragefehler (3 min Geduld) und Neuladen
+  (Auftrags-ID gespeichert). Status-Abfragen geben Fehler als Wert zurück, so kommt „kennt die Brücke nicht“ auch
+  im Produktions-Build an.
+- 3D: Ein Werkzeugwechsel behält den laufenden Auftrag. Ein Doppelklick startet nur einen Auftrag. Ein Abbruch
+  während Vorschau oder Drehung beendet Blender: im Test nach 1 s, ohne Ergebnis.
+- Brücke:
+  - Probebild und Text zu 3D laufen über die Warteschlange.
+  - `serve_file` streamt nur den angefragten Bereich.
+  - Ein alter ace-server wird über eine PID-Datei beendet.
+  - Song-Buchstaben doppeln sich nicht mehr.
+  - Eine abgebrochene Bildkette meldet „canceled“.
+  - Ein fertiger Lauf bleibt fertig, auch wenn ein alter Tab ihn als „läuft“ meldet.
+  - Bearbeiten-Prüfung läuft unter einem Lock.
+  - Erweitern räumt auf.
+- Studio:
+  - Ein veralteter Tab setzt nichts mehr zurück, nur Änderungen werden gespeichert.
+  - Ohne Schlüssel-Cookie geht lokal alles.
+  - „Erweiterung generieren“ ersetzt nur das gemeinte Bild.
+  - Das Auto-Modell bleibt nach dem Neuladen gewählt.
+  - Der Umbenennen-Dialog ist beim zweiten Öffnen gefüllt.
+  - Ein alter Musik-Fehler kommt nicht wieder.
+  - Das X entfernt den Lauf nur, wenn der Abbruch klappt.
+  - Englische Texte der Vorlage sind deutsch, die Platzhalterbilder ersetzt.
+  - Das Log enthält nur noch Statuszeilen.
+
+Bewusst so gelassen: Die Bearbeiten-Wiederholung (`retry_edit`) läuft weiter an der Warteschlange vorbei, ein Umbau
+wäre riskanter als der Nutzen. Ein Abbruch in den ersten Millisekunden, bevor die Brücke den Text-Auftrag kennt,
+geht verloren.
 
 Die vollständigen Berichte mit Zeilennummern (Stand vor den Korrekturen) und Auslöse-Szenarien: `docs/fehlersuche-2026-11-08/`.

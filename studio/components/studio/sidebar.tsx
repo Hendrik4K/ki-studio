@@ -377,7 +377,9 @@ export function StudioSidebar({
         ) : null}
         <button
           type="button"
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={
+            collapsed ? "Seitenleiste ausklappen" : "Seitenleiste einklappen"
+          }
           className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           onClick={() => onCollapsedChange(!collapsed)}
         >
@@ -561,7 +563,7 @@ export function StudioSidebar({
           >
             {!collapsed ? (
               <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                Projects
+                Projekte
               </span>
             ) : null}
             <ProjectCreateModal
@@ -569,7 +571,7 @@ export function StudioSidebar({
               trigger={
                 <button
                   type="button"
-                  aria-label="New project"
+                  aria-label="Neues Projekt"
                   className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <Plus className="size-4" />
@@ -679,7 +681,7 @@ export function StudioSidebar({
           ) : null}
           {projects.length === 0 && !collapsed ? (
             <p className="px-1.5 py-1 text-xs text-muted-foreground">
-              No projects yet.
+              Noch keine Projekte.
             </p>
           ) : null}
         </div>

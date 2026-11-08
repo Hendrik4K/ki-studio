@@ -382,6 +382,14 @@ export type BlockQuestion = {
   stoff?: { kind: GarmentKind; name: string; guess: FabricGuess }[]
 }
 
+/** The bridge job a block waits for. Kept with the block: after reloading the page the run takes
+    it up again – the bridge computes on – instead of leaving it unseen or starting a second one. */
+export type BlockJob = {
+  /** a studio model in the bridge's queue (its request id), ChatGarment, or the 3D garment */
+  art: "studio" | "schnitt" | "kleidung3d"
+  id: string
+}
+
 export type FlowBlock = {
   id: string
   kind: BlockKind
@@ -413,6 +421,8 @@ export type FlowBlock = {
   }
   /** status "question": what the block asks */
   question?: BlockQuestion
+  /** status "running": its job in the bridge */
+  job?: BlockJob
   status: BlockStatus
   error?: string
 }
@@ -424,6 +434,9 @@ export type Flow = {
   links: FlowLink[]
   /** the result box, moved by hand away from its place beside the last block */
   resultShift?: { x: number; y: number }
+  /** the last run was ▶ „Nur diesen Schritt ausführen“ on this block: stopped (or reloaded),
+      „Fortsetzen“ runs only it again, not the whole flow */
+  onlyStep?: string
 }
 
 export type FlowId = "schneiderei" | "anprobe" | "eigen"
@@ -585,6 +598,26 @@ export function runOrder(flow: Flow): FlowBlock[] {
   return order
 }
 
+/** Every block this one feeds, directly or further along the links. */
+export function downstream(flow: Flow, blockId: string): Set<string> {
+  const found = new Set<string>()
+  const queue = [blockId]
+  while (queue.length) {
+    const id = queue.shift()!
+    for (const l of flow.links)
+      if (l.from === id && !found.has(l.to)) {
+        found.add(l.to)
+        queue.push(l.to)
+      }
+  }
+  return found
+}
+
+/** What a block passes on (its photo, switched off or skipped): changed, everything after it is out of date. */
+const FEEDS: (keyof FlowBlock)[] = ["image", "off", "skip"]
+/** What a block computes from: changed, its own result is out of date too. */
+const OWN_INPUTS: (keyof FlowBlock)[] = ["prompt", "masse", "naht", "stoffe"]
+
 /** Would a link from → to close a loop? */
 export function makesLoop(flow: Flow, from: string, to: string): boolean {
   const seen = new Set<string>()
@@ -627,10 +660,32 @@ export const useFashionFlows = create<FlowState>()(
       patchBlock: (id, blockId, patch) =>
         set((s) => {
           const flow = s.flows[id]
+          const before = flow.blocks.find((b) => b.id === blockId)
+          const changed = (key: keyof FlowBlock) =>
+            !!before &&
+            key in patch &&
+            JSON.stringify(patch[key]) !== JSON.stringify(before[key])
           // another photo is another outfit: a fabric picked for the old one would dress it wrong
-          const newPhoto =
-            "image" in patch &&
-            flow.blocks.some((b) => b.id === blockId && b.image !== patch.image)
+          const newPhoto = changed("image")
+          // results made from the old photo (or prompt, measures …) go – "Fortsetzen" after a pause
+          // would otherwise mix them with new ones. A block at work right now is left alone.
+          const ownInput = OWN_INPUTS.some(changed)
+          const stale =
+            ownInput || FEEDS.some(changed)
+              ? downstream(flow, blockId)
+              : new Set<string>()
+          if (ownInput) stale.add(blockId)
+          const outdated = (b: FlowBlock): FlowBlock =>
+            stale.has(b.id) && b.status !== "running" && b.status !== "question"
+              ? {
+                  ...b,
+                  status: "idle",
+                  result: undefined,
+                  error: undefined,
+                  progress: undefined,
+                  job: undefined,
+                }
+              : b
           return {
             flows: {
               ...s.flows,
@@ -638,10 +693,10 @@ export const useFashionFlows = create<FlowState>()(
                 ...flow,
                 blocks: flow.blocks.map((b) =>
                   b.id === blockId
-                    ? { ...b, ...patch }
+                    ? { ...outdated(b), ...patch }
                     : newPhoto && b.kind === "kleidung3d" && b.stoffe
-                      ? { ...b, stoffe: undefined }
-                      : b
+                      ? { ...outdated(b), stoffe: undefined }
+                      : outdated(b)
                 ),
               },
             },
@@ -668,16 +723,21 @@ export const useFashionFlows = create<FlowState>()(
         }
         return state as FlowState
       },
-      // a reload never leaves a block glowing as if it still ran (or asking a question nobody waits for)
+      // a reload never leaves a block glowing as if it still ran (or asking a question nobody waits
+      // for): it was stopped there – "Fortsetzen" carries on. A block whose job the bridge still
+      // computes stays running: the workshop takes the job up again (see FashionWorkshop)
       merge: (stored, current) => {
         const state = { ...current, ...(stored as Partial<FlowState>) }
         for (const flow of Object.values(state.flows))
           for (const b of flow.blocks)
-            if (b.status === "running" || b.status === "question") {
-              b.status = "idle"
+            if (b.status === "question" || (b.status === "running" && !b.job)) {
+              b.status = "paused"
               b.progress = undefined
               b.question = undefined
-            }
+              b.job = undefined
+            } else if (b.status === "running")
+              b.progress = "wird wieder abgefragt …"
+            else b.job = undefined
         return state
       },
     }

@@ -16,6 +16,7 @@ Läuft nur auf 127.0.0.1, ist also von außen nicht erreichbar.
 """
 import base64
 import html
+import http.client
 import io
 import json
 import mimetypes
@@ -409,6 +410,10 @@ def chain_status(request_id):
     if state["status"] == "queued":
         with render_lock:
             place = next((i for i, job in enumerate(render_queue) if job["id"] == request_id), None)
+        if place is None and request_id in canceled:
+            # noch wartend abgebrochen: cancel() nahm ihn nur aus der Warteschlange, der Worker sieht ihn nie
+            state["status"] = "canceled"
+            return {"request_id": request_id, "status": "canceled"}
         return {"request_id": request_id, "status": "queued", "position": (place or 0) + 1}
     if state["status"] == "completed":
         return {"request_id": request_id, "status": "completed", "video": {"url": state["url"]}}
@@ -2201,8 +2206,11 @@ def change_state(body):
         # Fertige Ergebnisse gehören der Brücke: Adresse und Modellname bleiben, wie sie hier stehen –
         # sonst schreibt ein länger offener Studio-Tab seine alte Kopie zurück (umbenannte Dateien,
         # nachgetragene Modellnamen).
+        # Auch der Stand bleibt „fertig“: ein Tab, der den Lauf noch als „läuft“ kennt, setzt ihn sonst zurück
+        # (die Datei fiele aus Ergebnisse/, und nach einem ComfyUI-Neustart würde er dauerhaft „failed“).
         known = {r["id"]: r for r in state["runs"] if isinstance(r, dict) and r.get("status") == "completed"}
-        runs = [{**run, "urls": known[run["id"]].get("urls", run.get("urls")),
+        runs = [{**{k: v for k, v in run.items() if k != "error"}, "status": "completed",
+                 "urls": known[run["id"]].get("urls", run.get("urls")),
                  "modelLabel": known[run["id"]].get("modelLabel", run.get("modelLabel")),
                  **({"titel": known[run["id"]]["titel"]} if known[run["id"]].get("titel") else {})}
                 if isinstance(run, dict) and run.get("id") in known else run for run in runs]
@@ -3185,8 +3193,13 @@ def auto_test(entry):
     return False, "Probebild hat zu lange gedauert."
 
 
+auto_test_job = {"id": None}  # Kennung des eingereihten Probebilds – immer nur eines zugleich
+
+
 def auto_test_pending():
-    """Ein wartendes Modell testen – nur wenn ComfyUI gerade nichts zu tun hat."""
+    """Ein wartendes Modell testen – nur wenn ComfyUI und die Warteschlange gerade nichts zu tun haben. Das
+    Probebild läuft als Auftrag in der Warteschlange: sonst könnte es neben einem Sprachmodell-, Vocals- oder
+    ChatGarment-Auftrag starten, dessen Modell entladen oder die 16-GB-Karte überlaufen lassen."""
     with auto_lock:
         entries = load_auto()
         waiting = [e for e in entries.values() if e.get("status") == "test"]
@@ -3195,17 +3208,41 @@ def auto_test_pending():
     queue = comfy("GET", "/queue") or {}
     if queue.get("queue_running") or queue.get("queue_pending"):
         return
-    entry = waiting[0]
-    print(f"[bruecke] Probebild mit {entry['datei']} …", flush=True)
-    ok, note = auto_test(entry)
-    with auto_lock:
-        entries = load_auto()
-        if entry["datei"] in entries:
-            entries[entry["datei"]].update(
-                status="bereit" if ok else "fehler",
-                meldung="Probebild gelungen – im Studio freigeschaltet." if ok else note)
-            save_auto(entries)
-    print(f"[bruecke] {entry['datei']}: {'bereit' if ok else note}", flush=True)
+    filename = waiting[0]["datei"]
+    with render_lock:
+        if auto_test_job["id"] or render_queue or render_running["id"]:
+            return
+        request_id = f"auto-test-{uuid.uuid4()}"
+        auto_test_job["id"] = request_id
+        render_queue.append({"id": request_id, "model": "auto-test", "body": {},
+                             "run": lambda job: run_auto_test(job, filename)})
+        render_lock.notify_all()
+
+
+def run_auto_test(job, filename):
+    """Läuft im render_worker: das Probebild eines neuen Modells rechnen und das Ergebnis eintragen."""
+    try:
+        with auto_lock:
+            entry = load_auto().get(filename)
+        if not entry or entry.get("status") != "test":
+            return  # inzwischen entfernt oder schon entschieden
+        try:
+            comfy("POST", "/free", {"unload_models": True, "free_memory": True})
+        except ComfyDown:
+            return  # ComfyUI läuft nicht: später noch einmal versuchen, nicht als Fehler werten
+        print(f"[bruecke] Probebild mit {filename} …", flush=True)
+        ok, note = auto_test(entry)
+        with auto_lock:
+            entries = load_auto()
+            if filename in entries:
+                entries[filename].update(
+                    status="bereit" if ok else "fehler",
+                    meldung="Probebild gelungen – im Studio freigeschaltet." if ok else note)
+                save_auto(entries)
+        print(f"[bruecke] {filename}: {'bereit' if ok else note}", flush=True)
+    finally:
+        with render_lock:
+            auto_test_job["id"] = None
 
 
 def keep_auto_models():
@@ -3810,6 +3847,81 @@ def show_result(url):
     return {"pfad": target.replace(os.path.expanduser("~"), "~", 1)}
 
 
+# Sofort-Aufträge der Fashion-Werkstatt (Stoff-Steckbrief, Anprobe-Text, Mappe) laufen in der HTTP-Anfrage selbst.
+# Schickt das Studio eine eigene Kennung mit („auftrag“), bricht POST /requests/<auftrag>/cancel sie ab: Gemma wird
+# gestreamt und zwischen den Blöcken geprüft (Verbindung schließen hält auch Ollama an), Chrome wird beendet.
+text_jobs = {}  # Kennung aus dem Studio → {"prozess": Popen oder None}
+text_jobs_lock = threading.Lock()
+
+
+def text_job_start(data):
+    """Kennung des Auftrags aus der Anfrage merken (None ohne gültige Kennung – dann ist er nicht abbrechbar)."""
+    job_id = str((data or {}).get("auftrag") or "")
+    if not re.fullmatch(r"[0-9A-Za-z_-]{1,80}", job_id):
+        return None
+    with text_jobs_lock:
+        text_jobs[job_id] = {"prozess": None}
+        canceled.discard(job_id)  # die Kennung ist je Aufruf neu; ein alter Abbruch gilt nicht für den neuen
+    return job_id
+
+
+def text_job_end(job_id):
+    if job_id:
+        with text_jobs_lock:
+            text_jobs.pop(job_id, None)
+
+
+def text_job_check(job_id):
+    if job_id and job_id in canceled:
+        raise ValueError("Abgebrochen.")
+
+
+def cancel_text_job(job_id):
+    """Für POST /requests/<id>/cancel: True, wenn es ein laufender Sofort-Auftrag war."""
+    import signal
+    with text_jobs_lock:
+        job = text_jobs.get(job_id)
+        if job is None:
+            return False
+        canceled.add(job_id)
+        proc = job.get("prozess")
+    if proc and proc.poll() is None:  # Chrome samt Unterprozessen (eigene Prozessgruppe)
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    return True
+
+
+def gemma_chat(body, job_id, timeout, stop=None):
+    """Ollama /api/chat gestreamt; gibt den Text der Antwort zurück. Mit job_id (oder stop: threading.Event)
+    zwischen den Blöcken auf Abbruch prüfen – dann wird die Verbindung geschlossen, und Ollama hört auf zu rechnen."""
+    req = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(dict(body, stream=True)).encode(),
+                                 headers={"Content-Type": "application/json"})
+    chunks = []
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        for line in resp:
+            text_job_check(job_id)
+            if stop is not None and stop.is_set():
+                raise ValueError("abgebrochen")
+            if not line.strip():
+                continue
+            data = json.loads(line)
+            if data.get("error"):
+                raise ValueError(str(data["error"])[:300])
+            chunks.append((data.get("message") or {}).get("content", ""))
+            if data.get("done"):
+                break
+    text_job_check(job_id)
+    return "".join(chunks)
+
+
+def wait_for_chatgarment(job_id):
+    while render_running.get("model") == "chatgarment":  # das 7B-Modell braucht die ganze Karte
+        text_job_check(job_id)
+        time.sleep(1)
+
+
 FABRIC_SYSTEM = (
     "Du bist Schneidermeisterin und Textilfachfrau. Du bekommst ein Foto mit Kleidung. Beschreibe jedes "
     "sichtbare Kleidungsstück so, dass eine Schneiderei es nachnähen kann: Material und Webart (so gut es "
@@ -3844,7 +3956,7 @@ FABRIC_SCHEMA = {
 }
 
 
-def fabric_profile(url):
+def fabric_profile(url, job_id=None):
     """Fashion-Werkstatt, Baustein „Stoff-Steckbrief“: Gemma 4 sieht sich das Bild an und beschreibt jedes
     Kleidungsstück für die Schneiderei – Stoff, Gewicht, Schnittteile und welcher Stoff wohin gehört.
     Alles aus einem Foto geschätzt, nicht gemessen."""
@@ -3857,10 +3969,10 @@ def fabric_profile(url):
         im.thumbnail((1024, 1024))
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=90)
-    while render_running.get("model") == "chatgarment":  # das 7B-Modell braucht die ganze Karte
-        time.sleep(1)
+    wait_for_chatgarment(job_id)
     if comfy_idle_to_free():
         free_comfy_vram()  # Platz für das Sprachmodell; die Bildmodelle lädt ComfyUI beim nächsten Bild neu
+    text_job_check(job_id)
     started = time.time()
     # gleich wieder entladen: danach rechnet meist ComfyUI oder ChatGarment und braucht die Karte
     body = {"model": REWRITE_MODEL, "stream": False, "keep_alive": 0, "think": False,
@@ -3868,14 +3980,15 @@ def fabric_profile(url):
             "messages": [{"role": "system", "content": FABRIC_SYSTEM},
                          {"role": "user", "content": "Erstelle den Stoff-Steckbrief für dieses Foto.",
                           "images": [base64.b64encode(buf.getvalue()).decode()]}]}
-    req = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=300) as resp:
-            answer = json.loads(json.loads(resp.read())["message"]["content"])
-    except (urllib.error.URLError, ConnectionError, TimeoutError) as error:
+        content = gemma_chat(body, job_id, timeout=300)
+    except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException) as error:
         raise ValueError(f"Gemma 4 (Ollama) antwortet nicht: {error}")
-    except (ValueError, KeyError):
+    try:
+        answer = json.loads(content)
+        if not isinstance(answer, dict):
+            raise ValueError
+    except ValueError:
         raise ValueError("Gemma 4 hat keinen lesbaren Steckbrief geliefert – bitte noch einmal versuchen.")
     for teil in answer.get("teile") or []:
         # Gemma vertauscht die beiden Felder gelegentlich – das Studio liest den Code nur aus „farbcode“
@@ -3912,7 +4025,7 @@ TRYON_SCHEMA = {
                     "nothing is replaced"}}}
 
 
-def tryon_instruction(data):
+def tryon_instruction(data, job_id=None):
     """Die Anweisung für die Anprobe mit konkreten Namen – oder ein Fehler, dann nimmt das Studio seine
     allgemeine Anweisung."""
     images = []
@@ -3927,23 +4040,22 @@ def tryon_instruction(data):
             buf = io.BytesIO()
             im.save(buf, "JPEG", quality=88)
         images.append(base64.b64encode(buf.getvalue()).decode())
-    while render_running.get("model") == "chatgarment":
-        time.sleep(1)
+    wait_for_chatgarment(job_id)
     if comfy_idle_to_free():
         free_comfy_vram()
+    text_job_check(job_id)
     started = time.time()
     body = {"model": REWRITE_MODEL, "stream": False, "keep_alive": 0, "think": False, "format": TRYON_SCHEMA,
             "options": {"temperature": 0.1, "num_predict": 400},
             "messages": [{"role": "system", "content": TRYON_SYSTEM},
                          {"role": "user", "content": "Image 1 is the person, image 2 the new garment.",
                           "images": images}]}
-    req = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            facts = json.loads(json.loads(resp.read())["message"]["content"])
+        facts = json.loads(gemma_chat(body, job_id, timeout=180))
         neu, ersetzt, bleibt = (str(facts[k]).strip().rstrip(".") for k in ("neu", "ersetzt", "bleibt"))
-    except (urllib.error.URLError, ConnectionError, TimeoutError, ValueError, KeyError) as error:
+    except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException, ValueError, KeyError,
+            TypeError) as error:
+        text_job_check(job_id)  # abgebrochen: nicht als „konnte nicht beschreiben“ melden
         raise ValueError(f"Gemma 4 konnte die Bilder nicht beschreiben: {error}")
     replaced = bool(ersetzt) and ersetzt.lower() not in ("nothing", "none", "-") and \
         not ersetzt.lower().startswith(("replace", "nothing"))
@@ -4303,12 +4415,16 @@ def status_of(request_id):
             return {"request_id": request_id, "status": "completed", "code": {"url": page}}
         files = [item for node in outputs
                  for item in node.get("images", []) if item.get("type") == "output"]
-        if not on_labor and request_id not in edit_retries and request_id not in canceled and \
-                failed_edit((entry.get("prompt") or [None, None, {}])[2] or {}, files):
-            with edit_retries_lock:  # das Studio fragt mehrfach – nur einmal wiederholen
-                if request_id not in edit_retries:
+        if not on_labor and request_id not in canceled:
+            # Prüfen und Wiederholen unter einem Lock: das Studio (oder ein zweiter Tab) fragt mehrfach – nur einmal
+            # wiederholen, und nie „fertig“ mit den Dateien melden, die retry_edit gerade gelöscht hat
+            with edit_retries_lock:
+                if edit_retries.get(request_id, current) != current:
+                    return {"request_id": request_id, "status": "in_progress"}  # inzwischen neu eingereiht
+                if request_id not in edit_retries and \
+                        failed_edit((entry.get("prompt") or [None, None, {}])[2] or {}, files):
                     edit_retries[request_id] = retry_edit(request_id, entry, files)
-            return {"request_id": request_id, "status": "in_progress"}
+                    return {"request_id": request_id, "status": "in_progress"}
         if on_labor:
             files = [fetch_labor_file(prompt_id, f) for f in files]
         videos = [f for f in files if f.get("filename", "").endswith(VIDEO_EXTENSIONS)]
@@ -4571,9 +4687,12 @@ def padded_canvas(path, ratio):
 def run_extend(job_id, url, ratio):
     state = extend_jobs[job_id]
     state.update(status="in_progress", schritt="malt die Ränder weiter", start=time.time())
+    padded = None
     try:
         from PIL import Image, ImageDraw, ImageFilter
         path = url_to_path(url)
+        if not path:  # inzwischen im Studio gelöscht
+            raise ValueError("Dieses Bild gibt es nicht (mehr).")
         canvas, (x, y, w, h), original = padded_canvas(path, ratio)
         padded, padded_url = work_file("leinwand")
         canvas.save(padded)
@@ -4609,10 +4728,12 @@ def run_extend(job_id, url, ratio):
         result.paste(layer, (0, 0), mask)
         target, final_url = work_file("erweitert")
         result.save(target)
-        os.remove(padded)
         state.update(status="completed", schritt="fertig", url=final_url)
     except (ValueError, OSError, ComfyDown) as error:
         state.update(status="failed", schritt="fehlgeschlagen", fehler=str(error)[:300])
+    finally:  # die Hilfsleinwand nicht im Arbeitsmaterial liegen lassen – auch nicht nach Fehler oder Abbruch
+        if padded and os.path.exists(padded):
+            os.remove(padded)
 
 
 def start_extend(body):
@@ -5526,7 +5647,7 @@ def save_project(stamp, titel, pdf, bild, files, seiten=0, ablauf="schneiderei",
     return project
 
 
-def make_folder(data):
+def make_folder(data, job_id=None):
     """Baustein „Schneider-Mappe“: PDF aus dem, was angeschlossen ist – mindestens ein Eingang. Daneben das
     ZIP mit allen Dateien; ein Projekt nur aus dem Schnittmuster geht darin auf."""
     foto, kleidung = url_to_path(data.get("foto")), url_to_path(data.get("kleidung"))
@@ -5552,9 +5673,26 @@ def make_folder(data):
         with open(page, "w") as fh:
             fh.write(folder_html(titel, foto, kleidung, steckbrief, schnitt, zuschnitt, zip_name,
                                  ["Lies mich.txt"] + [name for _, name in files] if files else [], drei_d))
-        subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer", "--allow-file-access",
-                        f"--user-data-dir={os.path.join(tmp, 'profil')}", f"--print-to-pdf={pdf}",
-                        pathlib.Path(page).as_uri()], capture_output=True, timeout=90)
+        # eigene Prozessgruppe: Abbruch und Zeitlimit beenden Chrome samt seinen Unterprozessen
+        proc = subprocess.Popen([CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+                                 "--allow-file-access", f"--user-data-dir={os.path.join(tmp, 'profil')}",
+                                 f"--print-to-pdf={pdf}", pathlib.Path(page).as_uri()],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                                start_new_session=True)
+        if job_id:
+            with text_jobs_lock:
+                if job_id in text_jobs:
+                    text_jobs[job_id]["prozess"] = proc
+        try:
+            proc.wait(timeout=90)
+        except subprocess.TimeoutExpired:
+            import signal
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+    if job_id and job_id in canceled:
+        if os.path.exists(pdf):
+            os.remove(pdf)
+        raise ValueError("Abgebrochen.")
     if not os.path.exists(pdf):
         raise ValueError("Chrome konnte die Mappe nicht als PDF drucken.")
     subprocess.run(["pdftoppm", "-r", "72", "-f", "1", "-l", "1", "-png", "-singlefile", pdf, pdf[:-4]],
@@ -6158,6 +6296,7 @@ ACE_MODELS = os.path.join(MUSIK_DIR, "modelle", "ace-step")
 ACE_LM, ACE_DIT = "acestep-5Hz-lm-4B-Q8_0.gguf", "acestep-v15-xl-sft-Q8_0.gguf"
 ACE_URL = "http://127.0.0.1:8085"
 ACE_LOG = os.path.join(MUSIK_DIR, "ace-server.log")
+ACE_PID = os.path.join(MUSIK_DIR, "ace-server.pid")   # damit eine neu gestartete Brücke den Server der vorigen beenden kann
 # Die RX 7800 XT fest: Mit DRI_PRIME=1 stürzte der Modellserver ab (05.11.2026), ohne Einschränkung sieht Vulkan auch die
 # Prozessorgrafik. Cooperative Matrix aus, weil das Sprachmodell damit auf Mesa/RADV unbrauchbare Ausgaben lieferte.
 ACE_ENV = {"DRI_PRIME": "0", "GGML_VK_VISIBLE_DEVICES": "0", "GGML_VK_DISABLE_COOPMAT": "1",
@@ -6239,6 +6378,11 @@ def ace_start():
                 [ACE_SERVER, "--host", "127.0.0.1", "--port", "8085", "--models", ACE_MODELS, "--max-batch", "1",
                  "--device", "Vulkan0"], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                 env={**os.environ, **ACE_ENV}, start_new_session=True)
+        try:
+            with open(ACE_PID, "w") as fh:
+                fh.write(str(ace_state["proc"].pid))
+        except OSError:
+            pass
         for _ in range(120):
             if ace_alive():
                 print("[bruecke] Musik: ace-server läuft (Vulkan0 = RX 7800 XT, Protokoll musik/ace-server.log)",
@@ -6250,7 +6394,26 @@ def ace_start():
     raise ValueError("Der Musik-Modellserver startet nicht – siehe musik/ace-server.log.")
 
 
+def ace_foreign_pid():
+    """PID eines ace-server aus einer früheren Brücken-Sitzung (ace-server läuft in eigener Sitzung weiter, wenn die
+    Brücke neu startet) – nur aus der eigenen PID-Datei und nur, wenn /proc/<pid>/cmdline wirklich unser ace-server
+    auf Port 8085 ist (die PID könnte inzwischen ein anderer Prozess haben). Sonst None."""
+    try:
+        with open(ACE_PID) as fh:
+            pid = int(fh.read().strip())
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            args = [a.decode(errors="replace") for a in fh.read().split(b"\0") if a]
+    except (OSError, ValueError):
+        return None
+    if pid <= 1 or not args or os.path.realpath(args[0]) != os.path.realpath(ACE_SERVER):
+        return None
+    if "--port" not in args or args[args.index("--port") + 1:args.index("--port") + 2] != ["8085"]:
+        return None
+    return pid
+
+
 def ace_stop():
+    import signal
     with ace_lock:
         proc, ace_state["proc"] = ace_state["proc"], None
         if proc and proc.poll() is None:
@@ -6260,6 +6423,25 @@ def ace_stop():
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+        elif proc is None:
+            # übernommener Server aus einer früheren Sitzung: über die gespeicherte PID beenden
+            pid = ace_foreign_pid()
+            if pid:
+                print(f"[bruecke] Musik: beende ace-server der vorigen Sitzung (PID {pid})", flush=True)
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                    for _ in range(60):
+                        if ace_foreign_pid() != pid:
+                            break
+                        time.sleep(0.25)
+                    else:
+                        os.kill(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+        try:
+            os.remove(ACE_PID)
+        except OSError:
+            pass
 
 
 def ace_stop_if_done():
@@ -6443,15 +6625,20 @@ def enqueue_musik(data):
     versions = int(clamp_number(data.get("versionen"), 1, 10, 1))
     group = str(data.get("gruppe") or "")
     group = group if re.fullmatch(r"[0-9a-f]{12}", group) else uuid.uuid4().hex[:12]
-    taken = len([e for e in musik_entries() if e.get("gruppe") == group])
-    taken += len([s for s in musik_jobs.values() if s.get("gruppe") == group and s["status"] in ("queued", "in_progress")])
+    # nächster Buchstabe nach dem höchsten vergebenen (nicht nach der Anzahl: nach dem Löschen von B gäbe es sonst
+    # zweimal C); ein Song ohne Buchstaben zählt als A, laufende Aufträge der Gruppe zählen mit
+    letters = [e.get("version") or "A" for e in musik_entries() if e.get("gruppe") == group]
+    letters += [s.get("version") or "A" for s in musik_jobs.values()
+                if s.get("gruppe") == group and s["status"] in ("queued", "in_progress")]
+    taken = max([len(letters)] + [ord(v) - 64 for v in letters if len(v) == 1 and "A" <= v <= "Z"])
     ids = []
     for index in range(versions):
         song = dict(options, seed=options["seed"] + index if options["seed"] >= 0 else random.randint(0, 2 ** 31 - 1),
                     gruppe=group, version=chr(65 + taken + index) if versions > 1 or taken else "")
         request_id = str(uuid.uuid4())
         musik_jobs[request_id] = {"status": "queued", "schritt": "wartet auf die Grafikkarte", "start": time.time(),
-                                  "art": "song", "gruppe": group, "schaetzung": round(musik_estimate(song["sekunden"]))}
+                                  "art": "song", "gruppe": group, "version": song["version"],
+                                  "schaetzung": round(musik_estimate(song["sekunden"]))}
         with render_lock:
             render_queue.append({"id": request_id, "model": "musik", "body": {},
                                  "run": lambda job, song=song: run_musik(job["id"], song)})
@@ -7705,7 +7892,7 @@ BODY = {"modell": "sam_3d_body_dinov3_bf16.safetensors", "moge": "moge_2_vitl_no
 THREED_QUALITY = {"schnell": {"hoch": None, "netz": 512, "flaechen": 300_000},
                   "fein": {"hoch": 1024, "netz": 768, "flaechen": 600_000}}
 threed_jobs = {}
-blender_chat_state = {"laeuft": False, "schritt": "", "projekt": None, "abbrechen": threading.Event()}
+blender_chat_state = {"laeuft": False, "schritt": "", "projekt": None, "abbrechen": threading.Event(), "auftrag": None}
 blender_chat_lock = threading.Lock()
 
 
@@ -7901,28 +8088,44 @@ def saved_outputs(entry):
     return found
 
 
-def render_preview(model_path, image_path):
+def blender_job(state, args, timeout):
+    """Blender für einen 3D-Auftrag starten und abwarten (wie subprocess.run). Der Prozess steht so lange in
+    state["blender"]: cancel_threed beendet genau diesen Prozess, statt bis zu 13 Minuten auf das Ende zu warten."""
+    # mit der lesbaren OCIO-Kopie (siehe garment3d_blender), sonst fehlt dem Studiolicht AgX
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                            text=True, errors="replace",
+                            env=dict(os.environ, OCIO=os.path.join(GARMENT3D_DIR, "ocio", "config.ocio")))
+    state["blender"] = proc
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise
+    finally:
+        state.pop("blender", None)
+    return subprocess.CompletedProcess(args, proc.returncode, out or "", "")
+
+
+def render_preview(model_path, image_path, state):
     """Vorschaubild mit Blender im Hintergrund – fehlt Blender oder klappt es nicht, gibt es eben keins."""
     blender = shutil.which("blender")
     if not blender:
         return False
     try:
-        # mit der lesbaren OCIO-Kopie (siehe garment3d_blender), sonst fehlt dem Studiolicht AgX
-        subprocess.run([blender, "-b", "--factory-startup", "--python", BLENDER_PREVIEW, "--", model_path, image_path],
-                       capture_output=True, timeout=180,
-                       env=dict(os.environ, OCIO=os.path.join(GARMENT3D_DIR, "ocio", "config.ocio")))
+        blender_job(state, [blender, "-b", "--factory-startup", "--python", BLENDER_PREVIEW, "--", model_path,
+                            image_path], timeout=180)
     except (OSError, subprocess.SubprocessError):
         return False
     return os.path.exists(image_path)
 
 
-def render_turntable(model_path, video_path):
+def render_turntable(model_path, video_path, state):
     """Schalter „360°-Vorschau“: Blender (blender/drehung.py) dreht das Modell einmal ganz herum, ffmpeg macht
     daraus ein MP4 in Schleife. Gibt Punkte und Flächen des Modells zurück; ValueError, wenn es scheitert."""
     with tempfile.TemporaryDirectory() as tmp:
-        done = subprocess.run([shutil.which("blender") or "blender", "-b", "--factory-startup", "--python", BLENDER_TURN,
-                               "--", model_path, tmp, "96"], capture_output=True, text=True, timeout=600,
-                              env=dict(os.environ, OCIO=os.path.join(GARMENT3D_DIR, "ocio", "config.ocio")))
+        done = blender_job(state, [shutil.which("blender") or "blender", "-b", "--factory-startup", "--python",
+                                   BLENDER_TURN, "--", model_path, tmp, "96"], timeout=600)
         werte = next((json.loads(l[6:]) for l in done.stdout.splitlines() if l.startswith("WERTE ")), None)
         if not os.path.exists(os.path.join(tmp, "0096.png")) or werte is None:
             raise ValueError("Blender hat die Drehung nicht gerendert.")
@@ -7967,6 +8170,7 @@ def run_threed(request_id, options):
             if request_id in canceled:
                 comfy("POST", "/interrupt", {})
             time.sleep(1)
+        state.pop("prompt", None)  # ComfyUI ist fertig: ein Abbruch trifft ab jetzt nur noch Blender
         if request_id in canceled:
             state.update(status="canceled", schritt="abgebrochen")
             return
@@ -7991,11 +8195,25 @@ def run_threed(request_id, options):
                 files[key] = target
         if "modell" not in files and "bewegung" not in files:
             raise ValueError("ComfyUI hat keine 3D-Datei gespeichert.")
+
+        def abgebrochen():
+            """Während Vorschau oder Drehung abgebrochen: nichts ablegen, die halben Dateien wegräumen."""
+            if request_id not in canceled:
+                return False
+            for path in list(files.values()) + [os.path.join(THREED_OUT, f"{stamp}_{k}") for k in
+                                                ("vorschau.png", "drehung.mp4")]:
+                if os.path.exists(path):
+                    os.remove(path)
+            state.update(status="canceled", schritt="abgebrochen")
+            return True
+
         if options["art"] == "objekt":
             state["schritt"] = "rendert ein Vorschaubild in Blender"
             preview = os.path.join(THREED_OUT, f"{stamp}_vorschau.png")
-            if render_preview(files["modell"], preview):
+            if render_preview(files["modell"], preview, state):
                 files["vorschau"] = preview
+        if abgebrochen():
+            return
         extra = {}
         if options.get("drehung") and "modell" in files:
             # die Drehung gehört zum Ergebnis; scheitert sie, ist das Objekt trotzdem fertig – nur ein Hinweis
@@ -8003,11 +8221,13 @@ def run_threed(request_id, options):
             turn_start = time.time()
             turn = os.path.join(THREED_OUT, f"{stamp}_drehung.mp4")
             try:
-                extra = render_turntable(files["modell"], turn)
+                extra = render_turntable(files["modell"], turn, state)
                 files["drehung"] = turn
                 extra["drehung_sekunden"] = round(time.time() - turn_start)
             except (ValueError, OSError, subprocess.SubprocessError) as error:
                 state["hinweis"] = f"Das 3D-Objekt ist fertig, die 360°-Vorschau aber nicht: {error}"
+            if abgebrochen():
+                return
         os.makedirs(THREED_RESULTS, exist_ok=True)
         title = f"{stamp[:16].replace('_', ' ')} {options['name']}"
         ablage = {}
@@ -8084,10 +8304,17 @@ def cancel_threed(request_id):
     with render_lock:
         render_queue[:] = [job for job in render_queue if job["id"] != request_id]
     state = threed_jobs.get(request_id)
+    blender = (state or {}).get("blender")  # einmal lesen: blender_job räumt den Eintrag am Ende selbst weg
     if state and state["status"] == "queued":
         state.update(status="canceled", schritt="abgebrochen")
-    elif state and state["status"] == "in_progress" and state.get("blender"):
-        state["blender"].terminate()  # auch nach der Generierung, wenn gleich aufgeräumt wird
+    elif state and state["status"] == "in_progress" and blender:
+        # Vorschaubild, 360°-Drehung oder UV aufräumen: genau diesen Blender-Prozess beenden (eigene Popen-Referenz)
+        if blender.poll() is None:
+            blender.terminate()
+            # reagiert Blender nicht auf SIGTERM, nach 10 s hart beenden
+            timer = threading.Timer(10, lambda: blender.poll() is None and blender.kill())
+            timer.daemon = True
+            timer.start()
     elif state and state["status"] == "in_progress" and state.get("prompt"):
         comfy("POST", "/interrupt", {})
 
@@ -8520,6 +8747,9 @@ def blender_chat_run(pid, titel, text, tag):
     """Ein Schritt in einem Text-zu-3D-Projekt: Szene öffnen, Sprachmodell schreibt den Befehl, Blender baut,
     die Szene wird gespeichert und bekommt ein neues Vorschaubild."""
     state = blender_chat_state
+    if state["abbrechen"].is_set():  # noch wartend abgebrochen oder das Projekt gelöscht: nichts anlegen
+        state.update(laeuft=False, schritt="", projekt=None, auftrag=None)
+        return
     os.makedirs(szene_ordner(pid), exist_ok=True)
     meta = szene_meta(pid)
     if not meta:
@@ -8550,17 +8780,13 @@ def blender_chat_run(pid, titel, text, tag):
             state["schritt"] = ("schreibt den Blender-Befehl" if attempt == 0
                                 else "korrigiert den Befehl nach einem Fehler")
             started = time.time()
-            req = urllib.request.Request(OLLAMA + "/api/chat", method="POST",
-                                         headers={"Content-Type": "application/json"},
-                                         data=json.dumps({"model": tag, "stream": False, "keep_alive": "10m",
-                                                          "options": {"num_ctx": 16384, "temperature": 0.2},
-                                                          "messages": messages}).encode())
-            try:
-                with urllib.request.urlopen(req, timeout=600) as resp:
-                    reply = json.loads(resp.read())
-            except (urllib.error.URLError, TimeoutError) as error:  # sonst hieße es „Blender nicht verbunden“
+            try:  # gestreamt: ein Abbruch schließt die Verbindung, statt auf die ganze Antwort zu warten
+                content = gemma_chat({"model": tag, "keep_alive": "10m",
+                                      "options": {"num_ctx": 16384, "temperature": 0.2}, "messages": messages},
+                                     None, timeout=600, stop=state["abbrechen"])
+            except (urllib.error.URLError, TimeoutError, http.client.HTTPException) as error:
+                # sonst hieße es „Blender nicht verbunden“
                 raise ValueError(f"Das Sprachmodell antwortet nicht ({error}).") from error
-            content = (reply.get("message") or {}).get("content", "")
             code = extract_code(re.sub(r"<think>.*?</think>", "", content, flags=re.S))
             turn.update(code=code, denkzeit=round(time.time() - started))
             state["schritt"] = "baut in Blender"
@@ -8593,7 +8819,7 @@ def blender_chat_run(pid, titel, text, tag):
         if os.path.isdir(szene_ordner(pid)):  # das Projekt kann inzwischen gelöscht sein
             history = [t for t in szene_verlauf(pid) if t.get("id") != turn["id"]] + [turn]
             write_json(szene_datei(pid, "chat.json"), history[-400:])
-        state.update(laeuft=False, schritt="", projekt=None)
+        state.update(laeuft=False, schritt="", projekt=None, auftrag=None)
 
 
 def blender_chat(data):
@@ -8607,9 +8833,16 @@ def blender_chat(data):
     with blender_chat_lock:
         if blender_chat_state["laeuft"]:
             raise ValueError("Text zu 3D arbeitet noch am letzten Wunsch.")
-        blender_chat_state.update(laeuft=True, schritt="startet", projekt=pid)
+        blender_chat_state.update(laeuft=True, schritt="wartet auf die Grafikkarte", projekt=pid)
         blender_chat_state["abbrechen"].clear()
-    threading.Thread(target=blender_chat_run, args=(pid, titel, text, tag), daemon=True).start()
+        # als Auftrag in der Warteschlange: das Sprachmodell (bis 30B) lädt erst, wenn ComfyUI und die anderen
+        # Aufträge fertig sind – sonst liefe es neben einem Video in die volle Karte
+        request_id = f"text-zu-3d-{uuid.uuid4()}"
+        blender_chat_state["auftrag"] = request_id
+        with render_lock:
+            render_queue.append({"id": request_id, "model": "text-zu-3d", "body": {},
+                                 "run": lambda job: blender_chat_run(pid, titel, text, tag)})
+            render_lock.notify_all()
     return {"ok": True}
 
 
@@ -8621,6 +8854,14 @@ def blender_action(data):
         return start_blender(szene_datei(pid) if pid and os.path.exists(szene_datei(pid)) else None)
     if action == "abbrechen":
         blender_chat_state["abbrechen"].set()
+        request_id = blender_chat_state.get("auftrag")
+        with render_lock:
+            before = len(render_queue)
+            render_queue[:] = [job for job in render_queue if job["id"] != request_id]
+            waiting = len(render_queue) < before
+        if waiting:  # wartete noch: der Worker sieht ihn nie, also hier freigeben
+            with blender_chat_lock:
+                blender_chat_state.update(laeuft=False, schritt="", projekt=None, auftrag=None)
         return {"ok": True}
     if action == "addon":
         show_in_file_manager(BLENDER_ADDON)
@@ -8767,6 +9008,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(403, "Nicht erlaubt")
         parts = path.strip("/").split("/")
         if len(parts) == 3 and parts[0] == "requests" and parts[2] == "cancel":
+            if cancel_text_job(parts[1]):  # Steckbrief, Anprobe-Text oder Mappe der Werkstatt
+                return self.send_json(202, {"status": "canceled"})
             if parts[1] in code_jobs:
                 code_jobs[parts[1]]["cancel"].set()
                 with render_lock:
@@ -8792,13 +9035,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/local/show":
             return self.guarded(lambda: self.send_json(200, show_result(self.read_body().get("url"))))
         if path == "/local/fabric":
-            return self.guarded(lambda: self.send_json(200, fabric_profile(self.read_body().get("url"))))
+            return self.guarded(lambda: self.text_job(lambda data, job_id: fabric_profile(data.get("url"), job_id)))
         if path == "/local/mappe":
-            return self.guarded(lambda: self.send_json(200, make_folder(self.read_body())))
+            return self.guarded(lambda: self.text_job(make_folder))
         if path == "/local/projekte":
             return self.guarded(lambda: self.send_json(200, project_action(self.read_body())))
         if path == "/local/anprobe-text":
-            return self.guarded(lambda: self.send_json(200, tryon_instruction(self.read_body())))
+            return self.guarded(lambda: self.text_job(tryon_instruction))
         if path == "/local/projekt":
             return self.guarded(lambda: self.send_json(200, make_project(self.read_body())))
         if path == "/local/pattern":
@@ -8898,6 +9141,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"request_id": enqueue_render(model, self.read_body(), build), "status": "queued"})
         self.guarded(submit)
 
+    def text_job(self, run):
+        """Sofort-Auftrag der Werkstatt: mit „auftrag“ in der Anfrage über /requests/<auftrag>/cancel abbrechbar."""
+        data = self.read_body()
+        job_id = text_job_start(data)
+        try:
+            result = run(data, job_id)
+        finally:
+            text_job_end(job_id)
+        self.send_json(200, result)
+
     def guarded(self, action):
         try:
             action()
@@ -8975,10 +9228,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin"))
             self.end_headers()
             return
+        # Nur den angefragten Bereich lesen und in Blöcken schicken: Videos (bis 2 GB) nicht bei jeder
+        # Range-Anfrage ganz in den Speicher laden – der Browser schickt beim Spulen viele davon.
         with open(full, "rb") as fh:
-            data = fh.read()
+            self.send_file_range(fh, full, etag)
+
+    def send_file_range(self, fh, full, etag):
         # Teilstücke (Range) erlauben, damit Browser in Videos spulen können
-        size, status = len(data), 200
+        size, status = os.fstat(fh.fileno()).st_size, 200
+        start, end = 0, size - 1
         match = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
         if match and any(match.groups()):
             first, last = match.groups()
@@ -8989,7 +9247,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Range", f"bytes */{size}")
                 self.end_headers()
                 return
-            data, status = data[start:end + 1], 206
+            status = 206
+        length = max(0, end - start + 1)
         self.send_response(status)
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -9003,7 +9262,7 @@ class Handler(BaseHTTPRequestHandler):
                              "sandbox allow-scripts allow-same-origin allow-modals allow-pointer-lock")
         else:
             self.send_header("Content-Type", mimetypes.guess_type(full)[0] or "application/octet-stream")
-        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("ETag", etag)
         # Kacheln laden ohne Origin (keine Freigabe), der Download-Knopf mit: getrennt zwischenspeichern,
@@ -9013,7 +9272,16 @@ class Handler(BaseHTTPRequestHandler):
         if origin in STUDIO_ORIGINS:
             self.send_header("Access-Control-Allow-Origin", origin)
         self.end_headers()
-        self.wfile.write(data)
+        fh.seek(start)
+        try:
+            while length > 0:
+                block = fh.read(min(length, 1 << 20))  # 1 MiB je Block
+                if not block:
+                    break  # Datei wurde inzwischen kürzer
+                self.wfile.write(block)
+                length -= len(block)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # der Browser bricht Range-Anfragen beim Spulen oft ab – kein Fehler
 
 
 if __name__ == "__main__":
@@ -9027,6 +9295,10 @@ if __name__ == "__main__":
     if not ON_KISTE:  # an kiste übernimmt das der Timer
         threading.Thread(target=keep_models_synced, daemon=True).start()
         threading.Thread(target=keep_auto_models, daemon=True).start()
+    # ace-server einer früheren Sitzung beenden (hielte sonst die Grafikkarte) – vor dem Worker, damit kein Musik-Auftrag
+    # ihn schon übernommen hat
+    if ace_foreign_pid():
+        ace_stop()
     threading.Thread(target=render_worker, daemon=True).start()
     threading.Thread(target=naming_worker, daemon=True).start()
     print(f"[bruecke] lauscht auf http://{HOST}:{PORT} -> ComfyUI {COMFY}", flush=True)

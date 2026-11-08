@@ -5,6 +5,7 @@ import {
   loadMusicStatus,
   loadRenderQueue,
 } from "@/generation/actions"
+import { isStatusFault, unknownToBridge } from "@/generation/status-fault"
 
 /** What a Musik job in the bridge is: a song (one version), "Song als Vorlage" / "Melodie
     summen" (the model server describes a recording), the songwriter writing, or studio work –
@@ -91,6 +92,13 @@ function poll() {
       .then((answer) => {
         const before = useMusicJob.getState().jobs.find((j) => j.id === known.id)
         if (!before) return
+        // asking failed: the bridge was restarted and no longer knows it – it is gone; anything
+        // else is asked again next round
+        if (isStatusFault(answer)) {
+          if (unknownToBridge(answer.fehler))
+            end({ ...before, status: "failed", fehler: answer.fehler })
+          return
+        }
         const job: MusicJob = {
           ...before,
           ...(answer as Omit<MusicJob, "id" | "art">),
@@ -110,11 +118,8 @@ function poll() {
           },
         }))
       })
-      // the bridge was restarted and no longer knows it: it is gone
-      .catch((caught: unknown) => {
-        if (String(caught).includes("kennt die Brücke nicht"))
-          end({ ...known, status: "failed", fehler: String(caught) })
-      })
+      // the studio itself out of reach (restarting): asked again next round
+      .catch(() => undefined)
 }
 
 /** Follows a started job (next to those already running) until it is finished or stopped. */

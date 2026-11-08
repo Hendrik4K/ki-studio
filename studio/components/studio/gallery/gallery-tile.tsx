@@ -374,7 +374,7 @@ function GalleryTileComponent({
         {onDelete ? (
           <button
             type="button"
-            aria-label="Remove"
+            aria-label="Entfernen"
             className="absolute top-2 right-2 z-[2] flex size-8 items-center justify-center rounded-full bg-black/40 text-white opacity-0 backdrop-blur-md transition-opacity group-hover:opacity-100 hover:bg-black/60"
             onClick={() => onDelete(item)}
           >
@@ -425,7 +425,7 @@ function GalleryTileComponent({
         actions={actions}
         generation={detailOf(item)}
         onOpen={onOpen ? () => onOpen(item) : undefined}
-        openLabel={`Open generation: ${item.prompt}`}
+        openLabel={`Generation öffnen: ${item.prompt}`}
         maxActions={4}
         openable={onPick ? false : undefined}
         onMouseEnter={isVideo ? () => setHovered(true) : undefined}

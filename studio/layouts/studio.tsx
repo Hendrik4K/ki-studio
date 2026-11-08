@@ -37,6 +37,7 @@ import {
   stopMusic,
   useMusicJob,
 } from "@/lib/studio/music-job"
+import { resumeThreeD } from "@/lib/studio/threed-job"
 import { lockReason, ToolBar, ToolPills } from "@/components/studio/tool-bar"
 import { nominalGb, useSystem } from "@/lib/studio/use-system"
 import { ToolStage, hasToolStage } from "@/components/studio/tool-stage"
@@ -142,11 +143,12 @@ import {
  * Explore / My Projects section, and the UserGenerations feed.
  */
 
-// PLACEHOLDER ASSETS — replaced by the app's real outputs as soon as there are three.
+// Until there are three finished pictures: one drawing per area (Video, Bild, 3D), replaced by
+// the real results as they come.
 const HERO_FALLBACKS = [
-  "/presets/placeholder-2.svg",
-  "/presets/placeholder-1.svg",
-  "/presets/placeholder-3.svg",
+  "/presets/leer-video.svg",
+  "/presets/leer-bild.svg",
+  "/presets/leer-3d.svg",
 ] as const
 
 const HERO_GLOW =
@@ -340,10 +342,11 @@ function HomeState({
           >
             {title.split(/(Ideen)/).map((part, index) =>
               part === "Ideen" ? (
-                // „Ideen“ in the studio's colours: our green, white, grey and pink
+                // „Ideen“ in the studio's colours: our green, white, grey and pink, slowly running
+                // through – the band ends where it starts, so the loop has no seam
                 <span
                   key={index}
-                  className="bg-[linear-gradient(100deg,var(--primary)_0%,#ffffff_38%,#a1a1aa_64%,#e26eb2_100%)] bg-clip-text text-transparent"
+                  className="animate-[q-ideen_7s_linear_infinite] bg-[linear-gradient(100deg,var(--primary)_0%,#ffffff_20%,#a1a1aa_34%,#e26eb2_52%,#ffffff_72%,var(--primary)_100%)] bg-[length:200%_100%] bg-clip-text text-transparent motion-reduce:animate-none"
                 >
                   {part}
                 </span>
@@ -583,12 +586,12 @@ function FeedState({
             images,
             title:
               empty?.title ??
-              (title === "All Generations"
-                ? "No generations yet"
-                : `No generations in ${title}`),
+              (title === "Alle Generationen"
+                ? "Noch keine Generationen"
+                : `Noch keine Generationen in „${title}“`),
             description:
               empty?.description ??
-              "Describe an idea below, then generate the first result.",
+              "Beschreibe unten eine Idee und erzeuge das erste Ergebnis.",
           }}
         />
       </div>
@@ -911,6 +914,8 @@ export function StudioTemplate({
   const musicJob = useMusicJob((state) => currentMusic(state.jobs))
   const musicProgress = useMusicJob((state) => state.progress)
   useEffect(() => resumeMusic(), [])
+  // 3D too: a model being built shows up again right away, not only when 3D is opened
+  useEffect(() => resumeThreeD(), [])
   useRenderQueuePolling(
     runs.running.some((r) => machineOf(r.modelId) === "local") ||
       workshop !== null
@@ -980,7 +985,8 @@ export function StudioTemplate({
   const handleGenerate = useCallback(() => {
     if (!canGenerate || dockBusy || !prepared.plane) return
     setLocalError(null)
-    if (!keyConfigured) {
+    // only the Higgsfield cloud needs the key – the bridge here and on the lab PC ignores it
+    if (machineOf(model.id) === "cloud" && !keyConfigured) {
       setKeyOpen(true)
       return
     }
@@ -1012,6 +1018,7 @@ export function StudioTemplate({
     codeBasis,
     dockBusy,
     keyConfigured,
+    model.id,
     model.surface,
     prepared.plane,
     projectsStore,
@@ -1084,9 +1091,11 @@ export function StudioTemplate({
   // Deleting a project removes its runs and their files, so nothing is left behind.
   const handleDeleteProject = async (projectId: string) => {
     const owned = runs.records.filter((r) => r.projectId === projectId)
-    await Promise.all(
+    const stopped = await Promise.all(
       owned.filter((r) => r.status === "running").map((r) => runs.cancel(r.id))
     )
+    // a job that could not be stopped keeps computing: the project stays (the dock tells why)
+    if (stopped.includes(false)) return
     try {
       await deleteGenerationFiles({ urls: owned.flatMap((r) => r.urls) })
     } catch (caught) {
@@ -1209,7 +1218,10 @@ export function StudioTemplate({
       here.find((r) => !(r.requestId in waitingIds)) ??
       here[0]
     if (!job) return
-    void runs.cancel(job.id).then(() => runs.remove(job.id))
+    // only once it is really stopped – otherwise ComfyUI keeps computing a run nobody sees
+    void runs.cancel(job.id).then((stopped) => {
+      if (stopped) runs.remove(job.id)
+    })
   }
   // the running job's estimated progress, as a bar on its workspace in the sidebar – a new bar
   // for every job – and how many of the jobs started one after another there are done
@@ -1351,7 +1363,7 @@ export function StudioTemplate({
         setLocalError(
           caught instanceof Error
             ? caught.message
-            : "Could not change the image role."
+            : "Die Rolle des Bildes ließ sich nicht ändern."
         )
       }
     },
@@ -1459,7 +1471,7 @@ export function StudioTemplate({
             <FashionWorkshop
               records={runs.records}
               submit={(plane) => runs.submit(plane, undefined, true)}
-              cancel={runs.cancel}
+              cancel={(id) => runs.cancel(id).then(() => undefined)}
               library={libraryItems}
               upload={uploadAsset}
             />

@@ -214,7 +214,7 @@ export function AssetLibraryModal({
       setError(
         caught instanceof Error
           ? caught.message
-          : "Could not attach this media."
+          : "Diese Datei ließ sich nicht anhängen."
       )
     }
   }

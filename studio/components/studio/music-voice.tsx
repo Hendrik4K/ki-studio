@@ -29,6 +29,8 @@ const QUALITY = [
   { value: "beste", label: "Beste", hint: "400 Durchgänge" },
 ]
 
+/** the last `useMusicJob.ended` this panel dealt with – kept while it is not shown */
+let handledEnd = 0
 const minutes = (s: number) => (s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`)
 
 export function MyVoice({ upload }: { upload: (file: File) => Promise<AssetLibraryItem> }) {
@@ -57,10 +59,12 @@ export function MyVoice({ upload }: { upload: (file: File) => Promise<AssetLibra
     return () => window.clearTimeout(timer)
   }, [refresh])
 
-  const seen = useRef(0)
+  // each ending once (a failed training came back on every visit otherwise)
+  const seen = useRef(handledEnd)
   useEffect(() => {
     if (!ended || ended.count === seen.current || ended.job.art !== "training") return
     seen.current = ended.count
+    handledEnd = ended.count
     const done = ended.job
     window.setTimeout(() => {
       setTraining(null)

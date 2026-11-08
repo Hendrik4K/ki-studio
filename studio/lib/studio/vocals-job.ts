@@ -5,6 +5,7 @@ import {
   loadRenderQueue,
   loadVocalsStatus,
 } from "@/generation/actions"
+import { isStatusFault, unknownToBridge } from "@/generation/status-fault"
 
 /** A Vocals job in the bridge, as its status answers. */
 export type VocalsJob = {
@@ -109,7 +110,15 @@ function poll() {
   for (const { id } of useVocalsJob.getState().jobs)
     loadVocalsStatus(id)
       .then((answer) => {
-        if (!useVocalsJob.getState().jobs.some((j) => j.id === id)) return
+        const known = useVocalsJob.getState().jobs.find((j) => j.id === id)
+        if (!known) return
+        // asking failed: the bridge was restarted and no longer knows it – it is gone (otherwise
+        // it would be asked forever); anything else is asked again next round
+        if (isStatusFault(answer)) {
+          if (unknownToBridge(answer.fehler))
+            end({ ...known, status: "failed", fehler: answer.fehler })
+          return
+        }
         const job = {
           id,
           art: useVocalsJob.getState().jobs.find((j) => j.id === id)?.art,
@@ -132,12 +141,8 @@ function poll() {
           },
         }))
       })
-      // the bridge was restarted and no longer knows it: it is gone (otherwise it would be asked forever)
-      .catch((caught: unknown) => {
-        const known = useVocalsJob.getState().jobs.find((j) => j.id === id)
-        if (known && String(caught).includes("kennt die Brücke nicht"))
-          end({ ...known, status: "failed", fehler: String(caught) })
-      })
+      // the studio itself out of reach (restarting): asked again next round
+      .catch(() => undefined)
 }
 
 /** Follows a started job (next to those already running) until it is finished or stopped. */

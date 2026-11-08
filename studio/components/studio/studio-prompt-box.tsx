@@ -1199,8 +1199,8 @@ function ReferencePicker({
       trigger={
         <PromptBox.Pill
           iconOnly
-          aria-label="Add references"
-          title="Add references"
+          aria-label="Referenzen hinzufügen"
+          title="Referenzen hinzufügen"
           disabled={!remaining}
           className="disabled:opacity-40"
           start={<Plus />}
@@ -1323,7 +1323,7 @@ function MediaInputs({
   const remove = (item: MediaItem) => (
     <button
       type="button"
-      aria-label={`Remove ${item.name ?? roleLabel(item.role, model)}`}
+      aria-label={`${item.name ?? roleLabel(item.role, model)} entfernen`}
       className={`${controlClass} -top-1 -right-1`}
       onClick={() => onMediaRemove(item.id)}
     >
@@ -1354,12 +1354,12 @@ function MediaInputs({
                     : "Reference"
                 }
                 src={referenceItems[0]?.url}
-                alt={referenceItems[0]?.name ?? "Reference image"}
+                alt={referenceItems[0]?.name ?? "Referenzbild"}
                 disabled={referenceItems.length >= referenceMax}
                 aria-label={
                   referenceItems.length >= referenceMax
-                    ? "References full"
-                    : "Add reference images"
+                    ? "Alle Referenzplätze belegt"
+                    : "Referenzbilder hinzufügen"
                 }
                 title={
                   referenceItems.length >= referenceMax
@@ -1396,12 +1396,12 @@ function MediaInputs({
                     src={item?.url}
                     mediaType={roleKind(role, model)}
                     alt={item?.name ?? label}
-                    aria-label={`${item ? "Replace" : "Add"} ${label.toLowerCase()}`}
+                    aria-label={`${label} ${item ? "ersetzen" : "hinzufügen"}`}
                   />
                 ) : (
                   <button
                     type="button"
-                    aria-label={`${item ? "Replace" : "Add"} ${label.toLowerCase()}`}
+                    aria-label={`${label} ${item ? "ersetzen" : "hinzufügen"}`}
                     className="flex h-12 items-center gap-2 rounded-xl border border-white/10 bg-white/5 pr-3 text-q-caption-sm-medium"
                   >
                     <span
@@ -1493,8 +1493,8 @@ function MediaInputs({
       {!tilesOnly && media.length > 1 ? (
         <button
           type="button"
-          aria-label="Clear attachments"
-          title="Clear attachments"
+          aria-label="Alle Anhänge entfernen"
+          title="Alle Anhänge entfernen"
           className="flex size-7 items-center justify-center rounded-full text-q-icon-secondary hover:bg-white/5 hover:text-q-icon-primary"
           onClick={() => media.forEach((item) => onMediaRemove(item.id))}
         >
@@ -1508,7 +1508,7 @@ function MediaInputs({
   ) : (
     <div
       className="flex max-h-36 flex-wrap items-center gap-2 overflow-y-auto p-1"
-      aria-label="Attached media"
+      aria-label="Angehängte Medien"
     >
       {content}
     </div>
@@ -1531,7 +1531,7 @@ export function StudioPromptBox({
   onMediaRoleChange,
   onMediaDrop,
   library,
-  placeholder = "Describe the scene you imagine...",
+  placeholder = "Beschreibe, was entstehen soll …",
   prompt,
   onPromptChange,
   cost,
@@ -2015,7 +2015,7 @@ export function StudioPromptBox({
               trigger={
                 <PromptBox.Pill
                   iconOnly
-                  aria-label="All settings"
+                  aria-label="Alle Einstellungen"
                   start={<Settings />}
                 />
               }

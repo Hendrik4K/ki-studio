@@ -61,7 +61,6 @@ export function createPlatformClient(options: PlatformClientOptions) {
     body?: Record<string, unknown>
   ) {
     const url = `${baseUrl}${path}`
-    console.info("[platform] request", { method, url, body: body ?? null })
     const response = await fetchImpl(url, {
       method,
       headers: {
@@ -72,14 +71,24 @@ export function createPlatformClient(options: PlatformClientOptions) {
     })
 
     const payload = await readJson(response)
-    // Signed upload URLs are credentials; do not write them to logs.
+    // Contents only when something went wrong: /local/state answers with the whole studio every
+    // 15 s, and the log lies in memory (/run/user). Signed upload URLs are credentials; do not
+    // write them to logs.
+    if (!response.ok) {
+      console.warn("[platform] response", {
+        method,
+        url,
+        status: response.status,
+        request: body ?? null,
+        ...(path === UPLOAD_PATH ? {} : { body: payload }),
+      })
+      throw new PlatformError(response.status, payload)
+    }
     console.info("[platform] response", {
       method,
       url,
       status: response.status,
-      ...(path === UPLOAD_PATH ? {} : { body: payload }),
     })
-    if (!response.ok) throw new PlatformError(response.status, payload)
     return payload
   }
 
@@ -150,9 +159,11 @@ export function createPlatformClient(options: PlatformClientOptions) {
       return send("POST", "/local/show", { url })
     },
     /** Local bridge only: Fashion-Werkstatt – Gemma 4 describes every garment of a picture for
-        a tailor (fabric, weight, pattern pieces and which fabric goes where), estimated. */
-    async fabric(url: string): Promise<unknown> {
-      return send("POST", "/local/fabric", { url })
+        a tailor (fabric, weight, pattern pieces and which fabric goes where), estimated.
+        With `auftrag`, POST /requests/<auftrag>/cancel stops it (it then answers 400 „Abgebrochen.“);
+        the folder and the try-on text take it in their body the same way. */
+    async fabric(url: string, auftrag?: string): Promise<unknown> {
+      return send("POST", "/local/fabric", { url, ...(auftrag ? { auftrag } : {}) })
     },
     /** Local bridge only: Fashion-Werkstatt – ChatGarment turns a photo into a sewing pattern
         (GarmentCode). Queued like a render job; answers `{ id }`, then poll `patternStatus`.
@@ -434,7 +445,7 @@ function mapQueued(payload: unknown): QueuedGeneration {
   const requestId = stringField(data, "request_id")
   if (!requestId)
     throw new PlatformError(502, {
-      detail: "Platform response missing request_id",
+      detail: "Die Antwort enthielt keine Auftragsnummer (request_id)",
     })
   return {
     status: stringField(data, "status") ?? "queued",
@@ -493,5 +504,5 @@ async function readJson(response: Response): Promise<unknown> {
 function messageFromBody(status: number, body: unknown): string {
   const detail = asRecord(body).detail
   if (typeof detail === "string" && detail) return detail
-  return `Platform request failed (${status})`
+  return `Die Anfrage an die Brücke ist gescheitert (${status})`
 }

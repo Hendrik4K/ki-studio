@@ -21,12 +21,9 @@ import {
 
 import {
   blenderAction,
-  cancelThreeD,
   listThreeD,
   loadBlender,
-  loadThreeDStatus,
   sendBlenderChat,
-  startThreeD,
   threeDAction,
 } from "@/generation/actions"
 import type { ModelEntry } from "@/generation/catalog"
@@ -35,6 +32,15 @@ import type { Scene } from "@/generation/stores/scenes"
 import { useThreeDOptions } from "@/generation/stores/threed-options"
 import { downloadMedia } from "@/lib/studio/download-media"
 import { useProjects } from "@/lib/studio/projects"
+import {
+  buildThreeD,
+  clearThreeDNotice,
+  resumeThreeD,
+  stopThreeD,
+  tidyThreeD,
+  useThreeDJobs,
+} from "@/lib/studio/threed-job"
+import type { ThreeDJob } from "@/lib/studio/threed-job"
 import { nominalGb, useSystem } from "@/lib/studio/use-system"
 import type { AssetLibraryItem, AssetSelection } from "@/lib/studio/uploads"
 import { cn } from "@/lib/utils"
@@ -115,17 +121,6 @@ type UvFigures = {
   inseln: number
   /** share of the surface in islands that are visibly stretched */
   verzogen: number
-}
-
-type Job = {
-  id: string
-  status?: string
-  schritt?: string
-  platz?: number
-  sekunden?: number
-  fehler?: string
-  /** done, but a step after it didn't work (e.g. "UV aufräumen" right after building) */
-  hinweis?: string
 }
 
 type Turn = {
@@ -264,7 +259,12 @@ export function ThreeDWorkspace({
   /** the first step of a new project didn't start: the empty project goes again */
   onDiscardProject: (id: string) => void
 }) {
-  const [tool, setTool] = useState<Tool>("objekt")
+  // a job still running (after leaving 3D or reloading): its tool comes up first
+  const [tool, setTool] = useState<Tool>(
+    () => useThreeDJobs.getState().jobs.find((j) => !j.uv)?.art ?? "objekt"
+  )
+  // after a reload: the 3D jobs the bridge still runs show up again
+  useEffect(() => resumeThreeD(), [])
   if (projekt)
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-6 pt-4 pb-4">
@@ -337,10 +337,22 @@ function MakeThreeD({
   const [source, setSource] = useState<AssetSelection | null>(null)
   const [quality, setQuality] = useState("schnell")
   const [length, setLength] = useState(10)
-  const [job, setJob] = useState<Job | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // the jobs live in useThreeDJobs: a tool switch or a reload doesn't lose them
+  const jobs = useThreeDJobs((state) => state.jobs)
+  const startet = useThreeDJobs((state) => state.startet)
+  const done = useThreeDJobs((state) => state.fertig[art])
+  const notice = useThreeDJobs((state) => state.meldung[art])
+  const pending = jobs.filter((j) => j.art === art && !j.uv)
+  // the job "Abbrechen" stops – one being canceled already doesn't block a new one
+  const job = pending.find((j) => !j.abbruch) ?? null
   const running = job !== null
+  const starting = Boolean(startet[art])
+  const clearError = () => {
+    setError(null)
+    clearThreeDNotice(art)
+  }
   const uvAfter = useThreeDOptions((state) => state.uvAfter)
   const setUvAfter = useThreeDOptions((state) => state.setUvAfter)
   const turn = useThreeDOptions((state) => state.turn)
@@ -357,52 +369,23 @@ function MakeThreeD({
       )
       .catch(() => undefined)
   }, [art])
+  // on the way in, and again whenever a job of this kind (or "UV aufräumen") finished
   useEffect(() => {
     const timer = window.setTimeout(reload, 0)
     return () => window.clearTimeout(timer)
-  }, [reload])
-
-  // follow the job until it is done
-  useEffect(() => {
-    if (!job) return
-    const timer = window.setInterval(() => {
-      loadThreeDStatus(job.id)
-        .then((value) => {
-          const next = { ...(value as Job), id: job.id }
-          if (next.status === "completed") {
-            setJob(null)
-            reload()
-            if (next.hinweis) setError(next.hinweis)
-          } else if (next.status === "failed" || next.status === "canceled") {
-            setJob(null)
-            if (next.status === "failed")
-              setError(next.fehler ?? "Das hat nicht geklappt.")
-          } else setJob(next)
-        })
-        .catch((caught: unknown) => {
-          setJob(null)
-          setError(caught instanceof Error ? caught.message : String(caught))
-        })
-    }, 1500)
-    return () => window.clearInterval(timer)
-  }, [job, reload])
+  }, [reload, done])
 
   const start = () => {
-    if (!source || running) return
-    setError(null)
-    startThreeD({
-      art,
+    if (!source || running || starting) return
+    clearError()
+    buildThreeD(art, {
       [art === "objekt" ? "bild_url" : "video_url"]: source.src,
       name: source.name,
       qualitaet: quality,
       dauer: length,
       uv_aufraeumen: art === "objekt" && uvAfter,
       drehung: art === "objekt" && turn,
-    })
-      .then((value) => setJob({ id: (value as { id: string }).id }))
-      .catch((caught: unknown) =>
-        setError(caught instanceof Error ? caught.message : String(caught))
-      )
+    }).catch((caught: unknown) => setError(message(caught)))
   }
 
   const act = (
@@ -410,7 +393,7 @@ function MakeThreeD({
     aktion: "blender" | "zeigen" | "loeschen",
     welche?: "uv"
   ) => {
-    setError(null)
+    clearError()
     threeDAction(result.id, aktion, welche)
       .then(() => {
         if (aktion === "loeschen") reload()
@@ -420,53 +403,13 @@ function MakeThreeD({
       )
   }
 
-  // "UV aufräumen" per result: queued like a 3D job, followed until done
-  const [uvJobs, setUvJobs] = useState<Record<string, Job>>({})
-  const tidying = Object.keys(uvJobs).length > 0
+  // "UV aufräumen" per result: queued like a 3D job, followed in useThreeDJobs until done
+  const uvJobs: Record<string, ThreeDJob> = {}
+  for (const j of jobs) if (j.uv) uvJobs[j.uv] = j
   const tidy = (result: Result) => {
-    setError(null)
-    threeDAction(result.id, "uv")
-      .then((value) =>
-        setUvJobs((old) => ({
-          ...old,
-          [result.id]: { id: (value as { id: string }).id },
-        }))
-      )
-      .catch((caught: unknown) =>
-        setError(caught instanceof Error ? caught.message : String(caught))
-      )
+    clearError()
+    tidyThreeD(result.id).catch((caught: unknown) => setError(message(caught)))
   }
-  useEffect(() => {
-    if (!tidying) return
-    const timer = window.setInterval(() => {
-      for (const [resultId, uvJob] of Object.entries(uvJobs)) {
-        loadThreeDStatus(uvJob.id)
-          .then((value) => {
-            const next = { ...(value as Job), id: uvJob.id }
-            const done =
-              next.status !== "queued" && next.status !== "in_progress"
-            setUvJobs((old) => {
-              const rest = { ...old }
-              if (done) delete rest[resultId]
-              else rest[resultId] = next
-              return rest
-            })
-            if (next.status === "completed") reload()
-            if (next.status === "failed")
-              setError(next.fehler ?? "UV aufräumen hat nicht geklappt.")
-          })
-          .catch((caught: unknown) => {
-            setUvJobs((old) => {
-              const rest = { ...old }
-              delete rest[resultId]
-              return rest
-            })
-            setError(caught instanceof Error ? caught.message : String(caught))
-          })
-      }
-    }, 1500)
-    return () => window.clearInterval(timer)
-  }, [tidying, uvJobs, reload])
 
   // "Mehrere auswählen" right of the title: clicks pick results instead of using them
   const [selecting, setSelecting] = useState(false)
@@ -483,7 +426,7 @@ function MakeThreeD({
   const shown = shownIndex >= 0 ? results[shownIndex] : undefined
   const before = shown ? results[shownIndex - 1] : undefined
   const after = shown ? results[shownIndex + 1] : undefined
-  // "Settings übernehmen": the result's source and settings back into the window below
+  // "Einstellungen übernehmen": the result's source and settings back into the window below
   const reuseSettings = (result: Result) => {
     if (result.quelle_url)
       setSource({
@@ -501,7 +444,7 @@ function MakeThreeD({
   }
   const take = (file: File) => {
     setBusy(true)
-    setError(null)
+    clearError()
     upload(file)
       .then((item) => setSource(item))
       .catch((caught: unknown) =>
@@ -543,7 +486,7 @@ function MakeThreeD({
               })()
             }}
             onDelete={() => {
-              setError(null)
+              clearError()
               void Promise.all(
                 chosen.map((r) => threeDAction(r.id, "loeschen"))
               )
@@ -567,8 +510,12 @@ function MakeThreeD({
         style={{ marginBottom: -(16 + UNDER_WINDOW) }}
       >
         <div className="flex flex-1 flex-col gap-2">
-          {running ? <PendingResult job={job} art={art} /> : null}
-          {results.length === 0 && !running ? (
+          {/* handed to the bridge right now: the card is there from the click on */}
+          {starting && !running ? <PendingResult job={null} art={art} /> : null}
+          {pending.map((j) => (
+            <PendingResult key={j.id} job={j} art={art} />
+          ))}
+          {results.length === 0 && !pending.length && !starting ? (
             <p className="text-sm text-q-text-tertiary">
               Noch nichts – die Ergebnisse erscheinen hier und liegen unter
               Ergebnisse/KI-3D.
@@ -593,10 +540,11 @@ function MakeThreeD({
               onFolder={() => act(result, "zeigen")}
               onRemove={() => act(result, "loeschen")}
               uvJob={uvJobs[result.id]}
+              uvStarting={Boolean(startet[`uv:${result.id}`])}
               onTidy={() => tidy(result)}
               onTidyCancel={() => {
                 const uvJob = uvJobs[result.id]
-                if (uvJob) void cancelThreeD(uvJob.id).catch(() => undefined)
+                if (uvJob) stopThreeD(uvJob.id)
               }}
               onBlenderUv={() => act(result, "blender", "uv")}
             />
@@ -736,9 +684,7 @@ function MakeThreeD({
                     {running ? (
                       <button
                         type="button"
-                        onClick={() =>
-                          void cancelThreeD(job.id).catch(() => undefined)
-                        }
+                        onClick={() => stopThreeD(job.id)}
                         className="flex items-center gap-1.5 rounded-full border border-red-400/40 px-4 py-2 text-sm text-red-300 hover:bg-red-500/10"
                       >
                         <Square className="size-3.5 fill-current" />
@@ -747,11 +693,11 @@ function MakeThreeD({
                     ) : null}
                     <button
                       type="button"
-                      disabled={!source || running}
+                      disabled={!source || running || starting}
                       onClick={start}
                       className="flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-black hover:brightness-110 disabled:opacity-40"
                     >
-                      {running ? (
+                      {running || starting ? (
                         <Loader2 className="size-4 animate-spin" />
                       ) : art === "objekt" ? (
                         <Box className="size-4" />
@@ -764,9 +710,9 @@ function MakeThreeD({
                 </div>
               </div>
             </div>
-            {error ? (
+            {error || notice ? (
               <p className="text-sm text-red-300" role="alert">
-                {error}
+                {error ?? notice}
               </p>
             ) : null}
           </div>
@@ -906,7 +852,7 @@ function ResultDetail({
     },
     {
       id: "reuse",
-      label: "Settings übernehmen",
+      label: "Einstellungen übernehmen",
       icon: Settings,
       onSelect: onReuse,
     },
@@ -1053,11 +999,23 @@ function Setting({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function PendingResult({ job, art }: { job: Job | null; art: Art }) {
+function PendingResult({ job, art }: { job: ThreeDJob | null; art: Art }) {
+  // "Abbrechen" was clicked: no more counting, the card just says it stops
+  const stopping = job?.abbruch ?? false
   return (
     <div className="flex h-24 shrink-0 items-center gap-4 rounded-2xl border border-white/10 bg-white/5 px-5">
       <span className="studio-engraved flex items-center gap-3">
-        {job?.platz ? (
+        {stopping ? (
+          <>
+            <Square className="size-6 fill-current text-red-300/70" />
+            <span className="flex flex-col">
+              <span className="text-[11px] font-extrabold tracking-[0.16em] text-red-300/70 uppercase">
+                Abbruch
+              </span>
+              <span className="text-lg font-black">wird abgebrochen …</span>
+            </span>
+          </>
+        ) : job?.platz ? (
           <span className="flex flex-col items-center leading-none">
             <span className="text-[11px] font-extrabold tracking-[0.16em] text-primary/70 uppercase">
               Wartet …
@@ -1084,11 +1042,16 @@ function PendingResult({ job, art }: { job: Job | null; art: Art }) {
           </>
         )}
       </span>
-      {job?.sekunden ? (
-        <span className="studio-engraved ml-auto text-2xl font-black tabular-nums">
-          {seconds(job.sekunden)}
-        </span>
-      ) : null}
+      <span className="ml-auto flex flex-col items-end gap-1">
+        {job?.sekunden && !stopping ? (
+          <span className="studio-engraved text-2xl font-black tabular-nums">
+            {seconds(job.sekunden)}
+          </span>
+        ) : null}
+        {job?.stoerung ? (
+          <span className="text-xs text-amber-200/80">{job.stoerung}</span>
+        ) : null}
+      </span>
     </div>
   )
 }
@@ -1107,6 +1070,7 @@ function ResultRow({
   onFolder,
   onRemove,
   uvJob,
+  uvStarting,
   onTidy,
   onTidyCancel,
   onBlenderUv,
@@ -1122,7 +1086,9 @@ function ResultRow({
   onFolder: () => void
   onRemove: () => void
   /** "UV aufräumen" is queued or running for this result */
-  uvJob?: Job
+  uvJob?: ThreeDJob
+  /** "UV aufräumen" was clicked, the bridge hasn't answered yet */
+  uvStarting: boolean
   onTidy: () => void
   onTidyCancel: () => void
   onBlenderUv: () => void
@@ -1197,25 +1163,33 @@ function ResultRow({
           <SelectMark on={picked} />
         ) : (
           <>
-            {result.art !== "objekt" ? null : uvJob ? (
+            {result.art !== "objekt" ? null : uvJob?.abbruch ? (
+              <span className="flex shrink-0 items-center gap-2 text-xs text-q-text-secondary">
+                <Square className="size-3 fill-current text-red-300/70" />
+                UV: wird abgebrochen …
+              </span>
+            ) : uvJob || uvStarting ? (
               <span className="flex shrink-0 items-center gap-2 text-xs text-q-text-secondary">
                 <Loader2 className="size-3.5 animate-spin text-primary/70" />
-                {uvJob.platz
+                {uvJob?.platz
                   ? `UV wartet · Platz ${uvJob.platz}`
                   : // the bridge's steps already start with "UV: "
-                    uvJob.schritt?.startsWith("UV: ")
+                    uvJob?.schritt?.startsWith("UV: ")
                     ? uvJob.schritt
-                    : `UV: ${uvJob.schritt ?? "startet …"}`}
-                {uvJob.sekunden ? ` · ${seconds(uvJob.sekunden)}` : ""}
-                <button
-                  type="button"
-                  onClick={onTidyCancel}
-                  title="UV aufräumen abbrechen"
-                  aria-label="UV aufräumen abbrechen"
-                  className="flex size-6 items-center justify-center rounded-full hover:bg-white/10 hover:text-foreground"
-                >
-                  <X className="size-3.5" />
-                </button>
+                    : `UV: ${uvJob?.schritt ?? "startet …"}`}
+                {uvJob?.sekunden ? ` · ${seconds(uvJob.sekunden)}` : ""}
+                {uvJob?.stoerung ? ` · ${uvJob.stoerung}` : ""}
+                {uvJob ? (
+                  <button
+                    type="button"
+                    onClick={onTidyCancel}
+                    title="UV aufräumen abbrechen"
+                    aria-label="UV aufräumen abbrechen"
+                    className="flex size-6 items-center justify-center rounded-full hover:bg-white/10 hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                ) : null}
               </span>
             ) : tidied ? (
               <button

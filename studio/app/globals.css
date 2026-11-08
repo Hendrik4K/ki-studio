@@ -155,6 +155,12 @@
   from { transform: translateY(-70%); opacity: 0; }
 }
 
+/* „Ideen“ in the home headline: the colour band runs through once per loop (one tile = 200%). */
+@keyframes q-ideen {
+  from { background-position: 0% 50%; }
+  to { background-position: 200% 50%; }
+}
+
 /* A model pill after a change: the old name slides out to the left, the new one in from it. */
 @keyframes q-name-out {
   to { transform: translateX(-110%); opacity: 0; }

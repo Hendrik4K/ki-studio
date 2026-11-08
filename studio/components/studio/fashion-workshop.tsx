@@ -40,17 +40,17 @@ import type { LucideIcon } from "lucide-react"
 import {
   cancelGarment3d,
   cancelPattern,
-  describeFabric,
   garment3dAction,
+  getGenerationStatuses,
   loadGarment3dReady,
   loadGarment3dStatus,
   loadPatternStatus,
-  makeFolder,
   makeProject,
   startGarment3d,
   startPattern,
-  tryOnText,
 } from "@/generation/actions"
+import type { GenerationStatus } from "@/generation/platform"
+import { isStatusFault, unknownToBridge } from "@/generation/status-fault"
 import { getModel } from "@/generation/catalog"
 import type { GenerationPlane, MediaItem } from "@/generation/catalog"
 import {
@@ -64,6 +64,7 @@ import {
   runOrder,
   useFashionFlows,
   useWorkshopRun,
+  type BlockJob,
   type BlockKind,
   type BlockQuestion,
   type BodyMeasures,
@@ -263,6 +264,86 @@ const OWN_PROGRESS: BlockKind[] = ["kleidung3d"]
 /** The user chose to leave a step out: the block says why, the flow goes on without it. */
 class SkippedStep extends Error {}
 
+/** How long a job's status may stay unanswered (studio or bridge restarting, network gone) before
+    the step gives up on it and cancels it – until then it is asked on, the job runs on there. */
+const PATIENCE_MS = 3 * 60_000
+/** Answers missed in a row before the block says it hears nothing – one is nothing to report. */
+const QUIET_AFTER = 3
+const NO_ANSWER = "Keine Antwort von der Brücke – frage weiter …"
+const GAVE_UP = `Die Brücke hat ${PATIENCE_MS / 60_000} Minuten lang nicht geantwortet – der Schritt wurde abgebrochen.`
+
+/** How a studio job ended, as the bridge tells it: its picture or clip, else why not.
+    Still waiting or running: nothing. */
+function endOf(
+  status: GenerationStatus
+): { url: string } | { error: string } | undefined {
+  if (status.status === "completed") {
+    const url = status.images?.[0]?.url ?? status.video?.url
+    return url ? { url } : { error: "Ist nicht gelungen." }
+  }
+  if (status.status === "nsfw") return { error: "Vom Inhaltsfilter blockiert" }
+  if (status.status === "canceled") return { error: "Abgebrochen" }
+  if (status.status === "failed")
+    return {
+      error:
+        typeof status.error === "string" && status.error
+          ? status.error
+          : "Ist nicht gelungen.",
+    }
+  return undefined
+}
+
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+
+/** A new id for a bridge call that can be stopped (1–80 of [0-9A-Za-z_-], new for every call). */
+const newAuftrag = () =>
+  `werkstatt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+const messageOf = (caught: unknown) =>
+  caught instanceof Error ? caught.message : String(caught)
+
+/** A call of the workshop that answers only when it is done (Gemma: up to two minutes) – through
+    a route, not a server action, so it holds up no other action and can be stopped meanwhile. */
+async function workshopCall(
+  aktion: "steckbrief" | "anprobe-text" | "mappe",
+  body: Record<string, unknown>
+): Promise<unknown> {
+  const response = await fetch("/api/werkstatt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ aktion, ...body }),
+  })
+  const answer: unknown = await response.json().catch(() => null)
+  if (!response.ok)
+    throw new Error(
+      (answer as { error?: string } | null)?.error ??
+        `Die Anfrage an die Brücke ist gescheitert (${response.status}).`
+    )
+  return answer
+}
+
+/** Stops a job in the bridge – a queued request or a call sent with its `auftrag`. A route as
+    well: as a server action it would wait behind the very call it stops. */
+function cancelInBridge(auftrag: string) {
+  void fetch("/api/abbrechen", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ auftrag }),
+  }).catch(() => undefined)
+}
+
+/** What the browser and Next say in English, in German on the block. */
+function reasonOf(caught: unknown): string {
+  const said = messageOf(caught)
+  if (/failed to fetch|fetch failed|networkerror|load failed/i.test(said))
+    return "Keine Verbindung zum Studio – wurde es neu gestartet? Bitte noch einmal versuchen."
+  if (/server components render|unexpected response/i.test(said))
+    return "Die Brücke hat einen Fehler gemeldet – Näheres steht im Protokoll des Studios."
+  if (/^invalid\b/i.test(said))
+    return "Die Eingabe passt nicht (fehlt ein Bild?)."
+  return said
+}
+
 type Linking = {
   from: string
   type: PortType
@@ -312,6 +393,8 @@ export function FashionWorkshop({
     recordsRef.current = records
   }, [records])
   const stop = useRef(false)
+  // calls without a job id that "Anhalten" lets go of at once (see stoppable)
+  const onStop = useRef(new Set<() => void>())
   const job = useRef<string | null>(null)
   const patternJob = useRef<string | null>(null)
   const garmentJob = useRef<string | null>(null)
@@ -354,16 +437,107 @@ export function FashionWorkshop({
 
   // ---- running ----------------------------------------------------------------------
 
-  async function waitFor(id: string): Promise<string> {
+  /** The block's job from before a reload – the bridge still computes it: the step waits for
+      that one instead of starting a second. */
+  const keptJob = (blockId: string, art: BlockJob["art"]) => {
+    const kept = useFashionFlows
+      .getState()
+      .flows[active].blocks.find((b) => b.id === blockId)?.job
+    return kept?.art === art ? kept.id : undefined
+  }
+  const keepJob = (blockId: string, kept: BlockJob | undefined) =>
+    patchBlock(active, blockId, { job: kept })
+
+  /** A bridge call that answers only when it is done (Gemma's Steckbrief and try-on instruction,
+      the folder): "Anhalten" lets go of it at once – the block stops, its answer is no longer
+      waited for. Sent with an `auftrag`, the bridge is told to stop it too (it answers 400
+      „Abgebrochen.“, which then counts as stopped, not as an error). */
+  function stoppable<T>(work: Promise<T>, auftrag?: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const quit = () => {
+        reject(new Error("Angehalten"))
+        if (auftrag) cancelInBridge(auftrag)
+      }
+      if (stop.current) quit()
+      else {
+        onStop.current.add(quit)
+        void work
+          .then(resolve, reject)
+          .finally(() => onStop.current.delete(quit))
+      }
+    })
+  }
+
+  /** Until a studio job is through. Its run in the history says so; when there is none (yet, or
+      after reloading) or it failed, the bridge itself is asked – a status poll that failed (the
+      studio restarting: "Failed to fetch") must not end a step the bridge still computes. */
+  async function waitFor(blockId: string, requestId: string): Promise<string> {
+    let asked = Date.now()
+    let since: number | undefined
+    let missed = 0
     for (;;) {
       if (stop.current) throw new Error("Angehalten")
-      const record = recordsRef.current.find((r) => r.id === id)
-      if (record && record.status !== "running") {
-        if (record.status === "completed" && record.urls[0])
-          return record.urls[0]
-        throw new Error(record.error ?? "Ist nicht gelungen.")
+      const record = recordsRef.current.find((r) => r.requestId === requestId)
+      if (record?.status === "completed" && record.urls[0])
+        return record.urls[0]
+      if (record?.status !== "running" && Date.now() - asked >= 4000) {
+        asked = Date.now()
+        const [answer] = await getGenerationStatuses({
+          requestIds: [requestId],
+        }).catch((caught: unknown) => [{ requestId, error: messageOf(caught) }])
+        if (stop.current) throw new Error("Angehalten")
+        if (answer && "status" in answer) {
+          if (missed >= QUIET_AFTER)
+            patchBlock(active, blockId, { progress: undefined })
+          since = undefined
+          missed = 0
+          const end = endOf(answer.status)
+          if (end && "url" in end) return end.url
+          if (end) throw new Error(end.error)
+        } else {
+          const said = answer?.error ?? ""
+          if (unknownToBridge(said)) throw new Error(said)
+          since ??= Date.now()
+          if (Date.now() - since > PATIENCE_MS) {
+            cancelInBridge(requestId)
+            throw new Error(GAVE_UP)
+          }
+          if (++missed >= QUIET_AFTER)
+            patchBlock(active, blockId, { progress: NO_ANSWER })
+        }
       }
-      await new Promise((done) => setTimeout(done, 500))
+      await pause(500)
+    }
+  }
+
+  /** One status answer of a ChatGarment or 3D job. A failed call (the studio or the bridge
+      restarting, the network gone) does not end the step: it is asked again – up to PATIENCE_MS,
+      then the job is cancelled, else it would compute on unseen. */
+  async function statusOf(
+    blockId: string,
+    load: () => Promise<unknown>,
+    cancelJob: () => Promise<unknown>
+  ): Promise<PatternState> {
+    let since: number | undefined
+    for (let missed = 1; ; missed++) {
+      try {
+        const answer = await load()
+        // the bridge's own reason why asking failed (see status-fault) – handled as below
+        if (isStatusFault(answer)) throw new Error(answer.fehler)
+        return answer as PatternState
+      } catch (caught) {
+        if (stop.current) throw new Error("Angehalten")
+        const said = messageOf(caught)
+        if (unknownToBridge(said)) throw new Error(said)
+        since ??= Date.now()
+        if (Date.now() - since > PATIENCE_MS) {
+          void cancelJob().catch(() => undefined)
+          throw new Error(GAVE_UP)
+        }
+        if (missed >= QUIET_AFTER)
+          patchBlock(active, blockId, { progress: NO_ANSWER })
+        await pause(3000)
+      }
     }
   }
 
@@ -398,18 +572,28 @@ export function FashionWorkshop({
     url: string,
     options: { masse?: BodyMeasures; naht?: number; ablauf: FlowId }
   ): Promise<PatternState> {
-    if (stop.current) throw new Error("Angehalten")
-    const started = (await startPattern(url, true, options)) as {
-      id?: string
+    let id = keptJob(blockId, "schnitt")
+    if (!id) {
+      if (stop.current) throw new Error("Angehalten")
+      const started = (await startPattern(url, true, options)) as {
+        id?: string
+      }
+      if (!started?.id) throw new Error("ChatGarment konnte nicht starten.")
+      id = started.id
+      keepJob(blockId, { art: "schnitt", id })
     }
-    if (!started?.id) throw new Error("ChatGarment konnte nicht starten.")
-    patternJob.current = started.id
-    trackJob(started.id)
+    const jobId = id
+    patternJob.current = jobId
+    trackJob(jobId)
     if (stop.current) haltRef.current() // stopped while it was starting: cancel it right away
     try {
       for (;;) {
-        await new Promise((done) => setTimeout(done, 1500))
-        const state = (await loadPatternStatus(started.id)) as PatternState
+        await pause(1500)
+        const state = await statusOf(
+          blockId,
+          () => loadPatternStatus(jobId),
+          () => cancelPattern(jobId)
+        )
         if (state.status === "canceled" || stop.current)
           throw new Error("Angehalten")
         if (
@@ -426,6 +610,7 @@ export function FashionWorkshop({
       }
     } finally {
       patternJob.current = null
+      keepJob(blockId, undefined)
     }
   }
 
@@ -435,15 +620,25 @@ export function FashionWorkshop({
     blockId: string,
     body: Record<string, unknown>
   ): Promise<PatternState> {
-    if (stop.current) throw new Error("Angehalten")
-    const started = (await startGarment3d(body)) as { id?: string }
-    if (!started?.id) throw new Error("Die 3D-Kleidung konnte nicht starten.")
-    garmentJob.current = started.id
+    let id = keptJob(blockId, "kleidung3d")
+    if (!id) {
+      if (stop.current) throw new Error("Angehalten")
+      const started = (await startGarment3d(body)) as { id?: string }
+      if (!started?.id) throw new Error("Die 3D-Kleidung konnte nicht starten.")
+      id = started.id
+      keepJob(blockId, { art: "kleidung3d", id })
+    }
+    const jobId = id
+    garmentJob.current = jobId
     if (stop.current) haltRef.current() // stopped while it was starting: cancel it right away
     try {
       for (;;) {
-        await new Promise((done) => setTimeout(done, 2000))
-        const state = (await loadGarment3dStatus(started.id)) as PatternState
+        await pause(2000)
+        const state = await statusOf(
+          blockId,
+          () => loadGarment3dStatus(jobId),
+          () => cancelGarment3d(jobId)
+        )
         if (state.status === "canceled" || stop.current)
           throw new Error("Angehalten")
         if (state.status === "completed" || state.status === "failed")
@@ -461,10 +656,12 @@ export function FashionWorkshop({
       }
     } finally {
       garmentJob.current = null
+      keepJob(blockId, undefined)
     }
   }
 
   function tool(
+    blockId: string,
     toolId: string,
     source: string,
     references: string[],
@@ -478,6 +675,7 @@ export function FashionWorkshop({
       kind: "image",
     })
     return generate(
+      blockId,
       `local-tool-${toolId}`,
       {
         source: [item(source, "source")],
@@ -492,6 +690,7 @@ export function FashionWorkshop({
 
   /** One job of a studio model in the bridge's queue, with the model's default settings. */
   async function generate(
+    blockId: string,
     modelId: string,
     media: GenerationPlane["media"],
     prompt: string,
@@ -504,23 +703,29 @@ export function FashionWorkshop({
         field.default,
       ])
     )
-    if (stop.current) throw new Error("Angehalten")
-    const record = await submit({
-      model: modelId,
-      prompt: { text: prompt },
-      media,
-      settings: { ...defaults, ...overrides },
-      translate,
-    })
-    if (!record)
-      throw new Error("Konnte nicht starten – läuft die ComfyUI-Brücke?")
-    job.current = record.id
-    trackJob(record.requestId, record.id)
+    let requestId = keptJob(blockId, "studio")
+    if (!requestId) {
+      if (stop.current) throw new Error("Angehalten")
+      const record = await submit({
+        model: modelId,
+        prompt: { text: prompt },
+        media,
+        settings: { ...defaults, ...overrides },
+        translate,
+      })
+      if (!record)
+        throw new Error("Konnte nicht starten – läuft die ComfyUI-Brücke?")
+      requestId = record.requestId
+      keepJob(blockId, { art: "studio", id: requestId })
+    }
+    job.current = requestId
+    trackJob(requestId, requestId)
     if (stop.current) haltRef.current() // stopped while it was starting: cancel it right away
     try {
-      return await waitFor(record.id)
+      return await waitFor(blockId, requestId)
     } finally {
       job.current = null
+      keepJob(blockId, undefined)
     }
   }
 
@@ -537,24 +742,43 @@ export function FashionWorkshop({
     }
     switch (block.kind) {
       case "herausloesen":
-        return { bild: await tool("fashion", picture("bild"), [], "", false) }
+        return {
+          bild: await tool(block.id, "fashion", picture("bild"), [], "", false),
+        }
       case "freistellen":
         return {
-          bild: await tool("freistellen", picture("bild"), [], "", false),
+          bild: await tool(
+            block.id,
+            "freistellen",
+            picture("bild"),
+            [],
+            "",
+            false
+          ),
         }
       case "anprobe": {
         // the small picture model follows concrete names, not rules: Gemma names first what
-        // the garment replaces and what stays; without Gemma the general instruction
-        patchBlock(active, block.id, {
-          progress: "Gemma schaut sich beide Bilder an",
-        })
-        const named = (await tryOnText(
-          picture("person"),
-          picture("kleidung")
-        ).catch(() => null)) as { anweisung?: string } | null
-        patchBlock(active, block.id, { progress: undefined })
+        // the garment replaces and what stays; without Gemma the general instruction.
+        // Reloaded while the picture was made: Gemma is not asked again
+        let named: { anweisung?: string } | null = null
+        if (!keptJob(block.id, "studio")) {
+          patchBlock(active, block.id, {
+            progress: "Gemma schaut sich beide Bilder an",
+          })
+          const auftrag = newAuftrag()
+          named = (await stoppable(
+            workshopCall("anprobe-text", {
+              person: picture("person"),
+              kleidung: picture("kleidung"),
+              auftrag,
+            }).catch(() => null),
+            auftrag
+          )) as { anweisung?: string } | null
+          patchBlock(active, block.id, { progress: undefined })
+        }
         return {
           bild: await tool(
+            block.id,
             "bearbeiten",
             picture("person"),
             [picture("kleidung")],
@@ -566,6 +790,7 @@ export function FashionWorkshop({
       case "szene":
         return {
           bild: await tool(
+            block.id,
             "hintergrund",
             picture("bild"),
             [],
@@ -623,11 +848,13 @@ export function FashionWorkshop({
         const guesses = profile ? fabricFromProfile(profile, garments) : {}
         const stoffe: Partial<Record<GarmentKind, FabricChoice>> = {}
         const open: NonNullable<BlockQuestion["stoff"]> = []
-        for (const g of garments) {
-          const chosen = clothOf(block, guesses, g.kind)
-          if (chosen) stoffe[g.kind] = chosen
-          else open.push({ ...g, guess: guesses[g.kind] ?? {} })
-        }
+        // reloaded while the bridge simulated: its job is waited for, nothing is asked again
+        if (!keptJob(block.id, "kleidung3d"))
+          for (const g of garments) {
+            const chosen = clothOf(block, guesses, g.kind)
+            if (chosen) stoffe[g.kind] = chosen
+            else open.push({ ...g, guess: guesses[g.kind] ?? {} })
+          }
         if (open.length) {
           const names = open.map((g) => `„${g.name}“`).join(" und ")
           const reply = await ask(block.id, {
@@ -662,17 +889,22 @@ export function FashionWorkshop({
       }
       case "mappe": {
         // whatever is connected and arrived; the pattern comes whole from its block
-        const folder = await makeFolder({
-          kleidung: typeof input.bild === "string" ? input.bild : undefined,
-          steckbrief:
-            input.text && typeof input.text !== "string"
-              ? input.text
-              : undefined,
-          schnitt: sources.schnitt?.result?.pattern,
-          drei_d: sources.drei_d?.result?.kleidung3d,
-          foto: photoOf(useFashionFlows.getState().flows[active], block.id),
-          ablauf: active,
-        })
+        const auftrag = newAuftrag()
+        const folder = await stoppable(
+          workshopCall("mappe", {
+            auftrag,
+            kleidung: typeof input.bild === "string" ? input.bild : undefined,
+            steckbrief:
+              input.text && typeof input.text !== "string"
+                ? input.text
+                : undefined,
+            schnitt: sources.schnitt?.result?.pattern,
+            drei_d: sources.drei_d?.result?.kleidung3d,
+            foto: photoOf(useFashionFlows.getState().flows[active], block.id),
+            ablauf: active,
+          }),
+          auftrag
+        )
         if (!isFolder(folder))
           throw new Error("Die Mappe kam unvollständig an.")
         return { bild: folder.bild, mappe: folder }
@@ -681,6 +913,7 @@ export function FashionWorkshop({
         // Wan 2.2 animates the picture: same shape as the picture, 5 seconds in 480p
         const start = picture("bild")
         const clip = await generate(
+          block.id,
           CLIP_MODEL,
           { start: [{ id: start, url: start, role: "start", kind: "image" }] },
           block.prompt?.trim() || CLIP_DEFAULT,
@@ -694,7 +927,11 @@ export function FashionWorkshop({
         return { video: clip }
       }
       case "steckbrief": {
-        const answer = await describeFabric(picture("bild"))
+        const auftrag = newAuftrag()
+        const answer = await stoppable(
+          workshopCall("steckbrief", { url: picture("bild"), auftrag }),
+          auftrag
+        )
         if (!isFabric(answer))
           throw new Error("Der Steckbrief kam unvollständig an.")
         return { text: answer }
@@ -711,16 +948,21 @@ export function FashionWorkshop({
     stop.current = false
     setPaused(null)
     setRunning(true)
-    if (!only && !resume)
-      change(id, (f) => ({
-        ...f,
-        blocks: f.blocks.map((b) => ({
-          ...b,
-          status: "idle",
-          error: undefined,
-          result: BLOCKS[b.kind].inputs.length ? undefined : b.result,
-        })),
-      }))
+    change(id, (f) => ({
+      ...f,
+      // a single step remembers it is one: stopped, "Fortsetzen" runs only it again
+      onlyStep: only,
+      blocks:
+        only || resume
+          ? f.blocks
+          : f.blocks.map((b) => ({
+              ...b,
+              status: "idle",
+              error: undefined,
+              job: undefined,
+              result: BLOCKS[b.kind].inputs.length ? undefined : b.result,
+            })),
+    }))
     const order = runOrder(state()).filter((b) => !only || b.id === only)
     // the steps that will compute – the sidebar counts them ("1 von 3")
     const computes = (b: FlowBlock) => {
@@ -766,7 +1008,8 @@ export function FashionWorkshop({
       for (const port of spec.inputs) {
         const link = linked(port.id)
         const from = link && current.blocks.find((b) => b.id === link.from)
-        sources[port.id] = from
+        // a block switched off gives nothing on – not even what it made before it was
+        sources[port.id] = from && !from.off ? from : undefined
         input[port.id] = from ? valueOf(from) : undefined
       }
 
@@ -847,7 +1090,14 @@ export function FashionWorkshop({
         })
         return
       }
-      patch({ status: "running", error: undefined, progress: undefined })
+      // reloaded in the middle of this step: its job in the bridge is taken up again (see keptJob);
+      // any other run starts a job of its own
+      patch({
+        status: "running",
+        error: undefined,
+        progress: undefined,
+        job: resume && block.status === "running" ? block.job : undefined,
+      })
       const started = Date.now()
       const estimate =
         useFashionFlows.getState().durations[block.kind] ??
@@ -889,14 +1139,15 @@ export function FashionWorkshop({
                 question: undefined,
                 result: undefined,
                 error: undefined,
+                job: undefined,
               }
             : {
                 status: caught instanceof SkippedStep ? "skipped" : "error",
                 progress: undefined,
                 question: undefined,
                 result: undefined,
-                error:
-                  caught instanceof Error ? caught.message : String(caught),
+                error: reasonOf(caught),
+                job: undefined,
               }
         )
       } finally {
@@ -954,7 +1205,16 @@ export function FashionWorkshop({
 
   const halt = () => {
     stop.current = true
-    if (job.current) void cancel(job.current)
+    // Steckbrief, folder, Gemma's try-on instruction: the block stops now, not when Gemma is done
+    for (const quit of [...onStop.current]) quit()
+    if (job.current) {
+      const requestId = job.current
+      const record = recordsRef.current.find((r) => r.requestId === requestId)
+      // a job taken up again after reloading, or whose status poll failed, is not running in the
+      // history – useRuns' cancel would leave it alone
+      if (record?.status === "running") void cancel(record.id)
+      else cancelInBridge(requestId)
+    }
     if (patternJob.current) void cancelPattern(patternJob.current)
     if (garmentJob.current) void cancelGarment3d(garmentJob.current)
     for (const blockId of [...answers.current.keys()])
@@ -964,17 +1224,40 @@ export function FashionWorkshop({
     haltRef.current = halt
   })
 
+  // reloaded in the middle of a run: the bridge computes the step's job on – the run carries on
+  // with it (in the flow it was in), instead of leaving it to compute unseen. Not when a run of
+  // this tab is still going (the workshop was only left and opened again)
+  const resumed = useRef(false)
+  useEffect(() => {
+    if (resumed.current || running) return
+    if (!useFashionFlows.persist.hasHydrated()) return
+    if (useWorkshopRun.getState().run) {
+      resumed.current = true
+      return
+    }
+    const flows = useFashionFlows.getState().flows
+    const busy = FLOWS.map((f) => f.id).find((f) =>
+      flows[f].blocks.some((b) => b.status === "running" && b.job)
+    )
+    if (busy && busy !== active) return setActive(busy)
+    resumed.current = true
+    // started after this render, not inside the effect
+    if (busy) window.setTimeout(() => void run(flows[busy].onlyStep, true))
+  })
+
   /** "Abbrechen" after a pause: what the run made is dropped, every block waits again */
   const discard = () => {
     setPaused(null)
     change(active, (f) => ({
       ...f,
+      onlyStep: undefined,
       blocks: f.blocks.map((b) => ({
         ...b,
         status: "idle",
         error: undefined,
         progress: undefined,
         question: undefined,
+        job: undefined,
         result: BLOCKS[b.kind].inputs.length ? undefined : b.result,
       })),
     }))
@@ -1696,7 +1979,9 @@ export function FashionWorkshop({
                           <Pause className="size-5 fill-current" />
                         </span>
                       </span>
-                      <StartButton onClick={() => void run(undefined, true)}>
+                      <StartButton
+                        onClick={() => void run(flow.onlyStep, true)}
+                      >
                         Fortsetzen
                       </StartButton>
                     </>
@@ -3119,10 +3404,13 @@ function Turntable({
       onPointerMove={(event) => {
         const start = drag.current
         if (!start) return
+        // a hand trembling while clicking is no turn: only from a few pixels on (the click
+        // still opens the large view)
+        const dx = event.clientX - start.x
+        if (!start.moved && Math.abs(dx) < 4) return
+        start.moved = true
         // one full turn per 192 px, dragging right turns it towards the viewer's right
-        const steps = Math.round(((event.clientX - start.x) * count) / 192)
-        if (steps) start.moved = true
-        turn(start.from - steps)
+        turn(start.from - Math.round((dx * count) / 192))
       }}
       onPointerUp={() => {
         const start = drag.current
@@ -3211,7 +3499,9 @@ function Garment3dPreview({
       id: `teil-${part.name}`,
       label: part.name,
       value: `${part.teile} Schnittteile · ${part.naehte} Nähte · ${
-        part.im_koerper ? `${part.im_koerper} Punkte im Körper` : "nichts im Körper"
+        part.im_koerper
+          ? `${part.im_koerper} Punkte im Körper`
+          : "nichts im Körper"
       }`,
     })),
     {
@@ -3223,7 +3513,11 @@ function Garment3dPreview({
           : "Durchschnittskörper",
     },
     { id: "device", label: "Gerechnet auf", value: result.geraet },
-    { id: "time", label: "Rechenzeit", value: `${Math.round(result.sekunden / 60)} min` },
+    {
+      id: "time",
+      label: "Rechenzeit",
+      value: `${Math.round(result.sekunden / 60)} min`,
+    },
     {
       id: "location",
       label: "Gespeichert in",

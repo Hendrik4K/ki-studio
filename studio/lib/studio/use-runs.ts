@@ -51,6 +51,10 @@ export function useRuns() {
   const [records, setRecords] = useState<RunRecord[]>([])
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Each run as the bridge last had it (loaded, picked up or saved from here): only what
+      changed since goes back. A tab that slept through a run finishing elsewhere otherwise
+      wrote its old "running" copy over the finished result on its next save. */
+  const synced = useRef(new Map<string, string>())
 
   const update = useCallback((id: string, patch: Partial<RunRecord>) => {
     setRecords((current) =>
@@ -83,6 +87,8 @@ export function useRuns() {
       loadHistory()
         .then((stored) => {
           if (!alive) return
+          for (const record of stored)
+            synced.current.set(record.id, fingerprint(record))
           // runs started while the bridge was not reachable yet stay (newest first)
           setRecords((current) => [
             ...current.filter((r) => !stored.some((s) => s.id === r.id)),
@@ -112,7 +118,22 @@ export function useRuns() {
   const recordsRef = useRef(records)
   useEffect(() => {
     recordsRef.current = records
-    if (loaded) void saveHistory(records).catch(() => undefined)
+    if (!loaded) return
+    // "running" goes to the bridge once, when the run starts – after that only the bridge or
+    // the poll moves it on, never a copy from here
+    const changed = records.filter((r) => {
+      const known = synced.current.get(r.id)
+      return r.status === "running"
+        ? known === undefined
+        : known !== fingerprint(r)
+    })
+    if (changed.length === 0) return
+    void saveHistory(changed)
+      .then(() => {
+        for (const record of changed)
+          synced.current.set(record.id, fingerprint(record))
+      })
+      .catch(() => undefined)
   }, [loaded, records])
 
   // A picture or clip whose shape the settings didn't tell (tools keep the source's shape):
@@ -151,6 +172,23 @@ export function useRuns() {
       fetchStudioState()
         .then((state) => {
           const known = new Set(recordsRef.current.map((r) => r.id))
+          for (const record of state.runs)
+            synced.current.set(record.id, fingerprint(record))
+          // a run the bridge still has as "running" (an older copy written over it) that is done
+          // here goes back right away
+          const running = new Set(
+            state.runs.filter((r) => r.status === "running").map((r) => r.id)
+          )
+          const done = recordsRef.current.filter(
+            (r) => r.status !== "running" && running.has(r.id)
+          )
+          if (done.length)
+            void saveHistory(done)
+              .then(() => {
+                for (const record of done)
+                  synced.current.set(record.id, fingerprint(record))
+              })
+              .catch(() => undefined)
           setRecords((current) => mergeRemote(current, state))
           // watchRequest shares one poll per request id, so a repeat is harmless
           for (const record of state.runs)
@@ -211,15 +249,21 @@ export function useRuns() {
     [watch]
   )
 
+  /** Answers whether the run is stopped (or was not running anymore) – a run whose cancel
+      failed keeps computing, so it must not be removed. */
   const cancel = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<boolean> => {
       const record = records.find((r) => r.id === id)
-      if (!record || record.status !== "running") return
+      if (!record || record.status !== "running") return true
       try {
         await cancelGeneration({ requestIds: [record.requestId] })
-        update(id, { status: "failed", error: "Canceled" })
+        update(id, { status: "failed", error: CANCELED })
+        return true
       } catch (caught) {
-        setError(caught instanceof Error ? caught.message : String(caught))
+        setError(
+          `Abbrechen hat nicht geklappt: ${caught instanceof Error ? caught.message : String(caught)}`
+        )
+        return false
       }
     },
     [records, update]
@@ -227,6 +271,7 @@ export function useRuns() {
 
   const remove = useCallback((id: string) => {
     setRecords((current) => current.filter((r) => r.id !== id))
+    synced.current.delete(id)
     void deleteHistory([id]).catch(() => undefined)
   }, [])
 
@@ -236,14 +281,20 @@ export function useRuns() {
 }
 
 /** Adds runs only the bridge knows, takes finished results over local "running"
-    rows, and drops deleted runs. Returns `current` itself when nothing changed. */
+    (or "failed") rows, and drops deleted runs. Returns `current` itself when nothing changed. */
 function mergeRemote(current: RunRecord[], state: StudioState): RunRecord[] {
   const deleted = new Set(state.deletedRuns)
   const byId = new Map(current.map((r) => [r.id, r]))
   let changed = current.some((r) => deleted.has(r.id))
   for (const remote of state.runs) {
     const local = byId.get(remote.id)
-    if (!local || (local.status === "running" && remote.status !== "running")) {
+    if (
+      !local ||
+      (local.status === "running" && remote.status !== "running") ||
+      // failed here only because the poll lost the bridge (studio restarting) – it finished there,
+      // and another tab or the Fashion-Werkstatt got the result
+      (local.status === "failed" && remote.status === "completed")
+    ) {
       byId.set(remote.id, remote)
       changed = true
     } else if (
@@ -268,6 +319,18 @@ function mergeRemote(current: RunRecord[], state: StudioState): RunRecord[] {
     .sort((a, b) => b.createdAt - a.createdAt)
 }
 
+/** A run as the bridge stores it, to tell whether it changed (`savedAs` is the bridge's own). */
+function fingerprint(record: RunRecord): string {
+  return JSON.stringify(
+    Object.entries(record)
+      .filter(([key]) => key !== "savedAs")
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+  )
+}
+
+/** Shown on a tile stopped with "Abbrechen". */
+const CANCELED = "Abgebrochen"
+
 function settle(status: GenerationStatus): Partial<RunRecord> {
   const urls = [
     ...(status.images?.map((i) => i.url) ?? []),
@@ -278,11 +341,11 @@ function settle(status: GenerationStatus): Partial<RunRecord> {
     return { status: "completed", urls }
   const reason =
     status.status === "nsfw"
-      ? "Blocked by the content filter"
+      ? "Vom Inhaltsfilter blockiert"
       : status.status === "canceled"
-        ? "Canceled"
+        ? CANCELED
         : (describeError(status.error) ??
-          "The generation did not produce media")
+          "Die Generierung hat kein Ergebnis geliefert")
   return { status: "failed", error: reason }
 }
 

@@ -54,6 +54,13 @@ function NameDialog({
 }) {
   const [name, setName] = useState(initial)
   const [busy, setBusy] = useState(false)
+  // The dialog stays mounted: each opening starts from the current name (renamed meanwhile,
+  // also in another browser), not from what was typed last time.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setName(initial)
+  }
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!name.trim()) return
@@ -61,7 +68,6 @@ function NameDialog({
     try {
       await onSubmit(name.trim())
       onOpenChange?.(false)
-      setName("")
     } finally {
       setBusy(false)
     }
@@ -83,8 +89,8 @@ function NameDialog({
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Project name"
-                aria-label="Project name"
+                placeholder="Name des Projekts"
+                aria-label="Name des Projekts"
                 maxLength={80}
               />
             </div>
@@ -113,9 +119,9 @@ export function ProjectCreateModal({
       trigger={trigger}
       open={open}
       onOpenChange={setOpen}
-      title="New project"
-      description="Group generations under one name."
-      submitLabel="Create"
+      title="Neues Projekt"
+      description="Fasse Generationen unter einem Namen zusammen."
+      submitLabel="Anlegen"
       onSubmit={onCreate}
     />
   )
@@ -153,7 +159,7 @@ export function ProjectActions({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label={`Actions for ${projectName}`}
+          aria-label={`Aktionen für ${projectName}`}
           className={cn("q-close q-close-sm", className)}
           onClick={(e) => e.stopPropagation()}
         >
@@ -191,10 +197,10 @@ export function ProjectActions({
       <NameDialog
         open={renaming}
         onOpenChange={setRenaming}
-        title="Rename project"
-        description="Only the name changes; generations stay linked."
+        title="Projekt umbenennen"
+        description="Nur der Name ändert sich – die Generationen bleiben im Projekt."
         initial={projectName}
-        submitLabel="Rename"
+        submitLabel="Umbenennen"
         onSubmit={onRename}
       />
       {onDissolve ? (
@@ -206,8 +212,8 @@ export function ProjectActions({
             <DialogBody>
               <p className="text-q-body-sm-regular text-q-text-secondary">
                 Das Projekt verschwindet aus der Liste. Alles, was darin erzeugt
-                wurde, bleibt erhalten – unter Bild, Video, Code und „All
-                Generations“, auch die Dateien auf der Festplatte.
+                wurde, bleibt erhalten – unter Bild, Video, Code und „Alle
+                Generationen“, auch die Dateien auf der Festplatte.
               </p>
             </DialogBody>
             <DialogFooter>
@@ -229,18 +235,18 @@ export function ProjectActions({
       <Dialog open={deleting} onOpenChange={setDeleting}>
         <DialogContent size="xs">
           <DialogHeader>
-            <DialogTitle>Delete “{projectName}”?</DialogTitle>
+            <DialogTitle>„{projectName}“ löschen?</DialogTitle>
           </DialogHeader>
           <DialogBody>
             <p className="text-q-body-sm-regular text-q-text-secondary">
-              Das Projekt und alles darin werden endgültig gelöscht: Websites,
-              Spiele, Code, Bilder und Videos, auch die Dateien auf der
-              Festplatte.
+              Das Projekt und alles darin werden gelöscht: Websites, Spiele,
+              Code, Bilder und Videos. Die Dateien auf der Festplatte wandern in
+              den Papierkorb.
             </p>
           </DialogBody>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleting(false)}>
-              Cancel
+              Abbrechen
             </Button>
             <Button
               variant="destructive"
@@ -249,7 +255,7 @@ export function ProjectActions({
                 setDeleting(false)
               }}
             >
-              Delete
+              Löschen
             </Button>
           </DialogFooter>
         </DialogContent>

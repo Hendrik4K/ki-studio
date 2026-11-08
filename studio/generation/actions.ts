@@ -14,6 +14,7 @@ import {
   parseCredentialInput,
 } from "./credentials"
 import { createPlatformClient } from "./platform"
+import { statusFault } from "./status-fault"
 import type { StatusResult } from "./platform"
 import { toPlatform } from "./to-platform"
 
@@ -122,9 +123,9 @@ export async function cancelGeneration(data: unknown) {
 }
 
 export async function deleteGenerationFiles(data: unknown) {
-  const urls = asObject(data, "Invalid delete payload").urls
+  const urls = asObject(data, "Ungültige Löschanfrage").urls
   if (!Array.isArray(urls) || urls.some((url) => typeof url !== "string"))
-    throw new Error("Invalid file urls")
+    throw new Error("Ungültige Dateiadressen")
   if (urls.length === 0) return
   await createPlatformClient(await readCredentials()).deleteFiles(urls)
 }
@@ -134,7 +135,9 @@ export async function loadStudioState(): Promise<unknown> {
 }
 
 export async function changeStudioState(data: unknown): Promise<unknown> {
-  return (await localClient()).state(asObject(data, "Invalid state change"))
+  return (await localClient()).state(
+    asObject(data, "Ungültige Änderung am Studio-Stand")
+  )
 }
 
 /** Show this request's workflow in the ComfyUI window (nothing is generated). Unlike
@@ -165,23 +168,18 @@ export async function openModelsFolder(surface: unknown): Promise<unknown> {
     surface !== "vocals" &&
     surface !== "3d"
   )
-    throw new Error("Invalid surface")
+    throw new Error("Ungültiger Bereich")
   return (await localClient()).openModelsFolder(surface)
 }
 
 export async function loadResultInfo(url: unknown): Promise<unknown> {
-  if (typeof url !== "string" || !url) throw new Error("Invalid url")
+  if (typeof url !== "string" || !url) throw new Error("Ungültige Adresse")
   return (await localClient()).resultInfo(url)
 }
 
 export async function showResultInFolder(url: unknown): Promise<unknown> {
-  if (typeof url !== "string" || !url) throw new Error("Invalid url")
+  if (typeof url !== "string" || !url) throw new Error("Ungültige Adresse")
   return (await localClient()).showFile(url)
-}
-
-export async function describeFabric(url: unknown): Promise<unknown> {
-  if (typeof url !== "string" || !url) throw new Error("Invalid url")
-  return (await localClient()).fabric(url)
 }
 
 export async function startPattern(
@@ -189,7 +187,7 @@ export async function startPattern(
   freigeben: unknown,
   options: unknown = {}
 ): Promise<unknown> {
-  if (typeof url !== "string" || !url) throw new Error("Invalid url")
+  if (typeof url !== "string" || !url) throw new Error("Ungültige Adresse")
   const raw = (options ?? {}) as {
     masse?: unknown
     naht?: unknown
@@ -213,13 +211,8 @@ export async function startPattern(
   })
 }
 
-export async function makeFolder(body: unknown): Promise<unknown> {
-  if (!body || typeof body !== "object") throw new Error("Invalid body")
-  return (await localClient()).folder(body as Record<string, unknown>)
-}
-
 export async function deleteUpload(url: unknown): Promise<unknown> {
-  if (typeof url !== "string" || !url) throw new Error("Invalid url")
+  if (typeof url !== "string" || !url) throw new Error("Ungültige Adresse")
   return (await localClient()).deleteUpload(url)
 }
 
@@ -233,10 +226,10 @@ export async function projectAction(
   datei: unknown
 ): Promise<unknown> {
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id)) {
-    throw new Error("Invalid project")
+    throw new Error("Ungültiges Projekt")
   }
   if (aktion !== "zeigen" && aktion !== "pfad" && aktion !== "loeschen") {
-    throw new Error("Invalid action")
+    throw new Error("Ungültige Aktion")
   }
   return (await localClient()).projectAction({
     id,
@@ -246,22 +239,13 @@ export async function projectAction(
   })
 }
 
-export async function tryOnText(
-  person: unknown,
-  kleidung: unknown
-): Promise<unknown> {
-  if (typeof person !== "string" || typeof kleidung !== "string")
-    throw new Error("Invalid pictures")
-  return (await localClient()).tryOnText({ person, kleidung })
-}
-
 const record = (value: unknown) => {
-  if (!value || typeof value !== "object") throw new Error("Invalid body")
+  if (!value || typeof value !== "object") throw new Error("Ungültige Anfrage")
   return value as Record<string, unknown>
 }
 const requestId = (value: unknown) => {
   if (typeof value !== "string" || !/^[0-9a-f-]{36}$/.test(value))
-    throw new Error("Invalid id")
+    throw new Error("Ungültige ID")
   return value
 }
 
@@ -270,7 +254,7 @@ export async function startVocals(body: unknown): Promise<unknown> {
 }
 
 export async function loadVocalsStatus(id: unknown): Promise<unknown> {
-  return (await localClient()).vocalsStatus(requestId(id))
+  return statusOrFault(async () => (await localClient()).vocalsStatus(requestId(id)))
 }
 
 export async function cancelVocals(id: unknown): Promise<unknown> {
@@ -283,15 +267,15 @@ export async function listVocals(): Promise<unknown> {
 
 export async function vocalsAction(id: unknown, aktion: unknown) {
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id))
-    throw new Error("Invalid recording")
+    throw new Error("Ungültige Aufnahme")
   if (aktion !== "zeigen" && aktion !== "pfad" && aktion !== "loeschen")
-    throw new Error("Invalid action")
+    throw new Error("Ungültige Aktion")
   return (await localClient()).vocalsAction({ id, aktion })
 }
 
 const songId = (value: unknown) => {
   if (typeof value !== "string" || !/^[0-9_-]{19}$/.test(value))
-    throw new Error("Invalid song")
+    throw new Error("Ungültiger Song")
   return value
 }
 
@@ -300,7 +284,7 @@ export async function startMusic(body: unknown): Promise<unknown> {
 }
 
 export async function loadMusicStatus(id: unknown): Promise<unknown> {
-  return (await localClient()).musicStatus(requestId(id))
+  return statusOrFault(async () => (await localClient()).musicStatus(requestId(id)))
 }
 
 export async function cancelMusic(id: unknown): Promise<unknown> {
@@ -328,7 +312,7 @@ export async function musicAction(
   extra: unknown = {}
 ) {
   if (typeof aktion !== "string" || !MUSIC_ACTIONS.has(aktion))
-    throw new Error("Invalid action")
+    throw new Error("Ungültige Aktion")
   return (await localClient()).musicAction({
     ...record(extra),
     id: songId(id),
@@ -375,20 +359,20 @@ const STUDIO_ACTIONS = new Set([
 export async function musicStudioAction(body: unknown): Promise<unknown> {
   const value = record(body)
   if (typeof value.aktion !== "string" || !STUDIO_ACTIONS.has(value.aktion))
-    throw new Error("Invalid action")
+    throw new Error("Ungültige Aktion")
   return (await localClient()).musicStudioAction(value)
 }
 
 export async function startMusicStudioJob(body: unknown): Promise<unknown> {
   const value = record(body)
   if (!["trennen", "take", "training", "umwandeln"].includes(String(value.art)))
-    throw new Error("Invalid job")
+    throw new Error("Ungültiger Auftrag")
   return (await localClient()).musicStudioJob(value)
 }
 
 export async function deleteVoiceModel(id: unknown): Promise<unknown> {
   if (typeof id !== "string" || !/^[0-9a-f]{12}$/.test(id))
-    throw new Error("Invalid voice model")
+    throw new Error("Ungültiges Stimmmodell")
   return (await localClient()).deleteVoiceModel({ id })
 }
 
@@ -402,9 +386,9 @@ export async function listTranscripts(): Promise<unknown> {
 
 export async function transcriptAction(id: unknown, aktion: unknown) {
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id))
-    throw new Error("Invalid text")
+    throw new Error("Ungültiger Text")
   if (aktion !== "zeigen" && aktion !== "pfad" && aktion !== "loeschen")
-    throw new Error("Invalid action")
+    throw new Error("Ungültige Aktion")
   return (await localClient()).transcriptAction({ id, aktion })
 }
 
@@ -413,7 +397,7 @@ export async function startThreeD(body: unknown): Promise<unknown> {
 }
 
 export async function loadThreeDStatus(id: unknown): Promise<unknown> {
-  return (await localClient()).threeDStatus(requestId(id))
+  return statusOrFault(async () => (await localClient()).threeDStatus(requestId(id)))
 }
 
 export async function cancelThreeD(id: unknown): Promise<unknown> {
@@ -421,7 +405,7 @@ export async function cancelThreeD(id: unknown): Promise<unknown> {
 }
 
 export async function listThreeD(art: unknown): Promise<unknown> {
-  if (art !== "objekt" && art !== "bewegung") throw new Error("Invalid kind")
+  if (art !== "objekt" && art !== "bewegung") throw new Error("Ungültige Art")
   return (await localClient()).threeDList(art)
 }
 
@@ -433,14 +417,14 @@ export async function threeDAction(
   welche?: unknown
 ) {
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id))
-    throw new Error("Invalid result")
+    throw new Error("Ungültiges Ergebnis")
   if (
     aktion !== "blender" &&
     aktion !== "zeigen" &&
     aktion !== "loeschen" &&
     aktion !== "uv"
   )
-    throw new Error("Invalid action")
+    throw new Error("Ungültige Aktion")
   return (await localClient()).threeDAction({
     id,
     aktion,
@@ -453,7 +437,7 @@ function sceneProject(projekt: unknown): string | undefined {
   if (projekt === undefined || projekt === null || projekt === "")
     return undefined
   if (typeof projekt !== "string" || !/^[A-Za-z0-9-]{8,64}$/.test(projekt))
-    throw new Error("Invalid project")
+    throw new Error("Ungültiges Projekt")
   return projekt
 }
 
@@ -471,9 +455,10 @@ export async function sendBlenderChat(
   projekt: unknown,
   titel?: unknown
 ) {
-  if (typeof text !== "string" || !text.trim()) throw new Error("Invalid text")
+  if (typeof text !== "string" || !text.trim())
+    throw new Error("Ungültiger Text")
   const id = sceneProject(projekt)
-  if (!id) throw new Error("Invalid project")
+  if (!id) throw new Error("Ungültiges Projekt")
   return (await localClient()).blenderChat({
     text: text.slice(0, 2000),
     modell: typeof modell === "string" ? modell : undefined,
@@ -490,10 +475,10 @@ export async function blenderAction(aktion: unknown, projekt?: unknown) {
     aktion !== "oeffnen" &&
     aktion !== "zeigen"
   )
-    throw new Error("Invalid action")
+    throw new Error("Ungültige Aktion")
   const id = sceneProject(projekt)
   if ((aktion === "oeffnen" || aktion === "zeigen") && !id)
-    throw new Error("Invalid project")
+    throw new Error("Ungültiges Projekt")
   return (await localClient()).blenderAction({
     aktion,
     ...(id ? { projekt: id } : {}),
@@ -509,8 +494,10 @@ export async function startExtend(body: unknown): Promise<unknown> {
 }
 
 export async function loadExtendStatus(id: unknown): Promise<unknown> {
-  if (typeof id !== "string" || !id) throw new Error("Invalid id")
-  return (await localClient()).extendStatus(id)
+  return statusOrFault(async () => {
+    if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
+    return (await localClient()).extendStatus(id)
+  })
 }
 
 export async function loadStorageSettings(): Promise<unknown> {
@@ -523,7 +510,7 @@ export async function changeStorageSettings(body: unknown): Promise<unknown> {
 
 export async function chooseStorageFolder(art: unknown): Promise<unknown> {
   if (art !== "image" && art !== "video" && art !== "code")
-    throw new Error("Invalid area")
+    throw new Error("Ungültiger Bereich")
   return (await localClient()).chooseStorageFolder(art)
 }
 
@@ -536,22 +523,24 @@ export async function changeVoices(body: unknown): Promise<unknown> {
 }
 
 export async function makeProject(body: unknown): Promise<unknown> {
-  if (!body || typeof body !== "object") throw new Error("Invalid body")
+  if (!body || typeof body !== "object") throw new Error("Ungültige Anfrage")
   return (await localClient()).project(body as Record<string, unknown>)
 }
 
 export async function loadPatternStatus(id: unknown): Promise<unknown> {
-  if (typeof id !== "string" || !id) throw new Error("Invalid id")
-  return (await localClient()).patternStatus(id)
+  return statusOrFault(async () => {
+    if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
+    return (await localClient()).patternStatus(id)
+  })
 }
 
 export async function cancelPattern(id: unknown): Promise<unknown> {
-  if (typeof id !== "string" || !id) throw new Error("Invalid id")
+  if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
   return (await localClient()).cancelPattern(id)
 }
 
 export async function startGarment3d(body: unknown): Promise<unknown> {
-  if (!body || typeof body !== "object") throw new Error("Invalid body")
+  if (!body || typeof body !== "object") throw new Error("Ungültige Anfrage")
   return (await localClient()).garment3d(body as Record<string, unknown>)
 }
 
@@ -560,20 +549,22 @@ export async function loadGarment3dReady(): Promise<unknown> {
 }
 
 export async function loadGarment3dStatus(id: unknown): Promise<unknown> {
-  if (typeof id !== "string" || !id) throw new Error("Invalid id")
-  return (await localClient()).garment3dStatus(id)
+  return statusOrFault(async () => {
+    if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
+    return (await localClient()).garment3dStatus(id)
+  })
 }
 
 export async function cancelGarment3d(id: unknown): Promise<unknown> {
-  if (typeof id !== "string" || !id) throw new Error("Invalid id")
+  if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
   return (await localClient()).cancelGarment3d(id)
 }
 
 export async function garment3dAction(id: unknown, aktion: unknown) {
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id))
-    throw new Error("Invalid result")
+    throw new Error("Ungültiges Ergebnis")
   if (aktion !== "blender" && aktion !== "zeigen")
-    throw new Error("Invalid action")
+    throw new Error("Ungültige Aktion")
   return (await localClient()).garment3dAction({ id, aktion })
 }
 
@@ -587,7 +578,7 @@ export async function saveToolPrompt(
   prompt: unknown
 ): Promise<unknown> {
   if (typeof tool !== "string" || typeof prompt !== "string")
-    throw new Error("Invalid tool prompt")
+    throw new Error("Ungültige Werkzeug-Anweisung")
   return (await localClient()).toolPrompts({ werkzeug: tool, prompt })
 }
 
@@ -601,7 +592,7 @@ export async function loadTranslation(): Promise<unknown> {
 
 export async function changeTranslationModel(model: unknown): Promise<unknown> {
   if (typeof model !== "string" || !model.trim())
-    throw new Error("Invalid model")
+    throw new Error("Ungültiges Modell")
   return (await localClient()).translation(model)
 }
 
@@ -615,14 +606,24 @@ export async function loadLaborStatus(): Promise<unknown> {
 
 export async function controlLabor(command: unknown): Promise<unknown> {
   if (command !== "start" && command !== "stop")
-    throw new Error("Invalid lab command")
+    throw new Error("Ungültiger Befehl für den Labor-PC")
   return (await localClient()).labor(command)
 }
 
 /** The local bridge ignores the key's value, so history loads before one is saved. */
+/** A job's status, or why asking failed as a value (see status-fault): the browser then still
+    learns that the bridge no longer knows the job. */
+async function statusOrFault(load: () => Promise<unknown>): Promise<unknown> {
+  try {
+    return await load()
+  } catch (caught) {
+    return statusFault(caught)
+  }
+}
+
 async function localClient() {
   const baseUrl = process.env.HF_API_BASE_URL
-  if (!baseUrl) throw new Error("Missing HF_API_BASE_URL")
+  if (!baseUrl) throw new Error("HF_API_BASE_URL fehlt auf dem Server")
   const stored = await readStoredCredentials()
   return createPlatformClient({ apiKey: stored?.apiKey ?? "lokal", baseUrl })
 }
@@ -636,7 +637,7 @@ async function readCredentials() {
   const stored = (await readStoredCredentials()) ?? localCredentials()
   if (!stored) throw new MissingCredentialsError()
   const baseUrl = process.env.HF_API_BASE_URL
-  if (!baseUrl) throw new Error("Missing HF_API_BASE_URL")
+  if (!baseUrl) throw new Error("HF_API_BASE_URL fehlt auf dem Server")
   return { ...stored, baseUrl }
 }
 
@@ -656,14 +657,14 @@ async function readStatusCredentials() {
 }
 
 function parseRequestIds(data: unknown): string[] {
-  const payload = asObject(data, "Invalid status payload")
+  const payload = asObject(data, "Ungültige Statusabfrage")
   const requestIds = payload.requestIds
   if (!Array.isArray(requestIds) || requestIds.length === 0) {
-    throw new Error("Invalid request ids")
+    throw new Error("Ungültige Auftragsnummern")
   }
   return requestIds.map((requestId) => {
     if (typeof requestId !== "string" || !requestId)
-      throw new Error("Invalid request id")
+      throw new Error("Ungültige Auftragsnummer")
     return requestId
   })
 }
