@@ -1,0 +1,35 @@
+/* Fashion-Werkstatt: the block that is working glows, its links carry moving dots. */
+@keyframes fw-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px var(--primary),
+      0 0 18px 2px color-mix(in oklab, var(--primary) 30%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px var(--primary),
+      0 0 34px 8px color-mix(in oklab, var(--primary) 55%, transparent);
+  }
+}
+
+.fw-glow {
+  animation: fw-glow 1.6s ease-in-out infinite;
+}
+
+@keyframes fw-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+
+.fw-flow {
+  animation: fw-flow 0.7s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fw-glow,
+  .fw-flow {
+    animation: none;
+  }
+}

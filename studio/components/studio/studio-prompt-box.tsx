@@ -1,0 +1,2059 @@
+"use client"
+
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+  type DragEvent,
+  type ReactNode,
+} from "react"
+import {
+  AudioLines,
+  Check,
+  ChevronDown,
+  ArrowLeftRight,
+  Camera,
+  Clapperboard,
+  CircleAlert,
+  CodeXml,
+  FolderOpen,
+  Loader2,
+  Ellipsis,
+  ImageIcon,
+  Pause,
+  Play,
+  Plus,
+  Settings,
+  Trash2,
+  X,
+  Hammer,
+} from "lucide-react"
+
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemContent,
+  SelectItemDescription,
+  SelectItemIcon,
+  SelectItemText,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import type {
+  MediaItem,
+  MediaKind,
+  MediaRole,
+  ModelEntry,
+  Surface,
+} from "@/generation/catalog"
+import type { SettingField } from "@/generation/catalog/types"
+import { openModelsFolder } from "@/generation/actions"
+import { useAutoModels } from "@/generation/stores/auto-models"
+import { CODE_SETTING_FOR } from "@/generation/catalog/models/local-code"
+import { parseAspect, useCustomAspect } from "@/generation/stores/custom-aspect"
+import {
+  inputRoles,
+  MEDIA_ROLES,
+  REFERENCE_ROLE,
+  ROLE_KIND,
+  ROLE_LABEL,
+  roleKind,
+  roleLabel,
+} from "@/generation/catalog/media-inputs"
+import type { AssetLibraryItem, AssetSelection } from "@/lib/studio/uploads"
+import {
+  useDockSettings,
+  useShownSettings,
+} from "@/generation/stores/dock-settings"
+import { nominalGb, useSystem } from "@/lib/studio/use-system"
+import { mentionColor, MENTION_PATTERN } from "@/lib/studio/mention-colors"
+import {
+  hasPromptLanguage,
+  speaksOnlyEnglish,
+  usePromptLanguage,
+  type PromptLanguage,
+} from "@/generation/stores/prompt-language"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { useFileDragging } from "@/lib/studio/file-drag"
+import { cn } from "@/lib/utils"
+
+import { AssetLibraryModal } from "./asset-library"
+import { AspectFixBubble, aspectRatioOf, isBridgeFile } from "./aspect-fix"
+import { DropGlow } from "./drop-glow"
+import { BritishFlag, GermanFlag, NoFlag } from "./language-flags"
+import { PromptBox, type PromptBoxSurface } from "./prompt-box"
+import { Ticker, tickerSpeedAt } from "./ticker"
+import { SettingsDialog, settingLabel } from "./settings-dialog"
+import {
+  WorkflowButton,
+  WorkflowPanel,
+  type WorkflowControls,
+} from "./workflow-menu"
+
+/** Settings in the dock by default: aspect ratio and resolution. More (steps, CFG …)
+    can be ticked in "Alle Einstellungen" – see generation/stores/dock-settings.ts. */
+export const MAX_INLINE_SETTINGS = 2
+
+/** Video sizes of the bridge (WAN_SIZES in ~/ki-studio/comfy-bruecke.py). */
+const VIDEO_SIZES: Record<string, Record<string, [number, number]>> = {
+  "480p": { "16:9": [832, 480], "9:16": [480, 832], "1:1": [640, 640] },
+  "720p": { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960] },
+}
+
+/** Pixel size the bridge renders for "2 MP" or "480p" at "16:9" (images in multiples
+    of 64, as in image_size() of ~/ki-studio/comfy-bruecke.py). */
+function pixelSize(resolution: string, aspect: unknown): string | undefined {
+  const ratio =
+    typeof aspect === "string" && /^\d+:\d+$/.test(aspect) ? aspect : "1:1"
+  const video = VIDEO_SIZES[resolution]
+  if (video) {
+    const [w, h] = video[ratio] ?? video["16:9"]!
+    return `${w} × ${h}`
+  }
+  const mp = /^([\d.]+)\s*MP$/.exec(resolution)
+  if (!mp) return undefined
+  const [w, h] = ratio.split(":").map(Number)
+  const width = Math.sqrt((Number(mp[1]) * 1024 * 1024 * w!) / h!)
+  return `${Math.round(width / 64) * 64} × ${Math.round((width * h!) / w! / 64) * 64}`
+}
+
+const decimal = (value: number) =>
+  value.toLocaleString("de-DE", { maximumFractionDigits: 2 })
+
+type ImageRole = "reference" | "start" | "end"
+
+export interface StudioPromptBoxProps {
+  surfaces: Surface[]
+  surface: Surface
+  onSurfaceChange: (surface: Surface) => void
+  models: ModelEntry[]
+  model: ModelEntry
+  onModelChange: (id: string) => void
+  settings: Record<string, unknown>
+  onSettingChange: (key: string, value: unknown) => void
+  inputMode?: string
+  media: MediaItem[]
+  onMediaAdd: (role: MediaRole | "auto", selection: AssetSelection[]) => void
+  onMediaRemove: (id: string) => void
+  onMediaRoleChange: (id: string, role: ImageRole) => void
+  /** Images or videos dropped or pasted onto the dock (already uploaded); the caller decides their roles. */
+  onMediaDrop?: (selection: AssetSelection[]) => void
+  library: {
+    items: AssetLibraryItem[]
+    onUpload: (file: File) => Promise<AssetSelection>
+  }
+  placeholder?: string
+  prompt: string
+  onPromptChange: (value: string) => void
+  cost?: ReactNode
+  onGenerate: () => void
+  onCancel: () => void
+  generating?: boolean
+  canceling?: boolean
+  generateDisabled?: boolean
+  disabledReason?: string
+  error?: ReactNode
+  /** A line above the field, e.g. Code's "Du baust weiter an …" */
+  notice?: ReactNode
+  /** Code: building on a page – "Anpassungen" shows as the active mode */
+  adjusting?: boolean
+  /** A panel of its own to the right of the dock, e.g. the live system gauges. */
+  aside?: ReactNode
+  /** Replaces the settings button with the workflow menu (local models). */
+  workflow?: WorkflowControls
+  skin?: PromptBoxSurface
+  className?: string
+}
+
+const SURFACE_LABEL: Record<Surface, string> = {
+  video: "Video",
+  image: "Image",
+  code: "Code",
+}
+
+const SURFACE_ICON: Record<Surface, ReactNode> = {
+  video: <Clapperboard />,
+  image: <ImageIcon />,
+  code: <CodeXml />,
+}
+
+/** Brand logo if the model has one, else what it makes: camera for images,
+    clapperboard for video, code brackets for code. */
+function modelIcon(model: ModelEntry): ReactNode {
+  if (model.icon)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- Static SVG logos do not need an image proxy.
+      <img
+        src={`/model-icons/${model.icon}.svg`}
+        alt=""
+        className="brightness-0 invert"
+      />
+    )
+  if (model.surface === "image") return <Camera />
+  if (model.surface === "code") return <CodeXml />
+  return <Clapperboard />
+}
+
+const RUNS_ON = {
+  local: "Dieser PC",
+  labor: "Labor-PC",
+} as const
+
+export type Fit = { tone: string; text: string }
+
+/** Ring for this PC, from the card's real memory (not typed in): green = fits, red = runs
+    only tightly or is too big. */
+export function modelFit(
+  model: ModelEntry,
+  vram: number | null,
+  ram: number | null
+): Fit | undefined {
+  if (model.info?.runsOn !== "local" || !vram) return undefined
+  const need = model.info.vramGb
+  // fits: the studio's own green, glowing; everything else – tight or too big – red
+  const green = {
+    tone: "ring-primary shadow-[0_0_10px_1px_color-mix(in_oklab,var(--primary)_45%,transparent)]",
+    text: "passt",
+  }
+  const yellow = { tone: "ring-red-400", text: "läuft, aber knapp" }
+  const red = { tone: "ring-red-400", text: "zu groß für diesen PC" }
+  if (model.surface === "code") {
+    // Ollama keeps what doesn't fit in RAM: safe, only slower.
+    if (need <= vram - 2) return green
+    if (need <= vram + (ram ?? 0) / 2)
+      return { ...yellow, text: "läuft, teils im RAM – langsamer" }
+    return red
+  }
+  // ComfyUI: offloading a model larger than the card crashed the GPU on 30.10.2026.
+  if (need <= vram - 3) return green
+  if (need <= vram) return yellow
+  return red
+}
+
+/** Second line in the model picker: where it runs, graphics memory and the model's size
+    in parameters ("3,9 Mrd. Parameter") – the number people compare models by. */
+export function modelDescription(model: ModelEntry): string {
+  if (!model.info) return "Higgsfield-Cloud"
+  const { runsOn, vramGb, params } = model.info
+  return [
+    RUNS_ON[runsOn],
+    `${vramGb} GB VRAM`,
+    params ? `${params} Parameter` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
+/** What a model can do, as white bubbles under its line in the picker: its largest size and
+    which pictures it takes – so one sees the limits before choosing. */
+function modelCapabilities(model: ModelEntry): string[] {
+  const out: string[] = []
+  const resolution = model.settings.resolution
+  if (resolution?.type === "enum") {
+    const top = resolution.values.at(-1)!
+    out.push(
+      top === "1080p"
+        ? "Full HD"
+        : top === "720p"
+          ? "HD 720p"
+          : top === "2160p" || top === "4K"
+            ? "4K"
+            : `bis ${top}`
+    )
+  }
+  const roles = model.roles
+  if (roles.source)
+    out.push(
+      model.tool || model.surface !== "image"
+        ? "Source Image"
+        : "Bild als Vorlage"
+    )
+  if (roles.reference)
+    out.push(roles.reference > 1 ? `${roles.reference} Referenzen` : "Referenz")
+  if (roles.start) out.push("Startbild")
+  if (roles.end) out.push("Endbild")
+  if (roles.video) out.push("Video rein")
+  if (roles.audio) out.push("Ton rein")
+  const aspect = model.settings.aspectRatio
+  if (aspect?.type === "enum" && aspect.custom) out.push("Eigenes Format")
+  const duration = model.settings.duration
+  if (duration?.type === "range") out.push(`bis ${duration.max} s`)
+  return out
+}
+
+function CapabilityBubbles({ model }: { model: ModelEntry }) {
+  const items = modelCapabilities(model)
+  if (!items.length) return null
+  return (
+    <span className="mt-1.5 flex max-w-80 flex-wrap gap-1">
+      {items.map((item) => (
+        <span
+          key={item}
+          className="rounded-full bg-white px-1.5 py-px text-[10px] leading-4 font-bold text-black"
+        >
+          {item}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** The model's own white icon inside a ring in its traffic-light colour for this PC. */
+export function FitRing({ fit, children }: { fit: Fit; children: ReactNode }) {
+  return (
+    <span
+      role="img"
+      aria-label={fit.text}
+      className={cn(
+        "flex size-7 shrink-0 items-center justify-center rounded-full text-foreground ring-2 [&_svg]:size-4",
+        fit.tone
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+
+/** How long a model pill "loads" after a change (ring spinning, no name), in ms. */
+const SWITCH_MS = 1500
+/** the old name sliding out, the new one sliding in */
+const SLIDE_MS = 260
+
+/** What each model pill (by its label) showed last – it outlives the pill, so a new page with
+    another model (Bild → Video, a 3D tab) shows the change too. */
+const lastShown = new Map<
+  string,
+  { key: string; text: string; width: number }
+>()
+
+/** The model pill's ring while the AI model has just changed: green, spinning, glowing,
+    with the swap arrows in the middle. */
+function SwitchRing() {
+  return (
+    <span
+      role="img"
+      aria-label="Modell gewechselt"
+      className="relative flex size-7 shrink-0 items-center justify-center text-primary [&>svg]:size-3.5"
+    >
+      <span className="absolute -inset-0.5 animate-spin rounded-full border-[3px] border-primary border-t-transparent shadow-[0_0_12px_2px_color-mix(in_oklab,var(--primary)_50%,transparent)]" />
+      <ArrowLeftRight strokeWidth={2.5} />
+    </span>
+  )
+}
+
+/** "Z-Image-Turbo (lokal)" → name "Z-Image-Turbo", grey "(lokal · Nov. 2025)". */
+function modelName(model: ModelEntry): { name: string; suffix?: string } {
+  if (!model.info) return { name: model.label }
+  const where = model.info.runsOn === "labor" ? "Labor" : "lokal"
+  // a tool shows the AI model it runs on; the tool itself goes grey behind it
+  if (model.tool?.engine)
+    return {
+      name: model.tool.engine,
+      suffix: `(${where} · ${model.tool.title})`,
+    }
+  return {
+    name: model.label.replace(/\s*\((lokal|Labor)\)$/, ""),
+    suffix: `(${[where, model.info.released].filter(Boolean).join(" · ")})`,
+  }
+}
+
+export function headlineSetting(model: ModelEntry): string | undefined {
+  const enums = Object.entries(model.settings).filter(
+    ([, field]) => field.type === "enum"
+  )
+  return (enums.find(([key]) => /aspect|ratio/.test(key)) ?? enums[0])?.[0]
+}
+
+const PICKER_POPUP = {
+  variant: "picker",
+  surface: "solid",
+  side: "bottom",
+  align: "start",
+  sideOffset: 8,
+  collisionPadding: 16,
+} as const
+
+export function PillSelect({
+  value,
+  options,
+  onValueChange,
+  start,
+  label,
+  header,
+  popupClassName,
+  side,
+  switchKey,
+  switchGroup,
+}: {
+  value: string
+  options: {
+    value: string
+    label: string
+    /** shown greyed after the label in the list, e.g. "(lokal · Juli 2023)" */
+    suffix?: string
+    /** replaces the description while the pointer is on the option; scrolls when long */
+    hoverText?: string
+    /** listed but not selectable (e.g. too big for this PC) */
+    disabled?: boolean
+    /** label on the closed pill when it differs from the list label */
+    selectedLabel?: string
+    description?: string
+    /** a further line under the description, e.g. what the model can be set to (Vocals) */
+    extra?: ReactNode
+    icon?: ReactNode
+  }[]
+  onValueChange: (value: string) => void
+  start?: ReactNode
+  label: string
+  /** a row above the options, e.g. "Modellordner öffnen" */
+  header?: ReactNode
+  /** e.g. a wider list when the options carry an extra line (Vocals) */
+  popupClassName?: string
+  /** where the list opens; "top" where the pill sits high on the page (Vocals), like the dock's */
+  side?: "top" | "bottom"
+  /** the AI model it stands for: when it changes, the old name slides out to the left, the
+      ring spins a moment ("loads"), then the new name slides in */
+  switchKey?: string
+  /** pills that stand for the same thing on different pages (the AI model in Bild, Video,
+      Vocals, 3D): the change shows when going from one page to another too */
+  switchGroup?: string
+}) {
+  const current = options.find((option) => option.value === value)
+  const text = current?.selectedLabel ?? current?.label ?? value
+  // "out": the old name leaves · "wait": the ring spins · "in": the new name arrives
+  const [phase, setPhase] = useState<"idle" | "out" | "wait" | "in">("idle")
+  const [leaving, setLeaving] = useState("")
+  // the names' widths in px: the pill folds in from the old one and out to the new one
+  const [widths, setWidths] = useState({ from: 0, to: 0 })
+  const probe = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (switchKey === undefined) return
+    const group = switchGroup ?? label
+    const before = lastShown.get(group)
+    const width = probe.current?.offsetWidth ?? 0
+    lastShown.set(group, { key: switchKey, text, width })
+    // another tab on the same AI model (Bild erzeugen → Bild bearbeiten, both FLUX.2 Klein): no change
+    if (!before || before.key === switchKey || before.text === text) return
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const steps = [
+      window.setTimeout(() => {
+        setLeaving(before.text)
+        setWidths({ from: before.width, to: width })
+        setPhase(still ? "wait" : "out")
+      }, 0),
+      window.setTimeout(() => setPhase("wait"), SLIDE_MS),
+      window.setTimeout(() => setPhase(still ? "idle" : "in"), SWITCH_MS),
+      window.setTimeout(() => setPhase("idle"), SWITCH_MS + SLIDE_MS),
+    ]
+    return () => {
+      steps.forEach((step) => window.clearTimeout(step))
+      setPhase("idle")
+    }
+    // the label text follows the key; only a new key starts the change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [switchKey, label, switchGroup])
+  const [hovered, setHovered] = useState<string | null>(null)
+  // how fast the hover text runs: set by where the pointer is across the option
+  const [pace, setPace] = useState(1)
+  return (
+    <Select
+      value={value}
+      onValueChange={(next) => next != null && onValueChange(String(next))}
+    >
+      <SelectTrigger
+        bare
+        aria-label={label}
+        render={
+          <PromptBox.Pill
+            start={
+              phase === "out" || phase === "wait" ? (
+                <SwitchRing />
+              ) : (
+                (start ?? current?.icon)
+              )
+            }
+            end={<ChevronDown />}
+          />
+        }
+      >
+        <SelectValue>
+          {() => (
+            <>
+              {phase === "idle" ? (
+                text
+              ) : (
+                // the pill folds in with the old name and out again with the new one; while
+                // loading it is closed (only the ring) – no empty space held for the name
+                <span
+                  key={phase}
+                  className={cn(
+                    "inline-block overflow-hidden align-bottom whitespace-nowrap",
+                    phase === "out" &&
+                      "animate-[q-width-shut_260ms_ease-in_forwards]",
+                    phase === "wait" && "w-0",
+                    phase === "in" && "animate-[q-width-open_260ms_ease-out]"
+                  )}
+                  style={
+                    {
+                      "--from": `${widths.from}px`,
+                      "--to": `${widths.to}px`,
+                    } as CSSProperties
+                  }
+                >
+                  <span
+                    className={cn(
+                      "inline-block",
+                      phase === "out" &&
+                        "animate-[q-name-out_260ms_ease-in_forwards]",
+                      phase === "in" && "animate-[q-name-in_260ms_ease-out]"
+                    )}
+                  >
+                    {phase === "out" ? leaving : phase === "in" ? text : ""}
+                  </span>
+                </span>
+              )}
+              {/* the current name, unseen: its width for the next change */}
+              <span
+                ref={probe}
+                aria-hidden
+                className="pointer-events-none invisible absolute whitespace-nowrap"
+              >
+                {text}
+              </span>
+            </>
+          )}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent
+        {...PICKER_POPUP}
+        side={side ?? PICKER_POPUP.side}
+        className={popupClassName}
+      >
+        {header}
+        {options.map((option) => (
+          <SelectItem
+            key={option.value}
+            value={option.value}
+            disabled={option.disabled}
+            className={cn(option.disabled && "opacity-50")}
+            onMouseEnter={() => setHovered(option.value)}
+            onMouseMove={(event) => {
+              if (!option.hoverText) return
+              const box = event.currentTarget.getBoundingClientRect()
+              setPace(tickerSpeedAt((event.clientX - box.left) / box.width))
+            }}
+            onMouseLeave={() => {
+              setHovered((now) => (now === option.value ? null : now))
+              setPace(1)
+            }}
+          >
+            {option.icon != null ? (
+              <SelectItemIcon>{option.icon}</SelectItemIcon>
+            ) : null}
+            {option.description != null ? (
+              <SelectItemContent className="min-w-0 flex-1">
+                <SelectItemText>
+                  <OptionLabel option={option} />
+                </SelectItemText>
+                {/* the plain line is kept short (it would widen the list); the hover text
+                    runs across the whole row, in from where the tick sits – without
+                    widening the list itself */}
+                <SelectItemDescription
+                  className={cn(
+                    "block min-w-0",
+                    hovered === option.value && option.hoverText
+                      ? "[contain:inline-size]"
+                      : "max-w-80"
+                  )}
+                >
+                  {hovered === option.value && option.hoverText ? (
+                    <Ticker
+                      text={option.hoverText}
+                      align="start"
+                      speed={pace}
+                      intro
+                    />
+                  ) : (
+                    <span className="block truncate">{option.description}</span>
+                  )}
+                </SelectItemDescription>
+                {option.extra}
+              </SelectItemContent>
+            ) : (
+              <SelectItemText>
+                <OptionLabel option={option} />
+              </SelectItemText>
+            )}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/** The aspect ratio of a model that makes any shape: at the top a field for one's own ratio
+    ("21:9"). It is one slot for all such models (Bild and Video on this PC) and stays until it
+    is changed; changing it anywhere updates every model that uses it. */
+function AspectSelect({
+  value,
+  values,
+  onValueChange,
+}: {
+  value: string
+  values: readonly string[]
+  onValueChange: (value: string) => void
+}) {
+  const own = useCustomAspect((state) => state.aspect)
+  const setOwn = useCustomAspect((state) => state.setAspect)
+  const [draft, setDraft] = useState("")
+  const [wrong, setWrong] = useState(false)
+  const extra = [own, value].filter(
+    (v, i, all): v is string =>
+      !!v && !values.includes(v) && all.indexOf(v) === i
+  )
+  const take = () => {
+    const parsed = parseAspect(draft)
+    if (!parsed) return setWrong(true)
+    setWrong(false)
+    setDraft("")
+    setOwn(parsed)
+    onValueChange(parsed)
+  }
+  return (
+    <PillSelect
+      label="Seitenverhältnis"
+      value={value}
+      onValueChange={onValueChange}
+      header={
+        <div
+          className="flex flex-col gap-1 px-2 pt-1 pb-2"
+          // typing here is for the field, not the list's type-to-select
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <div className="flex items-center gap-1.5">
+            <input
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value.slice(0, 12))
+                setWrong(false)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault()
+                  take()
+                }
+              }}
+              placeholder="Eigenes, z. B. 21:9"
+              aria-label="Eigenes Seitenverhältnis"
+              className={cn(
+                "h-8 w-36 rounded-lg border bg-black/30 px-2.5 text-sm text-foreground outline-none placeholder:text-q-text-tertiary",
+                wrong
+                  ? "border-red-400/70"
+                  : "border-white/10 focus:border-primary/60"
+              )}
+            />
+            <button
+              type="button"
+              onClick={take}
+              disabled={!draft.trim()}
+              className="h-8 rounded-lg bg-primary px-2.5 text-xs font-semibold text-black disabled:opacity-40"
+            >
+              Nehmen
+            </button>
+          </div>
+          {wrong ? (
+            <span className="text-[11px] text-red-300">
+              Breite:Höhe, zwischen 1:4 und 4:1
+            </span>
+          ) : null}
+        </div>
+      }
+      options={[
+        ...extra.map((v) => ({
+          value: v,
+          label: v,
+          suffix: "(eigenes)",
+          selectedLabel: v,
+        })),
+        ...values.map((v) => ({ value: v, label: v, selectedLabel: v })),
+      ]}
+    />
+  )
+}
+
+/** One setting as a pill in the dock: a list for choices, the allowed values for
+    a number range, the resolution with its Megapixel ⇄ Pixel switch. */
+function DockSetting({
+  name,
+  field,
+  value,
+  aspect,
+  onChange,
+}: {
+  name: string
+  field: SettingField
+  value: unknown
+  aspect: unknown
+  onChange: (value: unknown) => void
+}) {
+  const label = settingLabel(name)
+  if (field.type === "enum") {
+    const current = typeof value === "string" ? value : field.default
+    if (name === "resolution")
+      return (
+        <ResolutionSelect
+          value={current}
+          values={field.values}
+          aspect={aspect}
+          onValueChange={onChange}
+        />
+      )
+    if (name === "aspectRatio" && field.custom)
+      return (
+        <AspectSelect
+          value={current}
+          values={field.values}
+          onValueChange={onChange}
+        />
+      )
+    // the ratio speaks for itself; "euler" alone would not
+    const plain = name === "aspectRatio" || name === "preset"
+    return (
+      <PillSelect
+        label={label}
+        value={current}
+        onValueChange={onChange}
+        options={field.values.map((v) => ({
+          value: v,
+          label: v,
+          selectedLabel: plain ? v : `${label}: ${v}`,
+        }))}
+      />
+    )
+  }
+  if (field.type === "range") {
+    const current = typeof value === "number" ? value : field.default
+    const step = field.step ?? 1
+    const values: number[] = []
+    for (let v = field.min; v <= field.max + 1e-9; v += step)
+      values.push(Math.round(v * 100) / 100)
+    return (
+      <PillSelect
+        label={label}
+        value={String(current)}
+        onValueChange={(v) => onChange(Number(v))}
+        options={values.map((v) => ({
+          value: String(v),
+          label: decimal(v),
+          ...(v === field.default ? { suffix: "(Standard)" } : {}),
+          selectedLabel: `${label}: ${decimal(v)}`,
+        }))}
+      />
+    )
+  }
+  return null
+}
+
+/** Resolution picker: the top row switches what reads first – megapixels
+    ("2 MP · 1472 × 1472") or pixels ("1472 × 1472 · 2 MP"); remembered for all models. */
+const LANGUAGES: {
+  value: PromptLanguage
+  label: string
+  description: string
+}[] = [
+  {
+    value: "de",
+    label: "Deutsch",
+    description:
+      "Modelle, die Deutsch verstehen, bekommen deinen Text so, wie er ist – nur reine Englisch-Modelle eine Übersetzung.",
+  },
+  {
+    value: "en",
+    label: "Englisch",
+    description:
+      "Jeder Prompt wird vorher ins Englische übersetzt – die meisten Modelle verstehen Englisch am besten.",
+  },
+  {
+    value: "off",
+    label: "Keine Übersetzung",
+    description: "Dein Text geht immer unverändert an das Modell.",
+  },
+]
+
+function languageFlag(language: PromptLanguage) {
+  return language === "de" ? (
+    <GermanFlag />
+  ) : language === "en" ? (
+    <BritishFlag />
+  ) : (
+    <NoFlag />
+  )
+}
+
+/** The prompt language, right after the model: the same choice for every model. On a
+    model that only understands English the English flag shows greyed – its prompts are
+    translated (by the local language model chosen under „Übersetzung“). */
+function LanguagePill({ model }: { model: ModelEntry }) {
+  const { language, setLanguage } = usePromptLanguage()
+  if (!hasPromptLanguage(model)) return null
+  const englishOnly = speaksOnlyEnglish(model)
+  const hint = englishOnly
+    ? language === "off"
+      ? "Dieses Modell versteht nur Englisch – deine Prompts gehen ohne Übersetzung hin."
+      : "Dieses Modell lässt sich nur auf Englisch ansprechen. Deine Prompts werden automatisch mit deinem lokalen Übersetzungsmodell ins Englische übersetzt."
+    : language === "de"
+      ? "Dieses Modell versteht Deutsch – dein Text geht so hin, wie du ihn schreibst."
+      : language === "en"
+        ? "Deine Prompts werden vorher mit deinem lokalen Übersetzungsmodell ins Englische übersetzt."
+        : "Keine Übersetzung – dein Text geht unverändert an das Modell."
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="inline-flex" />}>
+        <PillSelect
+          label="Sprache des Prompts"
+          start={
+            englishOnly && language === "de" ? (
+              <BritishFlag className="opacity-45 grayscale" />
+            ) : (
+              languageFlag(language)
+            )
+          }
+          value={language}
+          onValueChange={(next) => setLanguage(next as PromptLanguage)}
+          options={LANGUAGES.map((entry) => ({
+            ...entry,
+            // too long for the line: on hover it runs through, like in the model picker
+            hoverText: entry.description,
+            icon: languageFlag(entry.value),
+            selectedLabel:
+              entry.value === "off"
+                ? "Aus"
+                : entry.value === "de" && englishOnly
+                  ? "DE → EN"
+                  : entry.value.toUpperCase(),
+          }))}
+        />
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-64">
+        {hint}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+function ResolutionSelect({
+  value,
+  values,
+  aspect,
+  onValueChange,
+}: {
+  value: string
+  values: readonly string[]
+  aspect: unknown
+  onValueChange: (value: string) => void
+}) {
+  const view = useDockSettings((state) => state.resolutionView)
+  const toggleView = useDockSettings((state) => state.toggleResolutionView)
+  const read = (v: string) => {
+    const px = pixelSize(v, aspect)
+    return view === "px" && px ? { main: px, sub: v } : { main: v, sub: px }
+  }
+  return (
+    <Select
+      value={value}
+      onValueChange={(next) => next != null && onValueChange(String(next))}
+    >
+      <SelectTrigger
+        bare
+        aria-label={settingLabel("resolution")}
+        render={<PromptBox.Pill end={<ChevronDown />} />}
+      >
+        <SelectValue>{() => read(value).main}</SelectValue>
+      </SelectTrigger>
+      <SelectContent {...PICKER_POPUP}>
+        {/* The list treats a press outside its items as "close": switch on press and
+            keep the event from the list, so it stays open. */}
+        <button
+          type="button"
+          onPointerDown={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            toggleView()
+          }}
+          onPointerUp={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return
+            event.preventDefault()
+            event.stopPropagation()
+            toggleView()
+          }}
+          className="mx-1 mb-1 flex items-center gap-1.5 rounded-md px-2 py-1 text-q-caption-sm-medium text-q-text-secondary transition-colors hover:bg-white/5 hover:text-foreground"
+        >
+          <ArrowLeftRight
+            className={cn(
+              "size-3.5 transition-transform duration-300 motion-reduce:transition-none",
+              view === "px" && "rotate-180"
+            )}
+          />
+          {view === "mp" ? "Megapixel zuerst" : "Pixel zuerst"}
+          <span className="text-q-text-secondary/70">– umschalten</span>
+        </button>
+        {values.map((v) => {
+          const { main, sub } = read(v)
+          return (
+            <SelectItem key={v} value={v}>
+              {sub ? (
+                <SelectItemContent>
+                  <SelectItemText>{main}</SelectItemText>
+                  <SelectItemDescription>{sub}</SelectItemDescription>
+                </SelectItemContent>
+              ) : (
+                <SelectItemText>{main}</SelectItemText>
+              )}
+            </SelectItem>
+          )
+        })}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/** Top row of the model picker: a flat grey folder where the model icons sit, then
+    "Modellordner öffnen" – the file manager shows the installed models of this kind.
+    Below it, model files the bridge found but hasn't unlocked (yet): testing, or why not. */
+export function ModelsFolderRow({
+  surface,
+}: {
+  surface: Surface | "vocals" | "3d"
+}) {
+  const open = () => void openModelsFolder(surface).catch(() => undefined)
+  const notes = useAutoModels((state) => state.specs).filter(
+    (spec) => spec.status !== "bereit" && (spec.art ?? "image") === surface
+  )
+  return (
+    <>
+      {/* The list treats a press outside its items as "close": act on press instead. */}
+      <button
+        type="button"
+        onPointerDown={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          open()
+        }}
+        onPointerUp={(event) => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return
+          event.preventDefault()
+          event.stopPropagation()
+          open()
+        }}
+        className="mx-1 flex w-[calc(100%-0.5rem)] items-center gap-3 rounded-lg px-2 py-0.5 text-left text-q-caption-sm-medium text-q-text-secondary transition-colors hover:text-foreground"
+      >
+        <span className="flex size-7 shrink-0 items-center justify-center">
+          <FolderOpen className="size-4" />
+        </span>
+        Modellordner öffnen
+      </button>
+      {notes.map((spec) => (
+        <div
+          key={spec.datei}
+          className="mx-1 flex w-[calc(100%-0.5rem)] items-start gap-3 px-2 py-1 text-q-caption-sm-regular"
+        >
+          <span className="flex size-7 shrink-0 items-center justify-center">
+            {spec.status === "test" ? (
+              <Loader2 className="size-4 animate-spin text-q-text-secondary" />
+            ) : (
+              <CircleAlert className="size-4 text-amber-300" />
+            )}
+          </span>
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-foreground">
+              {spec.status === "test" ? "Neu: " : "Nicht eingebunden: "}
+              {spec.name || spec.datei}
+            </span>
+            <span className="max-w-72 text-q-text-secondary">
+              {spec.meldung}
+            </span>
+          </span>
+        </div>
+      ))}
+    </>
+  )
+}
+
+function OptionLabel({
+  option,
+}: {
+  option: { label: string; suffix?: string }
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {option.label}
+      {option.suffix ? (
+        <span className="font-normal text-muted-foreground">
+          {option.suffix}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+function MediaPreview({ item }: { item: MediaItem }) {
+  const kind = item.kind ?? ROLE_KIND[item.role]
+  if (kind === "video")
+    return (
+      <video
+        src={item.url}
+        muted
+        playsInline
+        preload="metadata"
+        className="size-full object-cover"
+      />
+    )
+  if (kind === "audio") return <AudioLines className="size-5" />
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- User uploads bypass the image proxy.
+    <img
+      src={item.url}
+      alt={item.name ?? "Reference image"}
+      className="size-full object-cover"
+    />
+  )
+}
+
+function AudioChip({ item, label }: { item: MediaItem; label: string }) {
+  const audio = useRef<HTMLAudioElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className="flex h-12 w-32 items-center gap-2 rounded-xl bg-white/5 px-2">
+      <button
+        type="button"
+        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-white/5"
+        aria-label={`${playing ? "Pause" : "Play"} ${item.name ?? label}`}
+        onClick={() => {
+          if (!audio.current) return
+          setFailed(false)
+          if (playing) audio.current.pause()
+          else void audio.current.play().catch(() => setFailed(true))
+        }}
+      >
+        {playing ? <Pause className="size-3" /> : <Play className="size-3" />}
+      </button>
+      <span className="min-w-0 truncate text-q-caption-sm-medium">
+        {failed ? "Cannot play" : label}
+      </span>
+      <audio
+        ref={audio}
+        src={item.url}
+        preload="none"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onError={() => {
+          setPlaying(false)
+          setFailed(true)
+        }}
+      />
+    </div>
+  )
+}
+
+const controlClass =
+  "absolute z-10 flex size-5 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[popup-open]:opacity-100"
+
+/** Image tools with a source and references (Bild bearbeiten, Hintergrund tauschen): the
+    references get a tile of their own, left of "Source image", in place of the small "+". */
+function referenceTile(model: ModelEntry): boolean {
+  return (
+    !!model.tool &&
+    !!model.roles.source &&
+    !!model.roles.reference &&
+    roleKind("reference", model) === "image"
+  )
+}
+
+function mediaSlots(model: ModelEntry, inputMode?: string): MediaRole[] {
+  const limits = inputRoles(model, inputMode)
+  return MEDIA_ROLES.filter(
+    (role) =>
+      !!limits[role] &&
+      (role === "start" ||
+        role === "end" ||
+        role === "source" ||
+        ((role === "video" || role === "audio") && limits[role] === 1))
+  )
+}
+
+/** Code: in the rail left of the chat bar "Bild +" and "Video +" instead of the switch between
+    Image, Video and Code – pictures and clips from the studio (the same explorer with uploads as
+    the tools) to build into the page. */
+function CodeMediaAdd({
+  kind,
+  media,
+  onMediaAdd,
+  library,
+}: Pick<StudioPromptBoxProps, "media" | "onMediaAdd" | "library"> & {
+  kind: "image" | "video"
+}) {
+  const role = kind === "image" ? "reference" : "video"
+  const max = kind === "image" ? 6 : 3
+  const free = max - media.filter((item) => item.role === role).length
+  return (
+    <AssetLibraryModal
+      items={library.items}
+      onUpload={library.onUpload}
+      accept={[kind]}
+      maxSelections={Math.max(0, free)}
+      excludeIds={media.map((item) => item.url)}
+      onSelectMany={(selection) => onMediaAdd(role, selection)}
+      trigger={
+        <PromptBox.Mode
+          disabled={free <= 0}
+          title={
+            kind === "image"
+              ? "Ein Bild aus deinen Ergebnissen oder Uploads in die Seite einbauen"
+              : "Ein Video aus deinen Ergebnissen oder Uploads in die Seite einbauen"
+          }
+          start={kind === "image" ? SURFACE_ICON.image : SURFACE_ICON.video}
+          className="whitespace-nowrap disabled:opacity-40"
+        >
+          {kind === "image" ? "Bild +" : "Video +"}
+        </PromptBox.Mode>
+      }
+    />
+  )
+}
+
+/** Code, while building on a page: "Anpassungen" as the active mode – what is typed changes that page. */
+function AdjustingTab() {
+  return (
+    <span
+      title="Was du schreibst, ändert die Seite, an der du weiterbaust"
+      className="flex h-8 items-center gap-1.5 rounded-full border border-primary/60 bg-primary/15 px-3 text-xs font-semibold text-primary"
+    >
+      <Hammer className="size-3.5" />
+      Anpassungen
+    </span>
+  )
+}
+
+function ReferencePicker({
+  model,
+  inputMode,
+  media,
+  onMediaAdd,
+  library,
+}: Pick<
+  StudioPromptBoxProps,
+  "model" | "inputMode" | "media" | "onMediaAdd" | "library"
+>) {
+  const limits = inputRoles(model, inputMode)
+  const slots = mediaSlots(model, inputMode)
+  // Code has its own "Bild +" and "Video +" in the rail (CodeMediaAdd)
+  if (model.surface === "code") return null
+  const kinds = (Object.keys(REFERENCE_ROLE) as MediaKind[]).filter(
+    (kind) =>
+      !slots.includes(REFERENCE_ROLE[kind]) &&
+      (limits[REFERENCE_ROLE[kind]] ?? 0) > 0
+  )
+  const kindLimits = Object.fromEntries(
+    kinds.map((kind) => [
+      kind,
+      Math.max(
+        0,
+        (limits[REFERENCE_ROLE[kind]] ?? 0) -
+          media.filter((item) => item.role === REFERENCE_ROLE[kind]).length
+      ),
+    ])
+  )
+  const remaining = Object.values(kindLimits).reduce(
+    (total, count) => total + count,
+    0
+  )
+  if (!kinds.length || referenceTile(model)) return null
+  return (
+    <AssetLibraryModal
+      items={library.items}
+      onUpload={library.onUpload}
+      accept={kinds}
+      kindLimits={kindLimits}
+      maxSelections={remaining}
+      excludeIds={media.map((item) => item.url)}
+      onSelectMany={(selection) => onMediaAdd("auto", selection)}
+      trigger={
+        <PromptBox.Pill
+          iconOnly
+          aria-label="Add references"
+          title="Add references"
+          disabled={!remaining}
+          className="disabled:opacity-40"
+          start={<Plus />}
+        />
+      }
+    />
+  )
+}
+
+/** "@Bild2" on an image of an image tool, in that image's colour (see mention-colors). */
+function MentionBadge({ number }: { number: number }) {
+  return (
+    <span
+      className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-[5px] px-1 text-[9px] leading-[14px] font-semibold text-black"
+      style={{ backgroundColor: mentionColor(number - 1) }}
+    >
+      @Bild{number}
+    </span>
+  )
+}
+
+/** The mentions in the prompt, each in its image's colour – drawn under the (then see-through)
+    text of the field, so typing stays an ordinary textarea. */
+function MentionHighlight({
+  text,
+  scrollTop,
+}: {
+  text: string
+  scrollTop: number
+}) {
+  const parts: ReactNode[] = []
+  let last = 0
+  for (const match of text.matchAll(MENTION_PATTERN)) {
+    const at = match.index ?? 0
+    parts.push(text.slice(last, at))
+    parts.push(
+      <span key={at} style={{ color: mentionColor(Number(match[1]) - 1) }}>
+        {match[0]}
+      </span>
+    )
+    last = at + match[0].length
+  }
+  // a trailing line break needs something after it to take up its line
+  parts.push(`${text.slice(last)}\u200b`)
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-0 q-prompt-box-field overflow-hidden break-words whitespace-pre-wrap"
+    >
+      <div style={{ transform: `translateY(${-scrollTop}px)` }}>{parts}</div>
+    </div>
+  )
+}
+
+function MediaInputs({
+  model,
+  inputMode,
+  media,
+  onMediaAdd,
+  onMediaRemove,
+  onMediaRoleChange,
+  library,
+  tilesOnly = false,
+}: Pick<
+  StudioPromptBoxProps,
+  | "model"
+  | "inputMode"
+  | "media"
+  | "onMediaAdd"
+  | "onMediaRemove"
+  | "onMediaRoleChange"
+  | "library"
+> & { tilesOnly?: boolean }) {
+  const allSlots = mediaSlots(model, inputMode)
+  const slots = allSlots.filter(
+    (role) =>
+      (role === "start" || role === "end" || role === "source") === tilesOnly
+  )
+  const hasReferenceImages = !!model.roles.reference
+  const references = tilesOnly
+    ? []
+    : media.filter((item) => !allSlots.includes(item.role))
+  const imageRoles = (["reference", "start", "end"] as const).filter(
+    (role) => model.roles[role]
+  )
+  const roleMenu = (item: MediaItem) => {
+    if (
+      roleKind(item.role, model) !== "image" ||
+      !hasReferenceImages ||
+      imageRoles.length < 2
+    )
+      return null
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <button
+              type="button"
+              aria-label={`Role for ${item.name ?? "image"}`}
+              className={`${controlClass} -top-1 -left-1`}
+            >
+              <Ellipsis className="size-3" />
+            </button>
+          }
+        />
+        <DropdownMenuContent side="top" align="start" sideOffset={6}>
+          {imageRoles.map((role) => (
+            <DropdownMenuItem
+              key={role}
+              onClick={() => onMediaRoleChange(item.id, role)}
+            >
+              {role === "reference" ? "Reference image" : ROLE_LABEL[role]}
+              {item.role === role ? <Check className="ml-auto size-3" /> : null}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
+  }
+  const remove = (item: MediaItem) => (
+    <button
+      type="button"
+      aria-label={`Remove ${item.name ?? roleLabel(item.role, model)}`}
+      className={`${controlClass} -top-1 -right-1`}
+      onClick={() => onMediaRemove(item.id)}
+    >
+      <X className="size-3" />
+    </button>
+  )
+
+  if (!slots.length && !references.length) return null
+  const referenceItems = media.filter((item) => item.role === "reference")
+  const referenceMax = model.roles.reference ?? 0
+  const content = (
+    <>
+      {tilesOnly && referenceTile(model) ? (
+        // the references (@Bild2 …) left of the picture being edited, as a tile of their own
+        <div className="group relative shrink-0">
+          <AssetLibraryModal
+            items={library.items}
+            onUpload={library.onUpload}
+            accept={["image"]}
+            maxSelections={Math.max(0, referenceMax - referenceItems.length)}
+            excludeIds={media.map((entry) => entry.url)}
+            onSelectMany={(selection) => onMediaAdd("reference", selection)}
+            trigger={
+              <PromptBox.Upload
+                label={
+                  referenceItems.length
+                    ? `Ref. ${referenceItems.length}/${referenceMax}`
+                    : "Reference"
+                }
+                src={referenceItems[0]?.url}
+                alt={referenceItems[0]?.name ?? "Reference image"}
+                disabled={referenceItems.length >= referenceMax}
+                aria-label={
+                  referenceItems.length >= referenceMax
+                    ? "References full"
+                    : "Add reference images"
+                }
+                title={
+                  referenceItems.length >= referenceMax
+                    ? `Alle ${referenceMax} Plätze belegt – oben eins entfernen`
+                    : "Referenzbilder hinzufügen – im Prompt @Bild2, @Bild3 …"
+                }
+              />
+            }
+          />
+        </div>
+      ) : null}
+      {slots.map((role) => {
+        const item = media.find((entry) => entry.role === role)
+        const label =
+          role === "video"
+            ? "Video"
+            : role === "audio"
+              ? "Audio"
+              : roleLabel(role, model)
+        return (
+          <div key={role} className="group relative shrink-0">
+            <AssetLibraryModal
+              items={library.items}
+              onUpload={library.onUpload}
+              accept={[roleKind(role, model)]}
+              excludeIds={media
+                .filter((entry) => entry.role !== role)
+                .map((entry) => entry.url)}
+              onSelect={(selection) => onMediaAdd(role, [selection])}
+              trigger={
+                tilesOnly ? (
+                  <PromptBox.Upload
+                    label={label}
+                    src={item?.url}
+                    mediaType={roleKind(role, model)}
+                    alt={item?.name ?? label}
+                    aria-label={`${item ? "Replace" : "Add"} ${label.toLowerCase()}`}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={`${item ? "Replace" : "Add"} ${label.toLowerCase()}`}
+                    className="flex h-12 items-center gap-2 rounded-xl border border-white/10 bg-white/5 pr-3 text-q-caption-sm-medium"
+                  >
+                    <span
+                      className="relative flex size-12 items-center justify-center overflow-hidden rounded-xl"
+                      style={
+                        item && model.tool && role === "source"
+                          ? { boxShadow: `inset 0 0 0 2px ${mentionColor(0)}` }
+                          : undefined
+                      }
+                    >
+                      {item ? (
+                        <MediaPreview item={item} />
+                      ) : (
+                        <Plus className="size-4 text-q-icon-secondary" />
+                      )}
+                      {item && model.tool && role === "source" ? (
+                        <MentionBadge number={1} />
+                      ) : null}
+                    </span>
+                    {label}
+                  </button>
+                )
+              }
+            />
+            {item && tilesOnly && model.tool && role === "source" ? (
+              // the picture being edited: @Bild1, framed in its colour
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-0 rounded-[var(--hf-radius-300)]"
+                style={{ boxShadow: `inset 0 0 0 2px ${mentionColor(0)}` }}
+              >
+                <MentionBadge number={1} />
+              </span>
+            ) : null}
+            {item ? (
+              <>
+                {roleMenu(item)}
+                {remove(item)}
+              </>
+            ) : null}
+          </div>
+        )
+      })}
+      {references.map((item, index) => {
+        const kind = item.kind ?? ROLE_KIND[item.role]
+        const ordinal = references
+          .slice(0, index + 1)
+          .filter(
+            (entry) => (entry.kind ?? ROLE_KIND[entry.role]) === kind
+          ).length
+        // Image tools: the source image is @Bild1 in the prompt, references follow as Bild 2, Bild 3 …
+        const number = ordinal + (model.roles.source ? 1 : 0)
+        const mentioned = !!model.tool && kind === "image"
+        const label = mentioned
+          ? `Bild ${number}`
+          : `${kind === "image" ? "Image" : kind === "video" ? "Video" : "Audio"} ${ordinal}`
+        return (
+          <div
+            key={item.id}
+            className="group relative shrink-0"
+            title={`${label}: ${item.name ?? item.url}`}
+            data-media-role={item.role}
+          >
+            {kind === "audio" ? (
+              <AudioChip item={item} label={label} />
+            ) : (
+              <div
+                className="relative size-12 overflow-hidden rounded-xl bg-white/5"
+                style={
+                  mentioned
+                    ? {
+                        boxShadow: `inset 0 0 0 2px ${mentionColor(number - 1)}`,
+                      }
+                    : undefined
+                }
+              >
+                <MediaPreview item={item} />
+                {mentioned ? <MentionBadge number={number} /> : null}
+                {kind === "video" ? (
+                  <Play className="pointer-events-none absolute bottom-1 left-1 size-3 fill-white text-white drop-shadow" />
+                ) : null}
+              </div>
+            )}
+            {roleMenu(item)}
+            {remove(item)}
+          </div>
+        )
+      })}
+      {!tilesOnly && media.length > 1 ? (
+        <button
+          type="button"
+          aria-label="Clear attachments"
+          title="Clear attachments"
+          className="flex size-7 items-center justify-center rounded-full text-q-icon-secondary hover:bg-white/5 hover:text-q-icon-primary"
+          onClick={() => media.forEach((item) => onMediaRemove(item.id))}
+        >
+          <Trash2 className="size-3.5" />
+        </button>
+      ) : null}
+    </>
+  )
+  return tilesOnly ? (
+    <PromptBox.Uploads>{content}</PromptBox.Uploads>
+  ) : (
+    <div
+      className="flex max-h-36 flex-wrap items-center gap-2 overflow-y-auto p-1"
+      aria-label="Attached media"
+    >
+      {content}
+    </div>
+  )
+}
+
+export function StudioPromptBox({
+  surfaces,
+  surface,
+  onSurfaceChange,
+  models,
+  model,
+  onModelChange,
+  settings,
+  onSettingChange,
+  inputMode,
+  media,
+  onMediaAdd,
+  onMediaRemove,
+  onMediaRoleChange,
+  onMediaDrop,
+  library,
+  placeholder = "Describe the scene you imagine...",
+  prompt,
+  onPromptChange,
+  cost,
+  onGenerate,
+  onCancel,
+  generating = false,
+  canceling = false,
+  generateDisabled = false,
+  aside,
+  workflow,
+  disabledReason,
+  error,
+  notice,
+  adjusting = false,
+  skin,
+  // From 1280 px the gauge panel sits beside the dock: room for it, so ticked
+  // settings fit in two rows instead of four.
+  className = "w-[830px] max-w-full xl:w-[1160px]",
+}: StudioPromptBoxProps) {
+  const system = useSystem()
+  const vramGb = system?.gpu ? nominalGb(system.gpu.vram[1]) : null
+  const ramGb = system?.cpu ? nominalGb(system.cpu.ram[1]) : null
+  const shownSettings = useShownSettings(model)
+  // The panel belongs to the work area it was opened in (generate, a tool, video …):
+  // switching areas folds it; another model within the same area doesn't.
+  const workArea = `${model.surface}:${model.tool?.id ?? "erzeugen"}`
+  const [panelArea, setPanelArea] = useState<string | null>(null)
+  const panelOpen = panelArea === workArea
+  const fieldRef = useRef<HTMLTextAreaElement>(null)
+  const [dragging, setDragging] = useState(false)
+  // something is dragged anywhere in the window: the box already shows "Hier ablegen"
+  const armed = useFileDragging() && !!onMediaDrop
+  const [uploading, setUploading] = useState(0)
+  const [dropError, setDropError] = useState<string | null>(null)
+  const [mention, setMention] = useState<{
+    start: number
+    query: string
+    index: number
+  } | null>(null)
+
+  // Image tools: the source image is @Bild1, the references follow (same numbering as their chips).
+  const mentionables = model.tool
+    ? [
+        ...media.filter((item) => item.role === "source"),
+        ...media.filter(
+          (item) =>
+            item.role === "reference" && (item.kind ?? "image") === "image"
+        ),
+      ].map((item, index) => ({ item, token: `@Bild${index + 1}` }))
+    : []
+  // image tools colour their @Bild mentions like the images they mean
+  const colored = mentionables.length > 0 && /@\s?Bild\s?\d/i.test(prompt)
+  const [fieldScroll, setFieldScroll] = useState(0)
+  // A start or end picture in another shape than the chosen aspect ratio: the speech bubble
+  // above offers to cut it or have the missing sides painted (AspectFixBubble).
+  const [ratios, setRatios] = useState<Record<string, number>>({})
+  const [keptShape, setKeptShape] = useState<string[]>([])
+  const framed = media.filter(
+    (item) =>
+      (item.role === "start" || item.role === "end") &&
+      (item.kind ?? "image") === "image" &&
+      isBridgeFile(item.url)
+  )
+  const measuring = useRef(new Set<string>())
+  useEffect(() => {
+    for (const item of framed) {
+      if (ratios[item.url] || measuring.current.has(item.url)) continue
+      measuring.current.add(item.url)
+      const image = new Image()
+      image.onload = () =>
+        setRatios((known) => ({
+          ...known,
+          [item.url]: image.naturalWidth / image.naturalHeight,
+        }))
+      image.src = item.url
+    }
+  })
+  const targetAspect =
+    model.settings.aspectRatio?.type === "enum"
+      ? String(settings.aspectRatio ?? model.settings.aspectRatio.default)
+      : null
+  const target = aspectRatioOf(targetAspect)
+  const misfit = target
+    ? framed.find(
+        (item) =>
+          ratios[item.url] &&
+          Math.abs(ratios[item.url]! / target - 1) > 0.03 &&
+          !keptShape.includes(item.url)
+      )
+    : undefined
+
+  const gaugesOpen = useDockSettings((state) => state.gaugesOpen)
+  const toggleGauges = useDockSettings((state) => state.toggleGauges)
+  const shownPlaceholder =
+    model.tool?.id === "bearbeiten"
+      ? "Beschreibe die Änderung – mit @ erwähnst du die Bilder, z. B. „trägt die Jacke aus @Bild2“"
+      : model.surface === "code" && adjusting
+        ? "Was soll sich an der Seite ändern? Z. B. „Nimm das Bild als großes Titelbild“ oder „Mach den Header dunkler“"
+        : placeholder
+  const mentionMatches = mention
+    ? mentionables.filter((entry) =>
+        entry.token.toLowerCase().startsWith(`@${mention.query.toLowerCase()}`)
+      )
+    : []
+
+  /** Files from the desktop/file manager are uploaded; images dragged out of the studio are reused. */
+  const takeTransfer = async (data: DataTransfer) => {
+    if (!onMediaDrop) return
+    setDropError(null)
+    const files = Array.from(data.files).filter(
+      (file) => file.type.startsWith("image/") || file.type.startsWith("video/")
+    )
+    if (files.length) {
+      setUploading(files.length)
+      try {
+        onMediaDrop(
+          await Promise.all(files.map((file) => library.onUpload(file)))
+        )
+      } catch (caught) {
+        setDropError(caught instanceof Error ? caught.message : String(caught))
+      } finally {
+        setUploading(0)
+      }
+      return
+    }
+    const urls = (data.getData("text/uri-list") || data.getData("text/plain"))
+      .split(/\s+/)
+      .filter(Boolean)
+    const known = urls
+      .map((url) => library.items.find((item) => item.src === url))
+      .filter((item): item is AssetLibraryItem => !!item)
+    if (known.length) onMediaDrop(known)
+    else if (urls.length || data.types.includes("Files"))
+      setDropError(
+        "Nur Bilder und Videos (JPEG, PNG, WebP, GIF, MP4) lassen sich hier ablegen."
+      )
+  }
+
+  const canTake = (event: DragEvent) =>
+    !!onMediaDrop &&
+    (event.dataTransfer.types.includes("Files") ||
+      event.dataTransfer.types.includes("text/uri-list"))
+
+  const insertMention = (token: string) => {
+    if (!mention) return
+    const field = fieldRef.current
+    const caret = field?.selectionStart ?? prompt.length
+    const next = `${prompt.slice(0, mention.start)}${token} ${prompt.slice(caret)}`
+    const position = mention.start + token.length + 1
+    onPromptChange(next)
+    setMention(null)
+    requestAnimationFrame(() => {
+      field?.focus()
+      field?.setSelectionRange(position, position)
+    })
+  }
+
+  return (
+    <PromptBox.Root
+      surface={skin}
+      className={cn(
+        className,
+        "relative transition-transform duration-200",
+        (dragging || armed) && "scale-[1.01] rounded-[28px]"
+      )}
+      onDragOver={(event) => {
+        if (!canTake(event)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = "copy"
+        setDragging(true)
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          setDragging(false)
+      }}
+      onDrop={(event) => {
+        if (!canTake(event)) return
+        event.preventDefault()
+        setDragging(false)
+        void takeTransfer(event.dataTransfer)
+      }}
+    >
+      {dragging || armed ? <DropGlow over={dragging} /> : null}
+      {misfit && target && targetAspect ? (
+        <AspectFixBubble
+          key={`${misfit.url}|${targetAspect}`}
+          src={misfit.url}
+          ratio={ratios[misfit.url]!}
+          target={target}
+          aspect={targetAspect}
+          label={misfit.role === "end" ? "Endbild" : "Startbild"}
+          onReplace={(url) =>
+            onMediaAdd(misfit.role, [
+              { id: url, src: url, kind: "image", name: misfit.name ?? url },
+            ])
+          }
+          onKeep={() => setKeptShape((urls) => [...urls, misfit.url])}
+        />
+      ) : null}
+      <PromptBox.ModeRail
+        hidden={model.surface !== "code" && surfaces.length < 2}
+      >
+        {model.surface === "code"
+          ? (["image", "video"] as const).map((kind) => (
+              <CodeMediaAdd
+                key={kind}
+                {...{ kind, media, onMediaAdd, library }}
+              />
+            ))
+          : surfaces.map((value) => (
+              <PromptBox.Mode
+                key={value}
+                active={surface === value}
+                onClick={() => onSurfaceChange(value)}
+                start={SURFACE_ICON[value]}
+              >
+                {SURFACE_LABEL[value]}
+              </PromptBox.Mode>
+            ))}
+      </PromptBox.ModeRail>
+      {workflow ? (
+        <PromptBox.Panel hidden={!panelOpen}>
+          <WorkflowPanel
+            model={model}
+            values={settings}
+            onChange={onSettingChange}
+            workflow={workflow}
+            onClose={() => setPanelArea(null)}
+          />
+        </PromptBox.Panel>
+      ) : null}
+      <PromptBox.Body>
+        <MediaInputs
+          {...{
+            model,
+            inputMode,
+            media,
+            onMediaAdd,
+            onMediaRemove,
+            onMediaRoleChange,
+            library,
+          }}
+        />
+        <div className="relative w-full">
+          {mention && mentionMatches.length ? (
+            <div
+              role="listbox"
+              aria-label="Bild erwähnen"
+              className="flex flex-wrap gap-1.5 pb-2"
+            >
+              {mentionMatches.map((entry, index) => (
+                <button
+                  key={entry.item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={index === mention.index}
+                  onMouseDown={(event) => {
+                    event.preventDefault()
+                    insertMention(entry.token)
+                  }}
+                  className={cn(
+                    "flex items-center gap-2 rounded-full border py-1 pr-3 pl-1 text-left text-xs",
+                    index === mention.index
+                      ? "border-primary/60 bg-primary/15 text-foreground"
+                      : "border-white/10 bg-white/5 text-muted-foreground hover:bg-white/10"
+                  )}
+                >
+                  <span className="size-6 shrink-0 overflow-hidden rounded-full bg-white/5">
+                    <MediaPreview item={entry.item} />
+                  </span>
+                  <span
+                    className="font-medium"
+                    style={{
+                      color: mentionColor(Number(entry.token.slice(5)) - 1),
+                    }}
+                  >
+                    {entry.token}
+                  </span>
+                  {entry.item.role === "source" ? (
+                    <span className="text-xs text-muted-foreground">
+                      Quellbild
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div className="relative">
+            {colored ? (
+              <MentionHighlight text={prompt} scrollTop={fieldScroll} />
+            ) : null}
+            <PromptBox.Field
+              ref={fieldRef}
+              placeholder={shownPlaceholder}
+              aria-label={shownPlaceholder}
+              value={prompt}
+              onScroll={(event) =>
+                setFieldScroll(event.currentTarget.scrollTop)
+              }
+              // with coloured mentions the text itself is drawn underneath (see MentionHighlight)
+              style={
+                colored
+                  ? {
+                      color: "transparent",
+                      caretColor: "var(--hf-color-text-primary)",
+                    }
+                  : undefined
+              }
+              onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
+                onPromptChange(event.target.value)
+                const caret = event.target.selectionStart
+                const typed = /@(\w*)$/.exec(event.target.value.slice(0, caret))
+                setMention(
+                  typed && mentionables.length
+                    ? {
+                        start: caret - typed[0].length,
+                        query: typed[1] ?? "",
+                        index: 0,
+                      }
+                    : null
+                )
+              }}
+              onBlur={() => setMention(null)}
+              onPaste={(event) => {
+                if (!onMediaDrop || !event.clipboardData.files.length) return
+                event.preventDefault()
+                void takeTransfer(event.clipboardData)
+              }}
+              onKeyDown={(event) => {
+                if (mention && mentionMatches.length) {
+                  const count = mentionMatches.length
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault()
+                    const step = event.key === "ArrowDown" ? 1 : count - 1
+                    setMention({
+                      ...mention,
+                      index: (mention.index + step) % count,
+                    })
+                    return
+                  }
+                  if (event.key === "Enter" || event.key === "Tab") {
+                    event.preventDefault()
+                    insertMention(mentionMatches[mention.index]!.token)
+                    return
+                  }
+                  if (event.key === "Escape") {
+                    event.preventDefault()
+                    setMention(null)
+                    return
+                  }
+                }
+                // Enter sends, Shift+Enter starts a new line (not while typing via an IME)
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault()
+                  if (!generateDisabled) onGenerate()
+                }
+              }}
+            />
+          </div>
+        </div>
+        {uploading ? (
+          <p className="px-1 pb-1 text-q-caption-sm-medium text-muted-foreground">
+            {uploading === 1
+              ? "Bild wird hochgeladen …"
+              : `${uploading} Dateien werden hochgeladen …`}
+          </p>
+        ) : null}
+        {dropError ? (
+          <p
+            className="px-1 pb-1 text-q-caption-sm-medium text-q-state-error-fg"
+            role="alert"
+          >
+            {dropError}
+          </p>
+        ) : null}
+        {error != null ? (
+          <p
+            className="px-1 pb-1 text-q-caption-sm-medium text-q-state-error-fg"
+            role="alert"
+          >
+            {error}
+          </p>
+        ) : null}
+        {notice}
+        <PromptBox.Actions className="flex-wrap">
+          <ReferencePicker
+            {...{ model, inputMode, media, onMediaAdd, library }}
+          />
+          {model.surface === "code" && adjusting ? <AdjustingTab /> : null}
+          <PillSelect
+            label="Model"
+            // just switched: the old name slides out, the green ring spins round two arrows
+            // for a moment, then the new name slides in – this is another AI model now
+            switchKey={model.id}
+            switchGroup="model"
+            header={
+              model.info?.runsOn === "local" ? (
+                <ModelsFolderRow surface={model.surface} />
+              ) : null
+            }
+            value={model.id}
+            onValueChange={onModelChange}
+            options={models.map((entry) => {
+              const fit = modelFit(entry, vramGb, ramGb)
+              const { name, suffix } = modelName(entry)
+              return {
+                value: entry.id,
+                label: name,
+                suffix,
+                selectedLabel: entry.tool?.engine
+                  ? `${entry.tool.engine} (${entry.info?.runsOn === "labor" ? "Labor" : "lokal"})`
+                  : entry.label,
+                description: entry.info?.unavailable ?? modelDescription(entry),
+                extra: <CapabilityBubbles model={entry} />,
+                disabled: Boolean(entry.info?.unavailable),
+                hoverText: entry.info?.strengths ?? entry.tool?.hint,
+                icon: fit ? (
+                  <FitRing fit={fit}>{modelIcon(entry)}</FitRing>
+                ) : (
+                  modelIcon(entry)
+                ),
+              }
+            })}
+          />
+          <LanguagePill model={model} />
+          {/* The settings ticked in "Alle Einstellungen" (default: aspect ratio and
+              resolution), each as its own pill. Code's kind (Website / Spiel / Code) has
+              its own bar at the top of the page instead. */}
+          {shownSettings
+            .filter((key) => !(model.surface === "code" && key === "preset"))
+            // Code: only the settings of the kind chosen above (Website, Spiel or Code)
+            .filter(
+              (key) =>
+                model.surface !== "code" ||
+                !CODE_SETTING_FOR[key] ||
+                CODE_SETTING_FOR[key].includes(
+                  String(settings.preset ?? "Website")
+                )
+            )
+            // "Bild als Vorlage" (Z-Image, Krea 2): its strength only with a picture in; the
+            // picture brings its own shape, so no aspect ratio then
+            .filter((key) =>
+              media.some((item) => item.role === "source") && !model.tool
+                ? key !== "aspectRatio"
+                : key !== "strength"
+            )
+            .map((key) => (
+              <DockSetting
+                key={key}
+                name={key}
+                field={model.settings[key]!}
+                value={settings[key]}
+                aspect={
+                  settings.aspectRatio ??
+                  (model.settings.aspectRatio?.type === "enum"
+                    ? model.settings.aspectRatio.default
+                    : undefined)
+                }
+                onChange={(value) => onSettingChange(key, value)}
+              />
+            ))}
+          {/* The workflow button unfolds the panel above the prompt (AI model, workflow,
+              all settings); without one, the plain settings button. Tools like "remove
+              background" have no settings: no empty dialog then. */}
+          {workflow ? (
+            <WorkflowButton
+              open={panelOpen}
+              onToggle={() =>
+                setPanelArea((area) => (area === workArea ? null : workArea))
+              }
+            />
+          ) : Object.keys(model.settings).length ? (
+            <SettingsDialog
+              model={model}
+              values={settings}
+              onChange={onSettingChange}
+              trigger={
+                <PromptBox.Pill
+                  iconOnly
+                  aria-label="All settings"
+                  start={<Settings />}
+                />
+              }
+            />
+          ) : null}
+        </PromptBox.Actions>
+      </PromptBox.Body>
+      <MediaInputs
+        tilesOnly
+        {...{
+          model,
+          inputMode,
+          media,
+          onMediaAdd,
+          onMediaRemove,
+          onMediaRoleChange,
+          library,
+        }}
+      />
+      <PromptBox.Generate
+        cost={generating ? undefined : cost}
+        onClick={generating ? onCancel : onGenerate}
+        disabled={canceling || (!generating && generateDisabled)}
+        title={!generating && generateDisabled ? disabledReason : undefined}
+      >
+        {canceling ? "Cancelling…" : generating ? "Cancel" : "Generate"}
+      </PromptBox.Generate>
+      {aside != null ? (
+        <PromptBox.Aside
+          // while a file is dragged over the dock the gauges slide in: room to drop it
+          open={gaugesOpen && !dragging}
+          onOpenChange={toggleGauges}
+          // 24 px under the dock's edge + 12 + the gauges (210) + 8 + arrow (20) + 4
+          width={278}
+        >
+          {aside}
+        </PromptBox.Aside>
+      ) : null}
+    </PromptBox.Root>
+  )
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" width="600" height="800">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b0d11"/><stop offset="1" stop-color="#1b2a1f"/></linearGradient>
+  </defs>
+  <rect width="600" height="800" fill="url(#g)"/>
+  <text x="70" y="220" font-family="monospace" font-size="150" font-weight="700" fill="#d1fe17">{ }</text>
+  <g font-family="monospace" font-size="30">
+    <text x="70" y="330" fill="#c792ea">def</text><text x="140" y="330" fill="#82aaff"> hallo</text><text x="250" y="330" fill="#e8e8ec">(name):</text>
+    <text x="110" y="380" fill="#6b7080"># freundlich grüßen</text>
+    <text x="110" y="430" fill="#c792ea">return</text><text x="230" y="430" fill="#c3e88d"> f"Hallo {name}"</text>
+  </g>
+  <g fill="#2c2f38">
+    <rect x="70" y="500" width="380" height="18" rx="9"/><rect x="110" y="540" width="300" height="18" rx="9"/>
+    <rect x="110" y="580" width="340" height="18" rx="9"/><rect x="70" y="620" width="220" height="18" rx="9"/>
+  </g>
+</svg>

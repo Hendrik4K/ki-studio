@@ -1,0 +1,4117 @@
+[
+ {
+  "teil": "benchmark",
+  "key": "plakat:local-flux2-klein-4b",
+  "titel": "Plakat mit Schrift",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "3:4",
+   "seed": 20261107
+  },
+  "prompt": "Swiss International Style poster, bold black grotesk headline \"KI STUDIO 2026\", a huge red circle and thin grid lines, off-white paper with risograph grain, small secondary text \"LOCAL AI · NO CLOUD\", minimal, high-end graphic design",
+  "id": "be38798b-4d90-4206-b617-3b6fe7d54044",
+  "sekunden": 34.1,
+  "vram_gb": 11.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00055_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 175.4,
+   "kontrast": 75.0,
+   "rauschwert": 0.075,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "smartphone:local-flux2-klein-4b",
+  "titel": "Transparentes Smartphone",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Exploded view of a transparent smartphone, every internal component floating in precise layers: battery, camera module, circuit board with copper traces, glass back, studio product render on a soft grey seamless background, technical illustration, crisp detail",
+  "id": "162e7021-facb-44d7-ac04-ac033aeae91c",
+  "sekunden": 16.0,
+  "vram_gb": 11.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00056_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 186.8,
+   "kontrast": 37.7,
+   "rauschwert": 0.064,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "portraet:local-flux2-klein-4b",
+  "titel": "Editorial-Porträt",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "3:4",
+   "seed": 20261107
+  },
+  "prompt": "Editorial fashion portrait of a young woman with iridescent holographic eye makeup and silver hair clips, direct flash photography, glossy magazine look, deep blue backdrop, sharp focus on the eyes, 85mm",
+  "id": "7a525ec7-236e-42b8-93d4-b4252240d013",
+  "sekunden": 26.7,
+  "vram_gb": 11.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00057_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 120.2,
+   "kontrast": 85.3,
+   "rauschwert": 0.049,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "chrom:local-flux2-klein-4b",
+  "titel": "Sneaker aus flüssigem Chrom",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "A sneaker made of liquid chrome, melting drops of mirror-polished metal dripping onto a glossy black floor, Y2K aesthetic, reflections of a pink and cyan studio, ultra detailed 3D render",
+  "id": "5b8eca75-0c3c-4538-af0d-407d63eca97c",
+  "sekunden": 26.1,
+  "vram_gb": 11.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00058_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 120.3,
+   "kontrast": 61.1,
+   "rauschwert": 0.084,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "diorama:local-flux2-klein-4b",
+  "titel": "Isometrisches Diorama",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Isometric miniature diorama of a tiny cyberpunk ramen shop on a floating cube of street, glowing neon signs, steam, rain puddles, little customers, tilt-shift, highly detailed 3D render",
+  "id": "b390b86c-13f7-42e5-8dd1-41d368b1f278",
+  "sekunden": 26.1,
+  "vram_gb": 11.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00059_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 67.0,
+   "kontrast": 52.6,
+   "rauschwert": 0.136,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "solarpunk:local-flux2-klein-4b",
+  "titel": "Solarpunk-Stadt",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "Solarpunk city at golden hour, white curved towers covered in hanging gardens, wind turbines and glass skybridges, people cycling on green boulevards, cinematic wide shot, optimistic future",
+  "id": "4c9f6265-01b6-44a9-b2f4-ab82434d310c",
+  "sekunden": 24.5,
+  "vram_gb": 11.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00060_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 133.8,
+   "kontrast": 67.2,
+   "rauschwert": 0.2,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "aufblasbar:local-flux2-klein-4b",
+  "titel": "Aufblasbare 3D-Icons",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Puffy inflatable 3D objects: a game controller, a cloud and a heart, glossy pastel balloon material with soft wrinkles, floating on a lilac background, playful modern 3D design, soft shadows",
+  "id": "4088e9e0-cdd9-4e60-af01-8e4c6acda774",
+  "sekunden": 26.1,
+  "vram_gb": 11.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00061_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 190.8,
+   "kontrast": 16.1,
+   "rauschwert": 0.047,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "knolling:local-flux2-klein-4b",
+  "titel": "Knolling Gaming-Setup",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "4:3",
+   "seed": 20261107
+  },
+  "prompt": "Knolling flat lay of a gaming setup arranged at perfect right angles: a handheld game console with neon controllers, wireless earbuds in a case, a mechanical mini keyboard, a stylus pen, game cartridges, cables neatly coiled, top-down view, soft daylight, beige background",
+  "id": "06e67cfe-9746-4106-ad36-9f14f364d86c",
+  "sekunden": 22.1,
+  "vram_gb": 11.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00062_.png"
+  ],
+  "bild": {
+   "breite": 1152,
+   "hoehe": 896,
+   "helligkeit": 165.3,
+   "kontrast": 71.3,
+   "rauschwert": 0.072,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "dj:local-flux2-klein-4b",
+  "titel": "Hände am DJ-Pult",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "Close-up of a DJ's hands on a mixing console in a dark club, fingers turning knobs, neon magenta and cyan light, haze and laser beams, shallow depth of field, photo",
+  "id": "0fb7268a-4dfa-4902-91cc-3a95a8d8e1f9",
+  "sekunden": 24.3,
+  "vram_gb": 11.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00063_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 60.6,
+   "kontrast": 49.1,
+   "rauschwert": 0.054,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "ukiyoe:local-flux2-klein-4b",
+  "titel": "Ukiyo-e trifft Cyberpunk",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "The great wave in ukiyo-e woodblock print style crashing over a neon cyberpunk Tokyo skyline, Mount Fuji with a glowing antenna, traditional paper texture, limited palette of indigo, vermilion and cream",
+  "id": "0e7be4be-26bc-43ea-8f61-1cca3c0d1269",
+  "sekunden": 36.1,
+  "vram_gb": 11.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00064_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 141.7,
+   "kontrast": 70.4,
+   "rauschwert": 0.184,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "plakat:local-z-image-turbo",
+  "titel": "Plakat mit Schrift",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "3:4",
+   "seed": 20261107
+  },
+  "prompt": "Swiss International Style poster, bold black grotesk headline \"KI STUDIO 2026\", a huge red circle and thin grid lines, off-white paper with risograph grain, small secondary text \"LOCAL AI · NO CLOUD\", minimal, high-end graphic design",
+  "id": "bfca1cf6-a591-4f6a-a430-50c77a703f03",
+  "sekunden": 64.2,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00043_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 133.9,
+   "kontrast": 111.5,
+   "rauschwert": 0.046,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "smartphone:local-z-image-turbo",
+  "titel": "Transparentes Smartphone",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Exploded view of a transparent smartphone, every internal component floating in precise layers: battery, camera module, circuit board with copper traces, glass back, studio product render on a soft grey seamless background, technical illustration, crisp detail",
+  "id": "6d8b82a7-3664-4662-8618-b9d00f98ca8a",
+  "sekunden": 54.2,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00044_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 201.1,
+   "kontrast": 49.3,
+   "rauschwert": 0.062,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "portraet:local-z-image-turbo",
+  "titel": "Editorial-Porträt",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "3:4",
+   "seed": 20261107
+  },
+  "prompt": "Editorial fashion portrait of a young woman with iridescent holographic eye makeup and silver hair clips, direct flash photography, glossy magazine look, deep blue backdrop, sharp focus on the eyes, 85mm",
+  "id": "d8f85879-d1cb-4752-9932-ea3ae66c5a22",
+  "sekunden": 32.1,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00045_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 85.6,
+   "kontrast": 68.5,
+   "rauschwert": 0.048,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "chrom:local-z-image-turbo",
+  "titel": "Sneaker aus flüssigem Chrom",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "A sneaker made of liquid chrome, melting drops of mirror-polished metal dripping onto a glossy black floor, Y2K aesthetic, reflections of a pink and cyan studio, ultra detailed 3D render",
+  "id": "09737b9d-6769-419b-8156-aab089b4c833",
+  "sekunden": 72.2,
+  "vram_gb": 12.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00046_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 149.5,
+   "kontrast": 66.3,
+   "rauschwert": 0.076,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "diorama:local-z-image-turbo",
+  "titel": "Isometrisches Diorama",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Isometric miniature diorama of a tiny cyberpunk ramen shop on a floating cube of street, glowing neon signs, steam, rain puddles, little customers, tilt-shift, highly detailed 3D render",
+  "id": "18ff798b-d4c1-42dd-ba22-dfac17c1bb21",
+  "sekunden": 32.1,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00047_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 81.9,
+   "kontrast": 43.1,
+   "rauschwert": 0.106,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "solarpunk:local-z-image-turbo",
+  "titel": "Solarpunk-Stadt",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "Solarpunk city at golden hour, white curved towers covered in hanging gardens, wind turbines and glass skybridges, people cycling on green boulevards, cinematic wide shot, optimistic future",
+  "id": "f2755982-9013-4d15-805b-ef1aa5022c1e",
+  "sekunden": 70.1,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00048_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 147.4,
+   "kontrast": 56.7,
+   "rauschwert": 0.146,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "aufblasbar:local-z-image-turbo",
+  "titel": "Aufblasbare 3D-Icons",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Puffy inflatable 3D objects: a game controller, a cloud and a heart, glossy pastel balloon material with soft wrinkles, floating on a lilac background, playful modern 3D design, soft shadows",
+  "id": "faf76fbd-a16d-4b9e-ba0e-3b85624c4f43",
+  "sekunden": 30.1,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00049_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 185.7,
+   "kontrast": 28.3,
+   "rauschwert": 0.046,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "knolling:local-z-image-turbo",
+  "titel": "Knolling Gaming-Setup",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "4:3",
+   "seed": 20261107
+  },
+  "prompt": "Knolling flat lay of a gaming setup arranged at perfect right angles: a handheld game console with neon controllers, wireless earbuds in a case, a mechanical mini keyboard, a stylus pen, game cartridges, cables neatly coiled, top-down view, soft daylight, beige background",
+  "id": "3167b431-fb58-4c16-946e-f432c3f81d05",
+  "sekunden": 52.2,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00050_.png"
+  ],
+  "bild": {
+   "breite": 1152,
+   "hoehe": 896,
+   "helligkeit": 163.3,
+   "kontrast": 77.5,
+   "rauschwert": 0.07,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "dj:local-z-image-turbo",
+  "titel": "Hände am DJ-Pult",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "Close-up of a DJ's hands on a mixing console in a dark club, fingers turning knobs, neon magenta and cyan light, haze and laser beams, shallow depth of field, photo",
+  "id": "e702c35e-7702-42fb-9c2c-3bd535f06d61",
+  "sekunden": 60.2,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00051_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 51.9,
+   "kontrast": 40.4,
+   "rauschwert": 0.088,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "ukiyoe:local-z-image-turbo",
+  "titel": "Ukiyo-e trifft Cyberpunk",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "The great wave in ukiyo-e woodblock print style crashing over a neon cyberpunk Tokyo skyline, Mount Fuji with a glowing antenna, traditional paper texture, limited palette of indigo, vermilion and cream",
+  "id": "d5fccd2d-4bb5-4261-ab13-1353226af8d3",
+  "sekunden": 30.1,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00052_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 149.2,
+   "kontrast": 74.1,
+   "rauschwert": 0.174,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "plakat:local-krea-2",
+  "titel": "Plakat mit Schrift",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "3:4",
+   "seed": 20261107
+  },
+  "prompt": "Swiss International Style poster, bold black grotesk headline \"KI STUDIO 2026\", a huge red circle and thin grid lines, off-white paper with risograph grain, small secondary text \"LOCAL AI · NO CLOUD\", minimal, high-end graphic design",
+  "id": "8dfa51c9-dff7-4787-9192-a6eddedb2a69",
+  "sekunden": 77.1,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00025_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 100.8,
+   "kontrast": 98.0,
+   "rauschwert": 0.049,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "smartphone:local-krea-2",
+  "titel": "Transparentes Smartphone",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Exploded view of a transparent smartphone, every internal component floating in precise layers: battery, camera module, circuit board with copper traces, glass back, studio product render on a soft grey seamless background, technical illustration, crisp detail",
+  "id": "aa7b248a-d23f-4102-b776-27e94516e8bc",
+  "sekunden": 60.4,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00026_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 160.6,
+   "kontrast": 65.3,
+   "rauschwert": 0.075,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "portraet:local-krea-2",
+  "titel": "Editorial-Porträt",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "3:4",
+   "seed": 20261107
+  },
+  "prompt": "Editorial fashion portrait of a young woman with iridescent holographic eye makeup and silver hair clips, direct flash photography, glossy magazine look, deep blue backdrop, sharp focus on the eyes, 85mm",
+  "id": "59e8d19a-c51d-41cb-9dd8-f51274a09afc",
+  "sekunden": 66.5,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00027_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 99.6,
+   "kontrast": 74.9,
+   "rauschwert": 0.04,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "chrom:local-krea-2",
+  "titel": "Sneaker aus flüssigem Chrom",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "A sneaker made of liquid chrome, melting drops of mirror-polished metal dripping onto a glossy black floor, Y2K aesthetic, reflections of a pink and cyan studio, ultra detailed 3D render",
+  "id": "123d6770-2841-4f1f-add5-1307e956ab34",
+  "sekunden": 78.6,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00028_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 116.4,
+   "kontrast": 64.7,
+   "rauschwert": 0.08,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "diorama:local-krea-2",
+  "titel": "Isometrisches Diorama",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Isometric miniature diorama of a tiny cyberpunk ramen shop on a floating cube of street, glowing neon signs, steam, rain puddles, little customers, tilt-shift, highly detailed 3D render",
+  "id": "91b5a221-03fa-4784-b48d-9a5cc3be3866",
+  "sekunden": 59.1,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00029_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 64.2,
+   "kontrast": 45.8,
+   "rauschwert": 0.107,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "solarpunk:local-krea-2",
+  "titel": "Solarpunk-Stadt",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "Solarpunk city at golden hour, white curved towers covered in hanging gardens, wind turbines and glass skybridges, people cycling on green boulevards, cinematic wide shot, optimistic future",
+  "id": "bc5ea07e-44fe-43f7-94aa-b541b1dc1e87",
+  "sekunden": 52.8,
+  "vram_gb": 13.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00030_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 117.4,
+   "kontrast": 69.0,
+   "rauschwert": 0.119,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "aufblasbar:local-krea-2",
+  "titel": "Aufblasbare 3D-Icons",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Puffy inflatable 3D objects: a game controller, a cloud and a heart, glossy pastel balloon material with soft wrinkles, floating on a lilac background, playful modern 3D design, soft shadows",
+  "id": "00479d8c-7e12-4d01-a4be-0da9520bb36a",
+  "sekunden": 65.0,
+  "vram_gb": 14.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00031_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 161.6,
+   "kontrast": 51.8,
+   "rauschwert": 0.065,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "knolling:local-krea-2",
+  "titel": "Knolling Gaming-Setup",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "4:3",
+   "seed": 20261107
+  },
+  "prompt": "Knolling flat lay of a gaming setup arranged at perfect right angles: a handheld game console with neon controllers, wireless earbuds in a case, a mechanical mini keyboard, a stylus pen, game cartridges, cables neatly coiled, top-down view, soft daylight, beige background",
+  "id": "be4821ea-4806-4a67-87bb-edb127680c48",
+  "sekunden": 61.3,
+  "vram_gb": 13.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00032_.png"
+  ],
+  "bild": {
+   "breite": 1152,
+   "hoehe": 896,
+   "helligkeit": 129.5,
+   "kontrast": 65.8,
+   "rauschwert": 0.074,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "dj:local-krea-2",
+  "titel": "Hände am DJ-Pult",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "Close-up of a DJ's hands on a mixing console in a dark club, fingers turning knobs, neon magenta and cyan light, haze and laser beams, shallow depth of field, photo",
+  "id": "a5e5f034-c9c7-4a57-8132-d96be1b93285",
+  "sekunden": 58.4,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00033_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 50.2,
+   "kontrast": 48.9,
+   "rauschwert": 0.06,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "plakat:local-sdxl",
+  "titel": "Plakat mit Schrift",
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "steps": 30,
+   "cfg": 7,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras",
+   "aspectRatio": "3:4",
+   "seed": 20261107
+  },
+  "prompt": "Swiss International Style poster, bold black grotesk headline \"KI STUDIO 2026\", a huge red circle and thin grid lines, off-white paper with risograph grain, small secondary text \"LOCAL AI · NO CLOUD\", minimal, high-end graphic design",
+  "id": "a46fa596-e472-4b57-8292-c064685bf275",
+  "sekunden": 34.3,
+  "vram_gb": 6.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00008_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 174.5,
+   "kontrast": 66.4,
+   "rauschwert": 0.168,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "smartphone:local-sdxl",
+  "titel": "Transparentes Smartphone",
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "steps": 30,
+   "cfg": 7,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Exploded view of a transparent smartphone, every internal component floating in precise layers: battery, camera module, circuit board with copper traces, glass back, studio product render on a soft grey seamless background, technical illustration, crisp detail",
+  "id": "f2dfea21-4b5b-42b9-9902-d42096a3b2f9",
+  "sekunden": 20.1,
+  "vram_gb": 7.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00009_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 155.9,
+   "kontrast": 42.2,
+   "rauschwert": 0.095,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "portraet:local-sdxl",
+  "titel": "Editorial-Porträt",
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "steps": 30,
+   "cfg": 7,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras",
+   "aspectRatio": "3:4",
+   "seed": 20261107
+  },
+  "prompt": "Editorial fashion portrait of a young woman with iridescent holographic eye makeup and silver hair clips, direct flash photography, glossy magazine look, deep blue backdrop, sharp focus on the eyes, 85mm",
+  "id": "959bd0a1-49c6-4e3f-80bd-d94c9534a228",
+  "sekunden": 26.1,
+  "vram_gb": 7.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00010_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 101.7,
+   "kontrast": 53.8,
+   "rauschwert": 0.082,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "chrom:local-sdxl",
+  "titel": "Sneaker aus flüssigem Chrom",
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "steps": 30,
+   "cfg": 7,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "A sneaker made of liquid chrome, melting drops of mirror-polished metal dripping onto a glossy black floor, Y2K aesthetic, reflections of a pink and cyan studio, ultra detailed 3D render",
+  "id": "e6532199-544d-40dd-8e47-c821b445a2cb",
+  "sekunden": 22.1,
+  "vram_gb": 7.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00011_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 109.7,
+   "kontrast": 68.3,
+   "rauschwert": 0.088,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "diorama:local-sdxl",
+  "titel": "Isometrisches Diorama",
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "steps": 30,
+   "cfg": 7,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Isometric miniature diorama of a tiny cyberpunk ramen shop on a floating cube of street, glowing neon signs, steam, rain puddles, little customers, tilt-shift, highly detailed 3D render",
+  "id": "aa6b591a-9373-430d-b7d8-a7d93b5f7968",
+  "sekunden": 20.1,
+  "vram_gb": 7.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00012_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 64.5,
+   "kontrast": 57.4,
+   "rauschwert": 0.114,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "solarpunk:local-sdxl",
+  "titel": "Solarpunk-Stadt",
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "steps": 30,
+   "cfg": 7,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras",
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "Solarpunk city at golden hour, white curved towers covered in hanging gardens, wind turbines and glass skybridges, people cycling on green boulevards, cinematic wide shot, optimistic future",
+  "id": "a987edb6-d1d2-4611-afa4-8fa13d591ac1",
+  "sekunden": 20.1,
+  "vram_gb": 7.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00013_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 134.5,
+   "kontrast": 62.3,
+   "rauschwert": 0.101,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "aufblasbar:local-sdxl",
+  "titel": "Aufblasbare 3D-Icons",
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "steps": 30,
+   "cfg": 7,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras",
+   "aspectRatio": "1:1",
+   "seed": 20261107
+  },
+  "prompt": "Puffy inflatable 3D objects: a game controller, a cloud and a heart, glossy pastel balloon material with soft wrinkles, floating on a lilac background, playful modern 3D design, soft shadows",
+  "id": "f8915b5f-72b4-4325-9ee7-ddaa55391383",
+  "sekunden": 20.1,
+  "vram_gb": 6.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00014_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 165.1,
+   "kontrast": 38.6,
+   "rauschwert": 0.041,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "knolling:local-sdxl",
+  "titel": "Knolling Gaming-Setup",
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "steps": 30,
+   "cfg": 7,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras",
+   "aspectRatio": "4:3",
+   "seed": 20261107
+  },
+  "prompt": "Knolling flat lay of a gaming setup arranged at perfect right angles: a handheld game console with neon controllers, wireless earbuds in a case, a mechanical mini keyboard, a stylus pen, game cartridges, cables neatly coiled, top-down view, soft daylight, beige background",
+  "id": "0d842c56-c390-43dc-9c0e-eabbf7407c6a",
+  "sekunden": 18.1,
+  "vram_gb": 7.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00015_.png"
+  ],
+  "bild": {
+   "breite": 1152,
+   "hoehe": 896,
+   "helligkeit": 143.6,
+   "kontrast": 62.9,
+   "rauschwert": 0.09,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "dj:local-sdxl",
+  "titel": "Hände am DJ-Pult",
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "steps": 30,
+   "cfg": 7,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras",
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "Close-up of a DJ's hands on a mixing console in a dark club, fingers turning knobs, neon magenta and cyan light, haze and laser beams, shallow depth of field, photo",
+  "id": "c6c8040c-a32b-4099-97f0-234f09e67701",
+  "sekunden": 20.1,
+  "vram_gb": 6.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00016_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 45.6,
+   "kontrast": 48.5,
+   "rauschwert": 0.088,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "ukiyoe:local-sdxl",
+  "titel": "Ukiyo-e trifft Cyberpunk",
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "steps": 30,
+   "cfg": 7,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras",
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "The great wave in ukiyo-e woodblock print style crashing over a neon cyberpunk Tokyo skyline, Mount Fuji with a glowing antenna, traditional paper texture, limited palette of indigo, vermilion and cream",
+  "id": "7d0ba431-6b24-45e0-980b-f1e6c99ebaaa",
+  "sekunden": 18.0,
+  "vram_gb": 6.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00017_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 108.2,
+   "kontrast": 75.3,
+   "rauschwert": 0.16,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "spinner",
+  "titel": "Fidget Spinner aus Titan",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261207
+  },
+  "prompt": "Product photo of a premium fidget spinner made of anodized titanium with rainbow heat-tint colors, three precision bearings, edges slightly motion-blurred from spinning, on a dark graphite pedestal, studio rim light, macro detail",
+  "id": "df3103e5-a1a8-490a-b02b-65f0cd101588",
+  "sekunden": 32.1,
+  "vram_gb": 9.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00065_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 101.6,
+   "kontrast": 45.2,
+   "rauschwert": 0.05,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "kreisel",
+  "titel": "Kampfkreisel in der Arena",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261208
+  },
+  "prompt": "A spinning battle top toy clashing in a small stadium arena, sparks flying, metal fusion wheel with dragon engravings, dramatic low angle, motion blur, action macro photography",
+  "id": "a2067279-f604-4de2-930c-44e35fa6c284",
+  "sekunden": 36.6,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00066_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 91.9,
+   "kontrast": 62.9,
+   "rauschwert": 0.154,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "rennauto",
+  "titel": "Spielzeug-Rennauto im Looping",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261209
+  },
+  "prompt": "Die-cast toy race car with flame decals speeding through an orange plastic track loop, motion blur, macro photography, shallow depth of field, kid's room in the background, vivid colors",
+  "id": "1fc063f4-4971-47fe-b386-6f4bb3e7a3f4",
+  "sekunden": 52.1,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00067_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 138.5,
+   "kontrast": 57.3,
+   "rauschwert": 0.059,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "bausteine",
+  "titel": "Stadt aus Klemmbausteinen",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "4:3",
+   "seed": 20261210
+  },
+  "prompt": "A micro city built from colorful interlocking toy bricks, tiny skyscrapers, a monorail, trees made of bricks, macro photograph, tilt-shift, soft morning light",
+  "id": "145ac9a4-a8de-4169-8a86-eb368fe43dc4",
+  "sekunden": 50.3,
+  "vram_gb": 9.6,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00068_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 1280,
+   "helligkeit": 137.1,
+   "kontrast": 60.8,
+   "rauschwert": 0.134,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "fueller",
+  "titel": "Füller mit durchsichtigem Körper",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261211
+  },
+  "prompt": "A luxury fountain pen with a translucent smoky body showing the ink reservoir, gold nib, lying on handmade paper next to an ink splash, editorial product photography, soft side light",
+  "id": "968acfea-1136-4121-a362-8ff1937dfae2",
+  "sekunden": 32.2,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00069_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 183.0,
+   "kontrast": 59.4,
+   "rauschwert": 0.056,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "ohrhoerer",
+  "titel": "Kabellose Ohrhörer",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261212
+  },
+  "prompt": "Wireless earbuds floating above an open transparent charging case with visible internal components, clean white studio, soft gradient shadows, minimal premium product render",
+  "id": "32075757-fc5b-4826-bc7f-25d997a783fc",
+  "sekunden": 36.1,
+  "vram_gb": 9.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00070_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 231.6,
+   "kontrast": 20.8,
+   "rauschwert": 0.062,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "konsole",
+  "titel": "Handheld-Konsole",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261213
+  },
+  "prompt": "Futuristic handheld game console with detachable neon blue and red controllers, glowing screen showing a pixel-art game, on a glossy desk with RGB reflections, product photography",
+  "id": "3e14a680-0ca3-4f70-822e-2b61c864edae",
+  "sekunden": 28.1,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00071_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 71.9,
+   "kontrast": 48.6,
+   "rauschwert": 0.073,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "kopfhoerer",
+  "titel": "Retro-Futur-Kopfhörer",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261214
+  },
+  "prompt": "Retro-futuristic over-ear headphones in orange and cream, 1970s space age design, soft plastic and brushed aluminium, on a round podium, studio product photo",
+  "id": "1fa39ee1-e00b-41f6-94d9-457af3bbc233",
+  "sekunden": 30.4,
+  "vram_gb": 9.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00072_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 185.5,
+   "kontrast": 34.7,
+   "rauschwert": 0.05,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "tastatur",
+  "titel": "Tastenkappe mit Koi-Teich",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261215
+  },
+  "prompt": "Mechanical keyboard with artisan keycaps, one tiny resin keycap with a koi pond inside, pastel colorway, macro photography, bokeh, desk setup",
+  "id": "3b78d5fa-5fb2-425f-b702-743efa7037a6",
+  "sekunden": 34.1,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00073_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 165.1,
+   "kontrast": 47.8,
+   "rauschwert": 0.056,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "vinylfigur",
+  "titel": "Designer-Vinylfigur",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "3:4",
+   "seed": 20261216
+  },
+  "prompt": "Designer vinyl art toy of a cute astronaut bear, matte pastel finish, standing on a turntable display, collectible toy photography, soft studio light",
+  "id": "de90e310-1f92-4ca0-8781-83f801134c1a",
+  "sekunden": 34.1,
+  "vram_gb": 9.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00074_.png"
+  ],
+  "bild": {
+   "breite": 1280,
+   "hoehe": 1664,
+   "helligkeit": 215.5,
+   "kontrast": 29.4,
+   "rauschwert": 0.039,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "parfum",
+  "titel": "Glas-Parfumflakon",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "3:4",
+   "seed": 20261217
+  },
+  "prompt": "Sculptural glass perfume bottle with a liquid gradient from amber to violet, caustic light patterns on the table, luxury product photography, minimal stone props",
+  "id": "39a5e93c-d56c-4074-976a-9b02fad14cbf",
+  "sekunden": 30.1,
+  "vram_gb": 9.5,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00075_.png"
+  ],
+  "bild": {
+   "breite": 1280,
+   "hoehe": 1664,
+   "helligkeit": 150.7,
+   "kontrast": 53.7,
+   "rauschwert": 0.063,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "sammelkarte",
+  "titel": "Holografische Sammelkarte",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "3:4",
+   "seed": 20261218
+  },
+  "prompt": "A holographic trading card of a legendary crystal dragon, rainbow foil reflections, the card held at an angle under a spotlight, macro, sharp details",
+  "id": "b547643f-510f-4ad0-89e8-5c7c28d7c5be",
+  "sekunden": 34.2,
+  "vram_gb": 9.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00076_.png"
+  ],
+  "bild": {
+   "breite": 1280,
+   "hoehe": 1664,
+   "helligkeit": 80.9,
+   "kontrast": 66.9,
+   "rauschwert": 0.115,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "sofortbild",
+  "titel": "Sofortbildkamera",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "4:3",
+   "seed": 20261219
+  },
+  "prompt": "Pastel mint instant camera ejecting a photo, on a sunny picnic blanket, 35mm film photography look, warm tones",
+  "id": "be39cc0d-0bd6-47c8-bb2c-a6fd6aac91e6",
+  "sekunden": 34.7,
+  "vram_gb": 10.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00077_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 1280,
+   "helligkeit": 170.5,
+   "kontrast": 72.0,
+   "rauschwert": 0.092,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "drohne",
+  "titel": "Renn-Drohne",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "16:9",
+   "seed": 20261220
+  },
+  "prompt": "A tiny FPV racing drone hovering in a neon-lit warehouse, propellers blurred, light trails, cinematic action shot",
+  "id": "d0c94936-3bc0-4acb-a215-a63191682376",
+  "sekunden": 98.2,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00034_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 55.6,
+   "kontrast": 47.0,
+   "rauschwert": 0.129,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "bauhaus",
+  "titel": "Bauhaus-Plakat",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "3:4",
+   "seed": 20261221
+  },
+  "prompt": "Bauhaus exhibition poster, geometric shapes in red, yellow and blue, bold sans-serif text \"FORM FOLGT KI\", clean layout, screenprint texture",
+  "id": "47b0bf51-1384-4b55-b704-926e8b7e9d9a",
+  "sekunden": 92.2,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00053_.png"
+  ],
+  "bild": {
+   "breite": 1280,
+   "hoehe": 1664,
+   "helligkeit": 154.0,
+   "kontrast": 78.1,
+   "rauschwert": 0.038,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "neonschild",
+  "titel": "Neon-Schild",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "16:9",
+   "seed": 20261222
+  },
+  "prompt": "A neon sign on a dark brick wall that reads \"OPEN ALL NIGHT\" in pink cursive letters, glowing, wet street reflection below, night photo",
+  "id": "114c872b-d0fb-4313-9b6c-025e232978b3",
+  "sekunden": 96.4,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00054_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 44.8,
+   "kontrast": 49.7,
+   "rauschwert": 0.105,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "glas",
+  "titel": "Glasmorphismus",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261223
+  },
+  "prompt": "Abstract 3D composition of frosted glass shapes and glowing gradient orbs, glassmorphism, soft blur, pastel aurora colors, modern wallpaper",
+  "id": "a9e0dd9b-e3c0-4fc8-ac16-87be581d7cf9",
+  "sekunden": 44.3,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00078_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 195.2,
+   "kontrast": 18.1,
+   "rauschwert": 0.099,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "memphis",
+  "titel": "Memphis-Wohnzimmer",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261224
+  },
+  "prompt": "Interior of a Memphis design living room, squiggles, terrazzo, bold primary colors, playful furniture, 1980s revival, architectural photo",
+  "id": "1af68c76-16f0-4299-b970-7213e1c7a102",
+  "sekunden": 34.1,
+  "vram_gb": 9.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00079_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 134.8,
+   "kontrast": 60.0,
+   "rauschwert": 0.143,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "filz",
+  "titel": "Filz-Miniaturwelt",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "4:3",
+   "seed": 20261225
+  },
+  "prompt": "Needle-felted wool miniature of a cozy forest village with mushroom houses and a tiny felt fox, handcrafted textures, macro photography, soft light",
+  "id": "b039012f-68cf-44a1-8441-3db8015760e2",
+  "sekunden": 34.4,
+  "vram_gb": 9.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00080_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 1280,
+   "helligkeit": 103.8,
+   "kontrast": 62.0,
+   "rauschwert": 0.143,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "papier",
+  "titel": "Papierschnitt-Landschaft",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261226
+  },
+  "prompt": "Layered papercut art of a mountain landscape at dusk, many depth layers, warm backlight shining through, shadow box style",
+  "id": "f540a6c5-674e-42ec-ab91-ba9d352266c7",
+  "sekunden": 30.1,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00081_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 64.5,
+   "kontrast": 63.3,
+   "rauschwert": 0.039,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "lowpoly",
+  "titel": "Low-Poly-Insel",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261227
+  },
+  "prompt": "Low poly floating island with a lighthouse and a waterfall, pastel colors, soft global illumination, game art 3D render",
+  "id": "9cc62bea-ea23-4f5c-9502-cd70dfd7f2d6",
+  "sekunden": 28.1,
+  "vram_gb": 9.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00082_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 199.8,
+   "kontrast": 34.1,
+   "rauschwert": 0.064,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "pixel",
+  "titel": "Pixel-Art-Café",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261228
+  },
+  "prompt": "Detailed pixel art of a rainy night café in a cozy anime city, warm window light, a cat on the counter, 16-bit style",
+  "id": "59637c1d-422e-459a-8d0f-d8afc5cb635e",
+  "sekunden": 28.1,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00083_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 61.2,
+   "kontrast": 56.2,
+   "rauschwert": 0.22,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "synthwave",
+  "titel": "Synthwave-Roadtrip",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "16:9",
+   "seed": 20261229
+  },
+  "prompt": "Retro synthwave sunset, a sports car driving on a neon grid highway towards a giant striped sun, palm silhouettes, VHS glow",
+  "id": "ba7acf4a-2500-42fc-bca3-c640842b5a20",
+  "sekunden": 112.5,
+  "vram_gb": 13.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00035_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 64.6,
+   "kontrast": 63.5,
+   "rauschwert": 0.053,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "noir",
+  "titel": "Neon-Noir-Gasse",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "9:16",
+   "seed": 20261230
+  },
+  "prompt": "Film still, a lone figure with an umbrella in a narrow Tokyo alley at night, neon reflections in puddles, anamorphic lens flares, moody cinematic color grading",
+  "id": "d8034056-e1ea-42f0-8ec3-375d41202b29",
+  "sekunden": 94.4,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00036_.png"
+  ],
+  "bild": {
+   "breite": 1088,
+   "hoehe": 1920,
+   "helligkeit": 41.8,
+   "kontrast": 50.0,
+   "rauschwert": 0.116,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "goldfisch",
+  "titel": "Goldfisch über der Altstadt",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "16:9",
+   "seed": 20261231
+  },
+  "prompt": "Surreal photograph of a giant goldfish floating gracefully above a quiet European old town at dawn, mist, Magritte inspired, dreamy",
+  "id": "a7c1f02c-3adc-49e6-91ca-33272b47198f",
+  "sekunden": 90.7,
+  "vram_gb": 13.6,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00037_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 128.4,
+   "kontrast": 67.7,
+   "rauschwert": 0.057,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "brutalismus",
+  "titel": "Brutalismus in der Wüste",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261232
+  },
+  "prompt": "Brutalist concrete museum in the desert at sunset, monumental cantilevered shapes, a single tiny person, long shadows, architectural photography",
+  "id": "d6b523f9-3fe2-434e-ab0d-2edcf7b89fee",
+  "sekunden": 34.1,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00084_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 115.9,
+   "kontrast": 54.9,
+   "rauschwert": 0.079,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "pfirsich",
+  "titel": "Pfirsich-Splash",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "4:3",
+   "seed": 20261233
+  },
+  "prompt": "High-speed food photography: a ripe peach splashing into sparkling water, droplets frozen in mid-air, vibrant orange on a deep teal background",
+  "id": "67090817-046b-4770-a011-90d33ed369b4",
+  "sekunden": 30.2,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00085_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 1280,
+   "helligkeit": 59.9,
+   "kontrast": 43.9,
+   "rauschwert": 0.161,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "tau",
+  "titel": "Tautropfen im Netz",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261234
+  },
+  "prompt": "Extreme macro of dew drops on a spider web at sunrise, each drop reflecting the meadow, bokeh, nature photography",
+  "id": "9fcea9cf-ba74-49d2-9d88-3ab4f9cd31eb",
+  "sekunden": 34.6,
+  "vram_gb": 9.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00086_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 101.7,
+   "kontrast": 78.0,
+   "rauschwert": 0.068,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "doppel",
+  "titel": "Doppelbelichtung",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "3:4",
+   "seed": 20261235
+  },
+  "prompt": "Double exposure portrait: silhouette of a woman's profile filled with a misty pine forest and flying birds, monochrome with a touch of teal",
+  "id": "0df64b58-baf9-4f14-8fab-fb3f2c1305a2",
+  "sekunden": 36.3,
+  "vram_gb": 9.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00087_.png"
+  ],
+  "bild": {
+   "breite": 1280,
+   "hoehe": 1664,
+   "helligkeit": 182.9,
+   "kontrast": 93.1,
+   "rauschwert": 0.04,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "mars",
+  "titel": "Gewächshaus auf dem Mars",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "16:9",
+   "seed": 20261236
+  },
+  "prompt": "A greenhouse dome on Mars, lush tropical plants inside, red desert outside, an astronaut gardener, cinematic sci-fi",
+  "id": "5ada25b8-f379-45d6-8211-7ec5d26c6c16",
+  "sekunden": 150.5,
+  "vram_gb": 13.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00038_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 99.8,
+   "kontrast": 55.2,
+   "rauschwert": 0.125,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "streetwear",
+  "titel": "Streetwear-Lookbook",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "3:4",
+   "seed": 20261237
+  },
+  "prompt": "Full-body streetwear lookbook photo: a young man in an oversized techwear jacket with reflective straps, cargo pants and chunky sneakers, standing in front of a concrete wall with graffiti, flash photography",
+  "id": "97f495c3-990d-44b7-923f-c53f24d1a9c9",
+  "sekunden": 40.1,
+  "vram_gb": 9.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00088_.png"
+  ],
+  "bild": {
+   "breite": 1280,
+   "hoehe": 1664,
+   "helligkeit": 119.6,
+   "kontrast": 50.5,
+   "rauschwert": 0.154,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "roboter",
+  "titel": "Roboter-Maskottchen",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261238
+  },
+  "prompt": "Character design of a cute retro robot mascot with a round CRT screen face showing a smile, orange and teal paint, full body, standing pose, plain white background, 3D toy render",
+  "id": "24c394f7-f1a2-4aaf-81d8-b5a743bf3470",
+  "sekunden": 38.2,
+  "vram_gb": 9.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00089_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 229.9,
+   "kontrast": 50.1,
+   "rauschwert": 0.035,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "galerie",
+  "key": "mann",
+  "titel": "Porträt mit Bart und Brille",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 6,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "3:4",
+   "seed": 20261239
+  },
+  "prompt": "Portrait photo of a smiling middle-aged man with a grey beard and round glasses, wearing a denim jacket, neutral studio background, natural window light",
+  "id": "bfd5250d-dd22-45e8-bcf8-403b40a7ea0f",
+  "sekunden": 32.7,
+  "vram_gb": 9.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00090_.png"
+  ],
+  "bild": {
+   "breite": 1280,
+   "hoehe": 1664,
+   "helligkeit": 135.7,
+   "kontrast": 50.8,
+   "rauschwert": 0.145,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "frei-spinner",
+  "titel": "Freistellen: Fidget Spinner",
+  "modell": "local-tool-freistellen",
+  "label": "Hintergrund entfernen (lokal) · BiRefNet",
+  "einstellungen": {},
+  "prompt": "",
+  "id": "47967107-229d-4ec8-a406-9dfcb12178cc",
+  "sekunden": 6.2,
+  "vram_gb": 8.6,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/freigestellt_00003_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 101.6,
+   "kontrast": 45.2,
+   "rauschwert": 0.05,
+   "durchsichtig": true,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "frei-portraet-b",
+  "titel": "Freistellen: Porträt (BiRefNet)",
+  "modell": "local-tool-freistellen",
+  "label": "Hintergrund entfernen (lokal) · BiRefNet",
+  "einstellungen": {},
+  "prompt": "",
+  "id": "22e06d63-b032-4fe0-b6ff-2695be7f4620",
+  "sekunden": 2.0,
+  "vram_gb": 1.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/freigestellt_00004_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 120.2,
+   "kontrast": 85.3,
+   "rauschwert": 0.049,
+   "durchsichtig": true,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "frei-portraet-l",
+  "titel": "Freistellen: Porträt (Lucida)",
+  "modell": "local-tool-freistellen~lucida",
+  "label": "Hintergrund entfernen (lokal) · Lucida",
+  "einstellungen": {},
+  "prompt": "",
+  "id": "30295c5c-1612-407c-95ab-d948a469ed73",
+  "sekunden": 4.0,
+  "vram_gb": 1.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/freigestellt_00005_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 120.2,
+   "kontrast": 85.3,
+   "rauschwert": 0.049,
+   "durchsichtig": true,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "frei-figur",
+  "titel": "Freistellen: Vinylfigur (Lucida)",
+  "modell": "local-tool-freistellen~lucida",
+  "label": "Hintergrund entfernen (lokal) · Lucida",
+  "einstellungen": {},
+  "prompt": "",
+  "id": "84700449-82c8-408a-8e38-7efb3e1b0aaf",
+  "sekunden": 2.0,
+  "vram_gb": 1.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/freigestellt_00006_.png"
+  ],
+  "bild": {
+   "breite": 1280,
+   "hoehe": 1664,
+   "helligkeit": 215.5,
+   "kontrast": 29.4,
+   "rauschwert": 0.039,
+   "durchsichtig": true,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "edit-auto",
+  "titel": "Bearbeiten: Auto mattschwarz",
+  "modell": "local-tool-bearbeiten",
+  "label": "Bild bearbeiten (lokal) · FLUX.2 Klein 4B",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "Make the toy car matte black with gold rims and gold flame decals, keep everything else the same",
+  "id": "c8dbaaa6-5715-4c2e-96b7-374b29caa594",
+  "sekunden": 36.7,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/bearbeiten_00042_.png"
+  ],
+  "bild": {
+   "breite": 1360,
+   "hoehe": 768,
+   "helligkeit": 146.1,
+   "kontrast": 58.4,
+   "rauschwert": 0.06,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "edit-vorlage",
+  "titel": "Bearbeiten mit Vorlage: Figur auf den Tisch",
+  "modell": "local-tool-bearbeiten",
+  "label": "Bild bearbeiten (lokal) · FLUX.2 Klein 4B",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "Place the astronaut bear toy from @Bild2 on the desk next to the game console, same lighting",
+  "id": "14a82ec4-3cc4-41b7-8e62-d0b970cf0d6e",
+  "sekunden": 40.2,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/bearbeiten_00043_.png"
+  ],
+  "bild": {
+   "breite": 1360,
+   "hoehe": 768,
+   "helligkeit": 75.1,
+   "kontrast": 50.5,
+   "rauschwert": 0.073,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "edit-2mp",
+  "titel": "Bearbeiten 2 MP: Kopfhörer in Chrom",
+  "modell": "local-tool-bearbeiten",
+  "label": "Bild bearbeiten (lokal) · FLUX.2 Klein 4B",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "Turn the headphones into polished mirror chrome, keep the shape and the podium",
+  "id": "c06dc75a-b26c-4c6d-9cfa-b4ea4ee09bd6",
+  "sekunden": 82.7,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/bearbeiten_00044_.png"
+  ],
+  "bild": {
+   "breite": 1456,
+   "hoehe": 1456,
+   "helligkeit": 188.3,
+   "kontrast": 33.3,
+   "rauschwert": 0.076,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "bg-ohrhoerer",
+  "titel": "Hintergrund: Ohrhörer auf Marmor",
+  "modell": "local-tool-hintergrund",
+  "label": "Hintergrund tauschen (lokal) · FLUX.2 Klein 4B",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "A polished white marble table in a sunlit modern apartment with plants, soft morning light",
+  "id": "a1288c83-a993-4298-a0e5-399e35b920c0",
+  "sekunden": 50.2,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/hintergrund_00014_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 166.0,
+   "kontrast": 62.5,
+   "rauschwert": 0.077,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "bg-streetwear",
+  "titel": "Hintergrund: Tokio bei Nacht",
+  "modell": "local-tool-hintergrund",
+  "label": "Hintergrund tauschen (lokal) · FLUX.2 Klein 4B",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "A neon-lit Tokyo street at night in the rain, reflections on the wet asphalt",
+  "id": "1d55e59c-895e-4f43-b86a-7fcdb86a3f9e",
+  "sekunden": 90.9,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/hintergrund_00015_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1168,
+   "helligkeit": 107.3,
+   "kontrast": 63.0,
+   "rauschwert": 0.207,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "person",
+  "titel": "Person tauschen",
+  "modell": "local-tool-person",
+  "label": "Person tauschen (lokal) · FLUX.2 Klein 4B",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "",
+  "id": "e6c99428-c3eb-4644-9da1-5b39d9c3dcb1",
+  "sekunden": 32.5,
+  "vram_gb": 8.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/person_00003_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1168,
+   "helligkeit": 122.3,
+   "kontrast": 48.5,
+   "rauschwert": 0.146,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "charakter",
+  "titel": "Charakter-Sheet: Roboter",
+  "modell": "local-tool-charakter",
+  "label": "Charakter-Sheet (lokal) · FLUX.2 Klein 4B",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9"
+  },
+  "prompt": "",
+  "id": "1af13238-a8d1-4079-91c1-0b0bdf1cb21f",
+  "sekunden": 24.5,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/charakter_00004_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 194.1,
+   "kontrast": 44.0,
+   "rauschwert": 0.079,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "fashion",
+  "titel": "Fashion-Sheet: Streetwear",
+  "modell": "local-tool-fashion",
+  "label": "Fashion-Sheet (lokal) · FLUX.2 Klein 4B",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "",
+  "id": "413ed690-b553-46ec-ad97-587586e59dd0",
+  "sekunden": 24.2,
+  "vram_gb": 8.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/fashion_00023_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1168,
+   "helligkeit": 184.7,
+   "kontrast": 68.8,
+   "rauschwert": 0.092,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "up-ultra-2x",
+  "titel": "Hochskalieren 2x: UltraSharp",
+  "modell": "local-tool-hochskalieren",
+  "label": "Hochskalieren (lokal) · 4x-UltraSharp V2",
+  "einstellungen": {
+   "factor": "2x"
+  },
+  "prompt": "",
+  "id": "d7b22e51-b4fc-48a2-a6eb-09b41c579bb5",
+  "sekunden": 44.1,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/hochskaliert_00004_.png"
+  ],
+  "bild": {
+   "breite": 2048,
+   "hoehe": 2048,
+   "helligkeit": 190.5,
+   "kontrast": 16.1,
+   "rauschwert": 0.045,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "up-ultra-4x",
+  "titel": "Hochskalieren 4x: UltraSharp",
+  "modell": "local-tool-hochskalieren",
+  "label": "Hochskalieren (lokal) · 4x-UltraSharp V2",
+  "einstellungen": {
+   "factor": "4x"
+  },
+  "prompt": "",
+  "id": "39a4aa62-37ec-4e14-86eb-ddcc5853e6b8",
+  "sekunden": 40.3,
+  "vram_gb": 3.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/hochskaliert_00005_.png"
+  ],
+  "bild": {
+   "breite": 5376,
+   "hoehe": 3072,
+   "helligkeit": 141.2,
+   "kontrast": 70.7,
+   "rauschwert": 0.179,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "up-esrgan",
+  "titel": "Hochskalieren 2x: RealESRGAN",
+  "modell": "local-tool-hochskalieren~realesrgan",
+  "label": "Hochskalieren (lokal) · RealESRGAN x4",
+  "einstellungen": {
+   "factor": "2x"
+  },
+  "prompt": "",
+  "id": "1e242603-947e-4c04-9f6f-82ac3dac7c0f",
+  "sekunden": 38.4,
+  "vram_gb": 11.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/hochskaliert_00006_.png"
+  ],
+  "bild": {
+   "breite": 1792,
+   "hoehe": 2304,
+   "helligkeit": 84.2,
+   "kontrast": 70.1,
+   "rauschwert": 0.045,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "up-seedvr2",
+  "titel": "Hochskalieren 2x: SeedVR2",
+  "modell": "local-tool-hochskalieren~seedvr2",
+  "label": "Hochskalieren (lokal) · SeedVR2 3B",
+  "einstellungen": {
+   "factor": "2x"
+  },
+  "prompt": "",
+  "id": "631f6648-13ba-44c0-941d-ef66bfddf46b",
+  "sekunden": 28.1,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/hochskaliert_00007_.png"
+  ],
+  "bild": {
+   "breite": 2720,
+   "hoehe": 1536,
+   "helligkeit": 60.2,
+   "kontrast": 49.6,
+   "rauschwert": 0.055,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "up-seedvr2-4x",
+  "titel": "Hochskalieren „4x“: SeedVR2",
+  "modell": "local-tool-hochskalieren~seedvr2",
+  "label": "Hochskalieren (lokal) · SeedVR2 3B",
+  "einstellungen": {
+   "factor": "4x"
+  },
+  "prompt": "",
+  "id": "0bcc0937-96bb-443d-ae16-0b3290e9df6c",
+  "sekunden": 28.1,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/hochskaliert_00008_.png"
+  ],
+  "bild": {
+   "breite": 2048,
+   "hoehe": 2048,
+   "helligkeit": 186.3,
+   "kontrast": 38.5,
+   "rauschwert": 0.072,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "vorlage-z",
+  "titel": "Bild als Vorlage: Kamera aus Knete (Z-Image)",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "4:3",
+   "strength": 0.6
+  },
+  "prompt": "The same instant camera as a claymation figure made of colorful plasticine, handmade look",
+  "id": "2ff0dd43-0ec0-4046-a98b-1c15d70aa1eb",
+  "sekunden": 58.4,
+  "vram_gb": 12.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00055_.png"
+  ],
+  "bild": {
+   "breite": 1152,
+   "hoehe": 896,
+   "helligkeit": 164.1,
+   "kontrast": 68.0,
+   "rauschwert": 0.101,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "werkzeuge",
+  "key": "vorlage-k",
+  "titel": "Bild als Vorlage: Museum im Schneesturm (Krea 2)",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "16:9",
+   "strength": 0.5
+  },
+  "prompt": "The same brutalist museum in a heavy winter snowstorm at blue hour, warm lit windows",
+  "id": "5394d3ab-6638-483d-9f5d-37ddaba0ae8b",
+  "sekunden": 76.4,
+  "vram_gb": 13.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00039_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 117.8,
+   "kontrast": 45.1,
+   "rauschwert": 0.155,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "benchmark",
+  "key": "ukiyoe:local-krea-2",
+  "titel": "Ukiyo-e trifft Cyberpunk",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "16:9",
+   "seed": 20261107
+  },
+  "prompt": "The great wave in ukiyo-e woodblock print style crashing over a neon cyberpunk Tokyo skyline, Mount Fuji with a glowing antenna, traditional paper texture, limited palette of indigo, vermilion and cream",
+  "id": "b709edc3-41a2-4052-87c4-6c22e51ff9fb",
+  "sekunden": 52.1,
+  "vram_gb": 13.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00040_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 135.7,
+   "kontrast": 80.2,
+   "rauschwert": 0.197,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "ramenbar",
+  "titel": "Ramen-Bar im Regen",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 12,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "16:9",
+   "seed": 20261607
+  },
+  "prompt": "Cinematic film still of a tiny ramen bar in Tokyo at night, an old chef behind the counter, steam rising from bowls, rain running down the window, a glowing red neon sign that reads \"RAMEN\", warm and cold light, anamorphic, 35mm film grain",
+  "id": "6c37b94a-be12-49a3-b7c4-addec5ba5d8a",
+  "sekunden": 134.5,
+  "vram_gb": 13.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00041_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 65.3,
+   "kontrast": 62.1,
+   "rauschwert": 0.135,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "astronautin",
+  "titel": "Astronautin",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 12,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "3:4",
+   "seed": 20261608
+  },
+  "prompt": "Close portrait of a female astronaut with freckles, helmet visor open, the visor reflecting planet Earth, soft blue rim light and warm key light, tiny floating dust, shallow depth of field, editorial photography",
+  "id": "f8f729d0-bbda-41b6-a949-1139755b76e5",
+  "sekunden": 116.6,
+  "vram_gb": 13.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00042_.png"
+  ],
+  "bild": {
+   "breite": 1280,
+   "hoehe": 1664,
+   "helligkeit": 84.5,
+   "kontrast": 54.2,
+   "rauschwert": 0.112,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "observatorium",
+  "titel": "Observatorium unter der Milchstraße",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 12,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "16:9",
+   "seed": 20261609
+  },
+  "prompt": "A small mountain observatory on a snowy alpine ridge at blue hour, the milky way rising above, warm light from the open dome, a lone astronomer with a lantern, long exposure, breathtaking landscape photography",
+  "id": "142262dd-2df1-4ed6-ada9-bcdf7c1434a9",
+  "sekunden": 120.3,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00043_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 68.2,
+   "kontrast": 35.4,
+   "rauschwert": 0.129,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "wikinger",
+  "titel": "Wikinger im Nebel",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 12,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "3:4",
+   "seed": 20261610
+  },
+  "prompt": "Cinematic portrait of an old viking warrior with a braided grey beard and scars, fur cloak, fog and torch light, piercing eyes, rain drops, dark moody color grading, ultra detailed skin",
+  "id": "45939ccf-0a82-4f08-bd26-9043e742480e",
+  "sekunden": 128.7,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00044_.png"
+  ],
+  "bild": {
+   "breite": 1280,
+   "hoehe": 1664,
+   "helligkeit": 55.2,
+   "kontrast": 43.8,
+   "rauschwert": 0.159,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "unterwasser",
+  "titel": "Unterwasser-Suite",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 12,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "16:9",
+   "seed": 20261611
+  },
+  "prompt": "Luxury underwater hotel suite, a huge curved window with a humpback whale gliding past, rays of sunlight through the water, white linen bed, calm turquoise light, architectural interior photography",
+  "id": "11efcecc-eae0-430b-891c-24ba1855f5bd",
+  "sekunden": 126.6,
+  "vram_gb": 13.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00045_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 104.6,
+   "kontrast": 47.4,
+   "rauschwert": 0.086,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "cafeplakat",
+  "titel": "Plakat „CAFÉ LUMIÈRE“",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 12,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "3:4",
+   "seed": 20261612
+  },
+  "prompt": "Elegant art deco travel poster for a Paris café, headline \"CAFÉ LUMIÈRE\" in gold letters, a woman with a coffee cup on a balcony over Paris at dusk, flat colors, fine grain, high-end illustration",
+  "id": "feb399b9-cdce-4cff-b5b6-f72630c1abef",
+  "sekunden": 112.3,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00046_.png"
+  ],
+  "bild": {
+   "breite": 1280,
+   "hoehe": 1664,
+   "helligkeit": 100.8,
+   "kontrast": 69.7,
+   "rauschwert": 0.088,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "fotoknolling",
+  "titel": "Knolling: Fotoausrüstung",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 12,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "4:3",
+   "seed": 20261613
+  },
+  "prompt": "Knolling flat lay of vintage film photography gear arranged at perfect right angles: a rangefinder camera, three lenses, film rolls, a light meter, a lens cloth, a notebook, on a sage green background, top-down, soft daylight",
+  "id": "2786726c-4cef-4134-aa01-cf5b9f468421",
+  "sekunden": 116.8,
+  "vram_gb": 13.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00047_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 1280,
+   "helligkeit": 106.3,
+   "kontrast": 65.5,
+   "rauschwert": 0.094,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "radwerkstatt",
+  "titel": "Isometrische Fahrradwerkstatt",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 12,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "1:1",
+   "seed": 20261614
+  },
+  "prompt": "Isometric cutaway diorama of a cozy bicycle repair shop on a cube, tools on pegboards, a mechanic fixing a red bike, a cat on the counter, warm lamps, plants, highly detailed 3D render, soft shadows",
+  "id": "fd738975-ac3d-41c7-a4a8-9afd52dd7f3e",
+  "sekunden": 122.3,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00048_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 106.5,
+   "kontrast": 61.5,
+   "rauschwert": 0.128,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "uhr",
+  "titel": "Uhrwerk, explodiert",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "4 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261615
+  },
+  "prompt": "Exploded view of a luxury mechanical wristwatch, every gear, spring and jewel bearing floating in precise layers above the open case, polished steel and rose gold, black background, studio lighting, hyper detailed",
+  "id": "67814f1b-29b9-48c2-9112-b9168f5a139c",
+  "sekunden": 98.6,
+  "vram_gb": 7.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00091_.png"
+  ],
+  "bild": {
+   "breite": 2048,
+   "hoehe": 2048,
+   "helligkeit": 49.3,
+   "kontrast": 77.5,
+   "rauschwert": 0.092,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "glassneaker",
+  "titel": "Sneaker aus Glas und Neon",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261616
+  },
+  "prompt": "A sneaker made of frosted glass with glowing neon tubes inside the sole, on a reflective black podium, magenta and cyan light, futuristic product render",
+  "id": "b37914f6-6307-4be6-9df0-7d1923c5bd20",
+  "sekunden": 32.1,
+  "vram_gb": 9.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00092_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 53.6,
+   "kontrast": 55.0,
+   "rauschwert": 0.036,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "ausschuss",
+  "key": "kaffeemaschine",
+  "titel": "Kaffeemaschine im Bauhaus-Stil",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "4:3",
+   "seed": 20261617
+  },
+  "prompt": "Minimalist espresso machine in the style of 1960s German industrial design, matte white and orange, simple geometric controls, on a light grey table, soft studio light, product photography",
+  "id": "555449fa-cc00-4bc0-a163-aa8562f4acc8",
+  "sekunden": 34.1,
+  "vram_gb": 9.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00093_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 1280,
+   "helligkeit": 198.1,
+   "kontrast": 33.4,
+   "rauschwert": 0.044,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "gold",
+  "titel": "Krone aus flüssigem Gold",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261618
+  },
+  "prompt": "A splash of liquid gold frozen in mid-air forming a crown, droplets flying, pure black background, high-speed photography, rich reflections",
+  "id": "cb8dbbe6-3918-4d58-8cfd-891f47cb7694",
+  "sekunden": 32.5,
+  "vram_gb": 9.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00094_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 20.9,
+   "kontrast": 54.4,
+   "rauschwert": 0.104,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "keramik",
+  "titel": "Keramik-Roboter",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "4:3",
+   "seed": 20261619
+  },
+  "prompt": "Three small glazed ceramic toy robots on a wooden shelf, speckled glaze in mint, coral and cream, handmade imperfections, soft window light, still life photography",
+  "id": "c2947518-f8e8-4778-9b59-bd6a0de6782d",
+  "sekunden": 34.4,
+  "vram_gb": 9.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00095_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 1280,
+   "helligkeit": 135.8,
+   "kontrast": 54.1,
+   "rauschwert": 0.076,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "glasfrosch",
+  "titel": "Glasfrosch",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "4:3",
+   "seed": 20261620
+  },
+  "prompt": "Macro photograph of a glass frog on a bright green leaf, translucent belly showing its tiny heart, water droplets, rainforest bokeh",
+  "id": "61749a8f-f08c-4f60-a7d2-c0831736da5a",
+  "sekunden": 32.3,
+  "vram_gb": 9.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00096_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 1280,
+   "helligkeit": 106.2,
+   "kontrast": 65.4,
+   "rauschwert": 0.087,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "ausschuss",
+  "key": "kraniche",
+  "titel": "Origami-Kraniche über Kyoto",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261621
+  },
+  "prompt": "Hundreds of pastel origami paper cranes flying over a quiet Kyoto street at sunrise, wooden houses, lanterns, soft light, dreamy and poetic",
+  "id": "5cd203d6-1ece-4503-aef5-e8500cdddd26",
+  "sekunden": 32.4,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00097_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 117.3,
+   "kontrast": 80.4,
+   "rauschwert": 0.126,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "ausschuss",
+  "key": "konzeptauto",
+  "titel": "Retro-Futur-Konzeptauto",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "4 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261622
+  },
+  "prompt": "A 1960s retro-futuristic concept car in mint green and chrome, bubble canopy, fins, parked in a white studio with a curved cyclorama, studio product photography",
+  "id": "2a8332d1-1b2b-4d34-99c0-82530a73841e",
+  "sekunden": 72.3,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00098_.png"
+  ],
+  "bild": {
+   "breite": 2752,
+   "hoehe": 1536,
+   "helligkeit": 200.9,
+   "kontrast": 60.2,
+   "rauschwert": 0.054,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "drache",
+  "titel": "Ukiyo-e-Drache",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20261623
+  },
+  "prompt": "Ukiyo-e woodblock print of a giant dragon coiling around a modern Tokyo tower, waves and clouds in Hokusai style, indigo, vermilion and cream, traditional paper texture",
+  "id": "1a8b4776-41be-4fd8-8e5a-c2c57f161e53",
+  "sekunden": 32.3,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00099_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 156.8,
+   "kontrast": 73.3,
+   "rauschwert": 0.251,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "bonsai",
+  "titel": "Galaxie-Bonsai",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261624
+  },
+  "prompt": "A tiny bonsai tree inside a glass sphere that contains a swirling galaxy and stars, on a dark wooden stand, magical, macro product photography",
+  "id": "39e8d758-140d-4a8f-9f6f-0c8bf4cafc47",
+  "sekunden": 36.3,
+  "vram_gb": 9.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00100_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 76.1,
+   "kontrast": 41.9,
+   "rauschwert": 0.099,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "fuchs",
+  "titel": "Fuchs-Abenteurer",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "1:1",
+   "seed": 20261625
+  },
+  "prompt": "Character design of a cute fox explorer with a leather backpack, compass and goggles, full body, standing pose, plain white background, stylized 3D animation look",
+  "id": "7afe174b-8840-4926-954b-a53dd7c1c8fb",
+  "sekunden": 34.1,
+  "vram_gb": 9.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00101_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 217.1,
+   "kontrast": 67.4,
+   "rauschwert": 0.044,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "toepfern",
+  "titel": "Hände an der Töpferscheibe",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 10,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "4:3",
+   "seed": 20261626
+  },
+  "prompt": "Close-up of two hands shaping wet clay on a spinning pottery wheel, clay dripping between the fingers, warm workshop light, shallow depth of field, photo",
+  "id": "6509401b-235c-4e44-9cf1-e712a63b060f",
+  "sekunden": 90.2,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00056_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 1280,
+   "helligkeit": 116.8,
+   "kontrast": 47.9,
+   "rauschwert": 0.07,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "latteart",
+  "titel": "Latte Art",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 10,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "4:3",
+   "seed": 20261627
+  },
+  "prompt": "Barista's hands pouring milk into a cappuccino, forming a perfect rosetta latte art, ceramic cup, wooden counter, morning light, close-up photo",
+  "id": "d85c3791-2ee2-4d33-b05d-9d8f8485dda4",
+  "sekunden": 98.5,
+  "vram_gb": 12.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00057_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 1280,
+   "helligkeit": 129.1,
+   "kontrast": 66.2,
+   "rauschwert": 0.053,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "pianist",
+  "titel": "Hände am Flügel",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 10,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "16:9",
+   "seed": 20261628
+  },
+  "prompt": "Close-up of a pianist's hands on the keys of a grand piano, dramatic side light, dust in the air, shallow depth of field, black and white photography",
+  "id": "96006552-2fea-4bf5-ab4f-028c965c4740",
+  "sekunden": 58.4,
+  "vram_gb": 12.6,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00058_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 81.7,
+   "kontrast": 62.2,
+   "rauschwert": 0.057,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "gewuerze",
+  "titel": "Gewürzmarkt",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 10,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "16:9",
+   "seed": 20261629
+  },
+  "prompt": "A spice market stall in Marrakech with dozens of perfect cones of colorful spices, saffron, paprika, turmeric, dried roses, brass scales, warm afternoon light, travel photography",
+  "id": "63065264-f0bf-471a-b6cf-0fefceeb2d53",
+  "sekunden": 94.4,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00059_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 96.1,
+   "kontrast": 57.8,
+   "rauschwert": 0.228,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "ausschuss",
+  "key": "schach",
+  "titel": "Schachpartie",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 10,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "16:9",
+   "seed": 20261630
+  },
+  "prompt": "Close-up of a hand moving a wooden knight on a chess board during a tense game, other pieces around, warm lamp light, shallow depth of field, photo",
+  "id": "386f2520-eb52-47a7-8b17-46b7433c5941",
+  "sekunden": 56.4,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00060_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 120.4,
+   "kontrast": 55.3,
+   "rauschwert": 0.054,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premiumwerkzeuge",
+  "key": "p-uhr-tisch",
+  "titel": "Hintergrund: Uhrwerk auf dem Schreibtisch",
+  "modell": "local-tool-hintergrund",
+  "label": "Hintergrund tauschen (lokal) · FLUX.2 Klein 4B",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "On a dark walnut desk next to a leather notebook and a fountain pen, warm desk lamp light",
+  "id": "f4b3c290-9d0d-4211-b732-52497f76c7d1",
+  "sekunden": 66.3,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/hintergrund_00016_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 69.8,
+   "kontrast": 60.1,
+   "rauschwert": 0.108,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premiumwerkzeuge",
+  "key": "p-fuchs-sheet",
+  "titel": "Charakter-Sheet: Fuchs-Abenteurer",
+  "modell": "local-tool-charakter",
+  "label": "Charakter-Sheet (lokal) · FLUX.2 Klein 4B",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9"
+  },
+  "prompt": "",
+  "id": "356c8e68-c644-4927-b3ea-b572aa57d01c",
+  "sekunden": 22.1,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/charakter_00005_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 177.2,
+   "kontrast": 58.8,
+   "rauschwert": 0.102,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premiumwerkzeuge",
+  "key": "p-sneaker-frei",
+  "titel": "Freistellen: Glas-Sneaker (Lucida)",
+  "modell": "local-tool-freistellen~lucida",
+  "label": "Hintergrund entfernen (lokal) · Lucida",
+  "einstellungen": {},
+  "prompt": "",
+  "id": "e24a9341-f878-45d8-8d17-d9db18bfd758",
+  "sekunden": 8.1,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/freigestellt_00007_.png"
+  ],
+  "bild": {
+   "breite": 1472,
+   "hoehe": 1472,
+   "helligkeit": 53.6,
+   "kontrast": 55.0,
+   "rauschwert": 0.036,
+   "durchsichtig": true,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premiumwerkzeuge",
+  "key": "p-sneaker-orange",
+  "titel": "Bearbeiten: Neon in Orange",
+  "modell": "local-tool-bearbeiten",
+  "label": "Bild bearbeiten (lokal) · FLUX.2 Klein 4B",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "Change the neon tubes and the lighting to warm orange and amber, keep the glass sneaker and the podium",
+  "id": "1caae6d4-6ff5-41a4-9140-e909f6c19f07",
+  "sekunden": 58.2,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/bearbeiten_00045_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 42.9,
+   "kontrast": 46.4,
+   "rauschwert": 0.038,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premiumwerkzeuge",
+  "key": "p-astronautin-oel",
+  "titel": "Bild als Vorlage: Astronautin als Ölgemälde",
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "aspectRatio": "3:4",
+   "strength": 0.6
+  },
+  "prompt": "The same astronaut woman as a Renaissance oil painting, visible brush strokes, warm varnish",
+  "id": "cf9700b8-9cab-4854-931a-96aa4916a1e3",
+  "sekunden": 67.1,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00049_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 78.4,
+   "kontrast": 48.7,
+   "rauschwert": 0.106,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premiumwerkzeuge",
+  "key": "p-drache-4x",
+  "titel": "Hochskalieren 4x: Ukiyo-e-Drache",
+  "modell": "local-tool-hochskalieren",
+  "label": "Hochskalieren (lokal) · 4x-UltraSharp V2",
+  "einstellungen": {
+   "factor": "4x"
+  },
+  "prompt": "",
+  "id": "3b1ced82-8d94-4aad-aac1-680f6f6f6c6b",
+  "sekunden": 74.6,
+  "vram_gb": 11.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/hochskaliert_00009_.png"
+  ],
+  "bild": {
+   "breite": 7680,
+   "hoehe": 4352,
+   "helligkeit": 156.9,
+   "kontrast": 75.5,
+   "rauschwert": 0.241,
+   "durchsichtig": false,
+   "befund": []
+  }
+ },
+ {
+  "teil": "premium",
+  "key": "kaffeemaschine",
+  "titel": "Kaffeemaschine im Bauhaus-Stil",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "4:3",
+   "seed": 20269536
+  },
+  "prompt": "Product photo of a minimalist home espresso machine with a chrome portafilter, a steam wand and two small espresso cups on the drip tray, 1960s German industrial design, matte white body with one orange dial, on a light grey kitchen counter, soft studio light",
+  "id": "d61a1a68-16da-4c37-be3d-7d328fc8d06a",
+  "sekunden": 48.4,
+  "vram_gb": 9.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00102_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 1280,
+   "helligkeit": 176.3,
+   "kontrast": 40.4,
+   "rauschwert": 0.064,
+   "durchsichtig": false,
+   "befund": []
+  },
+  "versuch": 1
+ },
+ {
+  "teil": "premium",
+  "key": "kraniche",
+  "titel": "Origami-Kraniche über Kyoto",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20269540
+  },
+  "prompt": "Hundreds of folded paper origami cranes with sharp creases and visible paper texture, in pastel colors, hanging and floating above a quiet Kyoto street at sunrise, traditional wooden houses, red lanterns, soft light, poetic photograph",
+  "id": "6bcbf7b6-bee3-4d5f-953b-da95018f7df0",
+  "sekunden": 32.2,
+  "vram_gb": 9.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00103_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 125.2,
+   "kontrast": 79.5,
+   "rauschwert": 0.151,
+   "durchsichtig": false,
+   "befund": []
+  },
+  "versuch": 1
+ },
+ {
+  "teil": "premium",
+  "key": "konzeptauto",
+  "titel": "Retro-Futur-Konzeptauto",
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "resolution": "4 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "aspectRatio": "16:9",
+   "seed": 20269541
+  },
+  "prompt": "A 1960s retro-futuristic concept car from the space age: a transparent glass bubble canopy instead of a roof, long sharp tail fins, a jet turbine at the back, mint green and chrome, parked in a white studio with a curved cyclorama, studio product photography",
+  "id": "622ceb2b-ca4b-4a3e-84f8-b28bd69105f8",
+  "sekunden": 74.4,
+  "vram_gb": 8.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00104_.png"
+  ],
+  "bild": {
+   "breite": 2752,
+   "hoehe": 1536,
+   "helligkeit": 211.3,
+   "kontrast": 47.5,
+   "rauschwert": 0.042,
+   "durchsichtig": false,
+   "befund": []
+  },
+  "versuch": 1
+ },
+ {
+  "teil": "premium",
+  "key": "schach",
+  "titel": "Schachpartie",
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "resolution": "2 MP",
+   "steps": 10,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "aspectRatio": "16:9",
+   "seed": 20269549
+  },
+  "prompt": "Close-up of a hand moving a white knight on a classic chess board with light and dark squares during a tense game, black and white wooden pieces around, warm lamp light, shallow depth of field, photo",
+  "id": "7d72923b-e693-48d8-a39a-54ecade87c1b",
+  "sekunden": 84.3,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00061_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 141.1,
+   "kontrast": 61.4,
+   "rauschwert": 0.068,
+   "durchsichtig": false,
+   "befund": []
+  },
+  "versuch": 1
+ }
+]

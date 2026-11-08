@@ -1,0 +1,386 @@
+[
+ {
+  "nr": 1,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 208590305419196
+  },
+  "id": "3a8340c2-c09c-4911-9b3a-7422d65f27a5",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 38.3,
+  "vram_gb": 13.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00038_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 59.8,
+   "kontrast": 49.0,
+   "rauschwert": 0.169,
+   "befund": []
+  }
+ },
+ {
+  "nr": 2,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 208590305419196
+  },
+  "id": "19e7d67b-323f-40b4-a305-9dc3ab043e9c",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 18.3,
+  "vram_gb": 14.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00039_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 62.2,
+   "kontrast": 51.8,
+   "rauschwert": 0.173,
+   "befund": []
+  }
+ },
+ {
+  "nr": 3,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "1.5 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 208590305419196
+  },
+  "id": "74d038e2-abb6-4316-bbcf-d841f0ffd0d1",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 30.4,
+  "vram_gb": 13.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00040_.png"
+  ],
+  "bild": {
+   "breite": 1664,
+   "hoehe": 960,
+   "helligkeit": 58.1,
+   "kontrast": 52.9,
+   "rauschwert": 0.175,
+   "befund": []
+  }
+ },
+ {
+  "nr": 4,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "dpmpp_2m",
+   "scheduler": "normal",
+   "shift": 1,
+   "seed": 208590305419196
+  },
+  "id": "db220ef8-21e8-4d1a-a591-39daf0a9b3c8",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 12.3,
+  "vram_gb": 14.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00041_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 72.3,
+   "kontrast": 62.6,
+   "rauschwert": 0.338,
+   "befund": []
+  }
+ },
+ {
+  "nr": 5,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "1 MP",
+   "steps": 16,
+   "cfg": 2.5,
+   "sampler": "euler",
+   "scheduler": "beta",
+   "shift": 6,
+   "seed": 208590305419196
+  },
+  "id": "8f014479-9986-4706-9a7d-d4e5a333a74c",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 54.4,
+  "vram_gb": 14.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00042_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 50.2,
+   "kontrast": 49.2,
+   "rauschwert": 0.143,
+   "befund": []
+  }
+ },
+ {
+  "nr": 6,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 4242
+  },
+  "id": "6f11efb4-d6d3-4595-bedc-018b8edd5f84",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 38.1,
+  "vram_gb": 13.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00043_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 133.6,
+   "kontrast": 18.4,
+   "rauschwert": 0.302,
+   "befund": []
+  }
+ },
+ {
+  "nr": 7,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "2 MP",
+   "steps": 4,
+   "sampler": "dpmpp_2m",
+   "scheduler": "normal",
+   "seed": 208590305419196
+  },
+  "id": "5c45c40a-058d-4551-81fa-ab6e085f76e6",
+  "prompt": "Ein Leuchtturm auf einer Klippe im Sturm, riesige Wellen, dramatischer Himmel, Ölgemälde",
+  "vorlage": false,
+  "sekunden": 36.1,
+  "vram_gb": 13.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00030_.png"
+  ],
+  "bild": {
+   "breite": 1088,
+   "hoehe": 1920,
+   "helligkeit": 126.6,
+   "kontrast": 111.6,
+   "rauschwert": 0.044,
+   "befund": []
+  }
+ },
+ {
+  "nr": 8,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "1 MP",
+   "steps": 4,
+   "sampler": "dpmpp_2m",
+   "scheduler": "normal",
+   "seed": 208590305419196
+  },
+  "id": "9d75c70a-a600-4470-8195-be80d07cf410",
+  "prompt": "Ein Leuchtturm auf einer Klippe im Sturm, riesige Wellen, dramatischer Himmel, Ölgemälde",
+  "vorlage": false,
+  "sekunden": 18.3,
+  "vram_gb": 13.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00031_.png"
+  ],
+  "bild": {
+   "breite": 768,
+   "hoehe": 1344,
+   "helligkeit": 137.7,
+   "kontrast": 115.5,
+   "rauschwert": 0.027,
+   "befund": []
+  }
+ },
+ {
+  "nr": 9,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "2 MP",
+   "steps": 8,
+   "sampler": "dpmpp_2m",
+   "scheduler": "normal",
+   "seed": 208590305419196
+  },
+  "id": "9f2d079a-7a22-45d5-9d54-993d0783d528",
+  "prompt": "Ein Leuchtturm auf einer Klippe im Sturm, riesige Wellen, dramatischer Himmel, Ölgemälde",
+  "vorlage": false,
+  "sekunden": 68.2,
+  "vram_gb": 13.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00032_.png"
+  ],
+  "bild": {
+   "breite": 1088,
+   "hoehe": 1920,
+   "helligkeit": 103.7,
+   "kontrast": 69.3,
+   "rauschwert": 0.213,
+   "befund": []
+  }
+ },
+ {
+  "nr": 10,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "2 MP",
+   "steps": 4,
+   "sampler": "dpmpp_2m",
+   "scheduler": "simple",
+   "seed": 208590305419196
+  },
+  "id": "aa0ca43a-e945-44df-8f64-7cdf999cbfcb",
+  "prompt": "Ein Leuchtturm auf einer Klippe im Sturm, riesige Wellen, dramatischer Himmel, Ölgemälde",
+  "vorlage": false,
+  "sekunden": 34.5,
+  "vram_gb": 13.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00033_.png"
+  ],
+  "bild": {
+   "breite": 1088,
+   "hoehe": 1920,
+   "helligkeit": 88.8,
+   "kontrast": 56.7,
+   "rauschwert": 0.045,
+   "befund": []
+  }
+ },
+ {
+  "nr": 11,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "2 MP",
+   "steps": 4,
+   "sampler": "euler",
+   "scheduler": "normal",
+   "seed": 208590305419196
+  },
+  "id": "fdb1be51-d4ea-4d9b-912c-50ff3c7757d4",
+  "prompt": "Ein Leuchtturm auf einer Klippe im Sturm, riesige Wellen, dramatischer Himmel, Ölgemälde",
+  "vorlage": false,
+  "sekunden": 36.1,
+  "vram_gb": 13.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00034_.png"
+  ],
+  "bild": {
+   "breite": 1088,
+   "hoehe": 1920,
+   "helligkeit": 87.4,
+   "kontrast": 47.5,
+   "rauschwert": 0.041,
+   "befund": []
+  }
+ },
+ {
+  "nr": 12,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "2 MP",
+   "steps": 4,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "seed": 208590305419196
+  },
+  "id": "93265a74-1478-4561-9479-3f155c61e985",
+  "prompt": "Ein Leuchtturm auf einer Klippe im Sturm, riesige Wellen, dramatischer Himmel, Ölgemälde",
+  "vorlage": false,
+  "sekunden": 34.5,
+  "vram_gb": 13.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00035_.png"
+  ],
+  "bild": {
+   "breite": 1088,
+   "hoehe": 1920,
+   "helligkeit": 89.9,
+   "kontrast": 45.0,
+   "rauschwert": 0.052,
+   "befund": []
+  }
+ }
+]

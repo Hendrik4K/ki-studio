@@ -1,0 +1,10 @@
+/* Checkerboard behind images with transparency (cut-outs): the usual sign for
+   "nothing here". Dark, so it sits quietly in the studio. */
+@utility q-checker {
+  background-color: #26262a;
+  background-image: repeating-conic-gradient(
+    #3a3a40 0% 25%,
+    transparent 0% 50%
+  );
+  background-size: 16px 16px;
+}

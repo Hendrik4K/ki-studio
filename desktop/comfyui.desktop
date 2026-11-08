@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ComfyUI
+Comment=Lokale KI-Bild- und Videogenerierung (RX 7800 XT)
+Icon=comfyui
+Exec=/home/hendrik/ki-studio/comfyui-starter.sh
+Terminal=false
+Categories=Graphics;
+StartupWMClass=comfyui

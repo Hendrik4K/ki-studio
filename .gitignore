@@ -1,0 +1,107 @@
+# Positivliste: erst alles aus, dann nur der eigene Code. Modelle (~200 GB), virtuelle Umgebungen, Fremdprojekte
+# (ComfyUI, GarmentCode, ACE-Step, Applio …), Ergebnisse, Sicherungen und Nutzerdaten bleiben lokal –
+# WIEDERHERSTELLEN.md sagt, wie man sie neu bekommt.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/WIEDERHERSTELLEN.md
+!/MODELLE.md
+!/IDEEN.md
+!/comfy-bruecke.py
+!/bildtest.py
+!/modelltest.py
+!/videotest.py
+!/comfyui-start.sh
+!/comfyui-starter.sh
+!/comfyui-update.sh
+!/comfyui-tray.py
+!/ki-studio-start.sh
+!/download-fortschritt.py
+!/ordner-icon.py
+!/ordner-symbole.py
+!/ordner-symbole/
+/ordner-symbole/*.png
+!/labor-*.sh
+!/labor-zentrale.py
+!/blender/
+!/kleidung3d/
+!/chatgarment/
+!/musik/
+!/vocals/
+!/labor-kiste/
+!/studio/
+!/docs/
+!/forschung/
+!/KI-Modelle/
+!/comfyui-erweiterung/
+!/desktop/
+!/umgebungen/
+!/.claude/
+
+# Sicherungskopien und Laufzeitreste überall
+*.vor-*
+__pycache__/
+pycache/
+*.pyc
+*.log
+gpucore.*
+core.*
+
+# Blender-Brücke: lokaler Schlüssel und Chatverlauf
+/blender/schluessel.txt
+/blender/chat.json
+
+# 3D-Kleidung: Umgebung und Caches (die OCIO-Kopie entsteht laut WIEDERHERSTELLEN.md neu)
+/kleidung3d/venv/
+/kleidung3d/warp-cache/
+/kleidung3d/ocio/
+
+# ChatGarment: nur die eigenen Skripte
+/chatgarment/*
+!/chatgarment/*.py
+
+# Musik und Vocals: nur Skripte, Listen und Hinweise
+/musik/*
+!/musik/*.py
+!/musik/*.sh
+!/musik/*.json
+!/musik/*.txt
+/vocals/*
+!/vocals/*.py
+!/vocals/*.json
+
+# Studio (Next.js): wie seine eigene .gitignore, dazu die Umgebungsdateien
+/studio/node_modules/
+/studio/.next/
+/studio/.env*
+/studio/*.tsbuildinfo
+/studio/next-env.d.ts
+
+# Forschung: Berichte, Skripte, Patches und Vergleichsbilder – keine Testläufe, Umgebungen oder Fremdcode
+/forschung/*
+!/forschung/*.md
+!/forschung/*.py
+!/forschung/*.json
+!/forschung/*.patch
+!/forschung/*.png
+!/forschung/bilder/
+
+# KI-Modelle: nichts – Verknüpfungen auf die Modelldateien (siehe MODELLE.md), und die Übersicht.txt schreibt
+# die Brücke alle paar Minuten neu (Uhrzeit, freier Platz), sie bleibt nur lokal
+/KI-Modelle/*
+
+
+/.claude/*
+!/.claude/launch.json
+
+# Aus der ersten Sicherung (05.11.) übernommen, bewusst nicht im Repo:
+# Programme und Notizen für den Hochschul-Rechner (Kontonamen, fremde Masterarbeit)
+/labor-kiste/
+/labor-zugang-eintragen.sh
+# enthalten NVIDIA-Quelltext (NVIDIA-Lizenz) – Ersatz: umgebungen/warp_garmentcode_py314.py
+/forschung/*.patch
+# verweist auf eine geklonte eigene Stimme
+/vocals/stimmen.json
+# persönliches Foto
+/studio/public/profilbild.jpg

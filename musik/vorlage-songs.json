@@ -1,0 +1,74 @@
+{
+ "hinweis": "Aus ~/MusicGenerator gerettet (05.11.2026), für die Bibliothek des Musik-Bereichs",
+ "songs": [
+  {
+   "datei": "2026-11-05 17-26 Aktenzeichen Eins.wav",
+   "titel": "Aktenzeichen Eins",
+   "stil": "German Rap, Aggressive, Male Voice, Heavy Bass, Industrial Beats, Sarcastic, Fast Tempo",
+   "prompt": "",
+   "lyrics": "[Intro]\nDer Stapel auf dem Tisch wird immer höher.\nEin Klick, ein Stempel, die Zeit vergeht schneller.\nSchau mal auf die Uhr, die Zeiger stehen still.\nHier drin herrscht die Ruhe, während draußen die Welt chillt.\n\n[Verse 1]\nIch schick die Unterlagen, die Post ist schon längst weg.\nDoch bei euch im Keller bleibt die Bearbeitung stecken.\nDer Brief liegt im Stapel, verstaubt und völlig ignoriert.\nWährend mein Konto leer ist und der Mangel mich führt.\nIhr sitzt hinter Glas und schiebt die Akten nur hin und her.\nDie Bürokratie-Maschine ist ein ewiges, träges Meer.\nIch brauche die Kohle, um die Miete für den Monat zu zahlen.\nDoch ihr seid noch im Prozess, die Antwort wird niemals fallen.\nEin Formular fehlt hier, ein Stempel fehlt da im System.\nWährend ich im Wartezimmer die Frustration tief in mich nimm'.\nDie Infrastruktur ist ein Wrack aus Papier und veralteter Software.\nIhr seid die Bremse im Getriebe, die den Fortschritt einfach verzaubert.\nIch seh die Gesichter, die nichts sehen wollen, nur den Stempel.\nDer Wille zur Hilfe ist in diesem Gebäude komplett erdrübt.\nIch hab die Fristen verpasst, weil ihr die Zeit einfach verschwendet.\nEin Dienstleistungszentrum, das die Hoffnung der Jugend komplett trennt.\n\n[Hook]\nAktenzeichen Eins, die Bearbeitung dauert ewig.\nDer Schein bleibt aus, während das Leben hier weicht.\nIhr schiebt die Zeit, ich bleib' auf der Straße stehen.\nBafög-Amt, ihr seid das Loch im System, das alles verschlingt.\n\n[Verse 2]\nJetzt sitz ich auf der Bank, die Taschen sind komplett leer.\nDie Heizung ist aus, doch eure Akten bleiben immer schwer.\nIhr checkt die Daten, als ob es ein Weltrekord wäre.\nDrei Monate warten, das ist die bürokratische Lehre.\nDie Webseite ist down, der Ansprechpartner ist nie da.\nEin Labyrinth aus Paragraphen, die Antwort ist immer so nah.\nUnd doch erreicht man niemanden, die Leitung bleibt stumm.\nIch bin der Fallbeispiel-Typ, der in der Warteschlange rumum.\nDie Infrastruktur ist aus Steinzeit, die Software aus der Zeit.\nIhr seid die Architekten der Verzögerung und der Einsamkeit.\nJeder Brief ist ein Rätsel, jedes Wort ist ein bürokratischer Satz.\nIch such den Ausweg, doch ihr baut nur noch höhere Mauern aus Platz.\nDer Antrag ist gültig, aber die Prüfung dauert noch Jahre.\nIhr seid die Experten für das Nichts, die das Budget komplett verbraren.\nIch hab den Hunger im Bauch, ihr habt den Stift in der Hand.\nEure Inkompetenz ist die Mauer, die das Studium im Keim zerdrückt.\n\n[Hook]\nAktenzeichen Eins, die Bearbeitung dauert ewig.\nDer Schein bleibt aus, während das Leben hier weicht.\nIhr schiebt die Zeit, ich bleib' auf der Straße stehen.\nBafög-Amt, ihr seid das Loch im System, das alles verschlingt.\n\n[Verse 3]\nHier kommt die Abrechnung, die Wahrheit ist endlich klar.\nIhr seid nicht am Arbeiten, ihr seid nur im Plan zu verharren.\nEin Fehler im System, ein Haken, der falsch gesetzt wurde.\nWährend meine Zukunft durch eure Trägheit einfach verdrückt wurde.\nDer Schreibtisch ist voll, aber die Hilfe bleibt eine Illusion.\nIhr seid die Blockade, die jede Ambition im Keim erlöscht.\nKein Mensch hört zu, die Maschine frisst die Träume einfach auf.\nIhr seid der Grund, warum das System für die Jugend nur noch raucht.\nDie Bearbeitungszeit ist ein Witz, ein schlechter, grausamer Spruch.\nIhr seid die Bremse, die den Motor der Generation komplett unterbricht.\nIch hab die Miete nicht gezahlt, weil euer Stempel fehlt im Brief.\nDie Bürokratie-Hölle ist der Ort, an dem der Wille zum Leben verweht.\nSchaut mich an, wenn ich vor der Tür steh, ohne Dach überm Kopf.\nEure Arbeit ist Null, die Ignoranz ist euer höchstes Profi-Schopf.\nIhr seid das Grab der Träume, der Endpunkt der Geduld und der Zeit.\nIhr seid die bürokratische Mauer, die meine Zukunft komplett zerstört und befreit.\n\n[Hook]\nAktenzeichen Eins, die Bearbeitung dauert ewig.\nDer Schein bleibt aus, während das Leben hier weicht.\nIhr schiebt die Zeit, ich bleib' auf der Straße stehen.\nBafög-Amt, ihr seid das Loch im System, das alles verschlingt.\n\n[Outro]\nAktenzeichen Eins.\nNoch immer in Bearbeitung.\nEwig warten.\nEwig nichts.",
+   "sprache": "de",
+   "sekunden": 190.0,
+   "bpm": 88,
+   "tonart": "E♭ minor",
+   "takt": "3",
+   "seed": 1313809359,
+   "schritte": 80,
+   "lm_temperatur": 0.85,
+   "erstellt": "2026-11-05T17:25:12",
+   "fertig": "2026-11-05T17:26:36",
+   "rechenzeit_s": null,
+   "modelle": {
+    "lm": "acestep-5Hz-lm-4B-Q8_0.gguf",
+    "dit": "acestep-v15-sft-Q8_0.gguf",
+    "acestep_cpp": "b7ba6d9"
+   },
+   "herkunft": "Music Generator 1.1.0 (EdgeBird-Lab), Test am 05.11.2026",
+   "spuren": [
+    {
+     "art": "vocals",
+     "datei": "Spuren/2026-11-05 17-26 Aktenzeichen Eins – Gesang.wav"
+    },
+    {
+     "art": "instrumental",
+     "datei": "Spuren/2026-11-05 17-26 Aktenzeichen Eins – Beat.wav"
+    }
+   ]
+  },
+  {
+   "datei": "2026-11-05 17-30 Aktenzeichen Eins.wav",
+   "titel": "Aktenzeichen Eins",
+   "stil": "German Rap, Aggressive, Male Voice, Heavy Bass, Industrial Beats, Sarcastic, Fast Tempo",
+   "prompt": "",
+   "lyrics": "[Intro]\nDer Stapel auf dem Tisch wird immer höher.\nEin Klick, ein Stempel, die Zeit vergeht schneller.\nSchau mal auf die Uhr, die Zeiger stehen still.\nHier drin herrscht die Ruhe, während draußen die Welt chillt.\n\n[Verse 1]\nIch schick die Unterlagen, die Post ist schon längst weg.\nDoch bei euch im Keller bleibt die Bearbeitung stecken.\nDer Brief liegt im Stapel, verstaubt und völlig ignoriert.\nWährend mein Konto leer ist und der Mangel mich führt.\nIhr sitzt hinter Glas und schiebt die Akten nur hin und her.\nDie Bürokratie-Maschine ist ein ewiges, träges Meer.\nIch brauche die Kohle, um die Miete für den Monat zu zahlen.\nDoch ihr seid noch im Prozess, die Antwort wird niemals fallen.\nEin Formular fehlt hier, ein Stempel fehlt da im System.\nWährend ich im Wartezimmer die Frustration tief in mich nimm'.\nDie Infrastruktur ist ein Wrack aus Papier und veralteter Software.\nIhr seid die Bremse im Getriebe, die den Fortschritt einfach verzaubert.\nIch seh die Gesichter, die nichts sehen wollen, nur den Stempel.\nDer Wille zur Hilfe ist in diesem Gebäude komplett erdrübt.\nIch hab die Fristen verpasst, weil ihr die Zeit einfach verschwendet.\nEin Dienstleistungszentrum, das die Hoffnung der Jugend komplett trennt.\n\n[Hook]\nAktenzeichen Eins, die Bearbeitung dauert ewig.\nDer Schein bleibt aus, während das Leben hier weicht.\nIhr schiebt die Zeit, ich bleib' auf der Straße stehen.\nBafög-Amt, ihr seid das Loch im System, das alles verschlingt.\n\n[Verse 2]\nJetzt sitz ich auf der Bank, die Taschen sind komplett leer.\nDie Heizung ist aus, doch eure Akten bleiben immer schwer.\nIhr checkt die Daten, als ob es ein Weltrekord wäre.\nDrei Monate warten, das ist die bürokratische Lehre.\nDie Webseite ist down, der Ansprechpartner ist nie da.\nEin Labyrinth aus Paragraphen, die Antwort ist immer so nah.\nUnd doch erreicht man niemanden, die Leitung bleibt stumm.\nIch bin der Fallbeispiel-Typ, der in der Warteschlange rumum.\nDie Infrastruktur ist aus Steinzeit, die Software aus der Zeit.\nIhr seid die Architekten der Verzögerung und der Einsamkeit.\nJeder Brief ist ein Rätsel, jedes Wort ist ein bürokratischer Satz.\nIch such den Ausweg, doch ihr baut nur noch höhere Mauern aus Platz.\nDer Antrag ist gültig, aber die Prüfung dauert noch Jahre.\nIhr seid die Experten für das Nichts, die das Budget komplett verbraren.\nIch hab den Hunger im Bauch, ihr habt den Stift in der Hand.\nEure Inkompetenz ist die Mauer, die das Studium im Keim zerdrückt.\n\n[Hook]\nAktenzeichen Eins, die Bearbeitung dauert ewig.\nDer Schein bleibt aus, während das Leben hier weicht.\nIhr schiebt die Zeit, ich bleib' auf der Straße stehen.\nBafög-Amt, ihr seid das Loch im System, das alles verschlingt.\n\n[Verse 3]\nHier kommt die Abrechnung, die Wahrheit ist endlich klar.\nIhr seid nicht am Arbeiten, ihr seid nur im Plan zu verharren.\nEin Fehler im System, ein Haken, der falsch gesetzt wurde.\nWährend meine Zukunft durch eure Trägheit einfach verdrückt wurde.\nDer Schreibtisch ist voll, aber die Hilfe bleibt eine Illusion.\nIhr seid die Blockade, die jede Ambition im Keim erlöscht.\nKein Mensch hört zu, die Maschine frisst die Träume einfach auf.\nIhr seid der Grund, warum das System für die Jugend nur noch raucht.\nDie Bearbeitungszeit ist ein Witz, ein schlechter, grausamer Spruch.\nIhr seid die Bremse, die den Motor der Generation komplett unterbricht.\nIch hab die Miete nicht gezahlt, weil euer Stempel fehlt im Brief.\nDie Bürokratie-Hölle ist der Ort, an dem der Wille zum Leben verweht.\nSchaut mich an, wenn ich vor der Tür steh, ohne Dach überm Kopf.\nEure Arbeit ist Null, die Ignoranz ist euer höchstes Profi-Schopf.\nIhr seid das Grab der Träume, der Endpunkt der Geduld und der Zeit.\nIhr seid die bürokratische Mauer, die meine Zukunft komplett zerstört und befreit.\n\n[Hook]\nAktenzeichen Eins, die Bearbeitung dauert ewig.\nDer Schein bleibt aus, während das Leben hier weicht.\nIhr schiebt die Zeit, ich bleib' auf der Straße stehen.\nBafög-Amt, ihr seid das Loch im System, das alles verschlingt.\n\n[Outro]\nAktenzeichen Eins.\nNoch immer in Bearbeitung.\nEwig warten.\nEwig nichts.",
+   "sprache": "de",
+   "sekunden": 190.0,
+   "bpm": 88,
+   "tonart": "C minor",
+   "takt": "4",
+   "seed": 1695234626,
+   "schritte": 80,
+   "lm_temperatur": 0.85,
+   "erstellt": "2026-11-05T17:28:45",
+   "fertig": "2026-11-05T17:30:04",
+   "rechenzeit_s": null,
+   "modelle": {
+    "lm": "acestep-5Hz-lm-4B-Q8_0.gguf",
+    "dit": "acestep-v15-sft-Q8_0.gguf",
+    "acestep_cpp": "b7ba6d9"
+   },
+   "herkunft": "Music Generator 1.1.0 (EdgeBird-Lab), Test am 05.11.2026",
+   "spuren": [
+    {
+     "art": "vocals",
+     "datei": "Spuren/2026-11-05 17-30 Aktenzeichen Eins – Gesang.wav"
+    },
+    {
+     "art": "instrumental",
+     "datei": "Spuren/2026-11-05 17-30 Aktenzeichen Eins – Beat.wav"
+    }
+   ]
+  }
+ ],
+ "importiert": true
+}

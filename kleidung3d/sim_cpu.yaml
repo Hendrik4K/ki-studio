@@ -1,0 +1,8 @@
+# Abweichungen von GarmentCodes assets/Sim_props/default_sim_props.yaml – alles andere bleibt bei GarmentCodes Werten.
+# Grund: Warp rechnet hier auf der CPU (die AMD-Karte kann kein CUDA), ein Simulationsschritt dauert also länger.
+sim:
+  max_frame_time: 120    # Vorgabe 30 s je Simulationsbild
+  max_sim_time: 3600     # Vorgabe 600 s für die ganze Simulation
+  max_meshgen_time: 300  # Vorgabe 60 s
+uv_texture:
+  dpi: 600               # Vorgabe 1500 – Auflösung der Nahtlinien-Textur, auf der CPU sonst unnötig langsam

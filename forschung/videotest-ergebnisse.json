@@ -1,0 +1,606 @@
+[
+ {
+  "nr": 1,
+  "modell": "local-wan-2.2-5b",
+  "label": "Wan 2.2 5B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "480p",
+   "duration": 5,
+   "steps": 20,
+   "cfg": 5,
+   "sampler": "uni_pc",
+   "scheduler": "simple",
+   "shift": 8
+  },
+  "id": "f67d0805-6a4e-4e18-bac7-747dd43a6bac",
+  "prompt": "A red fox walks slowly through a misty birch forest at dawn, golden light, the camera follows it",
+  "bilder": [],
+  "sekunden": 393.6,
+  "vram_gb": 10.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/wan_00013_.mp4"
+  ],
+  "video": {
+   "breite": 832,
+   "hoehe": 480,
+   "bilder": 121,
+   "fps": 24.0,
+   "sekunden": 5.04,
+   "codec": "h264",
+   "soll": [
+    832,
+    480,
+    121
+   ],
+   "helligkeit": [
+    59.3,
+    61.7,
+    68.4,
+    64.6,
+    62.6,
+    52.5,
+    43.7
+   ],
+   "kontrast": [
+    55.3,
+    57.0,
+    62.2,
+    59.6,
+    61.8,
+    52.0,
+    41.9
+   ],
+   "rauschwert": [
+    0.155,
+    0.172,
+    0.172,
+    0.179,
+    0.17,
+    0.177,
+    0.192
+   ],
+   "bewegung": [
+    24.6,
+    38.17,
+    29.78,
+    15.48,
+    31.85,
+    30.38
+   ],
+   "treffer": {},
+   "befund": []
+  }
+ },
+ {
+  "nr": 2,
+  "modell": "local-wan-2.2-5b",
+  "label": "Wan 2.2 5B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "480p",
+   "duration": 3,
+   "steps": 20,
+   "cfg": 5,
+   "sampler": "euler",
+   "scheduler": "normal",
+   "shift": 8
+  },
+  "id": "efcda89c-fd41-491e-b6f2-556d88e239ea",
+  "prompt": "Eine Tänzerin dreht sich im Regen auf einer leeren Straße, Lichter spiegeln sich im Wasser",
+  "bilder": [],
+  "sekunden": 186.2,
+  "vram_gb": 10.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/wan_00014_.mp4"
+  ],
+  "video": {
+   "breite": 480,
+   "hoehe": 832,
+   "bilder": 73,
+   "fps": 24.0,
+   "sekunden": 3.04,
+   "codec": "h264",
+   "soll": [
+    480,
+    832,
+    73
+   ],
+   "helligkeit": [
+    58.7,
+    58.3,
+    57.3,
+    58.5,
+    58.8,
+    58.6,
+    59.3
+   ],
+   "kontrast": [
+    63.3,
+    62.3,
+    61.8,
+    62.5,
+    62.7,
+    62.2,
+    62.9
+   ],
+   "rauschwert": [
+    0.066,
+    0.069,
+    0.071,
+    0.075,
+    0.075,
+    0.076,
+    0.076
+   ],
+   "bewegung": [
+    10.24,
+    11.01,
+    11.13,
+    9.06,
+    9.53,
+    14.0
+   ],
+   "treffer": {},
+   "befund": []
+  }
+ },
+ {
+  "nr": 3,
+  "modell": "local-wan-2.2-5b",
+  "label": "Wan 2.2 5B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "1:1",
+   "resolution": "480p",
+   "duration": 2,
+   "steps": 10,
+   "cfg": 1,
+   "sampler": "dpmpp_2m",
+   "scheduler": "beta",
+   "shift": 1
+  },
+  "id": "f77c6cfa-2856-41fd-acca-e48112e61db9",
+  "prompt": "Steam rises from a cup of coffee on a wooden table, morning sunlight, gentle camera push-in",
+  "bilder": [],
+  "sekunden": 90.3,
+  "vram_gb": 12.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/wan_00015_.mp4"
+  ],
+  "video": {
+   "breite": 640,
+   "hoehe": 640,
+   "bilder": 49,
+   "fps": 24.0,
+   "sekunden": 2.04,
+   "codec": "h264",
+   "soll": [
+    640,
+    640,
+    49
+   ],
+   "helligkeit": [
+    38.8,
+    59.9,
+    44.8,
+    55.7,
+    41.4,
+    34.3,
+    61.1
+   ],
+   "kontrast": [
+    18.3,
+    26.1,
+    20.2,
+    25.3,
+    20.5,
+    15.2,
+    28.8
+   ],
+   "rauschwert": [
+    0.064,
+    0.09,
+    0.076,
+    0.086,
+    0.064,
+    0.058,
+    0.1
+   ],
+   "bewegung": [
+    25.08,
+    18.77,
+    14.69,
+    26.7,
+    8.9,
+    30.64
+   ],
+   "treffer": {},
+   "befund": []
+  }
+ },
+ {
+  "nr": 4,
+  "modell": "local-wan-2.2-5b",
+  "label": "Wan 2.2 5B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "4:3",
+   "resolution": "480p",
+   "duration": 2,
+   "steps": 40,
+   "cfg": 8,
+   "sampler": "uni_pc",
+   "scheduler": "simple",
+   "shift": 12
+  },
+  "id": "6404045b-7bc3-4918-a4f7-240c1942bc18",
+  "prompt": "Huge ocean waves crash against black rocks in slow motion, spray in the wind, cinematic",
+  "bilder": [],
+  "sekunden": 156.2,
+  "vram_gb": 12.6,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/wan_00016_.mp4"
+  ],
+  "video": {
+   "breite": 640,
+   "hoehe": 480,
+   "bilder": 49,
+   "fps": 24.0,
+   "sekunden": 2.04,
+   "codec": "h264",
+   "soll": [
+    640,
+    480,
+    49
+   ],
+   "helligkeit": [
+    177.0,
+    196.0,
+    183.5,
+    186.0,
+    186.1,
+    188.9,
+    188.7
+   ],
+   "kontrast": [
+    22.0,
+    44.9,
+    55.7,
+    52.3,
+    55.1,
+    54.7,
+    59.0
+   ],
+   "rauschwert": [
+    0.043,
+    0.041,
+    0.037,
+    0.041,
+    0.04,
+    0.04,
+    0.036
+   ],
+   "bewegung": [
+    33.67,
+    19.68,
+    13.35,
+    10.98,
+    10.22,
+    10.51
+   ],
+   "treffer": {},
+   "befund": []
+  }
+ },
+ {
+  "nr": 5,
+  "modell": "local-wan-2.2-5b",
+  "label": "Wan 2.2 5B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "3:4",
+   "resolution": "480p",
+   "duration": 1,
+   "steps": 20,
+   "cfg": 5,
+   "sampler": "uni_pc",
+   "scheduler": "simple",
+   "shift": 8
+  },
+  "id": "da8832f8-a1cb-4cb1-bdc2-5f0884a64d9c",
+  "prompt": "A cat jumps onto a windowsill and looks outside, cozy room, soft light",
+  "bilder": [],
+  "sekunden": 54.6,
+  "vram_gb": 12.6,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/wan_00017_.mp4"
+  ],
+  "video": {
+   "breite": 480,
+   "hoehe": 640,
+   "bilder": 25,
+   "fps": 24.0,
+   "sekunden": 1.04,
+   "codec": "h264",
+   "soll": [
+    480,
+    640,
+    25
+   ],
+   "helligkeit": [
+    124.0,
+    122.3,
+    122.7,
+    112.3,
+    109.1,
+    111.2,
+    111.7
+   ],
+   "kontrast": [
+    88.6,
+    85.7,
+    82.7,
+    85.6,
+    86.9,
+    87.8,
+    88.0
+   ],
+   "rauschwert": [
+    0.113,
+    0.114,
+    0.11,
+    0.099,
+    0.098,
+    0.088,
+    0.088
+   ],
+   "bewegung": [
+    30.12,
+    29.52,
+    41.96,
+    33.34,
+    30.52,
+    19.97
+   ],
+   "treffer": {},
+   "befund": []
+  }
+ },
+ {
+  "nr": 6,
+  "modell": "local-wan-2.2-5b",
+  "label": "Wan 2.2 5B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "21:9",
+   "resolution": "480p",
+   "duration": 2,
+   "steps": 20,
+   "cfg": 5,
+   "sampler": "uni_pc",
+   "scheduler": "simple",
+   "shift": 8
+  },
+  "id": "c36d1280-19ab-444c-90d4-5a8cd2da9348",
+  "prompt": "A steam train crosses a stone viaduct in the mountains, smoke drifting, wide shot",
+  "bilder": [],
+  "sekunden": 117.2,
+  "vram_gb": 12.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/wan_00018_.mp4"
+  ],
+  "video": {
+   "breite": 960,
+   "hoehe": 416,
+   "bilder": 49,
+   "fps": 24.0,
+   "sekunden": 2.04,
+   "codec": "h264",
+   "soll": [
+    960,
+    416,
+    49
+   ],
+   "helligkeit": [
+    139.8,
+    145.6,
+    142.3,
+    143.3,
+    143.9,
+    144.6,
+    144.4
+   ],
+   "kontrast": [
+    87.0,
+    79.6,
+    86.7,
+    86.8,
+    86.7,
+    86.6,
+    87.0
+   ],
+   "rauschwert": [
+    0.088,
+    0.088,
+    0.091,
+    0.091,
+    0.093,
+    0.093,
+    0.094
+   ],
+   "bewegung": [
+    20.73,
+    20.46,
+    5.79,
+    6.76,
+    6.45,
+    8.07
+   ],
+   "treffer": {},
+   "befund": []
+  }
+ },
+ {
+  "nr": 7,
+  "modell": "local-wan-2.2-5b",
+  "label": "Wan 2.2 5B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "720p",
+   "duration": 2,
+   "steps": 20,
+   "cfg": 5,
+   "sampler": "uni_pc",
+   "scheduler": "simple",
+   "shift": 8
+  },
+  "id": "837db702-11e9-4277-bd7a-a2efef090814",
+  "prompt": "Colorful hot air balloons rise over a valley at sunrise, slow aerial pan",
+  "bilder": [],
+  "sekunden": 381.5,
+  "vram_gb": 10.0,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/wan_00019_.mp4"
+  ],
+  "video": {
+   "breite": 1280,
+   "hoehe": 704,
+   "bilder": 49,
+   "fps": 24.0,
+   "sekunden": 2.04,
+   "codec": "h264",
+   "soll": [
+    1280,
+    704,
+    49
+   ],
+   "helligkeit": [
+    186.6,
+    186.9,
+    187.1,
+    189.7,
+    188.1,
+    187.7,
+    187.3
+   ],
+   "kontrast": [
+    66.9,
+    67.1,
+    67.0,
+    69.1,
+    66.6,
+    66.9,
+    66.8
+   ],
+   "rauschwert": [
+    0.041,
+    0.042,
+    0.041,
+    0.041,
+    0.042,
+    0.041,
+    0.041
+   ],
+   "bewegung": [
+    1.83,
+    1.9,
+    4.8,
+    4.41,
+    1.96,
+    2.28
+   ],
+   "treffer": {},
+   "befund": []
+  }
+ },
+ {
+  "nr": 8,
+  "modell": "local-wan-2.2-5b",
+  "label": "Wan 2.2 5B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "480p",
+   "duration": 3,
+   "steps": 20,
+   "cfg": 5,
+   "sampler": "uni_pc",
+   "scheduler": "simple",
+   "shift": 8
+  },
+  "id": "fecf15fb-555c-4763-856e-05876f8ab25d",
+  "prompt": "The camera glides forward through the rainy neon street, trams pass by, reflections shimmer",
+  "bilder": [
+   "stadt1"
+  ],
+  "sekunden": 210.3,
+  "vram_gb": 10.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/wan_00020_.mp4"
+  ],
+  "video": {
+   "breite": 832,
+   "hoehe": 480,
+   "bilder": 73,
+   "fps": 24.0,
+   "sekunden": 3.04,
+   "codec": "h264",
+   "soll": [
+    832,
+    480,
+    73
+   ],
+   "helligkeit": [
+    51.3,
+    53.6,
+    45.5,
+    55.1,
+    56.4,
+    82.1,
+    48.9
+   ],
+   "kontrast": [
+    48.0,
+    57.6,
+    49.7,
+    58.3,
+    59.4,
+    77.6,
+    54.6
+   ],
+   "rauschwert": [
+    0.172,
+    0.143,
+    0.142,
+    0.114,
+    0.127,
+    0.09,
+    0.125
+   ],
+   "bewegung": [
+    32.09,
+    33.63,
+    26.28,
+    16.43,
+    43.51,
+    50.47
+   ],
+   "treffer": {
+    "start": 2.7
+   },
+   "befund": []
+  }
+ }
+]

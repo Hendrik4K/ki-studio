@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "studio",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "/home/hendrik/ki-studio/studio", "dev"],
+      "port": 3000
+    },
+    {
+      "name": "studio-test-3010",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "/home/hendrik/ki-studio/studio", "exec", "next", "dev", "-p", "3010", "-H", "127.0.0.1"],
+      "port": 3010
+    }
+  ]
+}

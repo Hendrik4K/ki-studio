@@ -1,0 +1,745 @@
+[
+ {
+  "nr": 1,
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "1:1",
+   "resolution": "1 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "A red fox in a misty birch forest at dawn, golden rim light, shallow depth of field, wildlife photography",
+  "vorlage": false,
+  "sekunden": 10.0,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00053_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 121.5,
+   "kontrast": 64.1,
+   "rauschwert": 0.085,
+   "befund": []
+  }
+ },
+ {
+  "nr": 2,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "1:1",
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3
+  },
+  "prompt": "A cozy bakery storefront with a wooden sign that reads \"KI-STUDIO BÄCKEREI\", morning light, photo",
+  "vorlage": false,
+  "sekunden": 18.3,
+  "vram_gb": 14.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00032_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 111.4,
+   "kontrast": 72.4,
+   "rauschwert": 0.109,
+   "befund": []
+  }
+ },
+ {
+  "nr": 3,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "1:1",
+   "resolution": "1 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple"
+  },
+  "prompt": "A tiny dragon made of glass sleeping on a stack of old books, macro photo, soft window light",
+  "vorlage": false,
+  "sekunden": 34.4,
+  "vram_gb": 13.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00024_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 121.3,
+   "kontrast": 72.2,
+   "rauschwert": 0.049,
+   "befund": []
+  }
+ },
+ {
+  "nr": 4,
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "aspectRatio": "1:1",
+   "steps": 30,
+   "cfg": 7,
+   "sampler": "dpmpp_2m",
+   "scheduler": "karras"
+  },
+  "prompt": "A rusty old robot watering flowers in a greenhouse, Studio Ghibli inspired, warm colors",
+  "vorlage": false,
+  "sekunden": 20.3,
+  "vram_gb": 7.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00010_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 116.8,
+   "kontrast": 58.6,
+   "rauschwert": 0.166,
+   "befund": []
+  }
+ },
+ {
+  "nr": 5,
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1.5,
+   "sampler": "res_multistep"
+  },
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 50.3,
+  "vram_gb": 11.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00054_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 99.3,
+   "kontrast": 60.9,
+   "rauschwert": 0.247,
+   "befund": []
+  }
+ },
+ {
+  "nr": 6,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 16,
+   "cfg": 2.5,
+   "sampler": "euler",
+   "scheduler": "beta",
+   "shift": 6
+  },
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 132.5,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00032_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 141.7,
+   "kontrast": 9.9,
+   "rauschwert": 0.354,
+   "befund": []
+  }
+ },
+ {
+  "nr": 7,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 16,
+   "sampler": "res_multistep",
+   "scheduler": "beta"
+  },
+  "prompt": "Snow-covered alpine village at blue hour, warm lit windows, smoke from chimneys, postcard",
+  "vorlage": false,
+  "sekunden": 126.6,
+  "vram_gb": 13.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00025_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 78.7,
+   "kontrast": 43.0,
+   "rauschwert": 0.299,
+   "befund": []
+  }
+ },
+ {
+  "nr": 8,
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "steps": 10,
+   "cfg": 1,
+   "sampler": "euler",
+   "scheduler": "simple"
+  },
+  "prompt": "Endless sand dunes under a starry sky with the milky way, a lone camel caravan, ultra wide",
+  "vorlage": false,
+  "sekunden": 8.3,
+  "vram_gb": 7.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00011_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 98.6,
+   "kontrast": 26.8,
+   "rauschwert": 0.031,
+   "befund": []
+  }
+ },
+ {
+  "nr": 9,
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "4 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "dpmpp_2m"
+  },
+  "prompt": "Ein Leuchtturm auf einer Klippe im Sturm, riesige Wellen, dramatischer Himmel, Ölgemälde",
+  "vorlage": false,
+  "sekunden": 36.4,
+  "vram_gb": 12.5,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00055_.png"
+  ],
+  "bild": {
+   "breite": 1536,
+   "hoehe": 2752,
+   "helligkeit": 68.4,
+   "kontrast": 37.1,
+   "rauschwert": 0.106,
+   "befund": []
+  }
+ },
+ {
+  "nr": 10,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "2 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "dpmpp_2m",
+   "scheduler": "normal",
+   "shift": 1
+  },
+  "prompt": "Ein Astronaut sitzt in einem Sonnenblumenfeld und liest ein Buch, Abendsonne, verträumt",
+  "vorlage": false,
+  "sekunden": 24.1,
+  "vram_gb": 13.5,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00033_.png"
+  ],
+  "bild": {
+   "breite": 1088,
+   "hoehe": 1920,
+   "helligkeit": 124.4,
+   "kontrast": 17.6,
+   "rauschwert": 0.182,
+   "befund": []
+  }
+ },
+ {
+  "nr": 11,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "2 MP",
+   "steps": 4,
+   "sampler": "dpmpp_2m",
+   "scheduler": "normal"
+  },
+  "prompt": "Ein Leuchtturm auf einer Klippe im Sturm, riesige Wellen, dramatischer Himmel, Ölgemälde",
+  "vorlage": false,
+  "sekunden": 36.4,
+  "vram_gb": 13.5,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00026_.png"
+  ],
+  "bild": {
+   "breite": 1088,
+   "hoehe": 1920,
+   "helligkeit": 131.7,
+   "kontrast": 114.5,
+   "rauschwert": 0.04,
+   "befund": []
+  }
+ },
+ {
+  "nr": 12,
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "steps": 60,
+   "cfg": 12,
+   "sampler": "dpmpp_2m_sde",
+   "scheduler": "exponential"
+  },
+  "prompt": "Portrait of an elderly fisherman with a weathered face and a knitted cap, Rembrandt lighting",
+  "vorlage": false,
+  "sekunden": 36.3,
+  "vram_gb": 7.6,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00012_.png"
+  ],
+  "bild": {
+   "breite": 768,
+   "hoehe": 1344,
+   "helligkeit": 51.0,
+   "kontrast": 57.6,
+   "rauschwert": 0.156,
+   "befund": []
+  }
+ },
+ {
+  "nr": 13,
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "4 MP",
+   "steps": 12,
+   "cfg": 2,
+   "sampler": "euler"
+  },
+  "prompt": "Snow-covered alpine village at blue hour, warm lit windows, smoke from chimneys, postcard",
+  "vorlage": false,
+  "sekunden": 184.6,
+  "vram_gb": 9.6,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00056_.png"
+  ],
+  "bild": {
+   "breite": 2752,
+   "hoehe": 1536,
+   "helligkeit": 93.7,
+   "kontrast": 52.9,
+   "rauschwert": 0.15,
+   "befund": []
+  }
+ },
+ {
+  "nr": 14,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "4:3",
+   "resolution": "1 MP",
+   "steps": 8,
+   "cfg": 1.5,
+   "sampler": "euler",
+   "scheduler": "normal",
+   "shift": 3
+  },
+  "prompt": "Ein versunkener Tempel unter Wasser, Lichtstrahlen, Schwärme bunter Fische, fantastisch",
+  "vorlage": false,
+  "sekunden": 30.4,
+  "vram_gb": 13.5,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00034_.png"
+  ],
+  "bild": {
+   "breite": 1152,
+   "hoehe": 896,
+   "helligkeit": 79.2,
+   "kontrast": 51.4,
+   "rauschwert": 0.091,
+   "befund": []
+  }
+ },
+ {
+  "nr": 15,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "21:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple"
+  },
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 68.4,
+  "vram_gb": 13.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00027_.png"
+  ],
+  "bild": {
+   "breite": 2240,
+   "hoehe": 960,
+   "helligkeit": 48.6,
+   "kontrast": 43.7,
+   "rauschwert": 0.154,
+   "befund": []
+  }
+ },
+ {
+  "nr": 16,
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "aspectRatio": "4:3",
+   "steps": 20,
+   "cfg": 5,
+   "sampler": "euler_ancestral",
+   "scheduler": "normal"
+  },
+  "prompt": "Isometric cutaway of a tiny cozy kitchen, pastel colors, detailed 3D render",
+  "vorlage": false,
+  "sekunden": 14.3,
+  "vram_gb": 7.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00013_.png"
+  ],
+  "bild": {
+   "breite": 1152,
+   "hoehe": 896,
+   "helligkeit": 147.3,
+   "kontrast": 41.6,
+   "rauschwert": 0.067,
+   "befund": []
+  }
+ },
+ {
+  "nr": 17,
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "3:4",
+   "resolution": "1 MP",
+   "steps": 2,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "Portrait of an elderly fisherman with a weathered face and a knitted cap, Rembrandt lighting",
+  "vorlage": false,
+  "sekunden": 10.4,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00057_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 37.5,
+   "kontrast": 38.9,
+   "rauschwert": 0.13,
+   "befund": []
+  }
+ },
+ {
+  "nr": 18,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "21:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3
+  },
+  "prompt": "Endless sand dunes under a starry sky with the milky way, a lone camel caravan, ultra wide",
+  "vorlage": false,
+  "sekunden": 46.4,
+  "vram_gb": 14.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00035_.png"
+  ],
+  "bild": {
+   "breite": 2240,
+   "hoehe": 960,
+   "helligkeit": 114.7,
+   "kontrast": 33.0,
+   "rauschwert": 0.089,
+   "befund": []
+  }
+ },
+ {
+  "nr": 19,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "3:4",
+   "resolution": "1 MP",
+   "strength": 0.5,
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple"
+  },
+  "prompt": "Same model, evening light, cinematic",
+  "vorlage": true,
+  "sekunden": 32.4,
+  "vram_gb": 13.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00028_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 69.3,
+   "kontrast": 41.8,
+   "rauschwert": 0.229,
+   "befund": []
+  }
+ },
+ {
+  "nr": 20,
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "aspectRatio": "3:4",
+   "steps": 25,
+   "cfg": 7,
+   "sampler": "dpmpp_sde",
+   "scheduler": "sgm_uniform"
+  },
+  "prompt": "A red fox in a misty birch forest at dawn, golden rim light, shallow depth of field, wildlife photography",
+  "vorlage": false,
+  "sekunden": 30.3,
+  "vram_gb": 7.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00014_.png"
+  ],
+  "bild": {
+   "breite": 896,
+   "hoehe": 1152,
+   "helligkeit": 155.4,
+   "kontrast": 53.7,
+   "rauschwert": 0.073,
+   "befund": []
+  }
+ },
+ {
+  "nr": 21,
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "21:9",
+   "resolution": "4 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler"
+  },
+  "prompt": "Endless sand dunes under a starry sky with the milky way, a lone camel caravan, ultra wide",
+  "vorlage": false,
+  "sekunden": 36.4,
+  "vram_gb": 12.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00058_.png"
+  ],
+  "bild": {
+   "breite": 3136,
+   "hoehe": 1344,
+   "helligkeit": 88.0,
+   "kontrast": 23.4,
+   "rauschwert": 0.147,
+   "befund": []
+  }
+ },
+ {
+  "nr": 22,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "1:1",
+   "resolution": "1 MP",
+   "strength": 0.2,
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3
+  },
+  "prompt": "Same scene, autumn colors",
+  "vorlage": true,
+  "sekunden": 20.3,
+  "vram_gb": 14.4,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00036_.png"
+  ],
+  "bild": {
+   "breite": 1344,
+   "hoehe": 768,
+   "helligkeit": 77.5,
+   "kontrast": 41.1,
+   "rauschwert": 0.281,
+   "befund": []
+  }
+ },
+ {
+  "nr": 23,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "1:1",
+   "resolution": "2 MP",
+   "strength": 0.9,
+   "steps": 12,
+   "sampler": "res_multistep",
+   "scheduler": "beta"
+  },
+  "prompt": "Watercolor painting of the same person",
+  "vorlage": true,
+  "sekunden": 98.2,
+  "vram_gb": 13.6,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00029_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 152.9,
+   "kontrast": 77.8,
+   "rauschwert": 0.22,
+   "befund": []
+  }
+ },
+ {
+  "nr": 24,
+  "modell": "local-sdxl",
+  "label": "SDXL (lokal)",
+  "einstellungen": {
+   "aspectRatio": "1:1",
+   "steps": 30,
+   "cfg": 6,
+   "sampler": "ddim",
+   "scheduler": "normal"
+  },
+  "prompt": "A tiny dragon made of glass sleeping on a stack of old books, macro photo, soft window light",
+  "vorlage": false,
+  "sekunden": 20.3,
+  "vram_gb": 7.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/sdxl_00015_.png"
+  ],
+  "bild": {
+   "breite": 1024,
+   "hoehe": 1024,
+   "helligkeit": 84.1,
+   "kontrast": 63.2,
+   "rauschwert": 0.053,
+   "befund": []
+  }
+ },
+ {
+  "nr": 25,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "1:1",
+   "resolution": "2 MP",
+   "strength": 0.9,
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "euler",
+   "scheduler": "beta",
+   "shift": 3
+  },
+  "prompt": "Gleiche Pose, aber als Comic-Zeichnung",
+  "vorlage": true,
+  "sekunden": 38.2,
+  "vram_gb": 13.8,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00037_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 153.3,
+   "kontrast": 23.1,
+   "rauschwert": 0.148,
+   "befund": []
+  }
+ }
+]

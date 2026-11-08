@@ -1,0 +1,522 @@
+[
+ {
+  "nr": 1,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 4242
+  },
+  "id": "ce1117d3-4e51-4c86-90eb-0ff674682eb0",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 50.9,
+  "vram_gb": 12.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00032_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 56.9,
+   "kontrast": 47.5,
+   "rauschwert": 0.181,
+   "befund": []
+  }
+ },
+ {
+  "nr": 2,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 208590305419196
+  },
+  "id": "eff1cdb8-7ab5-45ae-a0f2-ce9afe764e00",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 52.1,
+  "vram_gb": 12.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00033_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 59.8,
+   "kontrast": 49.0,
+   "rauschwert": 0.169,
+   "befund": []
+  }
+ },
+ {
+  "nr": 3,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 1
+  },
+  "id": "2d06f9e1-6295-4bb0-9c4a-eeb834f55e40",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 70.2,
+  "vram_gb": 12.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00034_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 60.6,
+   "kontrast": 49.8,
+   "rauschwert": 0.19,
+   "befund": []
+  }
+ },
+ {
+  "nr": 4,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 2
+  },
+  "id": "88d89849-142c-4c5a-8632-79cfd8f2d80f",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 50.1,
+  "vram_gb": 12.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00035_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 58.1,
+   "kontrast": 50.7,
+   "rauschwert": 0.183,
+   "befund": []
+  }
+ },
+ {
+  "nr": 5,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 3
+  },
+  "id": "ae087885-2a25-4a8c-b6ec-bcd0977b0156",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 50.1,
+  "vram_gb": 12.1,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00036_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 70.0,
+   "kontrast": 55.5,
+   "rauschwert": 0.178,
+   "befund": []
+  }
+ },
+ {
+  "nr": 6,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "2 MP",
+   "steps": 8,
+   "sampler": "euler",
+   "scheduler": "simple",
+   "seed": 208590305419196
+  },
+  "id": "84b6c718-be2b-4325-9779-e02e9eadc9ed",
+  "prompt": "Ein Leuchtturm auf einer Klippe im Sturm, riesige Wellen, dramatischer Himmel, Ölgemälde",
+  "vorlage": false,
+  "sekunden": 106.7,
+  "vram_gb": 13.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00024_.png"
+  ],
+  "bild": {
+   "breite": 1088,
+   "hoehe": 1920,
+   "helligkeit": 96.2,
+   "kontrast": 44.8,
+   "rauschwert": 0.081,
+   "befund": []
+  }
+ },
+ {
+  "nr": 7,
+  "modell": "local-flux2-klein-4b",
+  "label": "FLUX.2 Klein 4B (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "4 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "euler",
+   "seed": 208590305419196
+  },
+  "id": "6b38748c-06da-4e0d-b4ca-8c399f18aadb",
+  "prompt": "Snow-covered alpine village at blue hour, warm lit windows, smoke from chimneys, postcard",
+  "vorlage": false,
+  "sekunden": 50.3,
+  "vram_gb": 8.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/flux2klein_00051_.png"
+  ],
+  "bild": {
+   "breite": 2752,
+   "hoehe": 1536,
+   "helligkeit": 102.0,
+   "kontrast": 51.1,
+   "rauschwert": 0.168,
+   "befund": []
+  }
+ },
+ {
+  "nr": 8,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "2 MP",
+   "steps": 4,
+   "sampler": "dpmpp_2m",
+   "scheduler": "beta",
+   "seed": 208590305419196
+  },
+  "id": "5182e604-a8a4-4bdc-b6b1-62907d55db27",
+  "prompt": "Ein Leuchtturm auf einer Klippe im Sturm, riesige Wellen, dramatischer Himmel, Ölgemälde",
+  "vorlage": false,
+  "sekunden": 64.2,
+  "vram_gb": 12.9,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00025_.png"
+  ],
+  "bild": {
+   "breite": 1088,
+   "hoehe": 1920,
+   "helligkeit": 126.9,
+   "kontrast": 101.8,
+   "rauschwert": 0.028,
+   "befund": []
+  }
+ },
+ {
+  "nr": 9,
+  "modell": "local-krea-2",
+  "label": "Krea 2 Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "9:16",
+   "resolution": "2 MP",
+   "steps": 4,
+   "sampler": "dpmpp_2m",
+   "scheduler": "normal",
+   "seed": 208590305419196
+  },
+  "id": "37f75b4c-7fb0-49ce-9736-9b11270df3b8",
+  "prompt": "Ein Leuchtturm auf einer Klippe im Sturm, riesige Wellen, dramatischer Himmel, Ölgemälde",
+  "vorlage": false,
+  "sekunden": 68.7,
+  "vram_gb": 13.7,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/krea2_00026_.png"
+  ],
+  "bild": {
+   "breite": 1088,
+   "hoehe": 1920,
+   "helligkeit": 126.6,
+   "kontrast": 111.6,
+   "rauschwert": 0.044,
+   "befund": []
+  }
+ },
+ {
+  "nr": 10,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 4242
+  },
+  "id": "50c56c8d-d28b-4444-b794-3bd1eb3da374",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 98.3,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00037_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 56.9,
+   "kontrast": 47.5,
+   "rauschwert": 0.181,
+   "befund": []
+  }
+ },
+ {
+  "nr": 11,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 208590305419196
+  },
+  "id": "8543eba4-d4d4-474d-a953-f55bb097f762",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 50.4,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00038_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 59.8,
+   "kontrast": 49.0,
+   "rauschwert": 0.169,
+   "befund": []
+  }
+ },
+ {
+  "nr": 12,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 1
+  },
+  "id": "29bd40d7-9e22-44c4-a3fc-0f04378ae7c4",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 72.4,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00039_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 60.6,
+   "kontrast": 49.8,
+   "rauschwert": 0.19,
+   "befund": []
+  }
+ },
+ {
+  "nr": 13,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 2
+  },
+  "id": "7b9cff82-a6e8-43e6-9436-2bbc6105fbd8",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 66.4,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00040_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 58.1,
+   "kontrast": 50.7,
+   "rauschwert": 0.183,
+   "befund": []
+  }
+ },
+ {
+  "nr": 14,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 8,
+   "cfg": 1,
+   "sampler": "res_multistep",
+   "scheduler": "simple",
+   "shift": 3,
+   "seed": 3
+  },
+  "id": "a2e62a8b-fb01-46a8-811f-b607916b2db2",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 50.1,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00041_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 70.0,
+   "kontrast": 55.5,
+   "rauschwert": 0.178,
+   "befund": []
+  }
+ },
+ {
+  "nr": 15,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 16,
+   "cfg": 2.5,
+   "sampler": "euler",
+   "scheduler": "beta",
+   "shift": 6,
+   "seed": 208590305419196
+  },
+  "id": "a0b07c33-7f01-45f6-ae1d-34e1e41e4a31",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 164.4,
+  "vram_gb": 12.2,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00042_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 52.7,
+   "kontrast": 49.1,
+   "rauschwert": 0.143,
+   "befund": []
+  }
+ },
+ {
+  "nr": 16,
+  "modell": "local-z-image-turbo",
+  "label": "Z-Image-Turbo (lokal)",
+  "einstellungen": {
+   "aspectRatio": "16:9",
+   "resolution": "2 MP",
+   "steps": 4,
+   "cfg": 1,
+   "sampler": "dpmpp_2m",
+   "scheduler": "normal",
+   "shift": 1,
+   "seed": 208590305419196
+  },
+  "id": "bc5b77c4-04a1-4e0e-8f08-325c08381621",
+  "prompt": "Futuristic night city in the rain, neon reflections on wet asphalt, flying trams, cinematic wide shot",
+  "vorlage": false,
+  "sekunden": 70.1,
+  "vram_gb": 12.3,
+  "comfy_lebt": true,
+  "status": "fertig",
+  "urls": [
+   "http://127.0.0.1:8189/files/studio/zimage_00043_.png"
+  ],
+  "bild": {
+   "breite": 1920,
+   "hoehe": 1088,
+   "helligkeit": 65.4,
+   "kontrast": 59.0,
+   "rauschwert": 0.315,
+   "befund": []
+  }
+ }
+]

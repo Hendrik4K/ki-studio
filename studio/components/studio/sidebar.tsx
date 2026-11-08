@@ -1,0 +1,730 @@
+/* eslint-disable @next/next/no-img-element */
+"use client"
+
+import { useState } from "react"
+import type { ReactNode } from "react"
+import {
+  Archive,
+  Box,
+  ChevronRight,
+  Pin,
+  Clapperboard,
+  AudioLines,
+  Languages,
+  Music4,
+  Scissors,
+  CodeXml,
+  House,
+  ImageIcon,
+  KeyRound,
+  Monitor,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Settings,
+  X,
+} from "lucide-react"
+import type { LucideIcon } from "lucide-react"
+
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { shortName, useSystem, vramLabel } from "@/lib/studio/use-system"
+import { cn } from "@/lib/utils"
+
+import { IconTile, type IconTileGradient } from "./icon-tile"
+import type { MyProjectsProject } from "./my-projects"
+import { ProjectActions, ProjectCreateModal } from "./project-dialogs"
+
+/**
+ * StudioSidebar — the projects-first left rail: Home, All Generations, one
+ * group of workspaces per machine (this PC, the lab PC "kiste"), then the
+ * project list with hover actions. Collapses to a 56px icon rail.
+ */
+export type Machine = "local" | "labor"
+export type WorkSurface = "image" | "video" | "code" | "3d"
+
+export type StudioView =
+  | { kind: "home" }
+  | { kind: "all" }
+  /** Fashion-Werkstatt: small flows from photo to tailor and from webshop to try-on */
+  | { kind: "fashion" }
+  | { kind: "workspace"; machine: Machine; surface: WorkSurface }
+  | { kind: "project"; projectId: string }
+  /** the local translation of prompts: setting, model, latest translations */
+  | { kind: "translation" }
+  /** Musik: songs with vocals (ACE-Step 1.5) and the songwriter on this PC */
+  | { kind: "music" }
+  /** how new results are named (may Gemma name them) */
+  | { kind: "storage" }
+  /** Vocals: text to speech and voice cloning on this PC */
+  | { kind: "vocals" }
+
+// On the lab PC itself (NEXT_PUBLIC_KI_STANDORT=kiste) there is only one machine: kiste.
+// While the lab PC is paused (NEXT_PUBLIC_LABOR_PAUSIERT=1) this PC shows only itself.
+export const MACHINES: { id: Machine; title: string }[] =
+  process.env.NEXT_PUBLIC_KI_STANDORT === "kiste"
+    ? [{ id: "labor", title: "Dieser PC (kiste)" }]
+    : process.env.NEXT_PUBLIC_LABOR_PAUSIERT === "1"
+      ? [{ id: "local", title: "Dieser PC" }]
+      : [
+          { id: "local", title: "Dieser PC" },
+          { id: "labor", title: "Labor-PC kiste" },
+        ]
+
+export const WORK_SURFACES: {
+  id: WorkSurface
+  title: string
+  icon: LucideIcon
+  gradient: IconTileGradient
+}[] = [
+  { id: "image", title: "Bild", icon: ImageIcon, gradient: "pink" },
+  { id: "video", title: "Video", icon: Clapperboard, gradient: "orange" },
+  { id: "code", title: "Code", icon: CodeXml, gradient: "teal" },
+  { id: "3d", title: "3D", icon: Box, gradient: "indigo" },
+]
+
+/** The Fashion-Werkstatt in `busy`, `progress` and `batch`: its steps light up its own row. */
+export const WORKSHOP_KEY = "fashion"
+
+/** "labor:image" – identifies a workspace, e.g. in `busy`. */
+export function workspaceKey(machine: Machine, surface: WorkSurface): string {
+  return `${machine}:${surface}`
+}
+
+export interface StudioSidebarProps {
+  title: string
+  logo?: ReactNode
+  view: StudioView
+  onViewChange: (view: StudioView) => void
+  projects: MyProjectsProject[]
+  onCreateProject: (name: string) => void | Promise<void>
+  onRenameProject: (projectId: string, name: string) => void | Promise<void>
+  onDeleteProject: (projectId: string) => void | Promise<void>
+  /** "Anheften": on top of the list, with a red pin */
+  onPinProject?: (projectId: string, pinned: boolean) => void
+  /** "Ablegen": out of the list into "Abgelegt" – nothing is deleted */
+  onHideProject?: (projectId: string, hidden: boolean) => void
+  /** "Auflösen": the project leaves the list for good, its generations stay */
+  onDissolveProject?: (projectId: string) => void
+  collapsed: boolean
+  onCollapsedChange: (collapsed: boolean) => void
+  keyConfigured: boolean
+  onOpenKey: () => void
+  /** Workspaces with a running generation (see `workspaceKey`): they get the
+      spinning ring; the other workspaces stay as they are but can't be opened until
+      it finishes. */
+  busy?: string[]
+  /** Estimated progress (0–1) of the running generation, per workspace: a light
+      green bar filling the row from left to right. */
+  progress?: Record<string, number>
+  /** Which job the bar belongs to, per workspace: every job starts with a bar of its own. */
+  progressJob?: Record<string, string>
+  /** Jobs started one after another in a workspace: "1 von 3" once the first is done. */
+  batch?: Record<string, { done: number; total: number }>
+  /** Stops the job running in that workspace (the X on its row while hovering). */
+  onCancel?: (workspace: string) => void
+  /** A Vocals job running: its bar on the Vocals row (it runs beside the image queue, so the
+      other rows stay open) – `job` starts a new bar per job */
+  vocals?: { job: string; progress: number }
+  /** The X on the Vocals row while it speaks */
+  onCancelVocals?: () => void
+  /** A song being made: its bar on the Musik row, like Vocals */
+  music?: { job: string; progress: number }
+  /** The X on the Musik row while a song is made */
+  onCancelMusic?: () => void
+}
+
+// Only the 1.5px border shows the spinning gradient underneath.
+const RING_MASK = {
+  padding: 1.5,
+  mask: "linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0)",
+  WebkitMask:
+    "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
+  WebkitMaskComposite: "xor",
+} as const
+
+function BusyRing() {
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg"
+      style={RING_MASK}
+    >
+      <span className="absolute top-1/2 left-1/2 size-[320px] -translate-1/2 animate-spin bg-[conic-gradient(from_0deg,transparent_0deg,var(--primary)_70deg,transparent_150deg)] [animation-duration:1.6s]" />
+    </span>
+  )
+}
+
+type Count = { done: number; total: number } | undefined
+
+/** "1 von 3" in green once the first of several jobs is through. */
+function stepCount(count: Count) {
+  return count && count.done > 0 ? (
+    <span className="text-primary">{`${count.done} von ${count.total}`}</span>
+  ) : undefined
+}
+
+function stepLabel(count: Count, busy: boolean) {
+  return busy && count && count.done > 0
+    ? ` (${count.done} von ${count.total} fertig)`
+    : ""
+}
+
+/** The X on a busy row while hovering it. */
+function CancelButton({
+  label,
+  title,
+  onClick,
+}: {
+  label: string
+  title: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={title}
+      onClick={onClick}
+      className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-red-500/80 hover:text-white focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <X className="size-4" />
+    </button>
+  )
+}
+
+function Row({
+  selected,
+  collapsed,
+  start,
+  title,
+  meta,
+  action,
+  onClick,
+  ariaLabel,
+  busy,
+  disabled,
+  progress,
+  progressKey,
+}: {
+  progress?: number
+  progressKey?: string
+  selected?: boolean
+  collapsed: boolean
+  start: ReactNode
+  title: ReactNode
+  meta?: ReactNode
+  action?: ReactNode
+  onClick?: () => void
+  ariaLabel?: string
+  busy?: boolean
+  disabled?: boolean
+}) {
+  const row = (
+    <div
+      className={cn(
+        "group relative flex h-9 items-center gap-2.5 rounded-lg px-1.5 text-sm transition-[color,background-color,opacity]",
+        selected
+          ? "bg-white/8 text-foreground"
+          : "text-muted-foreground hover:bg-white/5 hover:text-foreground",
+        busy && "text-foreground",
+        // a row that cannot be opened right now, but stays readable
+        disabled &&
+          "cursor-not-allowed hover:bg-transparent hover:text-muted-foreground",
+        collapsed && "justify-center px-0"
+      )}
+    >
+      {busy && progress != null ? (
+        <span
+          key={progressKey}
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 rounded-lg bg-primary/15 transition-[width] duration-1000 ease-linear"
+          style={{ width: `${Math.round(progress * 100)}%` }}
+        />
+      ) : null}
+      {busy ? <BusyRing /> : null}
+      <button
+        type="button"
+        disabled={disabled}
+        aria-busy={busy || undefined}
+        aria-label={ariaLabel}
+        aria-current={selected ? "page" : undefined}
+        className="absolute inset-0 z-[1] rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        onClick={onClick}
+      />
+      <span className="pointer-events-none relative shrink-0">{start}</span>
+      {!collapsed ? (
+        <>
+          <span className="pointer-events-none relative min-w-0 flex-1 truncate font-medium">
+            {title}
+          </span>
+          {meta != null ? (
+            <span
+              className={cn(
+                "pointer-events-none relative text-xs text-muted-foreground tabular-nums",
+                action &&
+                  "group-focus-within:hidden group-hover:hidden group-has-[[data-popup-open]]:hidden"
+              )}
+            >
+              {meta}
+            </span>
+          ) : null}
+          {action ? (
+            <span className="relative z-[2] hidden group-focus-within:inline-flex group-hover:inline-flex has-[[data-popup-open]]:inline-flex">
+              {action}
+            </span>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  )
+  if (!collapsed || typeof title !== "string") return row
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="block" />}>{row}</TooltipTrigger>
+      <TooltipContent side="right">{title}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+export function StudioSidebar({
+  title,
+  logo,
+  view,
+  onViewChange,
+  projects,
+  onCreateProject,
+  onRenameProject,
+  onDeleteProject,
+  onPinProject,
+  onHideProject,
+  onDissolveProject,
+  collapsed,
+  onCollapsedChange,
+  keyConfigured,
+  onOpenKey,
+  busy = [],
+  progress = {},
+  progressJob = {},
+  batch = {},
+  onCancel,
+  vocals,
+  onCancelVocals,
+  music,
+  onCancelMusic,
+}: StudioSidebarProps) {
+  const system = useSystem()
+  const gpu = system?.gpu
+  // the foot of the sidebar: this PC and its local connection (bridge, ComfyUI)
+  const link =
+    system === null
+      ? {
+          dot: "bg-red-500",
+          text: "offline",
+          tone: "text-red-300",
+          detail:
+            "Die Brücke antwortet nicht – das Studio kann gerade nichts erzeugen.",
+        }
+      : system.comfy === false
+        ? {
+            dot: "bg-amber-400",
+            text: "ComfyUI aus",
+            tone: "text-amber-300",
+            detail:
+              "Brücke verbunden, ComfyUI läuft nicht: Bilder, Videos und 3D warten, Code, Vocals und Musik gehen.",
+          }
+        : {
+            dot: "bg-primary",
+            text: "lokal",
+            tone: "text-primary",
+            detail: "Brücke und ComfyUI laufen – alles rechnet auf diesem PC.",
+          }
+  const workshopBusy = busy.includes(WORKSHOP_KEY)
+  // pinned first, then the rest in their order; shelved ones only when "Abgelegt" is open
+  // (or the one being looked at, so it never vanishes from under the open project)
+  const [shelfOpen, setShelfOpen] = useState(false)
+  const shownProjects = [
+    ...projects.filter((p) => !p.hidden && p.pinned),
+    ...projects.filter((p) => !p.hidden && !p.pinned),
+  ]
+  const shelved = projects.filter((p) => p.hidden)
+  const shelfShown =
+    shelfOpen ||
+    (view.kind === "project" && shelved.some((p) => p.id === view.projectId))
+  return (
+    <aside
+      className={cn(
+        "m-2.5 flex h-[calc(100dvh-20px)] shrink-0 flex-col rounded-xl border border-sidebar-border bg-sidebar p-2 text-sidebar-foreground transition-[width] duration-200",
+        collapsed ? "w-14" : "w-64"
+      )}
+    >
+      <div
+        className={cn(
+          "flex items-center gap-2 px-1 pb-2",
+          collapsed && "flex-col"
+        )}
+      >
+        <span className="relative flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-primary text-[11px] font-bold text-primary-foreground">
+          {logo ?? title.slice(0, 1).toUpperCase()}
+        </span>
+        {!collapsed ? (
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+            {title}
+          </span>
+        ) : null}
+        <button
+          type="button"
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          onClick={() => onCollapsedChange(!collapsed)}
+        >
+          {collapsed ? (
+            <PanelLeftOpen className="size-4" />
+          ) : (
+            <PanelLeftClose className="size-4" />
+          )}
+        </button>
+      </div>
+
+      <nav className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+        <div className="flex flex-col gap-0.5">
+          <Row
+            collapsed={collapsed}
+            // all generations open from Home (its preview), so Home stays lit there
+            selected={view.kind === "home" || view.kind === "all"}
+            onClick={() => onViewChange({ kind: "home" })}
+            start={<IconTile as={House} gradient="blue" />}
+            title="Home"
+            ariaLabel="Home"
+          />
+          <Row
+            collapsed={collapsed}
+            selected={view.kind === "fashion"}
+            onClick={() => onViewChange({ kind: "fashion" })}
+            start={<IconTile as={Scissors} gradient="red" />}
+            title="Fashion-Werkstatt"
+            busy={workshopBusy}
+            progress={progress[WORKSHOP_KEY]}
+            progressKey={progressJob[WORKSHOP_KEY]}
+            meta={stepCount(batch[WORKSHOP_KEY])}
+            action={
+              workshopBusy && onCancel ? (
+                <CancelButton
+                  label="Fashion-Werkstatt: Ablauf anhalten"
+                  title="Ablauf anhalten"
+                  onClick={() => onCancel(WORKSHOP_KEY)}
+                />
+              ) : undefined
+            }
+            ariaLabel={
+              "Fashion-Werkstatt" + stepLabel(batch[WORKSHOP_KEY], workshopBusy)
+            }
+          />
+        </div>
+
+        {MACHINES.map((machine) => (
+          <div key={machine.id} className="flex flex-col gap-0.5">
+            {!collapsed ? (
+              <span className="px-1.5 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                {machine.title}
+                {/* The card and its memory are read from the system, not typed in. */}
+                {machine.id === "local" && gpu ? (
+                  <span
+                    className="font-normal tracking-normal normal-case"
+                    title={gpu.name}
+                  >
+                    {` (${shortName(gpu.name)} · ${vramLabel(gpu.vram[1])})`}
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
+            {WORK_SURFACES.map((surface) => {
+              const key = workspaceKey(machine.id, surface.id)
+              const isBusy = busy.includes(key)
+              return (
+                <Row
+                  key={key}
+                  collapsed={collapsed}
+                  selected={
+                    view.kind === "workspace" &&
+                    view.machine === machine.id &&
+                    view.surface === surface.id
+                  }
+                  busy={isBusy}
+                  progress={progress[key]}
+                  progressKey={progressJob[key]}
+                  meta={isBusy ? stepCount(batch[key]) : undefined}
+                  action={
+                    isBusy && onCancel ? (
+                      <CancelButton
+                        label={`${surface.title}: laufenden Auftrag abbrechen`}
+                        title="Laufenden Auftrag abbrechen"
+                        onClick={() => onCancel(key)}
+                      />
+                    ) : undefined
+                  }
+                  onClick={() =>
+                    onViewChange({
+                      kind: "workspace",
+                      machine: machine.id,
+                      surface: surface.id,
+                    })
+                  }
+                  start={
+                    <IconTile as={surface.icon} gradient={surface.gradient} />
+                  }
+                  title={surface.title}
+                  ariaLabel={
+                    `${surface.title} – ${machine.title}` +
+                    stepLabel(batch[key], isBusy)
+                  }
+                />
+              )
+            })}
+            {machine.id === "local" ? (
+              <Row
+                collapsed={collapsed}
+                selected={view.kind === "vocals"}
+                busy={!!vocals}
+                progress={vocals?.progress}
+                progressKey={vocals?.job}
+                action={
+                  vocals && onCancelVocals ? (
+                    <CancelButton
+                      label="Vocals: laufende Aufnahme abbrechen"
+                      title="Laufende Aufnahme abbrechen"
+                      onClick={onCancelVocals}
+                    />
+                  ) : undefined
+                }
+                onClick={() => onViewChange({ kind: "vocals" })}
+                start={<IconTile as={AudioLines} gradient="purple" />}
+                title="Vocals"
+                ariaLabel="Vocals – Text zu Sprache und Stimmen"
+              />
+            ) : null}
+            {machine.id === "local" ? (
+              <Row
+                collapsed={collapsed}
+                selected={view.kind === "music"}
+                busy={!!music}
+                progress={music?.progress}
+                progressKey={music?.job}
+                action={
+                  music && onCancelMusic ? (
+                    <CancelButton
+                      label="Musik: laufenden Song abbrechen"
+                      title="Laufenden Song abbrechen"
+                      onClick={onCancelMusic}
+                    />
+                  ) : undefined
+                }
+                onClick={() => onViewChange({ kind: "music" })}
+                start={<IconTile as={Music4} gradient="amber" outline />}
+                title="Musik"
+                ariaLabel="Musik – Songs mit Gesang und Songtexter"
+              />
+            ) : null}
+            {machine.id === "local" ? (
+              <Row
+                collapsed={collapsed}
+                selected={view.kind === "translation"}
+                onClick={() => onViewChange({ kind: "translation" })}
+                start={<IconTile as={Languages} gradient="green" />}
+                title="Übersetzung"
+                ariaLabel="Übersetzung – Prompts ins Englische"
+              />
+            ) : null}
+            {machine.id === "local" ? (
+              <Row
+                collapsed={collapsed}
+                selected={view.kind === "storage"}
+                onClick={() => onViewChange({ kind: "storage" })}
+                // grey, a setting rather than an area
+                start={<IconTile as={Settings} />}
+                title="Speichereinstellungen"
+                ariaLabel="Speichereinstellungen – Namen und Speicherorte der Ergebnisse"
+              />
+            ) : null}
+          </div>
+        ))}
+
+        <div className="flex flex-col gap-0.5">
+          <div
+            className={cn(
+              "flex items-center justify-between px-1.5 pb-1",
+              collapsed && "justify-center px-0"
+            )}
+          >
+            {!collapsed ? (
+              <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                Projects
+              </span>
+            ) : null}
+            <ProjectCreateModal
+              onCreate={onCreateProject}
+              trigger={
+                <button
+                  type="button"
+                  aria-label="New project"
+                  className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <Plus className="size-4" />
+                </button>
+              }
+            />
+          </div>
+          {[...shownProjects, ...(shelfShown ? shelved : [])].map((project) => (
+            <div
+              key={project.id}
+              // shelved: still there and openable, but grey
+              className={cn(project.hidden && "opacity-55")}
+            >
+              <Row
+                collapsed={collapsed}
+                selected={
+                  view.kind === "project" && view.projectId === project.id
+                }
+                onClick={() =>
+                  onViewChange({ kind: "project", projectId: project.id })
+                }
+                ariaLabel={
+                  project.name +
+                  (project.pinned ? " (angeheftet)" : "") +
+                  (project.hidden ? " (abgelegt)" : "")
+                }
+                start={
+                  <span className="relative block">
+                    <span
+                      className={cn(
+                        "flex size-6 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-white/5 text-[11px] font-semibold text-muted-foreground",
+                        project.hidden && "grayscale"
+                      )}
+                    >
+                      {project.cover ? (
+                        <img
+                          src={project.cover}
+                          alt=""
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        project.name.slice(0, 1).toUpperCase()
+                      )}
+                    </span>
+                    {project.pinned ? (
+                      // the red pin stuck into the corner of its picture
+                      <span
+                        aria-hidden
+                        className="absolute -top-1.5 -right-1.5 flex size-3.5 items-center justify-center rounded-full bg-red-500 text-white shadow ring-2 ring-sidebar"
+                      >
+                        <Pin className="size-2" fill="currentColor" />
+                      </span>
+                    ) : null}
+                  </span>
+                }
+                title={project.name}
+                meta={project.generationCount.toLocaleString("de-DE")}
+                action={
+                  <ProjectActions
+                    projectName={project.name}
+                    pinned={project.pinned}
+                    hidden={project.hidden}
+                    onPin={
+                      onPinProject
+                        ? (pinned) => onPinProject(project.id, pinned)
+                        : undefined
+                    }
+                    onHide={
+                      onHideProject
+                        ? (hidden) => onHideProject(project.id, hidden)
+                        : undefined
+                    }
+                    onDissolve={
+                      onDissolveProject
+                        ? () => onDissolveProject(project.id)
+                        : undefined
+                    }
+                    onRename={(name) => onRenameProject(project.id, name)}
+                    onDelete={() => onDeleteProject(project.id)}
+                  />
+                }
+              />
+            </div>
+          ))}
+          {shelved.length > 0 && !collapsed ? (
+            <button
+              type="button"
+              aria-expanded={shelfShown}
+              onClick={() => setShelfOpen((open) => !open)}
+              title={
+                shelfShown
+                  ? "Abgelegte Projekte wieder einklappen"
+                  : "Abgelegte Projekte zeigen – nichts davon ist gelöscht"
+              }
+              className="mt-0.5 flex h-8 items-center gap-2 rounded-lg px-1.5 text-xs text-muted-foreground hover:bg-white/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <ChevronRight
+                className={cn(
+                  "size-3.5 transition-transform",
+                  shelfShown && "rotate-90"
+                )}
+              />
+              <Archive className="size-3.5" />
+              Abgelegt
+              <span className="ml-auto tabular-nums">{shelved.length}</span>
+            </button>
+          ) : null}
+          {projects.length === 0 && !collapsed ? (
+            <p className="px-1.5 py-1 text-xs text-muted-foreground">
+              No projects yet.
+            </p>
+          ) : null}
+        </div>
+      </nav>
+
+      <div className="pt-2" title={link.detail}>
+        <Row
+          collapsed={collapsed}
+          ariaLabel={`Dieser PC – ${link.text}. ${link.detail}`}
+          start={
+            <span className="relative flex size-6 items-center justify-center rounded-md border border-white/10 bg-white/5 text-muted-foreground">
+              <Monitor className="size-3.5" />
+              <span
+                className={cn(
+                  "absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2 ring-sidebar",
+                  link.dot
+                )}
+                aria-hidden
+              />
+            </span>
+          }
+          title={gpu ? `Dieser PC · ${shortName(gpu.name)}` : "Dieser PC"}
+          meta={<span className={link.tone}>{link.text}</span>}
+          action={
+            // the cloud key is only needed for cloud models – a small button, shown on hover
+            <button
+              type="button"
+              onClick={onOpenKey}
+              aria-label={
+                keyConfigured
+                  ? "Higgsfield-Schlüssel verwalten"
+                  : "Higgsfield-Schlüssel eintragen"
+              }
+              title={
+                keyConfigured
+                  ? "Higgsfield-Schlüssel (nur für Cloud-Modelle)"
+                  : "Higgsfield-Schlüssel eintragen – nur für Cloud-Modelle nötig"
+              }
+              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <KeyRound className="size-3.5" />
+            </button>
+          }
+        />
+      </div>
+    </aside>
+  )
+}

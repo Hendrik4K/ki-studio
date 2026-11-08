@@ -1,0 +1,710 @@
+import { create } from "zustand"
+import { persist } from "zustand/middleware"
+
+import { browserStorage } from "@/generation/stores/browser-storage"
+
+/**
+ * Fashion-Werkstatt: small workflows made of building blocks ("Bausteine") joined by dotted
+ * links. Every block has at most one output on its right and its inputs on its left; a link
+ * runs from an output to an input of the same type. Three canvases – the two recipes and an
+ * own one – are kept in this browser.
+ */
+
+export type PortType = "bild" | "text"
+
+export type BlockKind =
+  | "person"
+  | "kleidung"
+  | "herausloesen"
+  | "freistellen"
+  | "anprobe"
+  | "szene"
+  | "steckbrief"
+  | "schnittmuster"
+  | "kleidung3d"
+  | "mappe"
+  | "video"
+
+export type BlockSpec = {
+  title: string
+  hint: string
+  /** an optional input may stay unlinked or empty: the block runs without it */
+  inputs: { id: string; label: string; type: PortType; optional?: boolean }[]
+  output?: PortType
+  /** not built yet: shown with this note, the flow stops there */
+  soon?: string
+  /** proof of concept that does not always work: the block gets an on/off switch with this note */
+  experimental?: string
+  /** its inputs may stay empty – it works with whatever is connected and arrives */
+  optional?: boolean
+}
+
+export const BLOCKS: Record<BlockKind, BlockSpec> = {
+  person: {
+    title: "Foto einer Person",
+    hint: "Ein echtes Foto – z. B. von einer Influencerin oder einem Model. Fürs Schnittmuster am besten die ganze Person von vorne.",
+    inputs: [],
+    output: "bild",
+  },
+  kleidung: {
+    title: "Kleidungsstück",
+    hint: "Ein Bild aus dem Webshop – am besten das Teil allein auf hellem Grund.",
+    inputs: [],
+    output: "bild",
+  },
+  herausloesen: {
+    title: "Kleidung herauslösen",
+    hint: "Alle Kleidungsstücke einzeln, vorne und hinten, ohne Person (Fashion-Sheet).",
+    inputs: [{ id: "bild", label: "Foto", type: "bild" }],
+    output: "bild",
+  },
+  freistellen: {
+    title: "Hintergrund entfernen",
+    hint: "Ergibt ein PNG mit durchsichtigem Hintergrund.",
+    inputs: [{ id: "bild", label: "Bild", type: "bild" }],
+    output: "bild",
+  },
+  anprobe: {
+    title: "Anprobe",
+    hint: "Die Person trägt das Kleidungsstück – Gesicht, Pose und Hintergrund bleiben.",
+    inputs: [
+      { id: "person", label: "Person", type: "bild" },
+      { id: "kleidung", label: "Kleidung", type: "bild" },
+    ],
+    output: "bild",
+  },
+  szene: {
+    title: "Werbe-Szene",
+    hint: "Neuer Hintergrund für das Werbebild – die Person bleibt gleich.",
+    inputs: [{ id: "bild", label: "Bild", type: "bild" }],
+    output: "bild",
+  },
+  steckbrief: {
+    title: "Stoff-Steckbrief",
+    hint: "Gemma 4 schätzt Stoff, Gewicht, Schnittteile und welcher Stoff wohin gehört.",
+    inputs: [{ id: "bild", label: "Bild", type: "bild" }],
+    output: "text",
+  },
+  schnittmuster: {
+    title: "Schnittmuster",
+    hint: "ChatGarment liest den Schnitt aus einem Ganzkörperfoto von vorne, GarmentCode zeichnet die Teile – Zuschnittplan und PDF zum Ausdrucken (ca. 2 Minuten).",
+    inputs: [{ id: "bild", label: "Foto", type: "bild" }],
+    output: "bild",
+    experimental:
+      "Forschungs-KI (ChatGarment, CVPR 2025): kennt Shirts, Kleider, Röcke, Hosen und Kapuzen – keine Jacken, Mäntel, Taschen oder Knöpfe. Maße für einen Durchschnittskörper, ohne Nahtzugabe.",
+  },
+  kleidung3d: {
+    title: "3D-Kleidung simulieren",
+    hint: "GarmentCode näht die Schnittteile entlang ihrer Nähte zusammen und lässt den Stoff auf einen Körper fallen (echte Stoffsimulation); Blender rendert ihn mit Stoffmuster – Drehansicht, GLB, OBJ und Blender-Datei (je Kleidungsstück etwa 3 bis 5 Minuten).",
+    inputs: [
+      { id: "schnitt", label: "Schnitt", type: "bild" },
+      // color and fabric per garment; without it the block asks
+      { id: "text", label: "Steckbrief", type: "text", optional: true },
+    ],
+    output: "bild",
+    experimental:
+      "Forschungscode: GarmentCodes Stoffsimulation mit dem NVIDIA-Warp-Fork von GarmentCodeData, hier auf dem Prozessor (die AMD-Karte kann kein CUDA) – nur für Forschung und Evaluation (NVIDIA-Lizenz). Körper: GarmentCodes Durchschnitt, bei eigenen Maßen angenähert; Stoffwerte: GarmentCodes Standard.",
+  },
+  mappe: {
+    title: "Schneider-Mappe",
+    hint: "Foto, Fashion-Sheet, Steckbrief, Zuschnittplan und Maße als PDF für die Schneiderei – nimmt, was angeschlossen ist.",
+    inputs: [
+      { id: "bild", label: "Kleidung", type: "bild" },
+      { id: "schnitt", label: "Schnitt", type: "bild" },
+      { id: "text", label: "Steckbrief", type: "text" },
+      { id: "drei_d", label: "3D-Kleidung", type: "bild" },
+    ],
+    optional: true,
+  },
+  video: {
+    title: "Video",
+    hint: "Das Werbebild als kurzer Clip (Wan 2.2, 5 Sekunden) – rechnet einige Minuten.",
+    inputs: [{ id: "bild", label: "Bild", type: "bild" }],
+  },
+}
+
+/** What the order of the palette shows. */
+export const BLOCK_ORDER: BlockKind[] = [
+  "person",
+  "kleidung",
+  "herausloesen",
+  "freistellen",
+  "anprobe",
+  "szene",
+  "steckbrief",
+  "schnittmuster",
+  "kleidung3d",
+  "mappe",
+  "video",
+]
+
+export type FabricPart = {
+  name: string
+  oberstoff: string
+  webart: string
+  gewicht: string
+  dehnbar: string
+  farbe: string
+  farbcode: string
+  verschluesse: string
+  details: string
+  schnittteile: { teil: string; anzahl: number; stoff: string }[]
+  stoffbedarf: string
+  naehhinweise: string
+}
+
+export type FabricProfile = {
+  teile: FabricPart[]
+  hinweis: string
+  modell?: string
+  sekunden?: number
+}
+
+export type BlockStatus =
+  | "idle"
+  | "running"
+  | "done"
+  | "error"
+  | "skipped"
+  | "blocked"
+  | "soon"
+  | "off"
+  | "question"
+  /** stopped with "Anhalten": "Fortsetzen" carries on from here */
+  | "paused"
+
+/** What the bridge answers for a finished sewing pattern (ChatGarment + GarmentCode). */
+export type PatternResult = {
+  /** cutting plan on 140 cm fabric (PNG) */
+  bild: string
+  /** the pattern tiled onto A4 pages, with an overview */
+  a4: string
+  a4_seiten?: number
+  stoffbedarf_m?: number
+  /** one PDF in full size per garment, for a plotter or copy shop */
+  gross: { teil: string; url: string }[]
+  kleidung: { art: string; name: string; merkmale: string[] }[]
+  schnittteile: string[]
+  sekunden?: number
+  /** the project its files went into (a ZIP under Ergebnisse/KI-Schneider-Mappen) */
+  projekt?: string
+  ablage?: string
+  /** the body the pattern was drawn for (cm), and whether these are the user's own */
+  masse?: BodyMeasures
+  eigene_masse?: boolean
+  nahtzugabe_cm?: number
+}
+
+/** 3D-Kleidung: the fabric painted on one garment – the pattern runs along each piece's grain. */
+export type FabricPattern = "uni" | "karo" | "streifen" | "jeans"
+export type GarmentKind = "upper" | "lower" | "wholebody"
+export type FabricChoice = { muster: FabricPattern; farbe: string }
+
+/** What the Stoff-Steckbrief says about a garment's fabric – either may be missing. */
+export type FabricGuess = Partial<FabricChoice>
+
+/** The garment a Steckbrief part describes, from its name. German names end in what they are
+    ("Jeansjacke" is a jacket, "Strickrock" a skirt): the word found last wins. */
+const KIND_WORDS: [GarmentKind, RegExp][] = [
+  ["wholebody", /kleid|overall|jumpsuit|einteiler|dress/gi],
+  [
+    "upper",
+    /shirt|pullover|pulli|hemd|bluse|top|hoodie|kapuze|sweat|jacke|weste|oberteil|strick|cardigan|polo|tunika|sakko|blazer/gi,
+  ],
+  [
+    "lower",
+    /hose|jeans|rock|shorts|unterteil|leggings|chino|jogger|skirt|pants/gi,
+  ],
+]
+
+function kindOf(name: string): GarmentKind | undefined {
+  let best: { kind: GarmentKind; at: number } | undefined
+  for (const [kind, words] of KIND_WORDS)
+    for (const match of name.matchAll(words))
+      if (!best || match.index >= best.at) best = { kind, at: match.index }
+  return best?.kind
+}
+
+/** Denim is jeans, checks and stripes are named – everything else is plain cloth. */
+function patternOf(part: FabricPart): FabricPattern {
+  const said = [part.name, part.oberstoff, part.webart, part.farbe].join(" ")
+  if (/denim|jeans/i.test(said)) return "jeans"
+  if (/karo|kariert|plaid|tartan|vichy|gingham|schotten/i.test(said))
+    return "karo"
+  if (/streif|gestreift|ringel|stripe/i.test(said)) return "streifen"
+  return "uni"
+}
+
+/** "#1F3A5F", "1f3a5f" or "#fff" → "#1f3a5f"; anything else is no color. */
+function hexOf(code: string): string | undefined {
+  const found = /#?\b([0-9a-f]{6}|[0-9a-f]{3})\b/i
+    .exec(code)?.[1]
+    ?.toLowerCase()
+  if (!found) return undefined
+  return (
+    "#" + (found.length === 3 ? [...found].map((c) => c + c).join("") : found)
+  )
+}
+
+/** The Steckbrief's fabric for each garment of the pattern: matched by kind (T-Shirt → top,
+    Jeans → bottom); a single garment left over takes a single part left over. */
+export function fabricFromProfile(
+  profile: FabricProfile,
+  garments: { kind: GarmentKind }[]
+): Partial<Record<GarmentKind, FabricGuess>> {
+  const parts = profile.teile.map((part) => ({ part, kind: kindOf(part.name) }))
+  const used = new Set<number>()
+  const pick = (kind: GarmentKind) => {
+    const i = parts.findIndex((p, i) => !used.has(i) && p.kind === kind)
+    if (i >= 0) used.add(i)
+    return i
+  }
+  const found = new Map(garments.map((g) => [g.kind, pick(g.kind)]))
+  const open = garments.filter((g) => found.get(g.kind)! < 0)
+  const left = parts.flatMap((_, i) => (used.has(i) ? [] : [i]))
+  if (open.length === 1 && left.length === 1) found.set(open[0].kind, left[0])
+  return Object.fromEntries(
+    [...found].flatMap(([kind, i]) => {
+      if (i < 0) return []
+      const part = parts[i].part
+      return [[kind, { muster: patternOf(part), farbe: hexOf(part.farbcode) }]]
+    })
+  )
+}
+
+/** One simulated garment and what the check found (GarmentCode's own and the bridge's). */
+export type Garment3dPart = {
+  name: string
+  art: GarmentKind
+  teile: number
+  naehte: number
+  punkte: number
+  dreiecke: number
+  bilder?: number
+  sekunden?: number
+  /** "nicht ganz zur Ruhe gekommen" … – GarmentCode's notes that still leave a usable garment */
+  hinweise: string[]
+  /** the garments it fell over: the trousers were simulated first, a top then drapes over them */
+  ueber?: string[]
+  /** fabric points deeper in the body than the collision thickness */
+  im_koerper?: number
+  abstand_min_cm?: number
+  /** edge stretch against the flat pattern, in % */
+  dehnung_median?: number
+  dehnung_95?: number
+  schnitt_m2?: number
+  drapiert_m2?: number
+}
+
+/** What the bridge answers for a simulated garment (GarmentCode cloth simulation + Blender). */
+export type Garment3dResult = {
+  id: string
+  /** Blender renders: the main view, a close-up, and views all around it (96 – one turn at 24 a second;
+      older results have twelve) */
+  bild: string
+  detail: string
+  drehung: string[]
+  /** the views as a looping MP4 (results with 96 views) */
+  video?: string
+  glb: string
+  blend: string
+  teile: Garment3dPart[]
+  fehlgeschlagen: { name: string; fehler: string }[]
+  /** the average body, or the average body stretched to the pattern's own measurements */
+  koerper: "durchschnitt" | "angepasst"
+  geraet: string
+  sekunden: number
+  /** the project ZIP the files went into, if the pattern had one of its own */
+  ablage?: string
+}
+
+/** Own body measurements in cm – empty ones stay at the average body. */
+export type BodyMeasures = {
+  groesse?: number
+  brust?: number
+  taille?: number
+  huefte?: number
+}
+
+/** The tailor's folder: one PDF, a preview of its first page. */
+export type FolderResult = {
+  pdf: string
+  bild: string
+  seiten: number
+  titel: string
+  /** where it lies under Ergebnisse */
+  ablage: string
+  /** its project: the PDF and a ZIP of the same name with all files */
+  projekt?: string
+}
+
+/** A finished project of the workshop under Ergebnisse/KI-Schneider-Mappen: the tailor's folder
+    (PDF) and/or all its files packed as a ZIP of the same name. */
+export type Project = {
+  id: string
+  titel: string
+  /** cover of the folder, or the cutting plan when there is no folder */
+  bild: string | null
+  pdf: string | null
+  pdf_name: string | null
+  seiten: number
+  zip: string | null
+  zip_name: string | null
+  zip_groesse: number
+  dateien: string[]
+  /** where both lie */
+  ordner: string
+  /** the flow it came from – the recent projects are shown per flow */
+  ablauf: FlowId
+  /** a tailor's folder, a pattern alone, or the picture (and clip) of a try-on or own flow */
+  art: "mappe" | "schnitt" | "bilder"
+  /** try-on and own flow: the finished clip next to the picture, instead of a ZIP */
+  video: string | null
+  video_name: string | null
+  bild_name: string | null
+}
+
+/** What the bridge measured on the graphics card before starting ChatGarment. */
+export type PatternRoom = {
+  frei_gb: string
+  braucht_gb: string
+  /** ComfyUI and Ollama: what they give back when paused */
+  pausieren: { name: string; gb: string }[]
+  /** programs the bridge never touches – only the user can close them */
+  andere: { name: string; gb: string }[]
+}
+
+/** A block waiting for the user: other programs fill the graphics card – try again or skip?
+    Or (3D garment) nobody said which fabric a garment is – the user picks it. */
+export type BlockQuestion = {
+  platz?: PatternRoom
+  text?: string
+  stoff?: { kind: GarmentKind; name: string; guess: FabricGuess }[]
+}
+
+export type FlowBlock = {
+  id: string
+  kind: BlockKind
+  x: number
+  y: number
+  /** passes its input on unchanged */
+  skip?: boolean
+  /** an experimental block switched off: it gives nothing on */
+  off?: boolean
+  /** what a long-running block is doing right now */
+  progress?: string
+  /** the picture of an input block */
+  image?: string
+  /** Werbe-Szene: the new background; Video: what happens in the clip */
+  prompt?: string
+  /** Schnittmuster: own body measurements and seam allowance in cm (1 if not set) */
+  masse?: BodyMeasures
+  naht?: number
+  /** 3D-Kleidung: the fabric per kind of garment (the bridge has a default for each) */
+  stoffe?: Partial<Record<GarmentKind, FabricChoice>>
+  result?: {
+    bild?: string
+    text?: FabricProfile
+    pattern?: PatternResult
+    mappe?: FolderResult
+    kleidung3d?: Garment3dResult
+    /** Video: the clip */
+    video?: string
+  }
+  /** status "question": what the block asks */
+  question?: BlockQuestion
+  status: BlockStatus
+  error?: string
+}
+
+export type FlowLink = { id: string; from: string; to: string; port: string }
+
+export type Flow = {
+  blocks: FlowBlock[]
+  links: FlowLink[]
+  /** the result box, moved by hand away from its place beside the last block */
+  resultShift?: { x: number; y: number }
+}
+
+export type FlowId = "schneiderei" | "anprobe" | "eigen"
+
+export const FLOWS: { id: FlowId; title: string; hint: string }[] = [
+  {
+    id: "schneiderei",
+    title: "Foto → Schneiderei",
+    hint: "Kleidung von einem Foto herauslösen und für die Schneiderei beschreiben.",
+  },
+  {
+    id: "anprobe",
+    title: "Webshop → Anprobe",
+    hint: "Ein Kleidungsstück aus dem Webshop an einer echten Person zeigen.",
+  },
+  {
+    id: "eigen",
+    title: "Eigener Ablauf",
+    hint: "Leere Fläche – Bausteine links anklicken und verbinden.",
+  },
+]
+
+const COL = 285
+
+function block(
+  id: string,
+  kind: BlockKind,
+  column: number,
+  y: number,
+  extra: Partial<FlowBlock> = {}
+): FlowBlock {
+  return { id, kind, x: 24 + column * COL, y, status: "idle", ...extra }
+}
+
+function link(from: string, to: string, port: string): FlowLink {
+  return { id: `${from}>${to}.${port}`, from, to, port }
+}
+
+export function presetFlow(id: FlowId): Flow {
+  if (id === "schneiderei")
+    return {
+      // one photo feeds three blocks side by side; the folder collects them
+      blocks: [
+        block("foto", "person", 0, 300),
+        block("raus", "herausloesen", 1, 24),
+        block("stoff", "steckbrief", 1, 330),
+        block("schnitt", "schnittmuster", 1, 620),
+        // optional and slow (minutes on the processor): there, but switched off
+        block("drei", "kleidung3d", 2, 620, { off: true }),
+        block("mappe", "mappe", 3, 300),
+      ],
+      links: [
+        link("foto", "raus", "bild"),
+        // the fabric shows best on the real photo
+        link("foto", "stoff", "bild"),
+        // ChatGarment learned from photos of people wearing the clothes
+        link("foto", "schnitt", "bild"),
+        link("raus", "mappe", "bild"),
+        link("schnitt", "mappe", "schnitt"),
+        link("stoff", "mappe", "text"),
+        link("schnitt", "drei", "schnitt"),
+        link("stoff", "drei", "text"),
+        link("drei", "mappe", "drei_d"),
+      ],
+    }
+  if (id === "anprobe")
+    return {
+      blocks: [
+        block("model", "person", 0, 24),
+        block("teil", "kleidung", 0, 330),
+        block("probe", "anprobe", 1, 150),
+        block("szene", "szene", 2, 150, {
+          prompt: "Helles Fotostudio, weicher Schatten, Werbefoto",
+        }),
+        block("clip", "video", 3, 150, {
+          prompt:
+            "Die Person dreht sich langsam zur Seite und lächelt, ruhige Kamerafahrt",
+        }),
+      ],
+      links: [
+        link("teil", "probe", "kleidung"),
+        link("model", "probe", "person"),
+        link("probe", "szene", "bild"),
+        link("szene", "clip", "bild"),
+      ],
+    }
+  return { blocks: [], links: [] }
+}
+
+/** A flow saved before the 3D garment existed gets one: right of its pattern block, fed by it and
+    feeding the folder, switched on – nothing else in the flow changes, only the folder moves a
+    column to the right when it would sit under the new block. A flow with one already stays as it is. */
+export function withGarment3d(flow: Flow): Flow {
+  if (flow.blocks.some((b) => b.kind === "kleidung3d")) return flow
+  const schnitt = flow.blocks.find((b) => b.kind === "schnittmuster")
+  if (!schnitt) return flow
+  const mappe = flow.blocks.find((b) => b.kind === "mappe")
+  const drei = block(newBlockId("kleidung3d"), "kleidung3d", 0, schnitt.y, {
+    x: schnitt.x + COL,
+  })
+  return {
+    ...flow,
+    blocks: [
+      ...flow.blocks.map((b) =>
+        b === mappe && Math.abs(b.x - drei.x) < COL
+          ? { ...b, x: drei.x + COL }
+          : b
+      ),
+      drei,
+    ],
+    links: [
+      ...flow.links,
+      link(schnitt.id, drei.id, "schnitt"),
+      ...(mappe ? [link(drei.id, mappe.id, "drei_d")] : []),
+    ],
+  }
+}
+
+/** A 3D block saved before it read the Steckbrief gets its link – when the flow has exactly one
+    Steckbrief and the block's input is still free. */
+export function withFabricLink(flow: Flow): Flow {
+  const steckbriefe = flow.blocks.filter((b) => b.kind === "steckbrief")
+  if (steckbriefe.length !== 1) return flow
+  const fed = flow.blocks.filter(
+    (b) =>
+      b.kind === "kleidung3d" &&
+      !flow.links.some((l) => l.to === b.id && l.port === "text")
+  )
+  return {
+    ...flow,
+    links: [
+      ...flow.links,
+      ...fed.map((b) => link(steckbriefe[0].id, b.id, "text")),
+    ],
+  }
+}
+
+export function newBlockId(kind: BlockKind): string {
+  return `${kind}-${Date.now().toString(36)}`
+}
+
+/** Blocks in an order where each comes after everything feeding it (links forming a
+    loop are left out at the end). */
+export function runOrder(flow: Flow): FlowBlock[] {
+  const incoming = new Map(flow.blocks.map((b) => [b.id, 0]))
+  for (const l of flow.links) incoming.set(l.to, (incoming.get(l.to) ?? 0) + 1)
+  const ready = flow.blocks.filter((b) => incoming.get(b.id) === 0)
+  const order: FlowBlock[] = []
+  while (ready.length) {
+    const next = ready.shift()!
+    order.push(next)
+    for (const l of flow.links.filter((l) => l.from === next.id)) {
+      const left = (incoming.get(l.to) ?? 0) - 1
+      incoming.set(l.to, left)
+      const target = flow.blocks.find((b) => b.id === l.to)
+      if (left === 0 && target) ready.push(target)
+    }
+  }
+  return order
+}
+
+/** Would a link from → to close a loop? */
+export function makesLoop(flow: Flow, from: string, to: string): boolean {
+  const seen = new Set<string>()
+  const walk = (id: string): boolean => {
+    if (id === from) return true
+    if (seen.has(id)) return false
+    seen.add(id)
+    return flow.links.filter((l) => l.from === id).some((l) => walk(l.to))
+  }
+  return walk(to)
+}
+
+type FlowState = {
+  active: FlowId
+  /** how long each kind of block took last time, in seconds (for the sidebar's progress bar) */
+  durations: Partial<Record<BlockKind, number>>
+  setDuration: (kind: BlockKind, seconds: number) => void
+  flows: Record<FlowId, Flow>
+  setActive: (id: FlowId) => void
+  change: (id: FlowId, change: (flow: Flow) => Flow) => void
+  patchBlock: (id: FlowId, blockId: string, patch: Partial<FlowBlock>) => void
+  reset: (id: FlowId) => void
+}
+
+export const useFashionFlows = create<FlowState>()(
+  persist(
+    (set) => ({
+      active: "schneiderei",
+      durations: {},
+      setDuration: (kind, seconds) =>
+        set((s) => ({ durations: { ...s.durations, [kind]: seconds } })),
+      flows: {
+        schneiderei: presetFlow("schneiderei"),
+        anprobe: presetFlow("anprobe"),
+        eigen: presetFlow("eigen"),
+      },
+      setActive: (active) => set({ active }),
+      change: (id, change) =>
+        set((s) => ({ flows: { ...s.flows, [id]: change(s.flows[id]) } })),
+      patchBlock: (id, blockId, patch) =>
+        set((s) => {
+          const flow = s.flows[id]
+          // another photo is another outfit: a fabric picked for the old one would dress it wrong
+          const newPhoto =
+            "image" in patch &&
+            flow.blocks.some((b) => b.id === blockId && b.image !== patch.image)
+          return {
+            flows: {
+              ...s.flows,
+              [id]: {
+                ...flow,
+                blocks: flow.blocks.map((b) =>
+                  b.id === blockId
+                    ? { ...b, ...patch }
+                    : newPhoto && b.kind === "kleidung3d" && b.stoffe
+                      ? { ...b, stoffe: undefined }
+                      : b
+                ),
+              },
+            },
+          }
+        }),
+      reset: (id) =>
+        set((s) => ({ flows: { ...s.flows, [id]: presetFlow(id) } })),
+    }),
+    {
+      name: "ki.fashion-werkstatt.v3",
+      storage: browserStorage(),
+      // 1: the 3D garment – once, a saved "Foto → Schneiderei" gets the block (see withGarment3d)
+      // 2: it reads the Steckbrief (see withFabricLink)
+      version: 2,
+      migrate: (stored, version) => {
+        const state = stored as Partial<FlowState>
+        try {
+          if (version < 1 && state?.flows?.schneiderei)
+            state.flows.schneiderei = withGarment3d(state.flows.schneiderei)
+          if (version < 2 && state?.flows?.schneiderei)
+            state.flows.schneiderei = withFabricLink(state.flows.schneiderei)
+        } catch {
+          // a flow in an unexpected shape stays as it was
+        }
+        return state as FlowState
+      },
+      // a reload never leaves a block glowing as if it still ran (or asking a question nobody waits for)
+      merge: (stored, current) => {
+        const state = { ...current, ...(stored as Partial<FlowState>) }
+        for (const flow of Object.values(state.flows))
+          for (const b of flow.blocks)
+            if (b.status === "running" || b.status === "question") {
+              b.status = "idle"
+              b.progress = undefined
+              b.question = undefined
+            }
+        return state
+      },
+    }
+  )
+)
+
+/** What the workshop is doing right now – for the sidebar. Lives only in this tab. */
+export type WorkshopRun = {
+  /** the steps that compute in this run, and how many of them are through */
+  total: number
+  done: number
+  /** the step running now: its job in the bridge's queue (whose progress the queue reports),
+      or its own estimate from 0 to 1 for steps outside the queue */
+  step: { id: string; requestId?: string; progress?: number } | null
+  /** studio runs the workshop started – they belong to the workshop, not to "Bild" */
+  runIds: string[]
+  /** stops the run (the X on the sidebar row) */
+  stop: () => void
+}
+
+export const useWorkshopRun = create<{ run: WorkshopRun | null }>(() => ({
+  run: null,
+}))
+
+export function patchWorkshopRun(
+  patch: (run: WorkshopRun) => Partial<WorkshopRun>
+) {
+  const run = useWorkshopRun.getState().run
+  if (run) useWorkshopRun.setState({ run: { ...run, ...patch(run) } })
+}

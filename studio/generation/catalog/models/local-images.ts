@@ -1,0 +1,456 @@
+import { tuningBody, tuningSettings } from "../tuning"
+import type { MediaRole, ModelEntry, ModelInfo } from "../types"
+
+const LOCAL_ASPECTS = ["1:1", "4:3", "3:4", "16:9", "9:16"] as const
+// The 48 GB lab card has room for wider formats and two megapixels.
+const LABOR_ASPECTS = [
+  "1:1",
+  "4:3",
+  "3:4",
+  "3:2",
+  "2:3",
+  "16:9",
+  "9:16",
+  "21:9",
+] as const
+
+/** Image models in our own ComfyUI, reached through ~/ki-studio/comfy-bruecke.py.
+    Each runs with its own fixed, distilled step count; the bridge sizes the image
+    from aspect ratio and megapixels. "(Labor)" models run on the W7900 of the lab PC "kiste". */
+function localImageModel(
+  id: string,
+  label: string,
+  path: string,
+  order: number,
+  info: ModelInfo,
+  /** Megapixel steps the model handles well; the bridge sizes width × height from them. */
+  resolutions: readonly string[] = ["1 MP", "2 MP"],
+  tuning: Parameters<typeof tuningSettings>[0] = {},
+  /** "Bild als Vorlage": starts from a picture instead of noise; "Stärke" says how much is
+      painted anew (a text-to-image model has no references – this is what it can do) */
+  fromPicture = false
+): ModelEntry {
+  const labor = info.runsOn === "labor"
+  return {
+    id,
+    surface: "image",
+    label,
+    roles: fromPicture ? { source: 1 } : {},
+    requirePrompt: true,
+    settings: {
+      aspectRatio: {
+        type: "enum",
+        values: labor ? LABOR_ASPECTS : LOCAL_ASPECTS,
+        default: "1:1",
+        // on this PC the bridge sizes any shape (image_size): one's own ratio works too
+        custom: !labor,
+      },
+      resolution: { type: "enum", values: resolutions, default: "1 MP" },
+      ...(fromPicture
+        ? {
+            strength: {
+              type: "range",
+              min: 0.2,
+              max: 0.9,
+              step: 0.1,
+              default: 0.6,
+            },
+          }
+        : {}),
+      ...tuningSettings(tuning),
+    },
+    order,
+    info,
+    toPlatform: (plane) => ({
+      path,
+      body: {
+        prompt: plane.prompt.text.trim(),
+        aspect_ratio: plane.settings.aspectRatio,
+        resolution: plane.settings.resolution,
+        ...(fromPicture && plane.media.source?.[0]
+          ? {
+              source_image_url: plane.media.source[0].url,
+              strength: plane.settings.strength,
+            }
+          : {}),
+        ...tuningBody(plane),
+      },
+    }),
+  }
+}
+
+/** An AI model a tool can run on. */
+type Engine = {
+  key: string
+  name: string
+  vramGb: number
+  /** counted from its file */
+  params: string
+  strengths: string
+  released?: string
+  /** fixed request fields for this model (the upscaler's style) */
+  body?: Record<string, unknown>
+  /** can't run here: listed greyed out with this reason */
+  unavailable?: string
+  /** settings that differ on this model (replace the tool's own of the same name) */
+  settings?: ModelEntry["settings"]
+}
+
+const BIREFNET: Engine = {
+  key: "birefnet",
+  name: "BiRefNet",
+  vramGb: 2,
+  params: "220 Mio.",
+  strengths:
+    "Spezialist fürs Freistellen: erkennt das Motiv und schneidet es sauber aus – auch Haare und feine Kanten; erzeugt nichts Neues dazu.",
+}
+const LUCIDA: Engine = {
+  key: "lucida",
+  name: "Lucida",
+  vramGb: 3,
+  params: "221 Mio.",
+  strengths:
+    "Verfeinertes BiRefNet für schwierige Fälle: Haare, Fell, feine Kanten und durchscheinende Stellen.",
+  body: { modell: "lucida" },
+}
+const FLUX_EDIT: Engine = {
+  key: "flux2-klein",
+  name: "FLUX.2 Klein 4B",
+  vramGb: 8,
+  params: "3,9 Mrd.",
+  released: "Jan. 2026",
+  strengths:
+    "Bearbeitet nach Anweisung und hält Gesichter, Kleidung und Stil gut fest; bis zu drei Bilder als Vorlage, schnell.",
+}
+const QWEN_EDIT: Engine = {
+  key: "qwen-edit",
+  name: "Qwen-Image-Edit 2511",
+  vramGb: 30,
+  params: "20 Mrd.",
+  strengths:
+    "Das große Bearbeitungsmodell: sehr genaue Änderungen, auch Text im Bild – braucht etwa 30 GB VRAM und läuft nur auf dem Labor-PC.",
+}
+const SEEDVR2: Engine = {
+  key: "seedvr2",
+  name: "SeedVR2 3B",
+  vramGb: 12,
+  params: "3,4 Mrd.",
+  strengths:
+    "KI-Hochskalierung: ergänzt beim Vergrößern passende Details in einem einzigen Schritt – deutlich schärfer als klassische Upscaler, braucht aber mehr Zeit und VRAM. Vergrößert hier immer 2-fach: mehr passt nicht in 16 GB.",
+  body: { style: "SeedVR2" },
+  // the bridge always runs it 2x (2x from 1 MP already takes 13.8 GB); Bildtest 7.11.2026: "4x" came out 2x
+  settings: { factor: { type: "enum", values: ["2x"], default: "2x" } },
+}
+const ULTRASHARP: Engine = {
+  key: "ultrasharp",
+  name: "4x-UltraSharp V2",
+  vramGb: 2,
+  params: "30 Mio.",
+  strengths:
+    "Für Grafiken, Illustrationen und KI-Bilder: scharfe Kanten und feine Details.",
+  body: { style: "Detailtreu" },
+}
+const REALESRGAN: Engine = {
+  key: "realesrgan",
+  name: "RealESRGAN x4",
+  vramGb: 2,
+  params: "17 Mio.",
+  strengths:
+    "Für echte Fotos: natürlicher Look, glättet Rauschen und Kompressionsspuren.",
+  body: { style: "Foto" },
+}
+/** Edits need the big model's file and memory: listed on this PC, but not selectable. */
+const QWEN_EDIT_HERE: Engine = {
+  ...QWEN_EDIT,
+  unavailable: "Zu groß für diesen PC – läuft nur auf dem Labor-PC (48 GB).",
+}
+const EDIT_ENGINES = [FLUX_EDIT, QWEN_EDIT_HERE]
+
+/** FLUX.2 Klein's own settings for edits – the same defaults the bridge always used
+    (edit_workflow in comfy-bruecke.py); the resolution scales the input and the result. */
+const EDIT_SETTINGS: ModelEntry["settings"] = {
+  resolution: { type: "enum", values: ["1 MP", "2 MP"], default: "1 MP" },
+  ...tuningSettings({
+    steps: [2, 12, 4, 1],
+    // Parametertest 2.11.2026: ab CFG 3 grell und kratzig
+    cfg: [1, 2, 1, 0.5],
+    samplers: ["euler", "res_multistep", "dpmpp_2m"],
+  }),
+}
+
+type ToolSpec = {
+  id: string
+  title: string
+  hint: string
+  roles: Partial<Record<MediaRole, number>>
+  requiredRoles: MediaRole[]
+  requirePrompt: boolean
+  /** the AI models it can run on here; the first is the default */
+  engines: Engine[]
+  /** on the lab PC (edits there use the large Qwen-Image-Edit 2511) */
+  laborEngine?: Engine
+  settings: ModelEntry["settings"]
+}
+
+/** Image tools of the bridge (path "<local|labor>/tool/<id>"). In the prompt, @Bild1 is the
+    source image and @Bild2, @Bild3 … the further reference images. */
+const TOOLS: ToolSpec[] = [
+  {
+    id: "freistellen",
+    title: "Hintergrund entfernen",
+    hint: "Bild als Quelle hinzufügen – ergibt ein PNG mit durchsichtigem Hintergrund.",
+    roles: { source: 1 },
+    requiredRoles: ["source"],
+    requirePrompt: false,
+    engines: [BIREFNET, LUCIDA],
+    settings: {},
+  },
+  {
+    id: "bearbeiten",
+    title: "Bild bearbeiten",
+    hint: "Oben links ein Bild hinzufügen oder eines deiner Bilder anklicken, dann unten beschreiben, was sich ändern soll.",
+    // FLUX.2 Klein nimmt bis zu 4 Bilder: das zu bearbeitende und drei Vorlagen (@Bild2 … @Bild4)
+    roles: { source: 1, reference: 3 },
+    requiredRoles: ["source"],
+    requirePrompt: true,
+    engines: EDIT_ENGINES,
+    laborEngine: QWEN_EDIT,
+    settings: EDIT_SETTINGS,
+  },
+  {
+    id: "hintergrund",
+    title: "Hintergrund tauschen",
+    hint: "Bild hinzufügen und den neuen Hintergrund beschreiben – die Person oder das Motiv bleibt gleich.",
+    roles: { source: 1, reference: 1 },
+    requiredRoles: ["source"],
+    requirePrompt: true,
+    engines: EDIT_ENGINES,
+    laborEngine: QWEN_EDIT,
+    settings: EDIT_SETTINGS,
+  },
+  {
+    id: "person",
+    title: "Person tauschen",
+    hint: "Quelle = das Bild mit der Szene, Vorlage = ein Foto der neuen Person. Pose, Licht und Hintergrund bleiben.",
+    roles: { source: 1, reference: 1 },
+    requiredRoles: ["source", "reference"],
+    requirePrompt: false,
+    engines: EDIT_ENGINES,
+    laborEngine: QWEN_EDIT,
+    settings: EDIT_SETTINGS,
+  },
+  {
+    id: "charakter",
+    title: "Charakter-Sheet",
+    hint: "Ein bis vier Bilder der Figur als Vorlage – ergibt Vorder-, Seiten-, Rück- und Dreiviertelansicht plus Gesicht.",
+    // FLUX.2 Klein nimmt laut Black Forest Labs bis zu 4 Vorlagen
+    roles: { reference: 4 },
+    requiredRoles: ["reference"],
+    requirePrompt: false,
+    engines: EDIT_ENGINES,
+    laborEngine: QWEN_EDIT,
+    settings: {
+      aspectRatio: {
+        type: "enum",
+        values: ["16:9", "4:3", "1:1"],
+        default: "16:9",
+      },
+      ...EDIT_SETTINGS,
+    },
+  },
+  {
+    id: "fashion",
+    title: "Fashion-Sheet",
+    hint: "Foto mit Kleidung hinzufügen – ergibt ein Schnittmuster-Blatt aller Kleidungsstücke (vorne und hinten).",
+    roles: { source: 1 },
+    requiredRoles: ["source"],
+    requirePrompt: false,
+    engines: EDIT_ENGINES,
+    laborEngine: QWEN_EDIT,
+    settings: EDIT_SETTINGS,
+  },
+  {
+    id: "hochskalieren",
+    title: "Hochskalieren",
+    hint: "Bild hinzufügen und den Faktor wählen. Das Modell entscheidet den Stil: UltraSharp für Grafiken und KI-Bilder, RealESRGAN für echte Fotos, SeedVR2 ergänzt Details per KI.",
+    roles: { source: 1 },
+    requiredRoles: ["source"],
+    requirePrompt: false,
+    engines: [ULTRASHARP, REALESRGAN, SEEDVR2],
+    settings: {
+      factor: { type: "enum", values: ["2x", "4x"], default: "2x" },
+    },
+  },
+]
+
+/** Tools that pass the prompt to the model. Editing understood German poorly (a German
+    instruction often changed nothing), so their prompts count as English-only. */
+const PROMPT_TOOLS = new Set([
+  "bearbeiten",
+  "hintergrund",
+  "person",
+  "charakter",
+  "fashion",
+])
+
+/** One tool on one AI model. The default model keeps the plain id ("local-tool-bearbeiten"),
+    alternatives add "~<model>" – the part before "~" is always the tool. */
+function toolModel(
+  spec: ToolSpec,
+  runsOn: ModelInfo["runsOn"],
+  engine: Engine,
+  isDefault: boolean,
+  order: number
+): ModelEntry {
+  const where = runsOn === "labor" ? "Labor" : "lokal"
+  return {
+    id: `${runsOn}-tool-${spec.id}${isDefault ? "" : `~${engine.key}`}`,
+    surface: "image",
+    label: `${spec.title} (${where})`,
+    roles: spec.roles,
+    requiredRoles: spec.requiredRoles,
+    requirePrompt: spec.requirePrompt,
+    settings: { ...spec.settings, ...engine.settings },
+    order,
+    info: {
+      runsOn,
+      vramGb: engine.vramGb,
+      language: PROMPT_TOOLS.has(spec.id) ? "english" : "none",
+      params: engine.params,
+      strengths: engine.strengths,
+      released: engine.released,
+      unavailable: engine.unavailable,
+    },
+    tool: {
+      id: spec.id,
+      title: spec.title,
+      hint: spec.hint,
+      engine: engine.name,
+    },
+    toPlatform: (plane) => ({
+      path: `${runsOn}/tool/${spec.id}`,
+      body: {
+        prompt: plane.prompt.text.trim(),
+        source_image_url: plane.media.source?.[0]?.url,
+        reference_image_urls: (plane.media.reference ?? []).map(
+          (item) => item.url
+        ),
+        ...plane.settings,
+        ...engine.body,
+        aspect_ratio: plane.settings.aspectRatio,
+      },
+    }),
+  }
+}
+
+const tools = [
+  ...TOOLS.flatMap((spec, index) =>
+    spec.engines.map((engine, choice) =>
+      toolModel(spec, "local", engine, choice === 0, 20 + index + choice / 10)
+    )
+  ),
+  ...TOOLS.map((spec, index) =>
+    toolModel(
+      spec,
+      "labor",
+      spec.laborEngine ?? spec.engines[0]!,
+      true,
+      20 + index
+    )
+  ),
+]
+
+const models = [
+  ...tools,
+  localImageModel(
+    "labor-qwen-image-2512",
+    "Qwen-Image 2512 (Labor)",
+    "labor/qwen-image-2512",
+    -7,
+    { runsOn: "labor", vramGb: 30, released: "Dez. 2025" }
+  ),
+  localImageModel(
+    "labor-z-image-turbo",
+    "Z-Image-Turbo (Labor)",
+    "labor/z-image-turbo",
+    -6,
+    { runsOn: "labor", vramGb: 20, released: "Nov. 2025" }
+  ),
+  localImageModel(
+    "local-z-image-turbo",
+    "Z-Image-Turbo (lokal)",
+    "local/z-image-turbo",
+    -5,
+    {
+      runsOn: "local",
+      vramGb: 13,
+      released: "Nov. 2025",
+      params: "6,2 Mrd.",
+      strengths:
+        // Bildtest 7.11.2026: beste Hände, alle Gegenstände da; Wörter richtig, aber oft doppelt („OPEOPEN“)
+        "Fotorealistisch, sichere Hände und viele einzelne Gegenstände; schreibt Wörter richtig, wiederholt sie aber gern. Eher helle, glatte Optik.",
+    },
+    ["1 MP", "2 MP"],
+    {
+      steps: [4, 16, 8, 1],
+      // Parametertest 2.11.2026: ab CFG 3 hart und überkontrastiert
+      cfg: [1, 2.5, 1, 0.5],
+      // kein dpmpp_2m: Modelltest 5.11.2026 – überschärft und übersättigt, mit 1 wie mit 2 MP
+      samplers: ["res_multistep", "euler"],
+      schedulers: ["simple", "beta", "normal"],
+      shift: [1, 6, 3, 0.5],
+    },
+    true
+  ),
+  localImageModel(
+    "local-krea-2",
+    "Krea 2 Turbo (lokal)",
+    "local/krea-2",
+    -4,
+    {
+      runsOn: "local",
+      vramGb: 13,
+      params: "12,8 Mrd.",
+      strengths:
+        // Bildtest 7.11.2026: 5 von 10 Benchmark-Motiven gewonnen, Plakat-Schrift als einziges fehlerfrei
+        "Beste Bildqualität in unserem Test: Licht, Haut, Atmosphäre und Ordnung – schreibt auch kurze Schrift sauber. Dafür am langsamsten (etwa 60 s).",
+    },
+    ["1 MP", "2 MP"],
+    {
+      steps: [4, 16, 8, 1],
+      // kein CFG-Regler: Parametertest 2.11.2026 – schon ab CFG 1,5 Körnung, ab 2 starkes Rauschen
+      // (Turbo-Modell, für CFG 1 trainiert; die Brücke nimmt dann immer 1)
+      // kein dpmpp_2m: Modelltest 5.11.2026 – mit normal und beta schon bei 1 MP verbrannt/überbelichtet
+      samplers: ["euler", "res_multistep"],
+      schedulers: ["simple", "beta", "normal"],
+    },
+    true
+  ),
+  // Qwen-Image 2512 (20 GB) is too large for the 16 GB RX 7800 XT: offloading it crashed the GPU
+  // on 2026-10-30. It runs on the lab PC instead (see above).
+  localImageModel(
+    "local-flux2-klein-4b",
+    "FLUX.2 Klein 4B (lokal)",
+    "local/flux2-klein-4b",
+    -6,
+    {
+      runsOn: "local",
+      vramGb: 8,
+      released: "Jan. 2026",
+      params: "3,9 Mrd.",
+      strengths:
+        // Bildtest 7.11.2026: 26 s je Bild (1 MP, mit Laden), Schrift im Bild falsch
+        "Allrounder: schnell (etwa 25 s), stark bei Produkten, Material und Kunststilen, bis 4 Megapixel – Schrift im Bild gelingt selten.",
+    },
+    // FLUX.2 is trained up to 4 megapixels; the 4B model leaves room for it on 16 GB.
+    ["1 MP", "2 MP", "4 MP"],
+    // Flux2Scheduler spaces the steps itself: no scheduler choice here.
+    {
+      steps: [2, 12, 4, 1],
+      // Parametertest 2.11.2026: ab CFG 3 verbrannt/orange
+      cfg: [1, 2, 1, 0.5],
+      samplers: ["euler", "res_multistep", "dpmpp_2m"],
+    }
+  ),
+]
+export default models

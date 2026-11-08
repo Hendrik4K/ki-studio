@@ -1,0 +1,16 @@
+# System beim Sichern (2026-11-08)
+Betriebssystem: Fedora Linux 44 (Workstation Edition) · Kernel 7.2.11-200.fc44.x86_64
+Grafikkarte: Advanced Micro Devices, Inc. [AMD/ATI] Navi 32 [Radeon RX 7700 XT / 7800 XT] (rev c8) Advanced Micro Devices, Inc. [AMD/ATI] Raphael [Radeon 610M] (rev cb)
+ROCm: Das Paket rocm-core ist nicht installiert
+Blender: Blender 5.2.2 LTS
+Python (System): Python 3.14.8
+Node: v24.18.0 · pnpm 10.33.0
+Ollama: Warning: client version is 0.0.0
+
+## Ollama-Modelle
+NAME                    ID              SIZE     MODIFIED   
+qwen3.6:27b-coding      8bdf0bc645c4    17 GB    9 days ago    
+gemma4:26b-a4b          001e5dafc3c7    18 GB    9 days ago    
+devstral-small-2:24b    24277f07f62d    15 GB    9 days ago    
+gpt-oss:20b             46c54fd47291    13 GB    9 days ago    
+qwen3-coder:30b         06c1097efce0    18 GB    9 days ago    
