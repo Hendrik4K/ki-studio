@@ -155,10 +155,23 @@
   from { transform: translateY(-70%); opacity: 0; }
 }
 
-/* „Ideen“ in the home headline: the colour band runs through once per loop (one tile = 200%). */
-@keyframes q-ideen {
-  from { background-position: 0% 50%; }
-  to { background-position: 200% 50%; }
+/* „Ideen“ in the home headline (components/studio/ideen-word.tsx): a repeating colour band, 4.5em
+   per round. Running shifts it by one round – seamless at any angle –, turning spins the angle. */
+@property --ideen-shift {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --ideen-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes q-ideen-run {
+  to { --ideen-shift: 4.5em; }
+}
+@keyframes q-ideen-turn {
+  to { --ideen-turn: 360deg; }
 }
 
 /* A model pill after a change: the old name slides out to the left, the new one in from it. */

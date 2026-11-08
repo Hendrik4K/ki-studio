@@ -60,6 +60,7 @@ import {
 } from "@/components/studio/edit-stage"
 import { ScreenEmptyState } from "@/components/studio/screen-empty-state"
 import type { MyProjectsProject } from "@/components/studio/my-projects"
+import { IdeenPanel, IdeenWord } from "@/components/studio/ideen-word"
 import { IconTile, type IconTileGradient } from "@/components/studio/icon-tile"
 import {
   MACHINES,
@@ -251,6 +252,8 @@ function HomeState({
   onOpen: (view: StudioView) => void
 }) {
   const machine = MACHINES[0].id
+  // a click on „Ideen“ swaps the areas for its colour menu
+  const [colorsOpen, setColorsOpen] = useState(false)
   const areas: {
     view: StudioView
     title: string
@@ -342,14 +345,13 @@ function HomeState({
           >
             {title.split(/(Ideen)/).map((part, index) =>
               part === "Ideen" ? (
-                // „Ideen“ in the studio's colours: our green, white, grey and pink, slowly running
-                // through – the band ends where it starts, so the loop has no seam
-                <span
+                // pink, orange and neon green running through – a click opens the colour menu
+                <IdeenWord
                   key={index}
-                  className="animate-[q-ideen_7s_linear_infinite] bg-[linear-gradient(100deg,var(--primary)_0%,#ffffff_20%,#a1a1aa_34%,#e26eb2_52%,#ffffff_72%,var(--primary)_100%)] bg-[length:200%_100%] bg-clip-text text-transparent motion-reduce:animate-none"
-                >
-                  {part}
-                </span>
+                  text={part}
+                  open={colorsOpen}
+                  onToggle={() => setColorsOpen((open) => !open)}
+                />
               ) : (
                 part
               )
@@ -357,34 +359,38 @@ function HomeState({
           </h1>
         </div>
 
-        <nav
-          aria-label="Bereiche"
-          className="grid w-full max-w-[900px] grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
-        >
-          {areas.map((area) => (
-            <button
-              key={area.title}
-              type="button"
-              onClick={() => onOpen(area.view)}
-              className="flex flex-col items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-left transition-colors hover:border-white/25 hover:bg-white/[0.06]"
-            >
-              <IconTile
-                as={area.icon}
-                gradient={area.gradient}
-                outline={area.outline}
-                className="size-10 rounded-xl [&>svg]:size-5"
-              />
-              <span className="flex flex-col gap-0.5">
-                <span className="text-q-body-md-medium text-foreground">
-                  {area.title}
+        {colorsOpen ? (
+          <IdeenPanel onClose={() => setColorsOpen(false)} />
+        ) : (
+          <nav
+            aria-label="Bereiche"
+            className="grid w-full max-w-[900px] grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+          >
+            {areas.map((area) => (
+              <button
+                key={area.title}
+                type="button"
+                onClick={() => onOpen(area.view)}
+                className="flex flex-col items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-left transition-colors hover:border-white/25 hover:bg-white/[0.06]"
+              >
+                <IconTile
+                  as={area.icon}
+                  gradient={area.gradient}
+                  outline={area.outline}
+                  className="size-10 rounded-xl [&>svg]:size-5"
+                />
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-q-body-md-medium text-foreground">
+                    {area.title}
+                  </span>
+                  <span className="text-q-caption-sm-regular text-q-text-secondary">
+                    {area.text}
+                  </span>
                 </span>
-                <span className="text-q-caption-sm-regular text-q-text-secondary">
-                  {area.text}
-                </span>
-              </span>
-            </button>
-          ))}
-        </nav>
+              </button>
+            ))}
+          </nav>
+        )}
 
         <RecentPreview
           items={items}
