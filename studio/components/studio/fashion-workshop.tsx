@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent } from "react"
 import { createPortal } from "react-dom"
 import {
+  Box,
   Check,
   Clapperboard,
   Cpu,
@@ -32,6 +33,7 @@ import {
   User,
   Wand2,
   X,
+  ZoomIn,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
@@ -93,6 +95,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
+import type { CardAction } from "./generation-card"
+import { GenerationDetailModal } from "./generation-detail"
+import type { GenerationDetailRow } from "./generation-detail"
 import { MarchingBorder } from "./marching-border"
 import { AssetLibraryModal } from "./asset-library"
 import { useDropTarget } from "./tool-stage"
@@ -2151,9 +2156,8 @@ function BlockCard({
             className="max-h-56 w-full rounded-lg bg-black/30"
           />
         ) : garment?.drehung.length ? (
-          <Turntable
-            frames={garment.drehung}
-            big={garment.bild}
+          <Garment3dPreview
+            result={garment}
             label={`Ergebnis: ${spec.title}`}
           />
         ) : picture ? (
@@ -3068,11 +3072,11 @@ function ClothQuestion({
     a click without dragging opens the large view. */
 function Turntable({
   frames,
-  big,
+  onOpen,
   label,
 }: {
   frames: string[]
-  big: string
+  onOpen: () => void
   label: string
 }) {
   const [index, setIndex] = useState(0)
@@ -3103,7 +3107,7 @@ function Turntable({
       onKeyDown={(event) => {
         if (event.key === "ArrowLeft") turn(index - 1)
         else if (event.key === "ArrowRight") turn(index + 1)
-        else if (event.key === "Enter") window.open(big, "_blank", "noreferrer")
+        else if (event.key === "Enter") onOpen()
         else return
         event.preventDefault()
       }}
@@ -3123,7 +3127,7 @@ function Turntable({
       onPointerUp={() => {
         const start = drag.current
         drag.current = null
-        if (start && !start.moved) window.open(big, "_blank", "noreferrer")
+        if (start && !start.moved) onOpen()
       }}
       onPointerCancel={() => {
         drag.current = null
@@ -3153,6 +3157,119 @@ function Turntable({
       </span>
     </div>
   )
+}
+
+/** The turntable in the block and, on a click, the large view as in Bild zu 3D: the 360° video in the
+    studio light (older results without one: the main view), the close-up, the files and the numbers. */
+function Garment3dPreview({
+  result,
+  label,
+}: {
+  result: Garment3dResult
+  label: string
+}) {
+  const [view, setView] = useState<"drehung" | "nah" | null>(null)
+  const clip = view === "drehung" ? result.video : undefined
+  const folder = result.bild.replace(/\/[^/]+$/, "")
+  const actions: CardAction[] = [
+    view === "nah"
+      ? {
+          id: "turn",
+          label: "360°-Drehung",
+          icon: Rotate3d,
+          onSelect: () => setView("drehung"),
+        }
+      : {
+          id: "close",
+          label: "Nahaufnahme",
+          icon: ZoomIn,
+          onSelect: () => setView("nah"),
+        },
+    {
+      id: "glb",
+      label: "GLB herunterladen",
+      icon: Download,
+      onSelect: () => void downloadMedia(result.glb, "3D-Kleidung.glb"),
+    },
+    {
+      id: "blender",
+      label: "In Blender öffnen",
+      icon: Box,
+      onSelect: () => void garment3dAction(result.id, "blender"),
+    },
+    {
+      id: "folder",
+      label: "Im Ordner zeigen",
+      icon: FolderOpen,
+      onSelect: () => void garment3dAction(result.id, "zeigen"),
+    },
+  ]
+  const rows: GenerationDetailRow[] = [
+    { id: "type", label: "Art", value: "3D-Kleidung (Stoffsimulation)" },
+    { id: "model", label: "Modell", value: "GarmentCode · Blender EEVEE" },
+    ...result.teile.map((part) => ({
+      id: `teil-${part.name}`,
+      label: part.name,
+      value: `${part.teile} Schnittteile · ${part.naehte} Nähte · ${
+        part.im_koerper ? `${part.im_koerper} Punkte im Körper` : "nichts im Körper"
+      }`,
+    })),
+    {
+      id: "body",
+      label: "Körper",
+      value:
+        result.koerper === "angepasst"
+          ? "Durchschnittskörper, an die Maße angenähert"
+          : "Durchschnittskörper",
+    },
+    { id: "device", label: "Gerechnet auf", value: result.geraet },
+    { id: "time", label: "Rechenzeit", value: `${Math.round(result.sekunden / 60)} min` },
+    {
+      id: "location",
+      label: "Gespeichert in",
+      value: (
+        <span className="block text-right break-all whitespace-normal">
+          {result.ablage ?? folder}
+        </span>
+      ),
+    },
+  ]
+  return (
+    <>
+      <Turntable
+        frames={result.drehung}
+        onOpen={() => setView("drehung")}
+        label={label}
+      />
+      {view ? (
+        <GenerationDetailModal
+          open
+          onOpenChange={(open) => {
+            if (!open) setView(null)
+          }}
+          generation={{
+            src: clip ?? (view === "nah" ? result.detail : result.bild),
+            mediaType: clip ? "video" : "image",
+            poster: result.bild,
+            aspectRatio: 4 / 5,
+            model: "GarmentCode · Blender EEVEE",
+            purpose: "3D-Kleidung",
+            createdAt: idTime(result.id),
+          }}
+          rows={rows}
+          stageActions={actions}
+        />
+      ) : null}
+    </>
+  )
+}
+
+/** "2026-11-08_03-35-42" → its time in ms (the folder name is when the job started). */
+function idTime(id: string) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)-(\d\d)/.exec(id)
+  return m
+    ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime()
+    : undefined
 }
 
 function Garment3dInfo({ result }: { result: Garment3dResult }) {
