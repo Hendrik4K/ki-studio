@@ -7,6 +7,8 @@ und sitzt danach als Symbol im Infobereich der Taskleiste.
 Linksklick aufs Symbol: Ausgabe (kitty) ein-/ausblenden
 Rechtsklick: Menü (Browser, Ausgabe, Update, Neu starten, Beenden)
 Gibt es eine neue stabile ComfyUI-Version, bekommt das Symbol einen gelben Kreis mit „!“.
+Ist das KI-Studio 15 Minuten lang nicht geöffnet und rechnet nichts, wird ComfyUI beendet (Symbol grau);
+sobald die Studio-Seite wieder offen ist, startet es von selbst neu.
 
 --autostart: still starten (kein Ladefenster, kein Browser) – für die Anmeldung
 """
@@ -37,6 +39,11 @@ UPDATE = os.path.join(HOME, "ki-studio", "comfyui-update.sh")
 UPDATE_LOG = os.path.join(HOME, "ki-studio", "comfyui-update.log")
 UPDATE_EVERY_MS = 6 * 3600 * 1000
 YELLOW = QColor("#ffd21f")
+# Leerlauf: die Brücke weiß, wann sich die Studio-Seite zuletzt gemeldet hat und ob noch etwas rechnet
+BRIDGE_IDLE = "http://127.0.0.1:8189/local/leerlauf"
+SLEEP_AFTER_S = int(os.environ.get("KI_STUDIO_RUHE_MINUTEN", "15")) * 60   # Variable nur zum Testen
+IDLE_CHECK_MS = 30_000     # solange ComfyUI läuft
+WAKE_CHECK_MS = 5_000      # solange es schläft: schnell wieder da, wenn die Seite aufgeht
 
 # Erkennungszeichen in der ComfyUI-Ausgabe -> (Fortschritt in %, Anzeige-Text)
 STAGES = [
@@ -163,9 +170,11 @@ class ComfyTray:
         self.ready = False
         self.new_tag = None  # neuere stabile Version, z. B. "v0.43.2"
         self.updating = None
+        self.sleeping = False  # wegen Leerlauf beendet, startet beim nächsten Lebenszeichen neu
 
         self.icon_normal = QIcon(ICON)
         self.icon_update = badge_icon()
+        self.icon_sleep = QIcon(QIcon(ICON).pixmap(128, 128, QIcon.Mode.Disabled))
         self.tray = QSystemTrayIcon(self.icon_normal)
         self.tray.setToolTip("ComfyUI startet …")
         self.tray.activated.connect(self.on_click)
@@ -189,10 +198,13 @@ class ComfyTray:
         QTimer.singleShot(30_000, self.check_update)
         self.check_timer = QTimer(interval=UPDATE_EVERY_MS, timeout=self.check_update)
         self.check_timer.start()
+        self.idle_timer = QTimer(interval=IDLE_CHECK_MS, timeout=self.check_idle)
+        self.idle_timer.start()
 
     # --- ComfyUI-Prozess -------------------------------------------------
     def start(self):
         self.ready = False
+        self.sleeping = False
         self.target, self.value, self.log_pos = 5, 0.0, 0
         self.splash.title.setText("ComfyUI startet …")
         self.splash.status.setText("Python wird geladen")
@@ -249,7 +261,12 @@ class ComfyTray:
             self.splash.show()
 
     def show_state(self):
-        """Symbol und Hinweistext: gelber Kreis mit „!“, wenn ein Update bereitliegt."""
+        """Symbol und Hinweistext: gelber Kreis mit „!“, wenn ein Update bereitliegt; grau, solange es schläft."""
+        if self.sleeping:
+            self.tray.setIcon(self.icon_sleep)
+            self.tray.setToolTip("ComfyUI ruht – das KI-Studio war 15 Minuten zu. "
+                                 "Es startet von selbst, sobald du das Studio öffnest.")
+            return
         if self.new_tag:
             self.tray.setIcon(self.icon_update)
             self.update_action.setText(f"Update auf {self.new_tag} ausführen")
@@ -262,6 +279,35 @@ class ComfyTray:
             tip = f"ComfyUI {local_version()} läuft – Klick: Ausgabe, Rechtsklick: Menü"
         if self.ready:
             self.tray.setToolTip(tip)
+
+    # --- Leerlauf ---------------------------------------------------------
+    def idle_state(self):
+        """Antwort der Brücke: {"ruhe": Sekunden seit dem letzten Lebenszeichen, "beschaeftigt": bool} oder None."""
+        try:
+            req = urllib.request.Request(BRIDGE_IDLE, headers={"Authorization": "Bearer lokal"})
+            with urllib.request.urlopen(req, timeout=3) as r:
+                return json.load(r)
+        except (OSError, ValueError):
+            return None   # Brücke läuft nicht: dann lieber nichts tun
+
+    def check_idle(self):
+        if self.updating:
+            return
+        info = self.idle_state()
+        if not info:
+            return
+        if self.sleeping:
+            if info.get("ruhe", SLEEP_AFTER_S) < 90:   # die Studio-Seite ist wieder offen
+                self.idle_timer.setInterval(IDLE_CHECK_MS)
+                self.quiet = True   # kein Ladefenster, der Browser ist ja schon offen
+                self.start()
+            return
+        running = self.proc and self.proc.poll() is None
+        if self.ready and running and info.get("ruhe", 0) >= SLEEP_AFTER_S and not info.get("beschaeftigt", True):
+            self.stop()
+            self.sleeping = True
+            self.idle_timer.setInterval(WAKE_CHECK_MS)
+            self.show_state()
 
     # --- Updates ---------------------------------------------------------
     def check_update(self):

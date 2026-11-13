@@ -3,6 +3,7 @@ import { IBM_Plex_Mono, Inter, Space_Grotesk } from "next/font/google"
 
 import { cn } from "@/lib/utils"
 
+import { LifeSign } from "@/components/studio/life-sign"
 import { STUDIO_AUTHOR, STUDIO_SIGNATURE } from "@/lib/studio/signature"
 
 import "./globals.css"
@@ -54,6 +55,7 @@ export default function RootLayout({
     >
       <body className="min-h-svh bg-background text-foreground">
         {children}
+        <LifeSign />
       </body>
     </html>
   )

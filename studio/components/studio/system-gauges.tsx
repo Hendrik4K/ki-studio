@@ -13,7 +13,7 @@ import { Ticker } from "./ticker"
 /**
  * SystemGauges — live load of this PC beside the Generate button: one gauge for
  * the graphics card and one for the processor (both green), each a 240° arc
- * whose opening points down like Pac-Man's mouth, with grey marks at a quarter,
+ * whose opening points down like Pac-Man's mouth, with grey marks at every eighth (¼, ½, ¾ longer),
  * half and three quarters. The needle pivots in the mouth's corner; below it sit
  * the name and temperature, right under that a violet memory bar (VRAM under the
  * GPU, RAM under the CPU). The arc's leading end blushes red as the part nears its
@@ -36,7 +36,8 @@ const STROKE = 6
 const START = 150 // degrees, screen coordinates (0 = right, 90 = down)
 const SWEEP = 240 // leaves a 120° mouth pointing down
 const SEGMENTS = 60
-const TICKS = [0.25, 0.5, 0.75]
+// every eighth: ¼, ½, ¾ as main marks, the eighths between them shorter and fainter
+const TICKS = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
 
 const HOT = [248, 113, 113] as const // red-400
 // Both performance arcs are green; the memory bars below them violet.
@@ -114,11 +115,12 @@ function Arc({
         strokeWidth={STROKE}
         strokeLinecap="round"
       />
-      {/* Grey marks inside the arc at ¼, ½ (a little longer) and ¾ for reading it at a glance. */}
+      {/* Grey marks inside the arc at ¼, ½ (a little longer) and ¾, short faint ones at the eighths between. */}
       {TICKS.map((tick) => {
         const deg = START + SWEEP * tick
         const [x1, y1] = point(deg, inner)
-        const [x2, y2] = point(deg, inner - (tick === 0.5 ? 6 : 4))
+        const main = tick % 0.25 === 0
+        const [x2, y2] = point(deg, inner - (tick === 0.5 ? 6 : main ? 4 : 2.5))
         return (
           <line
             key={tick}
@@ -126,8 +128,8 @@ function Arc({
             y1={y1}
             x2={x2}
             y2={y2}
-            stroke="rgb(255 255 255 / 0.25)"
-            strokeWidth={1.5}
+            stroke={`rgb(255 255 255 / ${main ? 0.25 : 0.16})`}
+            strokeWidth={main ? 1.5 : 1}
             strokeLinecap="round"
           />
         )

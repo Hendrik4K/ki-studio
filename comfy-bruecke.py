@@ -4272,6 +4272,46 @@ def comfy_reachable():
     return comfy_seen["laeuft"]
 
 
+# --- Leerlauf: ohne offene Oberfläche darf ComfyUI schlafen ------------------------------------------------
+# Die Studio-Seite meldet sich jede Minute (/local/lebenszeichen), die ComfyUI-Seite fragt jede Sekunde nach dem
+# aktuellen Workflow. Das ComfyUI-Symbol im Infobereich (comfyui-tray.py) fragt /local/leerlauf und beendet
+# ComfyUI nach 15 Minuten ohne Lebenszeichen, wenn nichts mehr rechnet; meldet sich die Seite wieder, startet es neu.
+lebenszeichen = {"zeit": time.time()}
+
+
+def life_sign():
+    lebenszeichen["zeit"] = time.time()
+
+
+def bridge_children_busy():
+    """Rechnet ein Programm, das die Brücke gestartet hat (Blender, Stoffsimulation, Vocals, Schnittmuster …)?
+    Der Musik-Server zählt nicht: er wartet nur und wird ohnehin beendet, wenn nichts mehr kommt."""
+    me, ace = str(os.getpid()), ace_state.get("proc")
+    ace_pid = ace.pid if ace and ace.poll() is None else None
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or int(entry) == ace_pid:
+            continue
+        try:
+            with open(f"/proc/{entry}/stat") as fh:
+                fields = fh.read().rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        if fields[1] == me and fields[0] != "Z":  # Elternprozess ist die Brücke, nicht schon beendet
+            return True
+    return False
+
+
+def idle_info():
+    with render_lock:
+        busy = bool(render_running["id"] or render_queue)
+    try:
+        busy = busy or not comfy_idle()
+    except ComfyDown:
+        pass
+    busy = busy or bridge_children_busy()
+    return {"ruhe": round(time.time() - lebenszeichen["zeit"]), "beschaeftigt": busy}
+
+
 def labor_control(command):
     try:
         out = subprocess.run([LABOR_SCRIPT, command], capture_output=True, text=True, timeout=150)
@@ -9068,8 +9108,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def log_message(self, fmt, *args):
-        # Die Tacho-Abfrage kommt jede Sekunde: die würde das Protokoll nur zuschütten.
-        if self.path in ("/local/system", "/workflow/aktuell") and len(args) > 1 and str(args[1]) == "200":
+        # Tacho, Lebenszeichen und Leerlauf-Abfrage kommen ständig: die würden das Protokoll nur zuschütten.
+        if self.path in ("/local/system", "/workflow/aktuell", "/local/lebenszeichen", "/local/leerlauf") and len(args) > 1 and str(args[1]) == "200":
             return
         print("[bruecke]", fmt % args, flush=True)
 
@@ -9103,6 +9143,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/files/"):
             return self.serve_file(path[len("/files/"):])
         if path == "/workflow/aktuell":
+            life_sign()  # die ComfyUI-Seite ist offen
             return self.serve_current_workflow()
         if not self.trusted():
             return self.fail(403, "Nicht erlaubt")
@@ -9114,7 +9155,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/labor/status":
             return self.send_json(200, labor_status())
         if path == "/local/system":
+            life_sign()
             return self.send_json(200, local_system())
+        if path == "/local/leerlauf":
+            return self.send_json(200, idle_info())
         if path == "/local/models/auto":
             return self.send_json(200, auto_models())
         if path == "/local/translation":
@@ -9173,6 +9217,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.trusted():
             return self.fail(403, "Nicht erlaubt")
         parts = path.strip("/").split("/")
+        if path == "/local/lebenszeichen":
+            life_sign()
+            return self.send_json(200, {"ok": True})
         if len(parts) == 3 and parts[0] == "requests" and parts[2] == "cancel":
             if cancel_text_job(parts[1]):  # Steckbrief, Anprobe-Text oder Mappe der Werkstatt
                 return self.send_json(202, {"status": "canceled"})
