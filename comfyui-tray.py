@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""ComfyUI-Tray: startet ComfyUI im Hintergrund, zeigt beim Start einen Ladebalken
+"""KI-Studio · © 2026 Hendrik Göpel (Hendrik4K) · entwickelt mit Claude (Anthropic)
+
+ComfyUI-Tray: startet ComfyUI im Hintergrund, zeigt beim Start einen Ladebalken
 und sitzt danach als Symbol im Infobereich der Taskleiste.
 
 Linksklick aufs Symbol: Ausgabe (kitty) ein-/ausblenden

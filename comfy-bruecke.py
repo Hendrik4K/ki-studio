@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Brücke zwischen Higgsfield-Studio und lokalem ComfyUI.
 
+KI-Studio · © 2026 Hendrik Göpel (Hendrik4K) · entwickelt mit Claude (Anthropic) · siehe URHEBER.md
+
 Das Studio glaubt, mit Higgsfields Cloud-API zu sprechen (HF_API_BASE_URL).
 Diese Brücke beantwortet dieselben Anfragen und gibt sie an ComfyUI weiter:
 
@@ -43,6 +45,9 @@ from urllib.parse import unquote, urlencode, urlparse
 HOST, PORT = "127.0.0.1", 8189
 COMFY = "http://127.0.0.1:8188"
 OLLAMA = "http://127.0.0.1:11434"
+# Urheber – steht im Startprotokoll, in jeder Antwort (X-KI-Studio), in Bildern, Mappen und Prüfberichten
+URHEBER = "KI-Studio von Hendrik Göpel (Hendrik4K), entwickelt mit Claude (Anthropic)"
+URHEBER_ASCII = "KI-Studio by Hendrik Goepel (Hendrik4K), built with Claude (Anthropic)"
 STUDIO_DIR = os.path.join(os.path.expanduser("~"), "ki-studio")
 DATA_FILE = os.path.join(STUDIO_DIR, "studio-daten.json")
 RESULTS_DIR = os.path.join(STUDIO_DIR, "Ergebnisse")
@@ -3792,6 +3797,7 @@ def provenance(model, body, workflow):
                           if k != "prompt" and not k.startswith("_") and not k.endswith(("_url", "_urls"))
                           and v not in (None, "", [])},
         "Erstellt": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "Urheber des Studios": URHEBER,
     }
 
 
@@ -5250,7 +5256,8 @@ def garment3d_report(done, failed, files, koerper_angepasst):
         lines += [f"{name}: gescheitert – {fehler}", ""]
     lines += [f"Render: Blender, EEVEE im Studiolicht; Stofftextur gebacken mit Cycles – {files.get('geraet', '?')}.",
               "Lizenzen: GarmentCode MIT; NVIDIA-Warp-Fork NVIDIA Source Code License – nur für Forschung und",
-              "Evaluation, nicht kommerziell; Körpermodell auf SMPL-Grundlage (CC BY 4.0)."]
+              "Evaluation, nicht kommerziell; Körpermodell auf SMPL-Grundlage (CC BY 4.0).",
+              "", "Ablauf, Prüfung und Bericht: " + URHEBER + "."]
     return "\n".join(lines) + "\n"
 
 
@@ -5532,7 +5539,9 @@ FOLDER_FACTS = (("oberstoff", "Oberstoff"), ("webart", "Webart"), ("gewicht", "G
 FOLDER_MEASURES = (("groesse", "Körpergröße"), ("brust", "Brustumfang"), ("taille", "Taillenumfang"),
                    ("huefte", "Hüftumfang"))
 FOLDER_CSS = """
-@page { size: A4; margin: 16mm 15mm 18mm; }
+@page { size: A4; margin: 16mm 15mm 18mm;
+        @bottom-left { content: "Schneider-Mappe aus dem KI-Studio von Hendrik4K"; font: 7pt sans-serif; color: #999; }
+        @bottom-right { content: counter(page) " / " counter(pages); font: 7pt sans-serif; color: #999; } }
 * { box-sizing: border-box; }
 body { font-family: Inter, "Noto Sans", "DejaVu Sans", sans-serif; color: #1d1d1f; font-size: 10pt; line-height: 1.45;
        margin: 0; }
@@ -5611,7 +5620,7 @@ def folder_html(titel, foto, kleidung, steckbrief, schnitt, zuschnitt, zip_name,
     teile = (steckbrief or {}).get("teile") or []
     out = [f"<!doctype html><html lang=de><meta charset=utf-8><title>{e(titel)}</title><style>{FOLDER_CSS}</style>",
            '<div class=kicker>Schneider-Mappe</div>', f"<h1>{e(titel)}</h1>",
-           f"<p class=sub>{datum} · erstellt mit der Fashion-Werkstatt im KI-Studio</p>"]
+           f"<p class=sub>{datum} · erstellt mit der Fashion-Werkstatt im KI-Studio von Hendrik4K</p>"]
     if foto or kleidung:
         out.append("<div class=bilder>")
         if foto:
@@ -5727,7 +5736,8 @@ def publish(source, target):
 
 def write_zip(path, files, titel):
     """Das ZIP eines Projekts, mit einer kurzen Erklärung als „Lies mich.txt“."""
-    text = [f"{titel}", "", "Erstellt mit der Fashion-Werkstatt im KI-Studio. In diesem ZIP:", ""]
+    text = [f"{titel}", "", "Erstellt mit der Fashion-Werkstatt im KI-Studio von Hendrik Göpel (Hendrik4K),",
+            "entwickelt mit Claude (Anthropic). In diesem ZIP:", ""]
     text += [f"- {name}" + (f": {zip_text(name)}" if zip_text(name) else "") for _, name in files]
     if any(name.startswith(("Zuschnittplan", "Schnittmuster")) for _, name in files):
         text += ["", "Alle Angaben sind von einer KI aus einem Foto geschätzt, nicht gemessen. Vor dem Zuschnitt",
@@ -5738,6 +5748,8 @@ def write_zip(path, files, titel):
         text += ["Die 3D-Kleidung ist echt simuliert: GarmentCodes Stoffsimulation hat genau diese Schnittteile",
                  "zusammengenäht und auf einen Körper fallen lassen. Körper und Stoffwerte sind Standardwerte, das",
                  "Stoffmuster ist aufgemalt – Einzelheiten im Prüfbericht.", ""]
+    text += ["Schnittmuster und Stoffsimulation: ChatGarment und GarmentCode (Forschungsprojekte, eigene Lizenzen);",
+             "Ablauf, Prüfung und Mappe: " + URHEBER + ".", ""]
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         archive.writestr("Lies mich.txt", "\n".join(text))
         for source, name in files:
@@ -9064,6 +9076,7 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, status, payload):
         data = json.dumps(payload).encode()
         self.send_response(status)
+        self.send_header("X-KI-Studio", URHEBER_ASCII)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -9454,5 +9467,6 @@ if __name__ == "__main__":
         ace_stop()
     threading.Thread(target=render_worker, daemon=True).start()
     threading.Thread(target=naming_worker, daemon=True).start()
+    print(f"[bruecke] {URHEBER}", flush=True)
     print(f"[bruecke] lauscht auf http://{HOST}:{PORT} -> ComfyUI {COMFY}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

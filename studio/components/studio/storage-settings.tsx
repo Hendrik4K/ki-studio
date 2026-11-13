@@ -27,6 +27,7 @@ import {
 } from "@/generation/actions"
 import { useWatermark } from "@/generation/stores/watermark"
 import { cn } from "@/lib/utils"
+import { STUDIO_SIGNATURE } from "@/lib/studio/signature"
 
 import { IconTile, type IconTileGradient } from "./icon-tile"
 
@@ -293,6 +294,10 @@ export function StorageSettingsPage() {
             braucht so viel Platz wie die Ergebnisse selbst.
           </p>
         </section>
+        {/* the studio's signature – also in the page metadata, the bridge and every tailor folder */}
+        <p className="text-center text-q-caption-sm-regular text-q-text-tertiary">
+          {STUDIO_SIGNATURE}
+        </p>
       </div>
     </div>
   )

@@ -1,5 +1,7 @@
 # KI-Studio
 
+Von **Hendrik Göpel (Hendrik4K)**, entwickelt mit Claude (Anthropic) – Urheber und Fremdbestandteile: [URHEBER.md](URHEBER.md).
+
 Ein lokales KI-Studio für einen Linux-PC mit AMD-Grafikkarte (Radeon RX 7800 XT, 16 GB): Bilder, Videos, 3D-Modelle,
 Mode (Schnittmuster und Stoffsimulation), Stimmen und Code – alles auf dem eigenen Rechner, ohne Cloud-Abo.
 Eine Oberfläche im Browser, dahinter eine Brücke, die die Aufträge auf ComfyUI, Ollama, Blender und eigene
