@@ -13,7 +13,7 @@ import { Ticker } from "./ticker"
 /**
  * SystemGauges — live load of this PC beside the Generate button: one gauge for
  * the graphics card and one for the processor (both green), each a 240° arc
- * whose opening points down like Pac-Man's mouth, with grey marks at every eighth (¼, ½, ¾ longer),
+ * whose opening points down like Pac-Man's mouth, with grey marks at every eighth (¼, ½, ¾ and the end longer),
  * half and three quarters. The needle pivots in the mouth's corner; below it sit
  * the name and temperature, right under that a violet memory bar (VRAM under the
  * GPU, RAM under the CPU). The arc's leading end blushes red as the part nears its
@@ -36,8 +36,8 @@ const STROKE = 6
 const START = 150 // degrees, screen coordinates (0 = right, 90 = down)
 const SWEEP = 240 // leaves a 120° mouth pointing down
 const SEGMENTS = 60
-// every eighth: ¼, ½, ¾ as main marks, the eighths between them shorter and fainter
-const TICKS = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
+// every eighth: ¼, ½, ¾ and the end (bottom right) as main marks, the eighths between them shorter and fainter
+const TICKS = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1]
 
 const HOT = [248, 113, 113] as const // red-400
 // Both performance arcs are green; the memory bars below them violet.
