@@ -18,6 +18,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 import urllib.request
 
 from PyQt6.QtCore import QLockFile, QProcess, QRectF, Qt, QTimer, QUrl
@@ -186,7 +187,12 @@ class ComfyTray:
         menu.addSeparator()
         menu.addAction("Nach Updates suchen", self.check_update)
         menu.addAction("ComfyUI neu starten", self.restart)
-        menu.addAction("ComfyUI beenden", self.quit)
+        self.quit_action = menu.addAction("ComfyUI beenden", self.quit)
+        # Countdown im Menü: solange es offen ist, jede Sekunde neu
+        self.idle_seen = None   # (Antwort der Brücke, Zeitpunkt der Antwort)
+        self.menu_timer = QTimer(interval=1000, timeout=self.show_countdown)
+        menu.aboutToShow.connect(self.on_menu_open)
+        menu.aboutToHide.connect(self.menu_timer.stop)
         self.tray.setContextMenu(menu)
         self.tray.show()
 
@@ -296,6 +302,7 @@ class ComfyTray:
         info = self.idle_state()
         if not info:
             return
+        self.idle_seen = (info, time.monotonic())
         if self.sleeping:
             if info.get("ruhe", SLEEP_AFTER_S) < 90:   # die Studio-Seite ist wieder offen
                 self.idle_timer.setInterval(IDLE_CHECK_MS)
@@ -308,6 +315,28 @@ class ComfyTray:
             self.sleeping = True
             self.idle_timer.setInterval(WAKE_CHECK_MS)
             self.show_state()
+
+    def on_menu_open(self):
+        info = self.idle_state()   # frisch fragen, damit der Countdown stimmt
+        if info:
+            self.idle_seen = (info, time.monotonic())
+        self.show_countdown()
+        self.menu_timer.start()
+
+    def show_countdown(self):
+        """„ComfyUI beenden in 12:34“, solange das Studio zu ist und der Leerlauf-Countdown läuft."""
+        text = "ComfyUI beenden"
+        running = self.ready and self.proc and self.proc.poll() is None
+        if self.idle_seen and running and not self.sleeping and not self.updating:
+            info, seen = self.idle_seen
+            quiet = info.get("ruhe", 0) + (time.monotonic() - seen)
+            if quiet >= 90:   # die Studio-Seite meldet sich jede Minute – länger still heißt: sie ist zu
+                if info.get("beschaeftigt"):
+                    text = "ComfyUI beenden (wartet, bis nichts mehr rechnet)"
+                else:
+                    left = max(0, int(SLEEP_AFTER_S - quiet))
+                    text = f"ComfyUI beenden in {left // 60}:{left % 60:02d}"
+        self.quit_action.setText(text)
 
     # --- Updates ---------------------------------------------------------
     def check_update(self):
