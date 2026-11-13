@@ -10,7 +10,10 @@ import {
   FolderSearch,
   ImageIcon,
   Loader2,
+  Monitor,
+  Music4,
   RotateCcw,
+  Scissors,
   Settings,
   Sparkles,
   type LucideIcon,
@@ -20,6 +23,7 @@ import {
   changeStorageSettings,
   chooseStorageFolder,
   loadStorageSettings,
+  setStorageDesktopLink,
 } from "@/generation/actions"
 import { useWatermark } from "@/generation/stores/watermark"
 import { cn } from "@/lib/utils"
@@ -37,29 +41,39 @@ const AREAS: { key: string; title: string; icon: LucideIcon }[] = [
 
 /** Where an area's results go under Ergebnisse – or a folder of one's own (bridge: speicherorte). */
 type Place = {
-  art: "image" | "video" | "code"
+  art: "image" | "video" | "code" | "3d" | "fashion" | "vocals" | "musik"
   titel: string
   pfad: string
   anzeige: string
   standard: string
   eigener: boolean
   frei_gb: number | null
+  /** a link with the folder's name on the desktop points here */
+  schreibtisch?: boolean
 }
 
 type StoredSettings = {
   ki_namen?: boolean
   bereiche?: Record<string, boolean>
   speicherorte?: Place[]
+  /** after moving an area's own files: how many moved, what stayed (name taken at the new place) */
+  umzug?: { art: string; verschoben: number; liegen_geblieben: string[] }
 }
 
+/** Icon and gradient of each area – as in the sidebar. */
 const PLACE_LOOK: Record<
   Place["art"],
-  { icon: LucideIcon; gradient: IconTileGradient }
+  { icon: LucideIcon; gradient: IconTileGradient; outline?: boolean }
 > = {
   image: { icon: ImageIcon, gradient: "pink" },
   video: { icon: Clapperboard, gradient: "orange" },
   code: { icon: CodeXml, gradient: "teal" },
+  "3d": { icon: Box, gradient: "indigo" },
+  fashion: { icon: Scissors, gradient: "red" },
+  vocals: { icon: AudioLines, gradient: "purple" },
+  musik: { icon: Music4, gradient: "amber", outline: true },
 }
+const FALLBACK_LOOK = { icon: FolderOpen, gradient: "blue" as const }
 
 /** Speichereinstellungen: how new results are named – under Ergebnisse and when downloaded. */
 export function StorageSettingsPage() {
@@ -67,11 +81,25 @@ export function StorageSettingsPage() {
   const [areas, setAreas] = useState<Record<string, boolean>>({})
   const [places, setPlaces] = useState<Place[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   function take(value: StoredSettings) {
     setAiNames(!!value.ki_namen)
     setAreas(value.bereiche ?? {})
     if (value.speicherorte) setPlaces(value.speicherorte)
+    const moved = value.umzug
+    if (moved) {
+      const title =
+        value.speicherorte?.find((place) => place.art === moved.art)?.titel ??
+        moved.art
+      const left = moved.liegen_geblieben
+      setNotice(
+        `${title}: ${moved.verschoben} ${moved.verschoben === 1 ? "Eintrag" : "Einträge"} an den neuen Ort verschoben.` +
+          (left.length
+            ? ` ${left.length} ${left.length === 1 ? "blieb" : "blieben"} am alten Ort liegen, weil es den Namen dort schon gibt: ${left.join(", ")}`
+            : "")
+      )
+    }
   }
 
   useEffect(() => {
@@ -231,13 +259,20 @@ export function StorageSettingsPage() {
               Speicherorte
             </h2>
             <p className="text-q-caption-sm-regular text-q-text-secondary">
-              Wohin Bilder, Videos und Code kommen. Ein neuer Ort gilt sofort
-              für alles, was das Studio ablegt – auch für die bisherigen
-              Ergebnisse: Die Brücke legt sie dort neu ab und nimmt ihre alten
-              Einträge weg. Eigene Dateien im alten Ordner bleiben, wo sie sind.
+              Wohin die Ergebnisse jedes Bereichs kommen. Ein neuer Ort gilt
+              sofort für alles, was das Studio ablegt – auch für die bisherigen
+              Ergebnisse: Bei Bildern, Videos und Code legt die Brücke sie dort
+              neu ab und nimmt ihre alten Einträge weg, eigene Dateien im alten
+              Ordner bleiben, wo sie sind. Bei 3D, Fashion-Werkstatt, Vocals und
+              Musik zieht der ganze Ordner um; überschrieben wird dabei nichts.
             </p>
           </div>
           <WatermarkSwitch />
+          {notice ? (
+            <p role="status" className="text-xs text-q-text-secondary">
+              {notice}
+            </p>
+          ) : null}
           {places.length === 0 ? (
             <p className="text-sm text-q-text-tertiary">
               Lädt … (die Brücke muss laufen)
@@ -317,8 +352,10 @@ function PlaceRow({
   onError: (message: string | null) => void
 }) {
   const [draft, setDraft] = useState(place.pfad)
-  const [busy, setBusy] = useState<"waehlen" | "speichern" | null>(null)
-  const look = PLACE_LOOK[place.art]
+  const [busy, setBusy] = useState<
+    "waehlen" | "speichern" | "schreibtisch" | null
+  >(null)
+  const look = PLACE_LOOK[place.art] ?? FALLBACK_LOOK
   useEffect(() => {
     const timer = window.setTimeout(() => setDraft(place.pfad), 0)
     return () => window.clearTimeout(timer)
@@ -333,6 +370,16 @@ function PlaceRow({
         onError(caught instanceof Error ? caught.message : String(caught))
         setDraft(place.pfad)
       })
+      .finally(() => setBusy(null))
+  }
+  const toggleDesktop = () => {
+    setBusy("schreibtisch")
+    onError(null)
+    setStorageDesktopLink(place.art, !place.schreibtisch)
+      .then((value) => onChange(value as StoredSettings))
+      .catch((caught: unknown) =>
+        onError(caught instanceof Error ? caught.message : String(caught))
+      )
       .finally(() => setBusy(null))
   }
   const choose = () => {
@@ -355,10 +402,11 @@ function PlaceRow({
     <div className="flex flex-col">
       {/* the area on a lighter card: what it is, the free space, and right beside it the folder
           dialog and the way back to the standard */}
-      <div className="relative z-10 flex items-center gap-3 rounded-xl border border-white/10 bg-[#1b1b1d] px-3 py-2.5 shadow-[0_6px_10px_-6px_rgba(0,0,0,0.8)]">
+      <div className="relative z-10 flex items-center gap-3 rounded-t-xl border border-white/10 bg-[#1b1b1d] px-3 py-2.5 shadow-[0_6px_10px_-6px_rgba(0,0,0,0.8)]">
         <IconTile
           as={look.icon}
           gradient={look.gradient}
+          outline={"outline" in look ? look.outline : undefined}
           className="size-8 rounded-lg [&>svg]:size-4"
         />
         <div className="flex min-w-0 flex-1 flex-col">
@@ -386,12 +434,37 @@ function PlaceRow({
         ) : null}
         <button
           type="button"
+          aria-pressed={!!place.schreibtisch}
+          aria-label={`${place.titel}: Auf den Schreibtisch`}
+          disabled={busy !== null}
+          onClick={toggleDesktop}
+          title={
+            place.schreibtisch
+              ? `Auf dem Schreibtisch liegt eine Verknüpfung zu diesem Ordner – klicken zum Entfernen (der Ordner bleibt)`
+              : `Legt eine Verknüpfung zu diesem Ordner auf den Schreibtisch`
+          }
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs disabled:opacity-40",
+            place.schreibtisch
+              ? "border-primary/60 bg-primary/15 text-primary hover:bg-primary/20"
+              : "border-white/10 text-q-text-secondary hover:bg-white/5 hover:text-foreground"
+          )}
+        >
+          {busy === "schreibtisch" ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Monitor className="size-3.5" />
+          )}
+          <span className="hidden sm:inline">Auf den Schreibtisch</span>
+        </button>
+        <button
+          type="button"
           disabled={busy !== null}
           onClick={choose}
           title="Öffnet den Ordner-Dialog auf dem Bildschirm dieses PCs"
           className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-xs text-foreground hover:bg-white/5 disabled:opacity-40"
         >
-          {busy ? (
+          {busy === "waehlen" || busy === "speichern" ? (
             <Loader2 className="size-3.5 animate-spin" />
           ) : (
             <FolderSearch className="size-3.5" />
@@ -404,9 +477,10 @@ function PlaceRow({
         </button>
       </div>
       {/* the path: a dark drawer pulled out from under the card (like the gauges and the voice
-          presets), its whole width for the folder; type a path and press Enter to move there */}
+          presets), exactly as wide as the card and square where it meets it; type a path and
+          press Enter to move there */}
       <form
-        className="mx-1.5 -mt-3 flex animate-[q-drawer-down_360ms_cubic-bezier(0.2,0.7,0.2,1)] items-center gap-2 rounded-b-xl border border-t-0 border-white/12 bg-[#0c0c0e] px-3 pt-[calc(0.75rem+8px)] pb-2.5 shadow-[inset_0_8px_10px_-8px_rgba(0,0,0,0.9)] motion-reduce:animate-none"
+        className="-mt-3 flex animate-[q-drawer-down_360ms_cubic-bezier(0.2,0.7,0.2,1)] items-center gap-2 rounded-b-xl border border-t-0 border-white/12 bg-[#0c0c0e] px-3 pt-[calc(0.75rem+8px)] pb-2.5 shadow-[inset_0_8px_10px_-8px_rgba(0,0,0,0.9)] motion-reduce:animate-none"
         onSubmit={(event) => {
           event.preventDefault()
           if (changed) save(draft.trim())

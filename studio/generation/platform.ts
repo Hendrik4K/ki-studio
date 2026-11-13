@@ -355,6 +355,12 @@ export function createPlatformClient(options: PlatformClientOptions) {
     async chooseStorageFolder(art: string): Promise<unknown> {
       return send("POST", "/local/einstellungen/ordner-waehlen", { art })
     },
+    /** Local bridge only: "Auf den Schreibtisch" – the link to an area's folder on the desktop. */
+    async setStorageDesktopLink(art: string, on: boolean): Promise<unknown> {
+      return send("POST", "/local/einstellungen", {
+        schreibtisch: { art, an: on },
+      })
+    },
     /** Local bridge only: "Meine Stimmen" – saved designed or cloned voices. */
     async voices(): Promise<unknown> {
       return send("GET", "/local/stimmen")

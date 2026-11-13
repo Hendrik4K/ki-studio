@@ -2134,7 +2134,9 @@ def delete_files(body):
 
 # --- Projekte und Verlauf zentral, Ergebnis-Ordner ---------------------------------------
 
-KIND_DIRS = {"image": "KI-Bilder", "video": "KI-Videos", "code": "KI-Code", "3d": "KI-3D"}
+KIND_DIRS = {"image": "KI-Bilder", "video": "KI-Videos", "code": "KI-Code", "3d": "KI-3D",
+             "fashion": "KI-Schneider-Mappen", "vocals": "KI-Vocals", "musik": "KI-Musik"}
+SYNC_KINDS = ("image", "video", "code", "3d")  # Bereiche, deren Verlauf sync_results unter Ergebnisse spiegelt
 MATERIAL_DIR = os.path.join(RESULTS_DIR, "KI-Arbeitsmaterial")
 MANIFEST = os.path.join(RESULTS_DIR, ".von-der-bruecke-verwaltet.json")
 state_lock = threading.Lock()
@@ -2270,9 +2272,13 @@ def area_named(area):
     return bool(load_settings()["bereiche"].get(area, True))
 
 
-# Speicherorte: wohin Bilder, Videos und Code unter Ergebnisse kommen – frei wählbar in den Speichereinstellungen.
-# Ohne Angabe Ergebnisse/KI-Bilder usw. Beim Wechsel zieht sync_results die von der Brücke angelegten Dateien um.
-PLACE_KINDS = {"image": "Bilder", "video": "Videos", "code": "Code"}
+# Speicherorte: wohin die Ergebnisse jedes Bereichs kommen – frei wählbar in den Speichereinstellungen.
+# Ohne Angabe Ergebnisse/KI-Bilder usw. Beim Wechsel zieht sync_results die von der Brücke angelegten Dateien um
+# (Bilder, Videos, Code, 3D aus dem Verlauf); 3D, Fashion-Werkstatt, Vocals und Musik schreiben ihre Dateien
+# selbst – die werden samt Unterordnern verschoben (siehe move_results).
+PLACE_KINDS = {"image": "Bilder", "video": "Videos", "code": "Code", "3d": "3D", "fashion": "Fashion-Werkstatt",
+               "vocals": "Vocals", "musik": "Musik"}
+MOVE_KINDS = ("3d", "fashion", "vocals", "musik")
 SYSTEM_DIRS = ("/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/proc", "/sys", "/dev", "/var", "/opt",
                "/root", "/srv", "/tmp")
 places = {}  # art → eigener Ordner (aus einstellungen.json, beim Start und bei jeder Änderung gelesen)
@@ -2311,6 +2317,12 @@ def check_place(kind, path):
         theirs = os.path.realpath(kind_folder(other))
         if real == theirs or real.startswith(theirs + os.sep) or theirs.startswith(real + os.sep):
             raise ValueError(f"Dieser Ordner gehört schon zu {PLACE_KINDS[other]} – bitte einen eigenen wählen.")
+    if kind in MOVE_KINDS:
+        # die Dateien ziehen um: der neue Ort darf nicht im bisherigen liegen (und umgekehrt)
+        mine = os.path.realpath(kind_folder(kind))
+        if real != mine and (real.startswith(mine + os.sep) or mine.startswith(real + os.sep)):
+            raise ValueError("Der neue Ordner darf nicht im bisherigen liegen (oder ihn enthalten) – bitte einen "
+                             "eigenen wählen.")
     if os.path.exists(path) and not os.path.isdir(path):
         raise ValueError("Unter diesem Namen gibt es schon eine Datei.")
     try:
@@ -2324,6 +2336,27 @@ def check_place(kind, path):
     return path
 
 
+def desktop_dir():
+    """Der Schreibtisch laut xdg-user-dir (hier ~/Desktop, ~/Schreibtisch ist ein Link darauf)."""
+    try:
+        found = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        found = ""
+    home = os.path.expanduser("~")
+    return found if os.path.isabs(found) and os.path.realpath(found) != os.path.realpath(home) \
+        else os.path.join(home, "Desktop")
+
+
+def desktop_link(kind):
+    return os.path.join(desktop_dir(), KIND_DIRS[kind])
+
+
+def on_desktop(kind):
+    """Liegt auf dem Schreibtisch eine Verknüpfung (KI-Vocals …), die auf den Ordner des Bereichs zeigt?"""
+    link = desktop_link(kind)
+    return os.path.islink(link) and os.path.realpath(link) == os.path.realpath(kind_folder(kind))
+
+
 def place_info(kind):
     folder = kind_folder(kind)
     try:
@@ -2333,15 +2366,122 @@ def place_info(kind):
     home = os.path.expanduser("~")
     return {"art": kind, "titel": PLACE_KINDS[kind], "pfad": folder,
             "anzeige": folder.replace(home, "~", 1) if folder.startswith(home) else folder,
-            "standard": os.path.join(RESULTS_DIR, KIND_DIRS[kind]), "eigener": kind in places, "frei_gb": free}
+            "standard": os.path.join(RESULTS_DIR, KIND_DIRS[kind]), "eigener": kind in places, "frei_gb": free,
+            "schreibtisch": on_desktop(kind)}
 
 
 def relink_desktop(kind, old, new):
     """Die Verknüpfung auf dem Schreibtisch (KI-Bilder …) zeigt auf den neuen Ort – nur, wenn sie unsere ist."""
-    link = os.path.join(os.path.expanduser("~"), "Schreibtisch", KIND_DIRS[kind])
+    link = desktop_link(kind)
     if os.path.islink(link) and os.path.realpath(link) == os.path.realpath(old):
         os.remove(link)
         os.symlink(new, link)
+
+
+def set_desktop(kind, on):
+    """„Auf den Schreibtisch“: die Verknüpfung <Schreibtisch>/KI-Vocals … anlegen oder entfernen. Entfernt wird nur
+    eine Verknüpfung, die auf den Ordner dieses Bereichs zeigt – echte Ordner und Dateien bleiben immer liegen."""
+    if kind not in PLACE_KINDS:
+        raise ValueError("Diesen Bereich gibt es nicht.")
+    link, folder = desktop_link(kind), kind_folder(kind)
+    ours = os.path.islink(link) and os.path.realpath(link) == os.path.realpath(folder)
+    if on:
+        if ours:
+            return
+        if os.path.islink(link) and not os.path.exists(link):
+            os.remove(link)  # eine Verknüpfung ins Leere (Ordner gibt es nicht mehr): ersetzen
+        elif os.path.lexists(link):
+            raise ValueError(f"Auf dem Schreibtisch gibt es schon „{KIND_DIRS[kind]}“ (zeigt woandershin oder ist "
+                             "ein eigener Ordner) – bitte erst dort umbenennen oder entfernen.")
+        if not os.path.isdir(os.path.dirname(link)):
+            raise ValueError("Den Schreibtisch-Ordner gibt es nicht.")
+        os.makedirs(folder, exist_ok=True)
+        os.symlink(folder, link)
+        set_folder_icon(folder, kind)
+    elif ours:
+        os.remove(link)
+    elif os.path.lexists(link) and not (os.path.islink(link) and not os.path.exists(link)):
+        raise ValueError(f"„{KIND_DIRS[kind]}“ auf dem Schreibtisch zeigt nicht auf diesen Ordner – das Studio lässt "
+                         "es liegen.")
+
+
+def move_tree(old, new, left):
+    """Alles aus old nach new verschieben, Unterordner zusammenführen. Nie überschreiben: was es am Ziel schon
+    gibt, bleibt am alten Ort liegen (in left gesammelt). Leer gewordene Unterordner von old verschwinden.
+    Gibt die Zahl der verschobenen Einträge zurück."""
+    moved = 0
+    os.makedirs(new, exist_ok=True)
+    for item in sorted(os.scandir(old), key=lambda e: e.name):
+        target = os.path.join(new, item.name)
+        if os.path.lexists(target):
+            if item.is_dir(follow_symlinks=False) and os.path.isdir(target) and not os.path.islink(target):
+                moved += move_tree(item.path, target, left)
+                if not any(os.scandir(item.path)):
+                    os.rmdir(item.path)
+            else:
+                left.append(item.path)
+            continue
+        try:
+            os.rename(item.path, target)
+        except OSError:
+            shutil.move(item.path, target)  # anderes Laufwerk: kopieren, dann am alten Ort entfernen
+        moved += 1
+    return moved
+
+
+def record_files(kind):
+    """Die Beschreibungen (.json) eines Bereichs, die den Ort ihrer Dateien unter Ergebnisse festhalten."""
+    dirs = {"3d": [THREED_OUT], "fashion": [PROJECT_DIR], "vocals": [VOCALS_OUT, TEXT_OUT], "musik": [MUSIK_OUT]}
+    files = [os.path.join(d, name) for d in dirs.get(kind, []) if os.path.isdir(d)
+             for name in os.listdir(d) if name.endswith(".json")]
+    if kind == "3d" and os.path.isdir(SZENEN_DIR):  # Blender-Projekte: szenen/<id>/projekt.json
+        files += [os.path.join(SZENEN_DIR, pid, "projekt.json") for pid in os.listdir(SZENEN_DIR)
+                  if os.path.isfile(os.path.join(SZENEN_DIR, pid, "projekt.json"))]
+    return files
+
+
+def relocate_records(kind, old, new):
+    """Nach dem Umzug: gespeicherte Pfade (ablage …) vom alten auf den neuen Ort umschreiben – nur dort, wo die Datei
+    wirklich umgezogen ist (liegen gebliebene behalten ihren alten Pfad)."""
+    def fix(value):
+        if isinstance(value, dict):
+            return {key: fix(v) for key, v in value.items()}
+        if isinstance(value, list):
+            return [fix(v) for v in value]
+        if isinstance(value, str) and (value == old or value.startswith(old + os.sep)):
+            moved = new + value[len(old):]
+            if not os.path.lexists(value) and os.path.lexists(moved):
+                return moved
+        return value
+
+    changed = 0
+    for path in record_files(kind):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        fixed = fix(data)
+        if fixed != data:
+            write_json(path, fixed)
+            changed += 1
+    return changed
+
+
+def move_results(kind, old, new):
+    """Die Dateien eines Bereichs vom alten an den neuen Ort. Der alte Ordner verschwindet nur, wenn er der
+    Standardordner unter Ergebnisse war und jetzt wirklich leer ist."""
+    left = []
+    moved = move_tree(old, new, left) if os.path.isdir(old) else 0
+    relocate_records(kind, old, new)
+    standard = os.path.join(RESULTS_DIR, KIND_DIRS[kind])
+    if os.path.realpath(old) == os.path.realpath(standard) and os.path.isdir(old) and not os.path.islink(old) \
+            and not any(os.scandir(old)):
+        os.rmdir(old)
+    home = os.path.expanduser("~")
+    print(f"[bruecke] Speicherort {PLACE_KINDS[kind]}: {moved} Einträge verschoben, {len(left)} liegen geblieben",
+          flush=True)
+    return {"art": kind, "verschoben": moved, "liegen_geblieben": [p.replace(home, "~", 1) for p in left]}
 
 
 def change_place(kind, path):
@@ -2363,12 +2503,15 @@ def change_place(kind, path):
         write_json(SETTINGS_FILE, data)
         read_places()
     new = kind_folder(kind)
+    moved = None
     if os.path.realpath(new) != os.path.realpath(old):
         with state_lock:
             sync_results(load_state())  # legt alles am neuen Ort an und nimmt die alten Verweise weg
+        if kind in MOVE_KINDS:
+            moved = move_results(kind, old, new)  # danach: was der Bereich selbst abgelegt hat
         relink_desktop(kind, old, new)
         set_folder_icon(new, kind)
-    return settings_info()
+    return {**settings_info(), **({"umzug": moved} if moved else {})}
 
 
 def set_folder_icon(path, kind):
@@ -2410,6 +2553,9 @@ def change_settings(body):
     place = body.get("speicherort")
     if isinstance(place, dict):
         return change_place(str(place.get("art")), place.get("pfad"))
+    desk = body.get("schreibtisch")
+    if isinstance(desk, dict) and isinstance(desk.get("an"), bool):
+        set_desktop(str(desk.get("art")), desk["an"])
     return settings_info()
 
 
@@ -2516,9 +2662,9 @@ def name_vocals(stamp):
         return
     title = result_name("Sprachaufnahme", "Sprache", str(entry.get("text") or ""))
     old = entry.get("ablage") or ""
-    new, n = os.path.join(VOCALS_RESULTS, f"{safe_name(title, 60)}.wav"), 2
+    new, n = os.path.join(kind_folder("vocals"), f"{safe_name(title, 60)}.wav"), 2
     while os.path.exists(new) and new != old:
-        new, n = os.path.join(VOCALS_RESULTS, f"{safe_name(title, 60)} {n}.wav"), n + 1
+        new, n = os.path.join(kind_folder("vocals"), f"{safe_name(title, 60)} {n}.wav"), n + 1
     if os.path.exists(old) and new != old:
         os.rename(old, new)
         entry["ablage"] = new
@@ -2556,7 +2702,7 @@ def name_threed(stamp):
     suffixes = {"modell": "" if objekt else " Figur", "bewegung": " Bewegung", "video": " Vorschau",
                 "uv_modell": " UV"}
     for key, old in list((record.get("ablage") or {}).items()):
-        new = os.path.join(THREED_RESULTS, f"{safe_name(title, 60)}{suffixes.get(key, '')}{os.path.splitext(old)[1]}")
+        new = os.path.join(kind_folder("3d"), f"{safe_name(title, 60)}{suffixes.get(key, '')}{os.path.splitext(old)[1]}")
         if os.path.exists(old) and not os.path.exists(new):
             os.rename(old, new)
             record["ablage"][key] = new
@@ -2621,8 +2767,7 @@ def result_paths(state):
         expected[path] = source
 
     for run in state["runs"]:
-        kind_dir = KIND_DIRS.get(run.get("surface"))
-        if run.get("status") != "completed" or not kind_dir:
+        if run.get("status") != "completed" or run.get("surface") not in SYNC_KINDS:
             continue
         top = kind_folder(run.get("surface"))
         title = tool_title(run.get("modelId"))
@@ -2718,7 +2863,7 @@ def sync_results(state):
         except OSError:
             shutil.copy2(source, path)
         created.add(path)
-    for kind in KIND_DIRS:
+    for kind in SYNC_KINDS:
         top = kind_folder(kind)
         if not os.path.isdir(top):
             os.makedirs(top)
@@ -5360,7 +5505,7 @@ def garment3d_action(data):
 # Alles für die Schneiderei in einem PDF: Foto und Fashion-Sheet, Stoff-Steckbrief, Zuschnittplan,
 # Schnittteile, Körpermaße. Gesetzt als HTML und gedruckt vom installierten Chrome (unsichtbar, eigenes
 # Wegwerf-Profil) – dafür braucht es keine weitere Software.
-FOLDER_RESULTS = os.path.join(RESULTS_DIR, "KI-Schneider-Mappen")
+# Ablage unter Ergebnisse: kind_folder("fashion") – Ergebnisse/KI-Schneider-Mappen oder der eigene Speicherort
 PROJECT_DIR = os.path.join(OUTPUT_DIR, "studio", "mappen")  # Originale und je Projekt eine .json
 PROJECT_FLOWS = ("schneiderei", "anprobe", "eigen")
 # was ein Projekt unter Ergebnisse ablegt: Mappe und ZIP (Schneiderei) oder Bild und Clip (Anprobe)
@@ -5630,8 +5775,8 @@ def save_project(stamp, titel, pdf, bild, files, seiten=0, ablauf="schneiderei",
     """Ein Projekt der Fashion-Werkstatt: PDF (falls es eine Mappe gibt) und ZIP mit gleichem Namen unter
     Ergebnisse/KI-Schneider-Mappen, Originale und Beschreibung unter output/studio/mappen."""
     os.makedirs(PROJECT_DIR, exist_ok=True)
-    os.makedirs(FOLDER_RESULTS, exist_ok=True)
-    base = os.path.join(FOLDER_RESULTS, f"{stamp[:16].replace('_', ' ')} {safe_name(titel, 90)}")
+    os.makedirs(kind_folder("fashion"), exist_ok=True)
+    base = os.path.join(kind_folder("fashion"), f"{stamp[:16].replace('_', ' ')} {safe_name(titel, 90)}")
     project = {"id": stamp, "titel": titel, "erstellt": time.time(), "seiten": seiten, "ablauf": ablauf,
                "art": art, "ablage_pdf": None, "ablage_zip": None}
     if pdf:
@@ -5643,7 +5788,7 @@ def save_project(stamp, titel, pdf, bild, files, seiten=0, ablauf="schneiderei",
         project["ablage_zip"] = publish(project_file(stamp, ".zip"), base + ".zip")
         project["dateien"] = [name for _, name in files]
     write_json(project_file(stamp, ".json"), project)
-    newest_first(FOLDER_RESULTS)
+    newest_first(kind_folder("fashion"))
     return project
 
 
@@ -5718,10 +5863,10 @@ def make_project(data):
     stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
     titel = safe_name(data.get("titel"), 90) or "Projekt"
     os.makedirs(PROJECT_DIR, exist_ok=True)
-    os.makedirs(FOLDER_RESULTS, exist_ok=True)
+    os.makedirs(kind_folder("fashion"), exist_ok=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", bild, project_file(stamp, ".png")], capture_output=True,
                    timeout=60)
-    base = os.path.join(FOLDER_RESULTS, f"{stamp[:16].replace('_', ' ')} {titel}")
+    base = os.path.join(kind_folder("fashion"), f"{stamp[:16].replace('_', ' ')} {titel}")
     project = {"id": stamp, "titel": titel, "erstellt": time.time(), "seiten": 0, "ablauf": flow_of(data),
                "art": "bilder", "ablage_bild": base + os.path.splitext(bild)[1]}
     project["ablage_bild"] = publish(bild, project["ablage_bild"])
@@ -5729,7 +5874,7 @@ def make_project(data):
         publish(video, project_file(stamp, ".mp4"))
         project["ablage_video"] = publish(video, base + ".mp4")
     write_json(project_file(stamp, ".json"), project)
-    newest_first(FOLDER_RESULTS)
+    newest_first(kind_folder("fashion"))
     return {"projekt": stamp, "ablage": project["ablage_bild"].replace(os.path.expanduser("~"), "~", 1)}
 
 
@@ -5819,7 +5964,7 @@ def cancel_pattern(request_id):
 # formt ffmpeg Tempo und Helligkeit und gleicht die Lautstärke an. Ergebnis als WAV unter Ergebnisse/KI-Vocals.
 VOCALS_DIR = os.path.join(STUDIO_DIR, "vocals")
 VOCALS_OUT = os.path.join(OUTPUT_DIR, "studio", "vocals")
-VOCALS_RESULTS = os.path.join(RESULTS_DIR, "KI-Vocals")
+# Ablage unter Ergebnisse: kind_folder("vocals") – Ergebnisse/KI-Vocals oder der eigene Speicherort
 VOCALS_VOICES = os.path.join(VOCALS_DIR, "stimmen.json")
 VOCALS_LANGUAGES = {"Deutsch": "German", "Englisch": "English", "Französisch": "French", "Spanisch": "Spanish",
                     "Italienisch": "Italian", "Portugiesisch": "Portuguese", "Russisch": "Russian",
@@ -5976,10 +6121,10 @@ def run_vocals(request_id, options):
             return
         info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
                                fertig], capture_output=True, text=True).stdout.strip()
-        os.makedirs(VOCALS_RESULTS, exist_ok=True)
-        ablage = os.path.join(VOCALS_RESULTS, f"{stamp[:16].replace('_', ' ')} {vocals_title(options['text'])}.wav")
+        os.makedirs(kind_folder("vocals"), exist_ok=True)
+        ablage = os.path.join(kind_folder("vocals"), f"{stamp[:16].replace('_', ' ')} {vocals_title(options['text'])}.wav")
         ablage = publish(fertig, ablage)
-        newest_first(VOCALS_RESULTS)
+        newest_first(kind_folder("vocals"))
         entry = {"id": stamp, "erstellt": time.time(), "ablage": ablage,
                  "sekunden": round(float(info or result.get("sekunden") or 0), 1),
                  "rechenzeit": round(time.time() - state["start"]),
@@ -6084,7 +6229,13 @@ def vocals_action(data):
 # ComfyUI mit. Läuft in der Warteschlange wie die Sprachausgabe; Status und Abbruch über vocals_jobs.
 # Ergebnis: Text (.txt) und – mit Zeitstempeln – Untertitel (.srt) unter Ergebnisse/KI-Vocals/Texte.
 TEXT_OUT = os.path.join(VOCALS_OUT, "texte")
-TEXT_RESULTS = os.path.join(VOCALS_RESULTS, "Texte")
+
+
+def text_results():
+    """Die Texte liegen im Unterordner Texte des Vocals-Ordners (er zieht beim Wechsel des Speicherorts mit)."""
+    return os.path.join(kind_folder("vocals"), "Texte")
+
+
 TEXT_MODELS = {"qwen": ["Qwen3-ASR-1.7B"], "whisper": ["whisper-large-v3-turbo"]}
 TEXT_ALIGNER = "Qwen3-ForcedAligner-0.6B"
 
@@ -6172,12 +6323,12 @@ def run_text(request_id, options):
             state.update(status="completed", schritt="fertig", ergebnis={"text": result["text"]})
             return
         os.makedirs(TEXT_OUT, exist_ok=True)
-        os.makedirs(TEXT_RESULTS, exist_ok=True)
+        os.makedirs(text_results(), exist_ok=True)
         title = f"{stamp[:16].replace('_', ' ')} {vocals_title(result['text'])}"
         txt = os.path.join(TEXT_OUT, f"{stamp}.txt")
         with open(txt, "w", encoding="utf-8") as fh:
             fh.write(result["text"] + "\n")
-        ablage = publish(txt, os.path.join(TEXT_RESULTS, f"{title}.txt"))
+        ablage = publish(txt, os.path.join(text_results(), f"{title}.txt"))
         srt = None
         if result.get("abschnitte"):
             srt = os.path.join(TEXT_OUT, f"{stamp}.srt")
@@ -6185,7 +6336,7 @@ def run_text(request_id, options):
                 for i, a in enumerate(result["abschnitte"], 1):
                     fh.write(f"{i}\n{srt_time(a['start'])} --> {srt_time(a['ende'])}\n{a['text']}\n\n")
             publish(srt, os.path.splitext(ablage)[0] + ".srt")  # derselbe Name wie der Text, auch als „… (2)“
-        newest_first(TEXT_RESULTS)
+        newest_first(text_results())
         sprache = next((de for de, en in VOCALS_LANGUAGES.items() if en == result.get("sprache")), "")
         entry = {"id": stamp, "erstellt": time.time(), "ablage": ablage,
                  "text": result["text"], "abschnitte": result.get("abschnitte") or [], "sprache": sprache,
@@ -6287,7 +6438,7 @@ def change_voices(data):
 # beendet, und die Karte gehört wieder ComfyUI und Ollama. Ergebnisse unter Ergebnisse/KI-Musik (Ordner = Bibliotheksordner).
 MUSIK_DIR = os.path.join(STUDIO_DIR, "musik")
 MUSIK_OUT = os.path.join(OUTPUT_DIR, "studio", "musik")
-MUSIK_RESULTS = os.path.join(RESULTS_DIR, "KI-Musik")
+# Ablage unter Ergebnisse: kind_folder("musik") – Ergebnisse/KI-Musik oder der eigene Speicherort
 MUSIK_STEMS = "Spuren"   # Unterordner der Spuren aus dem Studio, kein Bibliotheksordner
 MUSIK_PY = os.path.join(MUSIK_DIR, "venv", "bin", "python")
 MUSIK_VOICES = os.path.join(MUSIK_DIR, "stimmen")   # Klangfarben-Referenzen für „Stimme verwenden“
@@ -6777,7 +6928,7 @@ def musik_filename(entry):
 
 def musik_publish(path, entry, folder):
     """Unter Ergebnisse/KI-Musik[/Ordner] mit lesbarem Namen ablegen (zweiter Name derselben Datei)."""
-    target_dir = os.path.join(MUSIK_RESULTS, folder) if folder else MUSIK_RESULTS
+    target_dir = os.path.join(kind_folder("musik"), folder or "")
     new_dir = not os.path.isdir(target_dir)
     os.makedirs(target_dir, exist_ok=True)
     if new_dir:
@@ -6812,7 +6963,7 @@ def musik_entry(entry):
     return {**{k: v for k, v in entry.items() if k != "ablage"},
             "url": pattern_link(os.path.join(MUSIK_OUT, f"{entry['id']}.wav")),
             "name": os.path.basename(entry["ablage"]),
-            "ordner": "" if folder == MUSIK_RESULTS else os.path.basename(folder),
+            "ordner": "" if folder == kind_folder("musik") else os.path.basename(folder),
             "pfad": folder.replace(home, "~", 1)}
 
 
@@ -6828,7 +6979,7 @@ def musik_import_template():
         return
     os.makedirs(MUSIK_OUT, exist_ok=True)
     for song in data.get("songs") or []:
-        wav = os.path.join(MUSIK_RESULTS, song["datei"])
+        wav = os.path.join(kind_folder("musik"), song["datei"])
         stamp = song["fertig"][:19].replace("T", "_").replace(":", "-")
         if not os.path.isfile(wav) or os.path.exists(os.path.join(MUSIK_OUT, f"{stamp}.json")):
             continue
@@ -6851,8 +7002,9 @@ def list_musik():
     """Bibliothek: Songs mit Buchstaben der Versionen, Ordner, Stimmen, und ob alles eingerichtet ist."""
     musik_import_template()
     entries = musik_entries()
-    folders = sorted(name for name in (os.listdir(MUSIK_RESULTS) if os.path.isdir(MUSIK_RESULTS) else [])
-                     if os.path.isdir(os.path.join(MUSIK_RESULTS, name)) and name != MUSIK_STEMS)
+    top = kind_folder("musik")
+    folders = sorted(name for name in (os.listdir(top) if os.path.isdir(top) else [])
+                     if os.path.isdir(os.path.join(top, name)) and name != MUSIK_STEMS)
     voices = []
     for name in sorted(os.listdir(MUSIK_VOICES) if os.path.isdir(MUSIK_VOICES) else [], reverse=True):
         if name.endswith(".json"):
@@ -6862,7 +7014,7 @@ def list_musik():
             except (OSError, ValueError):
                 continue
     return {"songs": [musik_entry(e) for e in entries], "ordner": folders, "stimmen": voices,
-            "fehlt": musik_missing(), "pfad": MUSIK_RESULTS.replace(os.path.expanduser("~"), "~", 1)}
+            "fehlt": musik_missing(), "pfad": top.replace(os.path.expanduser("~"), "~", 1)}
 
 
 def musik_status(request_id):
@@ -6910,7 +7062,7 @@ def musik_move(entry, folder, title=None):
     """Datei unter Ergebnisse umbenennen bzw. in einen anderen Ordner legen (die Bibliothek folgt der Ablage)."""
     if title is not None:
         entry["titel"] = title
-    target_dir = os.path.join(MUSIK_RESULTS, folder) if folder else MUSIK_RESULTS
+    target_dir = os.path.join(kind_folder("musik"), folder or "")
     os.makedirs(target_dir, exist_ok=True)
     target, number = os.path.join(target_dir, musik_filename(entry)), 2
     while os.path.exists(target) and not os.path.samefile(target, entry["ablage"]):
@@ -6971,18 +7123,19 @@ def musik_folder(data):
     action, name = data.get("aktion"), musik_folder_name(data.get("name"))
     if not name:
         raise ValueError("Bitte gib dem Ordner einen Namen.")
-    folder = os.path.join(MUSIK_RESULTS, name)
+    top = kind_folder("musik")
+    folder = os.path.join(top, name)
     if action == "neu":
         os.makedirs(folder, exist_ok=True)
         newest_first(folder)
     elif action == "umbenennen":
         new = musik_folder_name(data.get("neu"))
-        if not new or os.path.exists(os.path.join(MUSIK_RESULTS, new)):
+        if not new or os.path.exists(os.path.join(top, new)):
             raise ValueError("Diesen Ordnernamen gibt es schon (oder er ist leer).")
         members = [e for e in musik_entries() if os.path.dirname(e["ablage"]) == folder]
-        os.rename(folder, os.path.join(MUSIK_RESULTS, new))
+        os.rename(folder, os.path.join(top, new))
         for entry in members:
-            entry["ablage"] = os.path.join(MUSIK_RESULTS, new, os.path.basename(entry["ablage"]))
+            entry["ablage"] = os.path.join(top, new, os.path.basename(entry["ablage"]))
             write_json(os.path.join(MUSIK_OUT, f"{entry['id']}.json"), entry)
     elif action == "loeschen":
         # nur der Ordner verschwindet; seine Songs liegen danach wieder direkt unter KI-Musik
@@ -7595,7 +7748,7 @@ def run_worker(state, request_id, command, cwd=None, env=None, on_line=None):
 
 def stems_publish(media, made):
     """Die Spuren auch unter Ergebnisse/KI-Musik/Spuren, mit dem Namen des Songs."""
-    folder = os.path.join(MUSIK_RESULTS, MUSIK_STEMS)
+    folder = os.path.join(kind_folder("musik"), MUSIK_STEMS)
     os.makedirs(folder, exist_ok=True)
     for item in made:
         target = os.path.join(folder, f"{safe_name(media['name'], 60)} – {MEDIA_KINDS.get(item['art'], item['art'])}.wav")
@@ -7873,7 +8026,7 @@ def voice_model_delete(data):
 # blender/ki_studio_blender.py im offenen Blender (nur 127.0.0.1, mit Schlüssel).
 
 THREED_OUT = os.path.join(OUTPUT_DIR, "studio", "3d")
-THREED_RESULTS = os.path.join(RESULTS_DIR, "KI-3D")
+# Ablage unter Ergebnisse: kind_folder("3d") – Ergebnisse/KI-3D oder der eigene Speicherort
 BLENDER_DIR = os.path.join(STUDIO_DIR, "blender")
 BLENDER_ADDON = os.path.join(BLENDER_DIR, "ki_studio_blender.py")
 BLENDER_PREVIEW = os.path.join(BLENDER_DIR, "vorschau.py")
@@ -8228,16 +8381,16 @@ def run_threed(request_id, options):
                 state["hinweis"] = f"Das 3D-Objekt ist fertig, die 360°-Vorschau aber nicht: {error}"
             if abgebrochen():
                 return
-        os.makedirs(THREED_RESULTS, exist_ok=True)
+        os.makedirs(kind_folder("3d"), exist_ok=True)
         title = f"{stamp[:16].replace('_', ' ')} {options['name']}"
         ablage = {}
         for key, path in files.items():
             if key in ("modell", "bewegung", "video", "drehung"):
                 suffix = {"modell": "" if options["art"] == "objekt" else " Figur", "bewegung": " Bewegung",
                           "video": " Vorschau", "drehung": " Drehung"}[key]
-                ablage[key] = os.path.join(THREED_RESULTS, f"{title}{suffix}{os.path.splitext(path)[1]}")
+                ablage[key] = os.path.join(kind_folder("3d"), f"{title}{suffix}{os.path.splitext(path)[1]}")
                 ablage[key] = publish(path, ablage[key])
-        newest_first(THREED_RESULTS)
+        newest_first(kind_folder("3d"))
         record = {"id": stamp, "art": options["art"], "erstellt": time.time(), "name": options["name"],
                   "qualitaet": options["qualitaet"], "rechenzeit": round(time.time() - state["start"]),
                   "dateien": {k: os.path.basename(v) for k, v in files.items()}, "ablage": ablage,
@@ -8394,7 +8547,7 @@ def uv_aufraeumen(request_id, stamp):
             kennzahlen = json.load(fh)
         record = threed_record(stamp)  # neu lesen: die Benennung kann inzwischen umbenannt haben
         modell = record["ablage"].get("modell", "")
-        ziel = os.path.join(THREED_RESULTS, f"{os.path.splitext(os.path.basename(modell))[0] or stamp} UV.glb")
+        ziel = os.path.join(kind_folder("3d"), f"{os.path.splitext(os.path.basename(modell))[0] or stamp} UV.glb")
         if os.path.exists(ziel):
             os.remove(ziel)  # nochmal aufgeräumt: die neue Fassung ersetzt die alte
         publish(os.path.join(THREED_OUT, files["uv_modell"]), ziel)
@@ -8591,8 +8744,8 @@ def szene_speichern(pid):
         os.remove(pfad + "1")
     meta = szene_meta(pid) or {"id": pid}
     ablage = meta.get("ablage") or os.path.join(
-        THREED_RESULTS, f"{time.strftime('%Y-%m-%d %H-%M')} {safe_name(meta.get('titel'), 60) or '3D-Projekt'}.blend")
-    os.makedirs(THREED_RESULTS, exist_ok=True)
+        kind_folder("3d"), f"{time.strftime('%Y-%m-%d %H-%M')} {safe_name(meta.get('titel'), 60) or '3D-Projekt'}.blend")
+    os.makedirs(os.path.dirname(ablage), exist_ok=True)
     if os.path.exists(ablage):
         os.remove(ablage)  # Blender schreibt die Datei jedes Mal neu: der zweite Name zeigte noch auf den alten Stand
     publish(pfad, ablage)

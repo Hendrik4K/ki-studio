@@ -19,9 +19,20 @@ import tempfile
 HOME = os.path.expanduser("~")
 STUDIO = os.path.join(HOME, "ki-studio")
 ERGEBNISSE = os.path.join(STUDIO, "Ergebnisse")
-SCHREIBTISCH = os.path.join(HOME, "Schreibtisch")
+
 ORDNER = os.path.join(STUDIO, "ordner-symbole")
 STIL = 1  # bei Änderungen am Aussehen hochzählen – der Dateiname ändert sich, Nemo lädt neu
+
+
+def schreibtisch():
+    """Der Schreibtisch laut xdg-user-dir (wie in der Brücke), sonst ~/Desktop."""
+    try:
+        pfad = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pfad = ""
+    return pfad if os.path.isabs(pfad) and os.path.realpath(pfad) != os.path.realpath(HOME) \
+        else os.path.join(HOME, "Desktop")
+
 
 # Bereich → Farbverlauf (wie ICON_TILE_GRADIENT in studio/components/studio/icon-tile.tsx)
 FARBEN = {
@@ -44,7 +55,9 @@ UNTERORDNER = {
     "KI-Musik": "musik", "KI-Schneider-Mappen": "fashion", "KI-Arbeitsmaterial": "material",
     "KI-Workflows": "workflows", "KI-Vergleiche": "vergleiche", "Praktikum": "praktikum",
 }
-EIGENE = {"image": "KI-Bilder", "video": "KI-Videos", "code": "KI-Code"}  # einstellbar (Speichereinstellungen)
+# einstellbar (Speichereinstellungen) – Schlüssel wie PLACE_KINDS in der Brücke
+EIGENE = {"image": "KI-Bilder", "video": "KI-Videos", "code": "KI-Code", "3d": "KI-3D",
+          "fashion": "KI-Schneider-Mappen", "vocals": "KI-Vocals", "musik": "KI-Musik"}
 
 
 def hex_(rgb):
@@ -125,8 +138,9 @@ def alle_setzen():
         if bereich in EIGENE and setzen(pfad, bereich):
             gesetzt.append(pfad)
     # Verknüpfungen auf dem Schreibtisch, die in die Ergebnisse zeigen (KI-Modelle macht ordner-icon.py)
-    for name in os.listdir(SCHREIBTISCH) if os.path.isdir(SCHREIBTISCH) else []:
-        pfad = os.path.join(SCHREIBTISCH, name)
+    tisch = schreibtisch()
+    for name in os.listdir(tisch) if os.path.isdir(tisch) else []:
+        pfad = os.path.join(tisch, name)
         if not os.path.islink(pfad):
             continue
         if name == "KI-Ergebnisse":

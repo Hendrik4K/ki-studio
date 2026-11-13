@@ -508,10 +508,36 @@ export async function changeStorageSettings(body: unknown): Promise<unknown> {
   return (await localClient()).changeStorageSettings(record(body))
 }
 
-export async function chooseStorageFolder(art: unknown): Promise<unknown> {
-  if (art !== "image" && art !== "video" && art !== "code")
+const STORAGE_AREAS = [
+  "image",
+  "video",
+  "code",
+  "3d",
+  "fashion",
+  "vocals",
+  "musik",
+] as const
+
+function storageArea(art: unknown): string {
+  if (
+    typeof art !== "string" ||
+    !(STORAGE_AREAS as readonly string[]).includes(art)
+  )
     throw new Error("Ungültiger Bereich")
-  return (await localClient()).chooseStorageFolder(art)
+  return art
+}
+
+export async function chooseStorageFolder(art: unknown): Promise<unknown> {
+  return (await localClient()).chooseStorageFolder(storageArea(art))
+}
+
+/** "Auf den Schreibtisch": the link to an area's folder on the desktop, on or off. */
+export async function setStorageDesktopLink(
+  art: unknown,
+  on: unknown
+): Promise<unknown> {
+  if (typeof on !== "boolean") throw new Error("Ungültiger Wert")
+  return (await localClient()).setStorageDesktopLink(storageArea(art), on)
 }
 
 export async function listVoices(): Promise<unknown> {
