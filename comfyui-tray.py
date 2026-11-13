@@ -4,7 +4,7 @@ und sitzt danach als Symbol im Infobereich der Taskleiste.
 
 Linksklick aufs Symbol: Ausgabe (kitty) ein-/ausblenden
 Rechtsklick: Menü (Browser, Ausgabe, Update, Neu starten, Beenden)
-Gibt es eine neue stabile ComfyUI-Version, wird das Symbol orange.
+Gibt es eine neue stabile ComfyUI-Version, bekommt das Symbol einen gelben Kreis mit „!“.
 
 --autostart: still starten (kein Ladefenster, kein Browser) – für die Anmeldung
 """
@@ -16,8 +16,8 @@ import subprocess
 import sys
 import urllib.request
 
-from PyQt6.QtCore import QLockFile, QProcess, Qt, QTimer, QUrl
-from PyQt6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPixmap
+from PyQt6.QtCore import QLockFile, QProcess, QRectF, Qt, QTimer, QUrl
+from PyQt6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (QApplication, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
                              QMenu, QProgressBar, QPushButton, QSystemTrayIcon, QVBoxLayout,
                              QWidget)
@@ -34,7 +34,7 @@ COMFY = os.path.join(HOME, "ki-studio", "ComfyUI")
 UPDATE = os.path.join(HOME, "ki-studio", "comfyui-update.sh")
 UPDATE_LOG = os.path.join(HOME, "ki-studio", "comfyui-update.log")
 UPDATE_EVERY_MS = 6 * 3600 * 1000
-ORANGE = QColor("#ff8a1f")
+YELLOW = QColor("#ffd21f")
 
 # Erkennungszeichen in der ComfyUI-Ausgabe -> (Fortschritt in %, Anzeige-Text)
 STAGES = [
@@ -58,24 +58,24 @@ QPushButton:hover { background: #363a45; }
 """
 
 
-def tinted_icon(color):
-    """Das ComfyUI-Logo mit umgefärbtem „C“ (Kantenglättung bleibt erhalten)."""
-    img = QImage(ICON).scaled(128, 128, Qt.AspectRatioMode.KeepAspectRatio,
-                              Qt.TransformationMode.SmoothTransformation)
-    img = img.convertToFormat(QImage.Format.Format_ARGB32)
-    bg = img.pixelColor(4, 4)
-    fg_green = max(img.pixelColor(x, y).green()
-                   for x in range(0, img.width(), 4) for y in range(0, img.height(), 4))
-    span = max(fg_green - bg.green(), 1)
-    for y in range(img.height()):
-        for x in range(img.width()):
-            c = img.pixelColor(x, y)
-            t = min(max((c.green() - bg.green()) / span, 0.0), 1.0)
-            img.setPixelColor(x, y, QColor(
-                round(bg.red() + (color.red() - bg.red()) * t),
-                round(bg.green() + (color.green() - bg.green()) * t),
-                round(bg.blue() + (color.blue() - bg.blue()) * t), c.alpha()))
-    return QIcon(QPixmap.fromImage(img))
+def badge_icon():
+    """Das normale ComfyUI-Logo mit einem kleinen gelben Kreis unten rechts: schwarzer Rand, schwarzes „!“."""
+    pix = QPixmap(ICON).scaled(128, 128, Qt.AspectRatioMode.KeepAspectRatio,
+                               Qt.TransformationMode.SmoothTransformation)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    d = 62  # Durchmesser – im Infobereich (≈ 24 px) gut erkennbar
+    x, y = pix.width() - d - 2, pix.height() - d - 2
+    p.setPen(QPen(QColor("#000000"), 7))
+    p.setBrush(YELLOW)
+    p.drawEllipse(x, y, d, d)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#000000"))
+    cx = x + d / 2
+    p.drawRoundedRect(QRectF(cx - 4.5, y + 12, 9, 25), 4.5, 4.5)  # Strich
+    p.drawEllipse(QRectF(cx - 5, y + 41, 10, 10))  # Punkt
+    p.end()
+    return QIcon(pix)
 
 
 def version_tuple(text):
@@ -163,7 +163,7 @@ class ComfyTray:
         self.updating = None
 
         self.icon_normal = QIcon(ICON)
-        self.icon_update = tinted_icon(ORANGE)
+        self.icon_update = badge_icon()
         self.tray = QSystemTrayIcon(self.icon_normal)
         self.tray.setToolTip("ComfyUI startet …")
         self.tray.activated.connect(self.on_click)
@@ -247,7 +247,7 @@ class ComfyTray:
             self.splash.show()
 
     def show_state(self):
-        """Symbol und Hinweistext: orange, wenn ein Update bereitliegt."""
+        """Symbol und Hinweistext: gelber Kreis mit „!“, wenn ein Update bereitliegt."""
         if self.new_tag:
             self.tray.setIcon(self.icon_update)
             self.update_action.setText(f"Update auf {self.new_tag} ausführen")
