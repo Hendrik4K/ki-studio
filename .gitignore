@@ -22,6 +22,7 @@
 !/ordner-icon.py
 !/ordner-symbole.py
 !/ordner-symbole/
+!/app-symbole/
 /ordner-symbole/*.png
 !/labor-*.sh
 !/labor-zentrale.py

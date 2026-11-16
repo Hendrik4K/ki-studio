@@ -35,6 +35,8 @@ export const metadata: Metadata = {
   authors: [{ name: STUDIO_AUTHOR }],
   creator: STUDIO_AUTHOR,
   generator: STUDIO_SIGNATURE,
+  // the app symbol chosen in the studio (served by the bridge, see app/api/app-symbol)
+  icons: { icon: "/api/app-symbol" },
 }
 
 export const viewport: Viewport = { themeColor: "#131416" }

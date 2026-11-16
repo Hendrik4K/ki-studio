@@ -43,6 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlencode, urlparse
 
 HOST, PORT = "127.0.0.1", 8189
+LOCAL_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}  # erlaubte Host-Kopfzeilen (gegen DNS-Rebinding)
 COMFY = "http://127.0.0.1:8188"
 OLLAMA = "http://127.0.0.1:11434"
 # Urheber – steht im Startprotokoll, in jeder Antwort (X-KI-Studio), in Bildern, Mappen und Prüfberichten
@@ -1724,7 +1725,7 @@ def labor(method, path, body=None):
             raise LaborDown("Das Studio-ComfyUI läuft nicht. Schicke den Auftrag einfach noch einmal.") from err
     try:
         subprocess.run([LABOR_SCRIPT, "tunnel-an"], capture_output=True, timeout=30)
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, OSError):
         pass
     try:
         return comfy(method, path, body, base=LABOR)
@@ -1744,6 +1745,8 @@ def labor_ready():
         result = subprocess.run([LABOR_SCRIPT, "start"], capture_output=True, text=True, timeout=150)
     except subprocess.TimeoutExpired as err:
         raise LaborDown("Das Studio-ComfyUI auf dem Labor-PC startet zu langsam. Versuch es gleich noch einmal.") from err
+    except OSError as err:
+        raise LaborDown("Auf diesem PC ist kein Labor-PC eingerichtet.") from err
     if result.returncode != 0:
         detail = (result.stdout + result.stderr).strip() or f"Fehler {result.returncode}"
         raise LaborDown(f"Der Labor-PC ist gerade nicht bereit: {detail}")
@@ -2306,7 +2309,7 @@ def check_place(kind, path):
     Bereich, beschreibbar. Gibt den sauberen Pfad zurück (Ordner wird angelegt)."""
     path = os.path.normpath(os.path.expanduser(str(path).strip()))
     if not os.path.isabs(path):
-        raise ValueError("Bitte einen vollständigen Pfad angeben, z. B. /home/hendrik/Bilder/KI.")
+        raise ValueError("Bitte einen vollständigen Pfad angeben, z. B. ~/Bilder/KI.")
     real = os.path.realpath(path)
     home = os.path.realpath(os.path.expanduser("~"))
     if real in ("/", home) or real.startswith(tuple(d + os.sep for d in SYSTEM_DIRS)) or real in SYSTEM_DIRS:
@@ -2562,6 +2565,103 @@ def change_settings(body):
     if isinstance(desk, dict) and isinstance(desk.get("an"), bool):
         set_desktop(str(desk.get("art")), desk["an"])
     return settings_info()
+
+
+# --- App-Symbol: Vorlagen (app-symbole/ im Repo) und eigene Bilder. Das gewählte zeigt das Studio unten links und
+# im Browser-Tab; beim Wählen wird es auch das Desktop-Symbol „ki-studio“ (das alte wandert in die Sicherungen).
+APP_ICONS_SRC = os.path.join(STUDIO_DIR, "app-symbole")
+APP_ICONS_OWN = os.path.join(OUTPUT_DIR, "studio", "app-symbole")
+APP_ICON_DEFAULT = "01-gesicht-play.png"
+ICON_THEME = os.path.expanduser("~/.local/share/icons/hicolor")
+APP_ICON_MAX = 12 * 1024 * 1024
+
+
+def app_icons():
+    """{Name: (Pfad, eigen)} – Vorlagen in ihrer Reihenfolge, dann eigene Bilder, neueste zuerst."""
+    found = {}
+    if os.path.isdir(APP_ICONS_SRC):
+        for name in sorted(os.listdir(APP_ICONS_SRC)):
+            if name.endswith(".png"):
+                found[name] = (os.path.join(APP_ICONS_SRC, name), False)
+    if os.path.isdir(APP_ICONS_OWN):
+        own = [n for n in os.listdir(APP_ICONS_OWN) if n.endswith(".png")]
+        for name in sorted(own, key=lambda n: -os.path.getmtime(os.path.join(APP_ICONS_OWN, n))):
+            found.setdefault(name, (os.path.join(APP_ICONS_OWN, name), True))
+    return found
+
+
+def app_icon_current(icons=None):
+    icons = icons if icons is not None else app_icons()
+    chosen = load_settings().get("app_symbol") or APP_ICON_DEFAULT
+    if chosen not in icons:
+        chosen = APP_ICON_DEFAULT if APP_ICON_DEFAULT in icons else next(iter(icons), None)
+    return chosen
+
+
+def app_icon_info():
+    icons = app_icons()
+    return {"aktuell": app_icon_current(icons),
+            "symbole": [{"name": name, "eigen": own} for name, (_path, own) in icons.items()]}
+
+
+def app_icon_file(name=None):
+    icons = app_icons()
+    name = name if name in icons else app_icon_current(icons)
+    if not name:
+        raise ValueError("Es gibt noch kein App-Symbol.")
+    return icons[name][0]
+
+
+def apply_desktop_icon(path):
+    """Das gewählte Symbol als Desktop-Symbol „ki-studio“ (256 px); ein altes SVG gleichen Namens hätte Vorrang."""
+    from PIL import Image
+    target = os.path.join(ICON_THEME, "256x256", "apps", "ki-studio.png")
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with Image.open(path) as im:
+        im.convert("RGBA").resize((256, 256), Image.LANCZOS).save(target)
+    svg = os.path.join(ICON_THEME, "scalable", "apps", "ki-studio.svg")
+    if os.path.exists(svg):
+        backup = os.path.join(STUDIO_DIR, "sicherungen", "app-symbol")
+        os.makedirs(backup, exist_ok=True)
+        shutil.move(svg, os.path.join(backup, "ki-studio.svg"))
+    subprocess.run(["gtk-update-icon-cache", "-f", "-q", "-t", ICON_THEME], capture_output=True, timeout=30)
+
+
+def change_app_icon(body):
+    """{"waehlen": Name} oder {"hochladen": base64-Bild, "name": Dateiname} (wird quadratisch zugeschnitten)."""
+    if body.get("hochladen"):
+        from PIL import Image, UnidentifiedImageError
+        raw = base64.b64decode(str(body["hochladen"]).split(",")[-1], validate=False)
+        if len(raw) > APP_ICON_MAX:
+            raise ValueError("Das Bild ist zu groß (höchstens 12 MB).")
+        try:
+            with Image.open(io.BytesIO(raw)) as im:
+                im = im.convert("RGBA")
+        except (UnidentifiedImageError, OSError) as err:
+            raise ValueError("Das ist kein Bild, das ich lesen kann (PNG, JPG oder WebP).") from err
+        side = min(im.size)
+        left, top = (im.width - side) // 2, (im.height - side) // 2
+        im = im.crop((left, top, left + side, top + side)).resize((512, 512), Image.LANCZOS)
+        base = safe_name(os.path.splitext(str(body.get("name") or "eigenes"))[0], 40) or "eigenes"
+        os.makedirs(APP_ICONS_OWN, exist_ok=True)
+        name = f"eigen-{time.strftime('%Y%m%d-%H%M%S')}-{base}.png"
+        im.save(os.path.join(APP_ICONS_OWN, name))
+        body = {"waehlen": name}
+    name = body.get("waehlen")
+    if name:
+        icons = app_icons()
+        if name not in icons:
+            raise ValueError("Dieses App-Symbol gibt es nicht.")
+        with settings_lock:
+            data = load_settings()
+            data["app_symbol"] = name
+            write_json(SETTINGS_FILE, data)
+        if not ON_KISTE:
+            try:
+                apply_desktop_icon(icons[name][0])
+            except (OSError, subprocess.SubprocessError) as err:
+                print(f"[bruecke] Desktop-Symbol nicht gesetzt: {err}", flush=True)
+    return app_icon_info()
 
 
 def plain_name(word):
@@ -3042,7 +3142,7 @@ def labor_models():
     nicht antwortet. Laufende Downloads (*.teil) erscheinen mit "(lädt …)" und ihrer bisherigen Größe."""
     try:
         out = subprocess.run([LABOR_SCRIPT, "modelle"], capture_output=True, text=True, timeout=30)
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, OSError):  # OSError: ohne Labor-Skript (öffentliche Fassung)
         return None
     found, free = [], None
     for line in out.stdout.splitlines():
@@ -3481,7 +3581,7 @@ def labor_status():
     """Zustand des Studio-ComfyUI auf kiste (status.json des Wächters) samt Grafikkarte, CPU und RAM."""
     try:
         out = subprocess.run([LABOR_SCRIPT, "werte"], capture_output=True, text=True, timeout=25)
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, OSError):  # OSError: ohne Labor-Skript (öffentliche Fassung)
         return {"verbunden": False}
     line = next((l[len("status "):] for l in out.stdout.splitlines() if l.startswith("status ")), None)
     try:
@@ -4277,10 +4377,32 @@ def comfy_reachable():
 # aktuellen Workflow. Das ComfyUI-Symbol im Infobereich (comfyui-tray.py) fragt /local/leerlauf und beendet
 # ComfyUI nach 15 Minuten ohne Lebenszeichen, wenn nichts mehr rechnet; meldet sich die Seite wieder, startet es neu.
 lebenszeichen = {"zeit": time.time()}
+TRAY = os.path.join(STUDIO_DIR, "comfyui-tray.py")
+TRAY_LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "comfyui-tray.lock")
+tray_tried = {"zeit": 0.0}
+
+
+def tray_running():
+    """Läuft das ComfyUI-Symbol? Seine Sperrdatei (QLockFile) nennt in der ersten Zeile seine Prozessnummer."""
+    try:
+        with open(TRAY_LOCK) as fh:
+            pid = fh.readline().strip()
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            return b"comfyui-tray.py" in fh.read()
+    except (OSError, ValueError):
+        return False
 
 
 def life_sign():
     lebenszeichen["zeit"] = time.time()
+    # Wurde ComfyUI samt Symbol ganz beendet, startet das offene Studio es wieder – still, ohne Ladefenster und
+    # ohne neuen Browser-Tab; höchstens einmal pro Minute versuchen
+    if ON_KISTE or time.time() - tray_tried["zeit"] < 60 or tray_running():
+        return
+    tray_tried["zeit"] = time.time()
+    print("[bruecke] Studio ist offen, ComfyUI aber ganz beendet – starte das ComfyUI-Symbol", flush=True)
+    subprocess.Popen(["python3", "-I", TRAY, "--autostart"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     stdin=subprocess.DEVNULL, start_new_session=True)
 
 
 def bridge_children_busy():
@@ -4317,6 +4439,8 @@ def labor_control(command):
         out = subprocess.run([LABOR_SCRIPT, command], capture_output=True, text=True, timeout=150)
     except subprocess.TimeoutExpired:
         return {"ok": False, "antwort": "Keine Antwort vom Labor-PC."}
+    except OSError:
+        return {"ok": False, "antwort": "Kein Labor-PC eingerichtet."}
     return {"ok": out.returncode == 0, "antwort": (out.stdout + out.stderr).strip()}
 
 
@@ -9122,13 +9246,31 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def send_png(self, path):
+        with open(path, "rb") as fh:
+            data = fh.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
     def fail(self, status, detail):
         self.send_json(status, {"detail": detail})
 
     def trusted(self):
-        """Nur das Studio (Node-Server, ohne Origin) darf Aufträge schicken, keine fremden Webseiten."""
+        """Nur das Studio (Node-Server, ohne Origin) darf Aufträge schicken, keine fremden Webseiten. Browser senden
+        immer Sec-Fetch-Site, der Node-Server und das ComfyUI-Symbol nicht: so kommt auch eine Seite, die von der
+        Brücke selbst stammt (z. B. erzeugter Code), nicht an Verlauf, Prompts oder Einstellungen."""
         origin = self.headers.get("Origin")
-        return (origin is None or origin in STUDIO_ORIGINS) and self.headers.get("Authorization")
+        return ((origin is None or origin in STUDIO_ORIGINS) and self.headers.get("Authorization")
+                and not self.headers.get("Sec-Fetch-Site"))
+
+    def addressed_here(self):
+        """Nur Anfragen an diesen PC selbst. Eine Webseite, die ihren eigenen Namen auf 127.0.0.1 umbiegt
+        (DNS-Rebinding), erreicht zwar den Port, schickt aber ihren eigenen Namen als Host – die wird abgewiesen."""
+        return ON_KISTE or self.headers.get("Host") in LOCAL_HOSTS
 
     def read_body(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -9139,6 +9281,8 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def do_GET(self):
+        if not self.addressed_here():
+            return self.fail(403, "Nur lokal erreichbar")
         path = unquote(urlparse(self.path).path)
         if path.startswith("/files/"):
             return self.serve_file(path[len("/files/"):])
@@ -9152,6 +9296,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, with_locations(load_state()))
         if path == "/local/einstellungen":
             return self.send_json(200, settings_info())
+        if path == "/local/app-symbole":
+            return self.guarded(lambda: self.send_json(200, app_icon_info()))
+        if path == "/local/app-symbol-bild":
+            query = dict(p.split("=", 1) for p in urlparse(self.path).query.split("&") if "=" in p)
+            return self.guarded(lambda: self.send_png(app_icon_file(unquote(query.get("name", "")) or None)))
         if path == "/labor/status":
             return self.send_json(200, labor_status())
         if path == "/local/system":
@@ -9213,6 +9362,8 @@ class Handler(BaseHTTPRequestHandler):
         self.fail(404, "Unbekannte Adresse")
 
     def do_POST(self):
+        if not self.addressed_here():
+            return self.fail(403, "Nur lokal erreichbar")
         path = unquote(urlparse(self.path).path)
         if not self.trusted():
             return self.fail(403, "Nicht erlaubt")
@@ -9235,6 +9386,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, change_state(self.read_body())))
         if path == "/local/einstellungen":
             return self.guarded(lambda: self.send_json(200, change_settings(self.read_body())))
+        if path == "/local/app-symbole":
+            return self.guarded(lambda: self.send_json(200, change_app_icon(self.read_body())))
         if path == "/local/einstellungen/ordner-waehlen":
             return self.guarded(lambda: self.send_json(200, choose_folder(str(self.read_body().get("art")))))
         if path == "/local/zuschneiden":
@@ -9383,6 +9536,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
         """Vorabfrage des Browsers vor dem Upload (PUT von Port 3000 an Port 8189)."""
+        if not self.addressed_here():
+            return self.fail(403, "Nur lokal erreichbar")
         self.send_response(204)
         self.cors()
         self.send_header("Access-Control-Allow-Methods", "PUT")
@@ -9391,6 +9546,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_PUT(self):
+        if not self.addressed_here():
+            return self.fail(403, "Nur lokal erreichbar")
         parts = unquote(urlparse(self.path).path).strip("/").split("/")
         ticket = upload_tickets.pop(parts[1], None) if len(parts) == 2 and parts[0] == "uploads" else None
         if not ticket or ticket[2] < time.time():

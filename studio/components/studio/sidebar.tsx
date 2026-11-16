@@ -17,7 +17,6 @@ import {
   House,
   ImageIcon,
   KeyRound,
-  Monitor,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -31,6 +30,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { appSymbolSrc, useAppSymbol } from "@/lib/studio/app-symbol"
 import { shortName, useSystem, vramLabel } from "@/lib/studio/use-system"
 import { cn } from "@/lib/utils"
 
@@ -61,6 +61,8 @@ export type StudioView =
   | { kind: "storage" }
   /** Vocals: text to speech and voice cloning on this PC */
   | { kind: "vocals" }
+  /** the KI-Studio's own icon: templates or an own picture */
+  | { kind: "app-symbol" }
 
 // On the lab PC itself (NEXT_PUBLIC_KI_STANDORT=kiste) there is only one machine: kiste.
 // While the lab PC is paused (NEXT_PUBLIC_LABOR_PAUSIERT=1) this PC shows only itself.
@@ -318,6 +320,7 @@ export function StudioSidebar({
 }: StudioSidebarProps) {
   const system = useSystem()
   const gpu = system?.gpu
+  const symbolVersion = useAppSymbol((state) => state.version)
   // the foot of the sidebar: this PC and its local connection (bridge, ComfyUI)
   const link =
     system === null
@@ -551,6 +554,22 @@ export function StudioSidebar({
                 ariaLabel="Speichereinstellungen – Namen und Speicherorte der Ergebnisse"
               />
             ) : null}
+            {machine.id === "local" ? (
+              <Row
+                collapsed={collapsed}
+                selected={view.kind === "app-symbol"}
+                onClick={() => onViewChange({ kind: "app-symbol" })}
+                start={
+                  <img
+                    src={appSymbolSrc(symbolVersion)}
+                    alt=""
+                    className="size-6 rounded-md object-contain"
+                  />
+                }
+                title="App-Symbol"
+                ariaLabel="App-Symbol – das Symbol des KI-Studios wählen"
+              />
+            ) : null}
           </div>
         ))}
 
@@ -690,10 +709,15 @@ export function StudioSidebar({
       <div className="pt-2" title={link.detail}>
         <Row
           collapsed={collapsed}
-          ariaLabel={`Dieser PC – ${link.text}. ${link.detail}`}
+          ariaLabel={`Dieser PC – ${link.text}. ${link.detail} Klick: App-Symbol wählen.`}
+          onClick={() => onViewChange({ kind: "app-symbol" })}
           start={
-            <span className="relative flex size-6 items-center justify-center rounded-md border border-white/10 bg-white/5 text-muted-foreground">
-              <Monitor className="size-3.5" />
+            <span className="relative flex size-6 items-center justify-center">
+              <img
+                src={appSymbolSrc(symbolVersion)}
+                alt=""
+                className="size-6 rounded-md object-contain"
+              />
               <span
                 className={cn(
                   "absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2 ring-sidebar",
@@ -703,7 +727,7 @@ export function StudioSidebar({
               />
             </span>
           }
-          title={gpu ? `Dieser PC · ${shortName(gpu.name)}` : "Dieser PC"}
+          title="Dieser PC"
           meta={<span className={link.tone}>{link.text}</span>}
           action={
             // the cloud key is only needed for cloud models – a small button, shown on hover

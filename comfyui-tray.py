@@ -9,6 +9,7 @@ Rechtsklick: Menü (Browser, Ausgabe, Update, Neu starten, Beenden)
 Gibt es eine neue stabile ComfyUI-Version, bekommt das Symbol einen gelben Kreis mit „!“.
 Ist das KI-Studio 15 Minuten lang nicht geöffnet und rechnet nichts, wird ComfyUI beendet (Symbol grau);
 sobald die Studio-Seite wieder offen ist, startet es von selbst neu.
+Auch nach „ComfyUI beenden“ startet es wieder, sobald eine Studio-Seite offen ist (die Brücke ruft es auf).
 
 --autostart: still starten (kein Ladefenster, kein Browser) – für die Anmeldung
 """
