@@ -95,12 +95,13 @@ def wan_size(aspect, base):
 
 
 def video_decode(samples, vae, resolution):
-    """Latent → Bilder. Bei 720p in Stücken (32 Bilder × 512er-Kacheln): in einem Rutsch wollte die
-    Wan-VAE am 4.11.2026 18,6 GB – mehr als die 16-GB-Karte hat, auch ComfyUIs eigener Kachel-Versuch
-    scheiterte. 480p passt am Stück."""
+    """Latent → Bilder. Bei 720p in 512er-Kacheln: in einem Rutsch wollte die Wan-VAE am 4.11.2026 18,6 GB –
+    mehr als die 16-GB-Karte hat, auch ComfyUIs eigener Kachel-Versuch scheiterte. 480p passt am Stück.
+    Nur räumlich kacheln, nicht zeitlich: In 32er-Zeitblöcken entstanden ab dem zweiten Block blaue Flecken
+    (NOPAL-Clips 16.11.2026, Flecken jeweils ab Bild 27–50); 128 deckt ein 5-Sekunden-Video (121 Bilder) ganz ab."""
     if resolution == "720p":
         return {"class_type": "VAEDecodeTiled", "inputs": {"samples": samples, "vae": vae, "tile_size": 512,
-                                                           "overlap": 64, "temporal_size": 32,
+                                                           "overlap": 64, "temporal_size": 128,
                                                            "temporal_overlap": 8}}
     return {"class_type": "VAEDecode", "inputs": {"samples": samples, "vae": vae}}
 
