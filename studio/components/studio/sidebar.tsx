@@ -61,8 +61,6 @@ export type StudioView =
   | { kind: "storage" }
   /** Vocals: text to speech and voice cloning on this PC */
   | { kind: "vocals" }
-  /** the KI-Studio's own icon: templates or an own picture */
-  | { kind: "app-symbol" }
 
 // On the lab PC itself (NEXT_PUBLIC_KI_STANDORT=kiste) there is only one machine: kiste.
 // While the lab PC is paused (NEXT_PUBLIC_LABOR_PAUSIERT=1) this PC shows only itself.
@@ -321,6 +319,7 @@ export function StudioSidebar({
   const system = useSystem()
   const gpu = system?.gpu
   const symbolVersion = useAppSymbol((state) => state.version)
+  const openSymbol = useAppSymbol((state) => state.setOpen)
   // the foot of the sidebar: this PC and its local connection (bridge, ComfyUI)
   const link =
     system === null
@@ -547,27 +546,14 @@ export function StudioSidebar({
               <Row
                 collapsed={collapsed}
                 selected={view.kind === "storage"}
-                onClick={() => onViewChange({ kind: "storage" })}
+                onClick={() => {
+                  openSymbol(false)
+                  onViewChange({ kind: "storage" })
+                }}
                 // grey, a setting rather than an area
                 start={<IconTile as={Settings} />}
                 title="Speichereinstellungen"
                 ariaLabel="Speichereinstellungen – Namen und Speicherorte der Ergebnisse"
-              />
-            ) : null}
-            {machine.id === "local" ? (
-              <Row
-                collapsed={collapsed}
-                selected={view.kind === "app-symbol"}
-                onClick={() => onViewChange({ kind: "app-symbol" })}
-                start={
-                  <img
-                    src={appSymbolSrc(symbolVersion)}
-                    alt=""
-                    className="size-6 rounded-md object-contain"
-                  />
-                }
-                title="App-Symbol"
-                ariaLabel="App-Symbol – das Symbol des KI-Studios wählen"
               />
             ) : null}
           </div>
@@ -710,7 +696,10 @@ export function StudioSidebar({
         <Row
           collapsed={collapsed}
           ariaLabel={`Dieser PC – ${link.text}. ${link.detail} Klick: App-Symbol wählen.`}
-          onClick={() => onViewChange({ kind: "app-symbol" })}
+          onClick={() => {
+            openSymbol(true)
+            onViewChange({ kind: "storage" })
+          }}
           start={
             <span className="relative flex size-6 items-center justify-center">
               <img

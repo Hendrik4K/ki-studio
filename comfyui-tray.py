@@ -54,8 +54,13 @@ def ram_share(percent):
         return "infinity"
 
 
-# ab 70 % wird ComfyUI gebremst und lagert aus, bei 80 % wird nur ComfyUI beendet (Desktop & Co. behalten den Rest)
-MEM_HIGH, MEM_MAX = ram_share(70), ram_share(80)
+def ram_percent():
+    """Obergrenze aus den Speichereinstellungen des Studios (Regler „Arbeitsspeicher für ComfyUI“), sonst 80 %."""
+    try:
+        with open(os.path.join(HOME, "ki-studio", "einstellungen.json"), encoding="utf-8") as fh:
+            return int(min(max(json.load(fh).get("ram_prozent", 80), 10), 100))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 80
 # Leerlauf: die Brücke weiß, wann sich die Studio-Seite zuletzt gemeldet hat und ob noch etwas rechnet
 BRIDGE_IDLE = "http://127.0.0.1:8189/local/leerlauf"
 SLEEP_AFTER_S = int(os.environ.get("KI_STUDIO_RUHE_MINUTEN", "15")) * 60   # Variable nur zum Testen
@@ -107,11 +112,13 @@ def badge_icon():
 def limited(command):
     """ComfyUI in einem eigenen Bereich mit Speichergrenze starten (systemd-run --scope). Am 17.11.2026 hielt
     ComfyUI 28 GB Arbeitsspeicher; als der Speicher voll war, beendete Linux es – und riss Desktop, Brücke und
-    Studio mit. Jetzt: ab MEM_HIGH wird ComfyUI gebremst und lagert aus, bei MEM_MAX wird nur ComfyUI beendet."""
+    Studio mit. Jetzt: 10 Punkte unter der Grenze wird ComfyUI gebremst und lagert aus, an der Grenze (Regler in
+    den Speichereinstellungen, Vorgabe 80 %) wird nur ComfyUI beendet."""
     if not shutil.which("systemd-run"):
         return command
     return ["systemd-run", "--user", "--scope", "--quiet", "--unit", f"comfyui-{os.getpid()}-{int(time.time())}",
-            "-p", f"MemoryHigh={MEM_HIGH}", "-p", f"MemoryMax={MEM_MAX}", *command]
+            "-p", f"MemoryHigh={ram_share(max(ram_percent() - 10, 5))}", "-p", f"MemoryMax={ram_share(ram_percent())}",
+            *command]
 
 
 def version_tuple(text):

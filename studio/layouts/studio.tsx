@@ -29,7 +29,6 @@ import { KeyframeStage } from "@/components/studio/keyframe-stage"
 import { LockedTool } from "@/components/studio/locked-tool"
 import { ThreeDWorkspace } from "@/components/studio/threed-workspace"
 import { VocalsWorkspace } from "@/components/studio/vocals-workspace"
-import { AppSymbolPage } from "@/components/studio/app-symbol-page"
 import { StorageSettingsPage } from "@/components/studio/storage-settings"
 import { MusicWorkspace } from "@/components/studio/music-workspace"
 import {
@@ -1702,8 +1701,7 @@ export function StudioTemplate({
           <TranslationPage />
         ) : view.kind === "storage" ? (
           <StorageSettingsPage />
-        ) : view.kind === "app-symbol" ? (
-          <AppSymbolPage />
+
         ) : view.kind === "music" ? (
           <MusicWorkspace upload={uploadAsset} />
         ) : view.kind === "vocals" ? (

@@ -29,6 +29,8 @@ import { useWatermark } from "@/generation/stores/watermark"
 import { cn } from "@/lib/utils"
 import { STUDIO_SIGNATURE } from "@/lib/studio/signature"
 
+import { AppSymbolSection } from "./app-symbol-section"
+import { RamSection, type RamInfo } from "./ram-section"
 import { IconTile, type IconTileGradient } from "./icon-tile"
 
 /** The areas the naming applies to, as bubbles below the switch. */
@@ -59,6 +61,8 @@ type StoredSettings = {
   speicherorte?: Place[]
   /** after moving an area's own files: how many moved, what stayed (name taken at the new place) */
   umzug?: { art: string; verschoben: number; liegen_geblieben: string[] }
+  ram?: RamInfo
+  ram_prozent?: number
 }
 
 /** Icon and gradient of each area – as in the sidebar. */
@@ -81,6 +85,7 @@ export function StorageSettingsPage() {
   const [aiNames, setAiNames] = useState<boolean | null>(null)
   const [areas, setAreas] = useState<Record<string, boolean>>({})
   const [places, setPlaces] = useState<Place[]>([])
+  const [ram, setRam] = useState<RamInfo | undefined>()
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -88,6 +93,7 @@ export function StorageSettingsPage() {
     setAiNames(!!value.ki_namen)
     setAreas(value.bereiche ?? {})
     if (value.speicherorte) setPlaces(value.speicherorte)
+    if (value.ram) setRam(value.ram)
     const moved = value.umzug
     if (moved) {
       const title =
@@ -253,6 +259,12 @@ export function StorageSettingsPage() {
             </p>
           ) : null}
         </section>
+
+        <RamSection
+          info={ram}
+          onChange={(percent) => save({ ram_prozent: percent })}
+        />
+        <AppSymbolSection />
 
         <section className="flex flex-col gap-4 rounded-2xl border border-white/8 bg-white/[0.02] p-5">
           <div className="flex flex-col gap-1">

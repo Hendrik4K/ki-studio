@@ -2544,10 +2544,46 @@ def choose_folder(kind):
     return {"pfad": done.stdout.strip()}
 
 
+RAM_EMPFOHLEN, RAM_OBERGRENZE = 70, 85   # Prozent des Arbeitsspeichers (wie Photoshop: 70 % üblich)
+
+
+def ram_total_gb():
+    try:
+        with open("/proc/meminfo") as fh:
+            return int(next(l for l in fh if l.startswith("MemTotal")).split()[1]) / 1024 ** 2
+    except (OSError, StopIteration, ValueError):
+        return 0.0
+
+
+def ram_info(data=None):
+    data = data or load_settings()
+    return {"gesamt_gb": round(ram_total_gb(), 1), "prozent": int(data.get("ram_prozent", 80)),
+            "empfohlen": RAM_EMPFOHLEN, "obergrenze": RAM_OBERGRENZE}
+
+
+def apply_ram_limit(percent):
+    """Grenze sofort auf das laufende ComfyUI anwenden (sein systemd-Scope, siehe comfyui-tray.py): hart bei
+    percent, gebremst 10 Punkte darunter. Ohne eigenen Scope (alter Start) greift sie beim nächsten Start."""
+    total_kb = int(ram_total_gb() * 1024 ** 2)
+    try:
+        out = subprocess.run(["ss", "-ltnpH", "sport = :8188"], capture_output=True, text=True, timeout=5).stdout
+        pid = re.search(r"pid=(\d+)", out).group(1)
+        with open(f"/proc/{pid}/cgroup") as fh:
+            unit = fh.read().strip().rsplit("/", 1)[-1]
+    except (OSError, AttributeError, subprocess.SubprocessError):
+        return
+    if not unit.startswith("comfyui-") or not unit.endswith(".scope"):
+        return
+    high = max(percent - 10, 5)
+    subprocess.run(["systemctl", "--user", "set-property", "--runtime", unit,
+                    f"MemoryHigh={total_kb * high // 100}K", f"MemoryMax={total_kb * percent // 100}K"],
+                   capture_output=True, timeout=15)
+
+
 def settings_info():
     data = load_settings()
     return {"ki_namen": bool(data["ki_namen"]), "bereiche": {key: bool(data["bereiche"][key]) for key in NAME_AREAS},
-            "speicherorte": [place_info(kind) for kind in PLACE_KINDS]}
+            "speicherorte": [place_info(kind) for kind in PLACE_KINDS], "ram": ram_info(data)}
 
 
 def change_settings(body):
@@ -2558,7 +2594,12 @@ def change_settings(body):
         for key, on in (body.get("bereiche") or {}).items():
             if key in NAME_AREAS and isinstance(on, bool):
                 data["bereiche"][key] = on
+        ram = body.get("ram_prozent")
+        if isinstance(ram, (int, float)) and not isinstance(ram, bool):
+            data["ram_prozent"] = int(min(max(ram, 10), 100))
         write_json(SETTINGS_FILE, data)
+    if "ram_prozent" in body and not ON_KISTE:
+        apply_ram_limit(data["ram_prozent"])
     place = body.get("speicherort")
     if isinstance(place, dict):
         return change_place(str(place.get("art")), place.get("pfad"))
