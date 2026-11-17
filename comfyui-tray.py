@@ -16,6 +16,7 @@ Auch nach „ComfyUI beenden“ startet es wieder, sobald eine Studio-Seite offe
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -41,6 +42,20 @@ UPDATE = os.path.join(HOME, "ki-studio", "comfyui-update.sh")
 UPDATE_LOG = os.path.join(HOME, "ki-studio", "comfyui-update.log")
 UPDATE_EVERY_MS = 6 * 3600 * 1000
 YELLOW = QColor("#ffd21f")
+
+
+def ram_share(percent):
+    """Anteil des Arbeitsspeichers für systemd (z. B. „43G“) – wie Photoshop: 70 % sind die übliche Obergrenze."""
+    try:
+        with open("/proc/meminfo") as fh:
+            total_kb = int(next(l for l in fh if l.startswith("MemTotal")).split()[1])
+        return f"{total_kb * percent // 100 // 1024 ** 2}G"
+    except (OSError, StopIteration, ValueError):
+        return "infinity"
+
+
+# ab 70 % wird ComfyUI gebremst und lagert aus, bei 80 % wird nur ComfyUI beendet (Desktop & Co. behalten den Rest)
+MEM_HIGH, MEM_MAX = ram_share(70), ram_share(80)
 # Leerlauf: die Brücke weiß, wann sich die Studio-Seite zuletzt gemeldet hat und ob noch etwas rechnet
 BRIDGE_IDLE = "http://127.0.0.1:8189/local/leerlauf"
 SLEEP_AFTER_S = int(os.environ.get("KI_STUDIO_RUHE_MINUTEN", "15")) * 60   # Variable nur zum Testen
@@ -87,6 +102,16 @@ def badge_icon():
     p.drawEllipse(QRectF(cx - 5, y + 41, 10, 10))  # Punkt
     p.end()
     return QIcon(pix)
+
+
+def limited(command):
+    """ComfyUI in einem eigenen Bereich mit Speichergrenze starten (systemd-run --scope). Am 17.11.2026 hielt
+    ComfyUI 28 GB Arbeitsspeicher; als der Speicher voll war, beendete Linux es – und riss Desktop, Brücke und
+    Studio mit. Jetzt: ab MEM_HIGH wird ComfyUI gebremst und lagert aus, bei MEM_MAX wird nur ComfyUI beendet."""
+    if not shutil.which("systemd-run"):
+        return command
+    return ["systemd-run", "--user", "--scope", "--quiet", "--unit", f"comfyui-{os.getpid()}-{int(time.time())}",
+            "-p", f"MemoryHigh={MEM_HIGH}", "-p", f"MemoryMax={MEM_MAX}", *command]
 
 
 def version_tuple(text):
@@ -219,7 +244,7 @@ class ComfyTray:
         if not self.quiet:
             self.splash.show()
         with open(LOG, "w") as log:
-            self.proc = subprocess.Popen([START], stdout=log, stderr=subprocess.STDOUT,
+            self.proc = subprocess.Popen(limited([START]), stdout=log, stderr=subprocess.STDOUT,
                                          start_new_session=True)
         self.timer.start()
 

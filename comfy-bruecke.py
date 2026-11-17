@@ -4574,6 +4574,39 @@ def comfy_idle_to_free():
         return False
 
 
+RAM_FREE_GB = 16          # so viel muss frei sein, bevor ein ComfyUI-Auftrag startet (wie --cache-ram 16)
+RAM_WAIT_S = 5 * 60       # länger nicht: dann scheitert der Auftrag mit einer Meldung
+
+
+def ram_free_gb():
+    try:
+        with open("/proc/meminfo") as fh:
+            info = dict(line.split(":", 1) for line in fh)
+        return int(info["MemAvailable"].split()[0]) / 1024 ** 2
+    except (OSError, KeyError, ValueError):
+        return float("inf")
+
+
+def wait_for_memory(job):
+    """True, sobald genug Arbeitsspeicher frei ist; False bei Abbruch oder nach RAM_WAIT_S (Auftrag gescheitert)."""
+    start = time.time()
+    said = False
+    while ram_free_gb() < RAM_FREE_GB:
+        if job["id"] in canceled:
+            return False
+        if not said:
+            print(f"[bruecke] wartet auf freien Arbeitsspeicher ({ram_free_gb():.1f} GB frei, "
+                  f"{RAM_FREE_GB} GB nötig)", flush=True)
+            said = True
+        if time.time() - start > RAM_WAIT_S:
+            render_failed[job["id"]] = (f"Zu wenig freier Arbeitsspeicher: nur {ram_free_gb():.0f} GB frei, "
+                                        f"{RAM_FREE_GB} GB nötig. Schließe ein paar Programme und starte den "
+                                        "Auftrag noch einmal.")
+            return False
+        time.sleep(5)
+    return True
+
+
 def render_worker():
     down_since = None
     while True:
@@ -4622,6 +4655,10 @@ def render_worker():
             # allem ein 720p-Video braucht den ganzen Grafikspeicher.
             comfy("POST", "/free", {"unload_models": True, "free_memory": True})
             free_ollama_vram()
+            # Rücksicht auf andere Programme: Ist gerade zu wenig Arbeitsspeicher frei, wartet der Auftrag, statt
+            # ihn sich zu nehmen (17.11.2026 war der Speicher voll, Linux beendete ComfyUI samt Desktop)
+            if not wait_for_memory(job):
+                continue
             # Lesbare Herkunft in der Bild-/Videodatei (Eintrag „KI-Studio“); den Workflow selbst
             # schreibt ComfyUI ohnehin hinein (Eintrag „prompt“, zieht man die Datei in ComfyUI).
             info = provenance(model, body, workflow)
