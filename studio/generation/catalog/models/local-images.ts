@@ -28,14 +28,21 @@ function localImageModel(
   tuning: Parameters<typeof tuningSettings>[0] = {},
   /** "Bild als Vorlage": starts from a picture instead of noise; "Stärke" says how much is
       painted anew (a text-to-image model has no references – this is what it can do) */
-  fromPicture = false
+  fromPicture = false,
+  /** reference pictures it takes while generating (FLUX.2 Klein: up to four, @Bild1 … @Bild4) –
+      a dropped picture then stays in "Bild erzeugen" instead of switching to "Bild bearbeiten" */
+  references = 0
 ): ModelEntry {
   const labor = info.runsOn === "labor"
   return {
     id,
     surface: "image",
     label,
-    roles: fromPicture ? { source: 1 } : {},
+    roles: fromPicture
+      ? { source: 1 }
+      : references
+        ? { reference: references }
+        : {},
     requirePrompt: true,
     settings: {
       aspectRatio: {
@@ -71,6 +78,13 @@ function localImageModel(
           ? {
               source_image_url: plane.media.source[0].url,
               strength: plane.settings.strength,
+            }
+          : {}),
+        ...(references && plane.media.reference?.length
+          ? {
+              reference_image_urls: plane.media.reference
+                .slice(0, references)
+                .map((item) => item.url),
             }
           : {}),
         ...tuningBody(plane),
@@ -189,6 +203,8 @@ type ToolSpec = {
   engines: Engine[]
   /** on the lab PC (edits there use the large Qwen-Image-Edit 2511) */
   laborEngine?: Engine
+  /** needs what only FLUX.2 Klein here can do: no "(Labor)" twin */
+  localOnly?: boolean
   settings: ModelEntry["settings"]
 }
 
@@ -270,6 +286,26 @@ const TOOLS: ToolSpec[] = [
     settings: EDIT_SETTINGS,
   },
   {
+    // Fashion-Pipeline: the 3D output (e.g. from CLO 3D) sets everything, the AI only makes it a
+    // photo. FLUX.2 Klein starts from the view itself (see VEREDELN_NAEHE in comfy-bruecke.py)
+    id: "veredeln",
+    title: "3D-Ansicht veredeln",
+    hint: "Die 3D-Ansicht (z. B. aus CLO 3D) als Quelle hinzufügen, dazu bis zu drei Vorlagen: Model, Kleidung, Raum. Unten sagen, was jede zeigt – z. B. „@Bild2 ist das Model: kurzer blonder Bob“. Pose, Blickwinkel und Bildausschnitt bleiben, die KI macht daraus ein Foto.",
+    roles: { source: 1, reference: 3 },
+    requiredRoles: ["source"],
+    requirePrompt: false,
+    engines: [FLUX_EDIT],
+    localOnly: true,
+    settings: {
+      naehe: {
+        type: "enum",
+        values: ["sehr nah", "nah", "locker", "frei"],
+        default: "nah",
+      },
+      ...EDIT_SETTINGS,
+    },
+  },
+  {
     id: "hochskalieren",
     title: "Hochskalieren",
     hint: "Bild hinzufügen und den Faktor wählen. Das Modell entscheidet den Stil: UltraSharp für Grafiken und KI-Bilder, RealESRGAN für echte Fotos, SeedVR2 ergänzt Details per KI.",
@@ -291,6 +327,7 @@ const PROMPT_TOOLS = new Set([
   "person",
   "charakter",
   "fashion",
+  "veredeln",
 ])
 
 /** One tool on one AI model. The default model keeps the plain id ("local-tool-bearbeiten"),
@@ -349,14 +386,18 @@ const tools = [
       toolModel(spec, "local", engine, choice === 0, 20 + index + choice / 10)
     )
   ),
-  ...TOOLS.map((spec, index) =>
-    toolModel(
-      spec,
-      "labor",
-      spec.laborEngine ?? spec.engines[0]!,
-      true,
-      20 + index
-    )
+  ...TOOLS.flatMap((spec, index) =>
+    spec.localOnly
+      ? []
+      : [
+          toolModel(
+            spec,
+            "labor",
+            spec.laborEngine ?? spec.engines[0]!,
+            true,
+            20 + index
+          ),
+        ]
   ),
 ]
 
@@ -440,7 +481,7 @@ const models = [
       params: "3,9 Mrd.",
       strengths:
         // Bildtest 7.11.2026: 26 s je Bild (1 MP, mit Laden), Schrift im Bild falsch
-        "Allrounder: schnell (etwa 25 s), stark bei Produkten, Material und Kunststilen, bis 4 Megapixel – Schrift im Bild gelingt selten.",
+        "Allrounder: schnell (etwa 25 s), stark bei Produkten, Material und Kunststilen, bis 4 Megapixel, nimmt bis zu vier Referenzbilder (@Bild1 … @Bild4) – Schrift im Bild gelingt selten.",
     },
     // FLUX.2 is trained up to 4 megapixels; the 4B model leaves room for it on 16 GB.
     ["1 MP", "2 MP", "4 MP"],
@@ -450,7 +491,9 @@ const models = [
       // Parametertest 2.11.2026: ab CFG 3 verbrannt/orange
       cfg: [1, 2, 1, 0.5],
       samplers: ["euler", "res_multistep", "dpmpp_2m"],
-    }
+    },
+    false,
+    4
   ),
 ]
 export default models

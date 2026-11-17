@@ -94,4 +94,7 @@ export type GenerationPlane = {
   translate?: boolean
   /** Code: the earlier result to build on ("Weiterbauen") – its URL from the local bridge */
   basis?: string
+  /** Local bridge: a fixed random value instead of a new one – a Fotoserie gives all its
+      pictures the same, so they match */
+  seed?: number
 }

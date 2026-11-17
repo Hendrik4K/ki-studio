@@ -75,6 +75,20 @@ async function stamp(blob: Blob, text: string): Promise<Blob> {
   )
 }
 
+/** "2026-11-17 16-28 " – like the names under Ergebnisse that carry a date (Vocals, projects). */
+function datePrefix(date: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0")
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}-${two(date.getMinutes())} `
+}
+
+/** A downloaded file keeps the day it was made: names without a date ("Mann im Sakko 7K3.png",
+    "krea2_00079_.png") get the time the bridge made the file (its Last-Modified) in front. */
+function dated(name: string, lastModified: string | null): string {
+  if (/\d{4}-\d{2}-\d{2}/.test(name) || !lastModified) return name
+  const made = new Date(lastModified)
+  return Number.isNaN(made.getTime()) ? name : datePrefix(made) + name
+}
+
 export async function downloadMedia(
   url: string,
   filename?: string,
@@ -95,7 +109,13 @@ export async function downloadMedia(
         ? await stamp(fetched, watermark).catch(() => fetched)
         : fetched
     const objectUrl = URL.createObjectURL(blob)
-    clickDownload(objectUrl, filename ?? filenameFromUrl(url, blob.type))
+    clickDownload(
+      objectUrl,
+      dated(
+        filename ?? filenameFromUrl(url, blob.type),
+        response.headers.get("Last-Modified")
+      )
+    )
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
   } catch {
     clickDownload(url, filename ?? filenameFromUrl(url), true)

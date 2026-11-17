@@ -5,6 +5,7 @@ import type { PointerEvent as ReactPointerEvent } from "react"
 import { createPortal } from "react-dom"
 import {
   Box,
+  Camera,
   Check,
   Clapperboard,
   Cpu,
@@ -57,6 +58,8 @@ import {
   BLOCKS,
   BLOCK_ORDER,
   FLOWS,
+  NAEHE,
+  accepts,
   fabricFromProfile,
   makesLoop,
   newBlockId,
@@ -78,6 +81,7 @@ import {
   type FolderResult,
   type Garment3dResult,
   type GarmentKind,
+  type Naehe,
   type PatternResult,
   type PatternRoom,
   type PortType,
@@ -129,6 +133,9 @@ const ICONS: Record<BlockKind, LucideIcon> = {
   kleidung3d: Rotate3d,
   mappe: Scissors,
   video: Clapperboard,
+  ansichten: Box,
+  sammelordner: FolderOpen,
+  veredeln: Camera,
 }
 
 const WIDTH = 224
@@ -166,13 +173,57 @@ function aspectOf(url: string): Promise<string> {
   })
 }
 
-type Value = string | FabricProfile
+type Value = string | string[] | FabricProfile
 
 function valueOf(block: FlowBlock): Value | undefined {
   if (block.off) return undefined
+  if (BLOCKS[block.kind].many)
+    return block.images?.length ? block.images : undefined
   if (BLOCKS[block.kind].inputs.length === 0) return block.image
-  return block.result?.bild ?? block.result?.text
+  return block.result?.bilder ?? block.result?.bild ?? block.result?.text
 }
+
+/** The pictures that arrived at an input: several, one, or none. */
+function listOf(value: Value | undefined): string[] {
+  if (typeof value === "string") return [value]
+  return Array.isArray(value) ? value : []
+}
+
+/** The Steckbrief that arrived at a text input – nothing else counts as one. */
+function profileOf(value: Value | undefined): FabricProfile | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value
+    : undefined
+}
+
+/** Fotoserie: what each Sammelordner stands for – in this order they become @Bild2, @Bild3 … */
+const SERIES_ROLES = ["person", "kleidung", "raum"] as const
+type SeriesRole = (typeof SERIES_ROLES)[number]
+
+/** One sentence per Sammelordner, German like the user's own words: the bridge translates the
+    whole text once for the series (@Bild2 becomes "image 2"). `sheet`: several pictures on one
+    sheet, `text`: what the user wrote into the Sammelordner. */
+const SERIES_TEXT: Record<
+  SeriesRole,
+  (n: number, sheet: boolean, text: string) => string
+> = {
+  person: (n, sheet, text) =>
+    `Die Person ist dieselbe wie auf @Bild${n}${sheet ? " (dieselbe Person aus mehreren Blickwinkeln)" : ""}: dasselbe Gesicht, dieselben Haare, dieselbe Figur${text ? ` – ${text}` : ""}.`,
+  kleidung: (n, sheet, text) =>
+    `Die Kleidung sieht genau so aus wie auf @Bild${n}${sheet ? " (dieselbe Kleidung aus mehreren Blickwinkeln)" : ""}: derselbe Schnitt, derselbe Stoff, dieselben Farben und Details${text ? ` – ${text}` : ""}.`,
+  raum: (n, sheet, text) =>
+    `Raum, Möbel und Gegenstände sehen genau so aus wie auf @Bild${n}${sheet ? " (mehrere Bilder davon)" : ""}${text ? ` – ${text}` : ""}.`,
+}
+
+/** A Sammelordner with words but no pictures yet: its words still count. */
+const SERIES_WORDS: Record<SeriesRole, string> = {
+  person: "Die Person",
+  kleidung: "Die Kleidung",
+  raum: "Raum und Gegenstände",
+}
+
+/** Fotoserie: a fresh random value for all its pictures. */
+const newSeed = () => Math.floor(Math.random() * 2 ** 31)
 
 function isFolder(value: unknown): value is FolderResult {
   const v = value as FolderResult | null
@@ -305,7 +356,8 @@ const messageOf = (caught: unknown) =>
 /** A call of the workshop that answers only when it is done (Gemma: up to two minutes) – through
     a route, not a server action, so it holds up no other action and can be stopped meanwhile. */
 async function workshopCall(
-  aktion: "steckbrief" | "anprobe-text" | "mappe",
+  aktion:
+    "steckbrief" | "anprobe-text" | "mappe" | "sammelordner" | "ansichten",
   body: Record<string, unknown>
 ): Promise<unknown> {
   const response = await fetch("/api/werkstatt", {
@@ -666,7 +718,9 @@ export function FashionWorkshop({
     source: string,
     references: string[],
     prompt: string,
-    translate: boolean
+    translate: boolean,
+    overrides: Record<string, unknown> = {},
+    seed?: number
   ): Promise<string> {
     const item = (url: string, role: MediaItem["role"]): MediaItem => ({
       id: url,
@@ -684,7 +738,9 @@ export function FashionWorkshop({
           : {}),
       },
       prompt,
-      translate
+      translate,
+      overrides,
+      seed
     )
   }
 
@@ -695,7 +751,9 @@ export function FashionWorkshop({
     media: GenerationPlane["media"],
     prompt: string,
     translate: boolean,
-    overrides: Record<string, unknown> = {}
+    overrides: Record<string, unknown> = {},
+    /** a fixed random value (Fotoserie) – not a setting, the studio would drop it */
+    seed?: number
   ): Promise<string> {
     const defaults = Object.fromEntries(
       Object.entries(getModel(modelId).settings).map(([key, field]) => [
@@ -712,6 +770,7 @@ export function FashionWorkshop({
         media,
         settings: { ...defaults, ...overrides },
         translate,
+        ...(seed !== undefined ? { seed } : {}),
       })
       if (!record)
         throw new Error("Konnte nicht starten – läuft die ComfyUI-Brücke?")
@@ -729,10 +788,100 @@ export function FashionWorkshop({
     }
   }
 
+  /** Fotoserie: one photo per 3D view, all with the same references and the same random value.
+      `made`: the photos of an interrupted run – it carries on after them. */
+  async function series(
+    block: FlowBlock,
+    input: Record<string, Value | undefined>,
+    sources: Record<string, FlowBlock | undefined>,
+    made: string[]
+  ): Promise<FlowBlock["result"]> {
+    const views = listOf(input.ansichten)
+    if (!views.length)
+      throw new Error("Bitte zuerst die 3D-Ansichten hinzufügen.")
+    // FLUX.2 Klein takes four pictures: the view and one per Sammelordner – several pictures of
+    // one Sammelordner come together on a sheet
+    const references: string[] = []
+    const sentences: string[] = []
+    for (const role of SERIES_ROLES) {
+      const pictures = listOf(input[role])
+      const from = sources[role]
+      const text =
+        from?.kind === "sammelordner" ? (from.prompt?.trim() ?? "") : ""
+      if (!pictures.length) {
+        if (text) sentences.push(`${SERIES_WORDS[role]}: ${text}.`)
+        continue
+      }
+      let url = pictures[0]
+      if (pictures.length > 1) {
+        patchBlock(active, block.id, {
+          progress: "legt die Bilder der Sammelordner zusammen",
+        })
+        const auftrag = newAuftrag()
+        const sheet = (await stoppable(
+          workshopCall("sammelordner", { urls: pictures, auftrag }),
+          auftrag
+        )) as { url?: string } | null
+        if (!sheet?.url)
+          throw new Error(
+            "Die Bilder des Sammelordners ließen sich nicht zusammenlegen."
+          )
+        url = sheet.url
+      }
+      references.push(url)
+      sentences.push(
+        SERIES_TEXT[role](references.length + 1, pictures.length > 1, text)
+      )
+    }
+    const extra = block.prompt?.trim()
+    if (extra) sentences.push(extra)
+    // kept on the block: a re-run or "Fortsetzen" gives matching pictures
+    const seed = block.seed ?? newSeed()
+    if (block.seed === undefined) patchBlock(active, block.id, { seed })
+    const done = made.slice(0, views.length)
+    // Gemma says once for every view which way the person faces and how close it is – the bridge puts
+    // it into each picture's instruction (front and back view look alike to the picture model). Without
+    // Gemma the series runs without those sentences.
+    if (done.length < views.length) {
+      patchBlock(active, block.id, {
+        progress: "Gemma schaut sich die Ansichten an",
+      })
+      const auftrag = newAuftrag()
+      await stoppable(
+        workshopCall("ansichten", { urls: views.slice(done.length), auftrag }),
+        auftrag
+      ).catch(() => null)
+    }
+    for (let i = done.length; i < views.length; i++) {
+      if (stop.current) throw new Error("Angehalten")
+      patchBlock(active, block.id, {
+        progress: `Ansicht ${i + 1} von ${views.length}`,
+      })
+      done.push(
+        await tool(
+          block.id,
+          "veredeln",
+          views[i],
+          references,
+          sentences.join(" "),
+          true,
+          { naehe: block.naehe ?? "nah" },
+          seed
+        )
+      )
+      // shown while it works – and kept when it is stopped, "Fortsetzen" goes on from here
+      patchBlock(active, block.id, {
+        result: { bilder: [...done], bild: done[0] },
+      })
+    }
+    return { bilder: done, bild: done[0] }
+  }
+
   async function perform(
     block: FlowBlock,
     input: Record<string, Value | undefined>,
-    sources: Record<string, FlowBlock | undefined>
+    sources: Record<string, FlowBlock | undefined>,
+    made: string[]
   ): Promise<FlowBlock["result"]> {
     const picture = (key: string) => {
       const value = input[key]
@@ -741,6 +890,8 @@ export function FashionWorkshop({
       return value
     }
     switch (block.kind) {
+      case "veredeln":
+        return series(block, input, sources, made)
       case "herausloesen":
         return {
           bild: await tool(block.id, "fashion", picture("bild"), [], "", false),
@@ -843,8 +994,7 @@ export function FashionWorkshop({
           useFashionFlows.getState().flows[active],
           block
         )
-        const profile =
-          input.text && typeof input.text !== "string" ? input.text : undefined
+        const profile = profileOf(input.text)
         const guesses = profile ? fabricFromProfile(profile, garments) : {}
         const stoffe: Partial<Record<GarmentKind, FabricChoice>> = {}
         const open: NonNullable<BlockQuestion["stoff"]> = []
@@ -894,10 +1044,7 @@ export function FashionWorkshop({
           workshopCall("mappe", {
             auftrag,
             kleidung: typeof input.bild === "string" ? input.bild : undefined,
-            steckbrief:
-              input.text && typeof input.text !== "string"
-                ? input.text
-                : undefined,
+            steckbrief: profileOf(input.text),
             schnitt: sources.schnitt?.result?.pattern,
             drei_d: sources.drei_d?.result?.kleidung3d,
             foto: photoOf(useFashionFlows.getState().flows[active], block.id),
@@ -1014,12 +1161,20 @@ export function FashionWorkshop({
       }
 
       if (spec.inputs.length === 0) {
-        const used = current.links.some((l) => l.from === block.id)
+        // an empty Sammelordner is fine: the series runs without it
+        const used =
+          block.kind !== "sammelordner" &&
+          current.links.some((l) => l.from === block.id)
         patch(
-          block.image
+          (spec.many ? block.images?.length : block.image)
             ? { status: "done", error: undefined }
             : used
-              ? { status: "error", error: "Bitte zuerst ein Bild hinzufügen." }
+              ? {
+                  status: "error",
+                  error: spec.many
+                    ? "Bitte zuerst Bilder hinzufügen."
+                    : "Bitte zuerst ein Bild hinzufügen.",
+                }
               : { status: "idle", error: undefined }
         )
         return
@@ -1063,9 +1218,11 @@ export function FashionWorkshop({
           result:
             typeof value === "string"
               ? { bild: value }
-              : value
-                ? { text: value }
-                : undefined,
+              : Array.isArray(value)
+                ? { bilder: value, bild: value[0] }
+                : value
+                  ? { text: value }
+                  : undefined,
         })
         return
       }
@@ -1119,8 +1276,17 @@ export function FashionWorkshop({
               1000
             )
           : undefined
+      // a photo series stopped (or reloaded) half way carries on after the photos it has; any
+      // other run of it starts anew
+      const partial =
+        block.kind === "veredeln" &&
+        (block.status === "paused" ||
+          block.status === "running" ||
+          block.status === "error")
+          ? (block.result?.bilder ?? [])
+          : []
       try {
-        const result = await perform(block, input, sources)
+        const result = await perform(block, input, sources, partial)
         setDuration(block.kind, Math.round((Date.now() - started) / 1000))
         patch({
           status: "done",
@@ -1130,6 +1296,8 @@ export function FashionWorkshop({
         })
         made += 1
       } catch (caught) {
+        // the photos a series made so far stay – it carries on after them
+        const kept = block.kind === "veredeln" ? {} : { result: undefined }
         // stopped with "Anhalten": a pause, not an error – "Fortsetzen" runs it again
         patch(
           stop.current
@@ -1137,7 +1305,7 @@ export function FashionWorkshop({
                 status: "paused",
                 progress: undefined,
                 question: undefined,
-                result: undefined,
+                ...kept,
                 error: undefined,
                 job: undefined,
               }
@@ -1145,7 +1313,7 @@ export function FashionWorkshop({
                 status: caught instanceof SkippedStep ? "skipped" : "error",
                 progress: undefined,
                 question: undefined,
-                result: undefined,
+                ...kept,
                 error: reasonOf(caught),
                 job: undefined,
               }
@@ -1181,6 +1349,21 @@ export function FashionWorkshop({
       .sort((a, b) => a.x - b.x || a.y - b.y)
     // the folder and the pattern make their own projects
     if (done.some((b) => b.result?.mappe || b.result?.pattern)) return
+    // a photo series: all its photos together (a ZIP), the first one as the cover
+    const serie = done.filter((b) => b.result?.bilder?.length).at(-1)
+      ?.result?.bilder
+    if (serie) {
+      try {
+        await makeProject({
+          ablauf: flowId,
+          titel: `Fotoserie – ${serie.length} ${serie.length === 1 ? "Ansicht" : "Ansichten"}`,
+          bilder: serie,
+        })
+      } catch {
+        // the photos are in the gallery anyway; only the project is missing
+      }
+      return
+    }
     const last = (pick: (b: FlowBlock) => string | undefined) =>
       done
         .filter((b) => BLOCKS[b.kind].inputs.length > 0)
@@ -1387,7 +1570,7 @@ export function FashionWorkshop({
     const el = document
       .elementFromPoint(clientX, clientY)
       ?.closest<HTMLElement>("[data-port]")
-    if (!el || el.dataset.type !== from.type) return null
+    if (!el || !accepts(el.dataset.type, from.type)) return null
     const to = el.dataset.block!
     if (to === from.from) return null
     return { to, port: el.dataset.port! }
@@ -2232,8 +2415,11 @@ function BlockCard({
             <Icon className="size-3.5" />
           )}
         </span>
-        <span className="min-w-0 flex-1 truncate text-q-body-sm-medium text-foreground">
-          {spec.title}
+        <span
+          title={block.name ? `${spec.title}: ${block.name}` : undefined}
+          className="min-w-0 flex-1 truncate text-q-body-sm-medium text-foreground"
+        >
+          {block.name ?? spec.title}
         </span>
         {!isInput && !spec.soon && !unavailable ? (
           <button
@@ -2329,7 +2515,7 @@ function BlockCard({
           (l) => l.to === block.id && l.port === port.id
         )
         const fits = linking
-          ? linking.type === port.type && linking.from !== block.id
+          ? accepts(port.type, linking.type) && linking.from !== block.id
           : true
         return (
           <div key={port.id}>
@@ -2380,7 +2566,11 @@ function BlockCard({
             className="pointer-events-none absolute right-3 text-q-caption-sm-regular text-q-text-secondary"
             style={{ top: portY(0) - 8 }}
           >
-            {spec.output === "text" ? "Steckbrief" : "Bild"}
+            {spec.output === "text"
+              ? "Steckbrief"
+              : spec.output === "bilder"
+                ? "Bilder"
+                : "Bild"}
           </span>
         </>
       ) : null}
@@ -2391,7 +2581,22 @@ function BlockCard({
           finished ? "pb-0" : "pb-2.5"
         )}
       >
-        {isInput ? (
+        {isInput && spec.many ? (
+          <ManyImagesInput
+            images={block.images ?? []}
+            max={spec.many}
+            library={library}
+            upload={upload}
+            disabled={running}
+            onChange={(images) =>
+              onPatch({
+                images,
+                status: "idle",
+                error: undefined,
+              })
+            }
+          />
+        ) : isInput ? (
           <ImageInput
             image={block.image}
             library={library}
@@ -2422,14 +2627,27 @@ function BlockCard({
             onAnswer={onAnswer}
           />
         ) : block.status === "running" ? (
-          <div className="flex h-28 flex-col items-center justify-center gap-2 rounded-lg bg-primary/5 px-2 text-center">
-            <Loader2 className="size-5 animate-spin text-primary" />
-            {block.progress ? (
-              <span className="text-q-caption-sm-regular text-q-text-secondary">
-                {block.progress}
-              </span>
+          <>
+            {/* a photo series shows its photos as they come */}
+            {block.result?.bilder?.length ? (
+              <SeriesGrid images={block.result.bilder} label={spec.title} />
             ) : null}
-          </div>
+            <div
+              className={cn(
+                "flex flex-col items-center justify-center gap-2 rounded-lg bg-primary/5 px-2 text-center",
+                block.result?.bilder?.length ? "h-16" : "h-28"
+              )}
+            >
+              <Loader2 className="size-5 animate-spin text-primary" />
+              {block.progress ? (
+                <span className="text-q-caption-sm-regular text-q-text-secondary">
+                  {block.progress}
+                </span>
+              ) : null}
+            </div>
+          </>
+        ) : block.result?.bilder?.length ? (
+          <SeriesGrid images={block.result.bilder} label={spec.title} />
         ) : block.result?.video ? (
           <video
             src={block.result.video}
@@ -2501,22 +2719,17 @@ function BlockCard({
           </div>
         ) : null}
 
-        {block.kind === "szene" || block.kind === "video" ? (
+        {block.kind === "veredeln" ? (
+          <NaeheRow block={block} disabled={running} onPatch={onPatch} />
+        ) : null}
+        {block.kind in PROMPT_FIELD ? (
           <textarea
             value={block.prompt ?? ""}
             disabled={running}
             onChange={(event) => onPatch({ prompt: event.target.value })}
             rows={2}
-            aria-label={
-              block.kind === "video"
-                ? "Was im Video passiert"
-                : "Neuer Hintergrund"
-            }
-            placeholder={
-              block.kind === "video"
-                ? "Was passiert im Clip, z. B. sie dreht sich und lacht"
-                : "Neuer Hintergrund, z. B. Großstadt bei Nacht"
-            }
+            aria-label={PROMPT_FIELD[block.kind]![0]}
+            placeholder={PROMPT_FIELD[block.kind]![1]}
             className="[field-sizing:content] min-h-[calc(2lh+0.75rem)] w-full resize-none overflow-hidden rounded-lg border border-white/10 bg-black/20 px-2 py-1.5 text-q-caption-sm-regular text-foreground outline-none placeholder:text-q-text-tertiary focus:border-primary/60"
           />
         ) : null}
@@ -3698,6 +3911,252 @@ function Garment3dInfo({ result }: { result: Garment3dResult }) {
       {result.ablage ? (
         <span className="text-q-caption-sm-regular text-q-text-tertiary">
           Auch im ZIP unter {result.ablage.replace(/\/[^/]+$/, "")}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+/** Blocks with a text field: its name for screen readers and its example. */
+const PROMPT_FIELD: Partial<
+  Record<BlockKind, [label: string, example: string]>
+> = {
+  szene: ["Neuer Hintergrund", "Neuer Hintergrund, z. B. Großstadt bei Nacht"],
+  video: [
+    "Was im Video passiert",
+    "Was passiert im Clip, z. B. sie dreht sich und lacht",
+  ],
+  sammelordner: [
+    "Was die Bilder zeigen",
+    "Kurz beschreiben, z. B. „kurzer platinblonder Bob“ oder „schwarzer Nadelstreifenanzug“",
+  ],
+  veredeln: [
+    "Für alle Bilder",
+    "Für alle Bilder, z. B. „weiches Tageslicht, auf dem Tisch eine Vase mit Tulpen“",
+  ],
+}
+
+const NAEHE_HINT: Record<Naehe, string> = {
+  "sehr nah":
+    "Behält noch mehr von der 3D-Ausgabe – wirkt dafür etwas weniger wie ein Foto.",
+  nah: "Pose, Blickwinkel und Bildausschnitt bleiben, die KI macht ein Foto daraus (empfohlen).",
+  locker:
+    "Die KI malt freier – eine Rückansicht kann sich dabei schon nach vorne drehen.",
+  frei: "Nur noch die Vorlagen zählen – der Blickwinkel kann deutlich abweichen.",
+}
+
+/** Fotoserie: how close the photos stay to the 3D views, and a new variant of the whole series. */
+function NaeheRow({
+  block,
+  disabled,
+  onPatch,
+}: {
+  block: FlowBlock
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+}) {
+  const chosen = block.naehe ?? "nah"
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-q-caption-sm-regular text-q-text-secondary">
+        Nähe zur 3D-Ansicht
+      </span>
+      <div className="flex items-center gap-1">
+        <div
+          role="group"
+          aria-label="Nähe zur 3D-Ansicht"
+          className="flex flex-1 rounded-lg border border-white/10 bg-black/20 p-0.5"
+        >
+          {NAEHE.map((level) => (
+            <button
+              key={level}
+              type="button"
+              disabled={disabled}
+              aria-pressed={chosen === level}
+              title={NAEHE_HINT[level]}
+              onClick={() => onPatch({ naehe: level })}
+              className={cn(
+                "flex-1 rounded-md px-1 py-1 text-[11px] leading-none whitespace-nowrap transition-colors disabled:opacity-50",
+                chosen === level
+                  ? "bg-primary font-semibold text-black"
+                  : "text-q-text-secondary hover:text-foreground"
+              )}
+            >
+              {level}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          disabled={disabled || block.seed === undefined}
+          onClick={() =>
+            onPatch({ seed: undefined, status: "idle", result: undefined })
+          }
+          title="Andere Variante: beim nächsten Start ein neuer Zufallswert für die ganze Serie"
+          aria-label="Andere Variante der Fotoserie"
+          className="flex size-7 shrink-0 items-center justify-center rounded-lg text-q-text-secondary hover:bg-white/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+        >
+          <RotateCcw className="size-3.5" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** A photo series: every photo small, a click opens it large. */
+function SeriesGrid({ images, label }: { images: string[]; label: string }) {
+  return (
+    <div className="grid grid-cols-3 gap-1">
+      {images.map((url, i) => (
+        <a
+          key={url}
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          title={`Ansicht ${i + 1} groß ansehen`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- local results bypass the image proxy */}
+          <img
+            src={url}
+            alt={`${label}: Ansicht ${i + 1}`}
+            className="block aspect-[3/4] w-full rounded-md bg-black/30 object-cover"
+          />
+        </a>
+      ))}
+    </div>
+  )
+}
+
+/** An input block that holds several pictures (3D views, a Sammelordner): small tiles, each with
+    its own ×, and a tile to add more – several files can be dropped at once. */
+function ManyImagesInput({
+  images,
+  max,
+  library,
+  upload,
+  disabled,
+  onChange,
+}: {
+  images: string[]
+  max: number
+  library: AssetLibraryItem[]
+  upload: (file: File) => Promise<AssetLibraryItem>
+  disabled: boolean
+  onChange: (images: string[]) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // the newest list – two uploads in a row each add to what the other one added
+  const latest = useRef(images)
+  useEffect(() => {
+    latest.current = images
+  }, [images])
+  const add = (urls: string[]) => {
+    const fresh = urls.filter((url) => url && !latest.current.includes(url))
+    if (!fresh.length) return
+    latest.current = [...latest.current, ...fresh].slice(0, max)
+    onChange(latest.current)
+  }
+  const take = async (files: File[]) => {
+    const pictures = files.filter((f) => f.type.startsWith("image/"))
+    if (!pictures.length) return
+    setBusy(true)
+    setError(null)
+    try {
+      for (const file of pictures.slice(0, max - latest.current.length))
+        add([(await upload(file)).src])
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const { over, armed, handlers } = useDropTarget(
+    (files) => void take(files),
+    (urls) => add(urls)
+  )
+  const addTile = (
+    <AssetLibraryModal
+      items={library}
+      onUpload={upload}
+      accept={["image"]}
+      onSelect={(selection: AssetSelection) => add([selection.src])}
+      trigger={
+        <button
+          type="button"
+          disabled={disabled || busy}
+          aria-label="Bild hinzufügen"
+          className={cn(
+            "relative flex w-full flex-col items-center justify-center gap-1 rounded-lg text-center transition-[background-color,transform] duration-200",
+            images.length ? "aspect-square" : "h-24",
+            (over || armed) && "scale-[1.03] bg-primary/5"
+          )}
+        >
+          <MarchingBorder active={over || armed} radius={8} />
+          {busy ? (
+            <Loader2 className="size-5 animate-spin text-q-text-secondary" />
+          ) : (
+            <Plus className="size-5 text-q-text-secondary" />
+          )}
+          {images.length ? null : (
+            <>
+              <span className="text-sm font-bold text-foreground">
+                Bilder aussuchen
+              </span>
+              <span className="text-xs font-bold text-foreground/60">
+                oder mehrere hierher ziehen
+              </span>
+            </>
+          )}
+        </button>
+      }
+    />
+  )
+  return (
+    <div {...handlers} className="flex flex-col gap-1.5">
+      {images.length ? (
+        <div className="grid grid-cols-3 gap-1.5">
+          {images.map((url, i) => (
+            <div
+              key={url}
+              className="group/thumb relative aspect-square overflow-hidden rounded-md bg-black/30"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- user uploads bypass the image proxy */}
+              <img
+                src={url}
+                alt={`Bild ${i + 1}`}
+                className="size-full object-cover"
+              />
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() =>
+                  onChange(latest.current.filter((other) => other !== url))
+                }
+                aria-label={`Bild ${i + 1} entfernen`}
+                className="absolute top-0.5 right-0.5 flex size-5 items-center justify-center rounded-full bg-black/70 text-white opacity-0 group-hover/thumb:opacity-100 hover:bg-black/90 focus-visible:opacity-100"
+              >
+                <X className="size-3" />
+              </button>
+            </div>
+          ))}
+          {images.length < max ? addTile : null}
+        </div>
+      ) : (
+        addTile
+      )}
+      {images.length ? (
+        <span className="text-q-caption-sm-regular text-q-text-tertiary">
+          {images.length} {images.length === 1 ? "Bild" : "Bilder"} · höchstens{" "}
+          {max}
+        </span>
+      ) : null}
+      {error ? (
+        <span
+          role="alert"
+          className="text-q-caption-sm-regular text-q-state-error-fg"
+        >
+          {error}
         </span>
       ) : null}
     </div>

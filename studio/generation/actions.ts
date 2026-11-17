@@ -89,6 +89,10 @@ export async function submitGeneration(plane: GenerationPlane) {
           ...(model.surface === "code" && typeof parsed.basis === "string"
             ? { basis_url: parsed.basis }
             : {}),
+          // the bridge's seed_of() takes it; anything else stays a new random value
+          ...(Number.isSafeInteger(parsed.seed) && parsed.seed! >= 0
+            ? { seed: parsed.seed }
+            : {}),
         }
       : body
   )

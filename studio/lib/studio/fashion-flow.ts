@@ -10,7 +10,14 @@ import { browserStorage } from "@/generation/stores/browser-storage"
  * own one – are kept in this browser.
  */
 
-export type PortType = "bild" | "text"
+/** "bilder": several pictures at once (3D views, a Sammelordner, a photo series). An input for
+    them also takes a single "bild" – as a list of one. */
+export type PortType = "bild" | "bilder" | "text"
+
+/** May an output of type `output` be linked to an input of type `input`? */
+export function accepts(input: string | undefined, output: PortType) {
+  return input === output || (input === "bilder" && output === "bild")
+}
 
 export type BlockKind =
   | "person"
@@ -24,6 +31,9 @@ export type BlockKind =
   | "kleidung3d"
   | "mappe"
   | "video"
+  | "ansichten"
+  | "sammelordner"
+  | "veredeln"
 
 export type BlockSpec = {
   title: string
@@ -37,6 +47,8 @@ export type BlockSpec = {
   experimental?: string
   /** its inputs may stay empty – it works with whatever is connected and arrives */
   optional?: boolean
+  /** an input block that holds several pictures (up to this many) instead of one */
+  many?: number
 }
 
 export const BLOCKS: Record<BlockKind, BlockSpec> = {
@@ -121,7 +133,36 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
     hint: "Das Werbebild als kurzer Clip (Wan 2.2, 5 Sekunden) – rechnet einige Minuten.",
     inputs: [{ id: "bild", label: "Bild", type: "bild" }],
   },
+  ansichten: {
+    title: "3D-Ansichten",
+    hint: "Die Ausgaben aus dem 3D-Programm (z. B. CLO 3D) – jede wird ein Foto: vorne, seitlich, hinten, nah …",
+    inputs: [],
+    output: "bilder",
+    many: 24,
+  },
+  sammelordner: {
+    title: "Sammelordner",
+    hint: "Alle Bilder einer Sache, z. B. Fotos des Models aus mehreren Richtungen – sie kommen zusammen auf ein Blatt.",
+    inputs: [],
+    output: "bilder",
+    many: 9,
+  },
+  veredeln: {
+    title: "Fotoserie veredeln",
+    hint: "Macht aus jeder 3D-Ansicht ein Foto – Pose, Blickwinkel und Bildausschnitt bleiben, Model, Kleidung und Raum kommen aus den Sammelordnern. Alle Bilder mit demselben Zufallswert, damit sie zusammenpassen.",
+    inputs: [
+      { id: "ansichten", label: "3D-Ansichten", type: "bilder" },
+      { id: "person", label: "Model", type: "bilder", optional: true },
+      { id: "kleidung", label: "Kleidung", type: "bilder", optional: true },
+      { id: "raum", label: "Raum & Dinge", type: "bilder", optional: true },
+    ],
+    output: "bilder",
+  },
 }
+
+/** "Nähe zur 3D-Ansicht" of the photo series – the bridge's VEREDELN_NAEHE. */
+export const NAEHE = ["sehr nah", "nah", "locker", "frei"] as const
+export type Naehe = (typeof NAEHE)[number]
 
 /** What the order of the palette shows. */
 export const BLOCK_ORDER: BlockKind[] = [
@@ -136,6 +177,9 @@ export const BLOCK_ORDER: BlockKind[] = [
   "kleidung3d",
   "mappe",
   "video",
+  "ansichten",
+  "sammelordner",
+  "veredeln",
 ]
 
 export type FabricPart = {
@@ -403,8 +447,17 @@ export type FlowBlock = {
   progress?: string
   /** the picture of an input block */
   image?: string
-  /** Werbe-Szene: the new background; Video: what happens in the clip */
+  /** the pictures of an input block that holds several (3D views, Sammelordner) */
+  images?: string[]
+  /** shown after the block's title – which Sammelordner it is ("Model", "Kleidung" …) */
+  name?: string
+  /** Werbe-Szene: the new background; Video: what happens in the clip; Sammelordner: what its
+      pictures show; Fotoserie: light, mood and small things for every picture */
   prompt?: string
+  /** Fotoserie: how close the photos stay to the 3D views */
+  naehe?: Naehe
+  /** Fotoserie: the one random value of all its pictures – kept, so a re-run matches */
+  seed?: number
   /** Schnittmuster: own body measurements and seam allowance in cm (1 if not set) */
   masse?: BodyMeasures
   naht?: number
@@ -418,6 +471,8 @@ export type FlowBlock = {
     kleidung3d?: Garment3dResult
     /** Video: the clip */
     video?: string
+    /** Fotoserie: one photo per 3D view, in their order (also while it is still at work) */
+    bilder?: string[]
   }
   /** status "question": what the block asks */
   question?: BlockQuestion
@@ -439,7 +494,7 @@ export type Flow = {
   onlyStep?: string
 }
 
-export type FlowId = "schneiderei" | "anprobe" | "eigen"
+export type FlowId = "schneiderei" | "anprobe" | "fotoserie" | "eigen"
 
 export const FLOWS: { id: FlowId; title: string; hint: string }[] = [
   {
@@ -451,6 +506,11 @@ export const FLOWS: { id: FlowId; title: string; hint: string }[] = [
     id: "anprobe",
     title: "Webshop → Anprobe",
     hint: "Ein Kleidungsstück aus dem Webshop an einer echten Person zeigen.",
+  },
+  {
+    id: "fotoserie",
+    title: "3D → Fotoserie",
+    hint: "Aus 3D-Ansichten (z. B. CLO 3D) eine Fotoserie machen – Model, Kleidung und Raum bleiben in jedem Bild gleich.",
   },
   {
     id: "eigen",
@@ -521,6 +581,24 @@ export function presetFlow(id: FlowId): Flow {
         link("model", "probe", "person"),
         link("probe", "szene", "bild"),
         link("szene", "clip", "bild"),
+      ],
+    }
+  if (id === "fotoserie")
+    return {
+      // the professor's "Sammelordner": one per thing that has to stay the same in every photo
+      // the views alone in the first column: there may be many, the block grows downwards
+      blocks: [
+        block("ansichten", "ansichten", 0, 24),
+        block("model", "sammelordner", 1, 24, { name: "Model" }),
+        block("outfit", "sammelordner", 1, 444, { name: "Kleidung" }),
+        block("raum", "sammelordner", 1, 864, { name: "Raum & Dinge" }),
+        block("serie", "veredeln", 2, 300, { naehe: "nah" }),
+      ],
+      links: [
+        link("ansichten", "serie", "ansichten"),
+        link("model", "serie", "person"),
+        link("outfit", "serie", "kleidung"),
+        link("raum", "serie", "raum"),
       ],
     }
   return { blocks: [], links: [] }
@@ -614,9 +692,15 @@ export function downstream(flow: Flow, blockId: string): Set<string> {
 }
 
 /** What a block passes on (its photo, switched off or skipped): changed, everything after it is out of date. */
-const FEEDS: (keyof FlowBlock)[] = ["image", "off", "skip"]
+const FEEDS: (keyof FlowBlock)[] = ["image", "images", "off", "skip"]
 /** What a block computes from: changed, its own result is out of date too. */
-const OWN_INPUTS: (keyof FlowBlock)[] = ["prompt", "masse", "naht", "stoffe"]
+const OWN_INPUTS: (keyof FlowBlock)[] = [
+  "prompt",
+  "masse",
+  "naht",
+  "stoffe",
+  "naehe",
+]
 
 /** Would a link from → to close a loop? */
 export function makesLoop(flow: Flow, from: string, to: string): boolean {
@@ -652,6 +736,7 @@ export const useFashionFlows = create<FlowState>()(
       flows: {
         schneiderei: presetFlow("schneiderei"),
         anprobe: presetFlow("anprobe"),
+        fotoserie: presetFlow("fotoserie"),
         eigen: presetFlow("eigen"),
       },
       setActive: (active) => set({ active }),
@@ -728,6 +813,8 @@ export const useFashionFlows = create<FlowState>()(
       // computes stays running: the workshop takes the job up again (see FashionWorkshop)
       merge: (stored, current) => {
         const state = { ...current, ...(stored as Partial<FlowState>) }
+        // a flow added since this browser saved its canvases (3D → Fotoserie) starts as its recipe
+        state.flows = { ...current.flows, ...state.flows }
         for (const flow of Object.values(state.flows))
           for (const b of flow.blocks)
             if (b.status === "question" || (b.status === "running" && !b.job)) {

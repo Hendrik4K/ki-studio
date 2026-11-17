@@ -39,6 +39,7 @@ import urllib.error
 import urllib.request
 import uuid
 import zipfile
+from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlencode, urlparse
 
@@ -615,15 +616,30 @@ def flux2_klein_workflow(body, model_file=None):
                    ("vae", "flux2-vae.safetensors")], "FLUX.2 Klein")
     prompt, width, height, seed, save = image_basics(body, "flux2klein")
     tune = tuning(body, 4, 1.0, "euler")
-    return {
+    graph = {
         "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}},
         "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen_3_4b.safetensors", "type": "flux2"}},
         "vae": {"class_type": "VAELoader", "inputs": {"vae_name": "flux2-vae.safetensors"}},
-        "pos": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["clip", 0]}},
+        "pos": {"class_type": "CLIPTextEncode", "inputs": {"text": mention_images(prompt), "clip": ["clip", 0]}},
+    }
+    # Referenzbilder beim Erzeugen (wie bei „Bild bearbeiten“, nur ohne Quellbild): FLUX.2 Klein nimmt laut Black
+    # Forest Labs bis zu vier – im Prompt heißen sie @Bild1 … @Bild4 („image 1“ …)
+    positive = ["pos", 0]
+    for i, url in enumerate([u for u in (body.get("reference_image_urls") or []) if u][:4], 1):
+        graph[f"ref_bild{i}"] = {"class_type": "LoadImage", "inputs": {"image": upload_image(url, False)}}
+        graph[f"ref_skaliert{i}"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {
+            "image": [f"ref_bild{i}", 0], "upscale_method": "lanczos", "megapixels": 1.0, "resolution_steps": 16}}
+        graph[f"ref_latent{i}"] = {"class_type": "VAEEncode", "inputs": {"pixels": [f"ref_skaliert{i}", 0],
+                                                                         "vae": ["vae", 0]}}
+        graph[f"ref{i}"] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": positive,
+                                                                       "latent": [f"ref_latent{i}", 0]}}
+        positive = [f"ref{i}", 0]
+    return {
+        **graph,
         "neg": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["pos", 0]}},
         "latent": {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
         "sigmas": {"class_type": "Flux2Scheduler", "inputs": {"steps": tune["steps"], "width": width, "height": height}},
-        "guider": {"class_type": "CFGGuider", "inputs": {"model": ["unet", 0], "positive": ["pos", 0], "negative": ["neg", 0], "cfg": tune["cfg"]}},
+        "guider": {"class_type": "CFGGuider", "inputs": {"model": ["unet", 0], "positive": positive, "negative": ["neg", 0], "cfg": tune["cfg"]}},
         "sampler": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": tune["sampler_name"]}},
         "noise": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
         "sample": {"class_type": "SamplerCustomAdvanced", "inputs": {
@@ -1234,10 +1250,25 @@ TOOL_PROMPTS = {
                "details, shown without the person: every garment laid flat and separated, front and back view, "
                "technical flat sketch with clean outlines, visible seams and stitching like a sewing pattern, "
                "plain white background, no text, no labels. {prompt}",
+    # 3D-Ansicht veredeln (Fashion-Pipeline): Die 3D-Ausgabe (z. B. aus CLO 3D) gibt alles vor, die KI macht sie
+    # nur fotorealistisch. Bildtest 17.11.2026 (Avatar „Charlotte“, sechs Blickwinkel, ein Gesicht als Vorlage):
+    # ohne diese Sätze dreht FLUX.2 eine Rückansicht nach vorne und macht aus einer Nahaufnahme ein Ganzkörperbild.
+    # {ansicht}: was Gemma über die 3D-Ansicht sagt (view_note) – bei 99 % Rauschen sehen Vorder- und Rückansicht
+    # im Umriss gleich aus. Ohne den Satz drehte sich eine Rückansicht bei 2 von 4 Zufallswerten nach vorne; ein
+    # allgemeiner Satz („von hinten bleibt von hinten“) machte dafür aus allen Ansichten Rückansichten. Mit dem
+    # Satz je Ansicht stimmten alle Proben (Bildtest 17.11.2026).
+    "veredeln": "Photorealistic photograph. Recreate image 1 as a real photo: keep the exact pose, body, framing, "
+                "camera angle and distance of image 1, and keep everything in image 1 in its place – clothing, "
+                "objects and room. {ansicht}{prompt} Natural skin texture, real fabric with fine detail and natural "
+                "folds, realistic light, no 3D render look.",
 }
 # Im Studio änderbar (Stift unter „So funktioniert's“): eigene Fassungen der Werkzeug-Prompts.
 # {prompt} steht für den Text aus dem Eingabefeld; „Zurück zum Standard“ löscht die eigene Fassung.
-EDITABLE_TOOL_PROMPTS = ("hintergrund", "person", "charakter", "fashion")
+EDITABLE_TOOL_PROMPTS = ("hintergrund", "person", "charakter", "fashion", "veredeln")
+# „Nähe zur 3D-Ansicht“ beim Veredeln: mit wie viel Rauschen FLUX.2 Klein aus der 3D-Ansicht startet (1 = ganz
+# neu). Bildtest 17.11.2026: bis 0,98 bleibt die 3D-Optik, 0,99 wird fotorealistisch und hält Blickwinkel und
+# Bildausschnitt (auch Rückansicht und Nahaufnahme), ab 0,995 dreht es eine Rückansicht schon nach vorne.
+VEREDELN_NAEHE = {"sehr nah": 0.985, "nah": 0.99, "locker": 0.995, "frei": 1.0}
 TOOL_PROMPT_FILE = os.path.join(STUDIO_DIR, "werkzeug-prompts.json")
 tool_prompt_lock = threading.Lock()
 
@@ -1371,6 +1402,11 @@ REWRITE_SYSTEM = {
     "hintergrund": (
         "The user describes a new background for a photo, casually and often in German. Reply with a short, "
         "vivid English description of that place (no instruction, no 'background'). " + REWRITE_RULES),
+    "veredeln": (
+        "The user describes, often in German, who and what is shown in a photo that an AI makes from a 3D render, "
+        "and which reference image shows what. Translate it into clear, natural English sentences. Keep every "
+        "detail – hair, face, colours, fabrics, garments, objects, light – and add nothing of your own. "
+        + REWRITE_RULES),
 }
 REWRITE_SYSTEM["erzeugen"] = (
     "Translate the user's prompt for an AI image or video generator into clear, natural English. Keep every "
@@ -1435,12 +1471,19 @@ def log_translation(fuer, original, english, model, seconds):
         save_translation(data)
 
 
+rewrite_cache = {}  # (Werkzeug, Text, Sprachmodell) -> englische Fassung, nur solange die Brücke läuft
+
+
 def english_instruction(tool, text, fuer=None):
     """Anweisung für FLUX.2 Klein in klares Englisch umschreiben – bei jedem Problem bleibt der Text, wie er ist."""
     if not text:
         return text
     with translation_lock:
         model = load_translation()["modell"]
+    # eine Fotoserie schickt denselben Text für jede Ansicht: einmal übersetzen reicht
+    key = (tool, text, model)
+    if key in rewrite_cache:
+        return rewrite_cache[key]
     started = time.time()
     body = {"model": model, "stream": False, "keep_alive": "1m", "think": False,
             "options": {"temperature": 0.2, "num_predict": 160},
@@ -1459,6 +1502,9 @@ def english_instruction(tool, text, fuer=None):
         return text
     print(f"[bruecke] Anweisung: {text!r} -> {answer!r}", flush=True)
     log_translation(fuer or tool, text, answer, model, time.time() - started)
+    if len(rewrite_cache) >= 200:
+        rewrite_cache.clear()
+    rewrite_cache[key] = answer
     return answer
 
 
@@ -1468,6 +1514,8 @@ def translate_prompt(model, body):
     prompt = str(body.get("prompt") or "").strip()
     if "/tool/" in model or not body.get("_uebersetzen") or not prompt:
         return
+    if body.get("reference_image_urls"):  # @Bild2 → "image 2", damit die Übersetzung den Bezug behält
+        prompt = mention_images(prompt)
     english = english_instruction("erzeugen", prompt, body.get("_fuer") or model)
     if english != prompt:
         body["_original"], body["prompt"] = prompt, english
@@ -1480,7 +1528,8 @@ def edit_workflow(tool, body, on_labor):
                          else "Bitte beschreibe den neuen Hintergrund.")
     names = tool_images(body, on_labor)
     if not names:
-        raise ValueError("Bitte füge zuerst ein Bild hinzu.")
+        raise ValueError("Bitte füge zuerst die 3D-Ansicht als Quelle hinzu." if tool == "veredeln"
+                         else "Bitte füge zuerst ein Bild hinzu.")
     if tool == "person" and len(names) < 2:
         raise ValueError("Für „Person tauschen“ brauchst du das Bild und ein Foto der neuen Person.")
     # die Workflow-Vorschau zeigt den Text, wie er eingegeben wurde; ohne Angabe (ältere Studios) übersetzen
@@ -1491,8 +1540,18 @@ def edit_workflow(tool, body, on_labor):
     if tool == "charakter" and len(names) > 1:  # weitere Vorlagen: dieselbe Figur aus anderen Blickwinkeln
         others = "Image 2 shows" if len(names) == 2 else f"Images 2 to {len(names)} show"
         prompt = f"{others} the same character from other angles – use them for the views. {prompt}".rstrip()
+    template = tool_prompt(tool)
+    if "{ansicht}" in template:
+        # 3D-Ansicht veredeln: wie die Person steht und was zu sehen ist (für eine Fotoserie schon vorab
+        # beschrieben); die Workflow-Vorschau fragt Gemma nicht erst
+        source = url_to_path(body.get("source_image_url"))
+        note = view_note(source, cached_only=bool(body.get("_vorschau"))) if source else ""
+        if note:
+            body["Ansicht (Gemma)"] = note
+        template = template.replace("{ansicht}", f"Image 1 shows {note}. Keep exactly this view. " if note else "")
+    text = re.sub(r"\s{2,}", " ", template.replace("{prompt}", prompt)).strip()
     if on_labor:  # die 48-GB-Karte schafft das große Bearbeitungsmodell
-        return qwen_edit_workflow(tool, tool_prompt(tool).replace("{prompt}", prompt).strip(), names, body)
+        return qwen_edit_workflow(tool, text, names, body)
     require_files([("diffusion_models", "flux-2-klein-4b-fp8.safetensors"), ("text_encoders", "qwen_3_4b.safetensors"),
                    ("vae", "flux2-vae.safetensors")], "FLUX.2 Klein", on_labor)
     folder = LABOR_SUBFOLDER if on_labor else "studio"
@@ -1504,8 +1563,7 @@ def edit_workflow(tool, body, on_labor):
         "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": "flux-2-klein-4b-fp8.safetensors", "weight_dtype": "default"}},
         "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen_3_4b.safetensors", "type": "flux2"}},
         "vae": {"class_type": "VAELoader", "inputs": {"vae_name": "flux2-vae.safetensors"}},
-        "pos": {"class_type": "CLIPTextEncode", "inputs": {
-            "text": tool_prompt(tool).replace("{prompt}", prompt).strip(), "clip": ["clip", 0]}},
+        "pos": {"class_type": "CLIPTextEncode", "inputs": {"text": text, "clip": ["clip", 0]}},
     }
     conditioning = ["pos", 0]
     for i, name in enumerate(names, 1):
@@ -1536,6 +1594,12 @@ def edit_workflow(tool, body, on_labor):
         "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
         "save": {"class_type": "SaveImage", "inputs": {"images": ["dec", 0], "filename_prefix": f"{folder}/{tool}"}},
     })
+    start = VEREDELN_NAEHE.get(str(body.get("naehe")), VEREDELN_NAEHE["nah"]) if tool == "veredeln" else 1.0
+    if start < 1:
+        # nicht aus reinem Rauschen, sondern aus der 3D-Ansicht selbst: so bleiben Blickwinkel und Bildausschnitt
+        del workflow["latent"]
+        workflow["start"] = {"class_type": "SetFirstSigma", "inputs": {"sigmas": ["sigmas", 0], "sigma": start}}
+        workflow["sample"]["inputs"].update(sigmas=["start", 0], latent_image=["enc1", 0])
     return workflow
 
 
@@ -1616,6 +1680,7 @@ TOOLS = {
     "person": ("Person tauschen", lambda body, on_labor: edit_workflow("person", body, on_labor)),
     "charakter": ("Charakter-Sheet", lambda body, on_labor: edit_workflow("charakter", body, on_labor)),
     "fashion": ("Fashion-Sheet", lambda body, on_labor: edit_workflow("fashion", body, on_labor)),
+    "veredeln": ("3D-Ansicht veredeln", lambda body, on_labor: edit_workflow("veredeln", body, on_labor)),
     "hochskalieren": ("Hochskalieren", upscale_workflow),
 }
 for _tool, (_label, _build) in TOOLS.items():
@@ -1710,7 +1775,9 @@ LABOR_WORKFLOWS = {
     "labor/qwen-image-2512": ("Qwen-Image 2512", "Bildmodell", qwen_image_workflow),
     "labor/wan-2.2-14b": ("Wan 2.2 14B", "Videomodell", wan14b_workflow),
     "labor/blender": ("Text zu Blender", "Codemodell", blender_workflow),
-    **{f"labor/tool/{tool}": (label, "Bildwerkzeug", build) for tool, (label, build) in TOOLS.items()},
+    # „3D-Ansicht veredeln“ braucht FLUX.2 Klein mit Startbild – das große Labor-Bearbeitungsmodell kann das nicht
+    **{f"labor/tool/{tool}": (label, "Bildwerkzeug", build) for tool, (label, build) in TOOLS.items()
+       if tool != "veredeln"},
     **{f"labor/tool/{tool}": (label, "Videowerkzeug", build) for tool, (label, build) in VIDEO_TOOLS.items()},
 }
 
@@ -2111,6 +2178,49 @@ def submit_code(model_path, body):
                              "run": lambda job: run_code_job(job_id, model_path, body)})
         render_lock.notify_all()
     return job_id
+
+
+def reference_sheet(data):
+    """Sammelordner der Fashion-Pipeline: mehrere Vorlagen derselben Rolle (z. B. fünf Fotos des Models) als ein
+    Blatt. FLUX.2 Klein nimmt höchstens vier Bilder – die 3D-Ansicht und je ein Blatt für Model, Kleidung und Raum.
+    Dieselben Bilder ergeben dasselbe Blatt (Name aus ihren Pfaden): kein neues bei jedem Lauf."""
+    from PIL import Image, ImageOps
+    paths = []
+    for url in (data.get("urls") or [])[:16]:
+        path = url_to_path(url) if isinstance(url, str) else None
+        if path and os.path.isfile(path) and path not in paths:
+            paths.append(path)
+    if not paths:
+        raise ValueError("Im Sammelordner liegt kein Bild (mehr).")
+    name = "sammelordner_" + uuid.uuid5(uuid.NAMESPACE_URL, "\n".join(paths)).hex[:12] + ".png"
+    target = os.path.join(OUTPUT_DIR, UPLOAD_SUBFOLDER, name)
+    if not os.path.exists(target):
+        pictures = []
+        for path in paths:
+            with Image.open(path) as image:
+                image = ImageOps.exif_transpose(image).convert("RGBA")
+            flat = Image.new("RGB", image.size, (255, 255, 255))
+            flat.paste(image, mask=image.getchannel("A"))
+            pictures.append(flat)
+        columns = 1
+        while columns * columns < len(pictures):
+            columns += 1
+        rows = -(-len(pictures) // columns)
+        # das Blatt hat um 2 Megapixel; FLUX.2 skaliert es ohnehin auf die gewählte Auflösung
+        cell = int((2_000_000 / (columns * rows)) ** 0.5)
+        gap = max(8, cell // 40)
+        sheet = Image.new("RGB", (columns * (cell + gap) + gap, rows * (cell + gap) + gap), (255, 255, 255))
+        for i, picture in enumerate(pictures):
+            picture.thumbnail((cell, cell), Image.LANCZOS)
+            row, column = divmod(i, columns)
+            sheet.paste(picture, (gap + column * (cell + gap) + (cell - picture.width) // 2,
+                                  gap + row * (cell + gap) + (cell - picture.height) // 2))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        sheet.save(target + ".teil.png")
+        os.replace(target + ".teil.png", target)
+        os.makedirs(MATERIAL_DIR, exist_ok=True)
+        publish(target, os.path.join(MATERIAL_DIR, name))
+    return {"url": f"http://{HOST}:{PORT}/files/{UPLOAD_SUBFOLDER}/{name}", "bilder": len(paths)}
 
 
 def delete_upload(url):
@@ -2860,10 +2970,29 @@ def name_threed(stamp):
     print(f"[bruecke] Name: {title}", flush=True)
 
 
+def wait_for_quiet_card(quiet=15, longest=1800):
+    """Bis die Warteschlange eine Weile leer ist (höchstens eine halbe Stunde). Gemma und ein Bildmodell passen
+    nicht zusammen in 16 GB: eine Fotoserie, nach jedem Bild benannt, lud sonst bei jeder Ansicht beide neu
+    (Messung 17.11.2026: etwa 60 statt 20 Sekunden je Ansicht)."""
+    started, calm_since = time.time(), None
+    while time.time() - started < longest:
+        with render_lock:
+            busy = bool(render_queue or render_running.get("id"))
+        if busy:
+            calm_since = None
+        elif calm_since is None:
+            calm_since = time.time()
+        elif time.time() - calm_since >= quiet:
+            return
+        time.sleep(1)
+
+
 def naming_worker():
-    """Benennt neue Ergebnisse nacheinander im Hintergrund – nie mehrere Gemma-Läufe auf einmal."""
+    """Benennt neue Ergebnisse nacheinander im Hintergrund – nie mehrere Gemma-Läufe auf einmal, und erst, wenn
+    die Grafikkarte gerade nichts rechnet."""
     while True:
         kind, key = naming_queue.get()
+        wait_for_quiet_card()
         try:
             {"run": name_run, "vocals": name_vocals, "3d": name_threed}[kind](key)
         except Exception as error:  # noqa: BLE001 – dann behält es eben seinen bisherigen Namen
@@ -4028,7 +4157,7 @@ SETTING_LABELS = {"resolution": "Auflösung (gewählt)", "aspect_ratio": "Seiten
                   "style": "Hochskalier-Stil", "modell": "Freistell-Modell", "steps": "Schritte (gewählt)",
                   "cfg": "CFG (gewählt)", "sampler": "Sampler (gewählt)", "scheduler": "Scheduler (gewählt)",
                   "shift": "Shift (gewählt)", "duration": "Dauer", "fps": "Bilder pro Sekunde",
-                  "seed": "Seed (fest gewählt)"}
+                  "seed": "Seed (fest gewählt)", "naehe": "Nähe zur 3D-Ansicht"}
 
 
 RESULT_TIMES = os.path.join(STUDIO_DIR, "rechenzeiten.json")
@@ -4367,6 +4496,62 @@ def tryon_instruction(data, job_id=None):
     text += " Keep the face, hair, body, pose, lighting and background of image 1."
     print(f"[bruecke] Anprobe-Anweisung in {time.time() - started:.0f} s: {text}", flush=True)
     return {"anweisung": text, "fakten": facts, "sekunden": round(time.time() - started, 1)}
+
+
+# 3D-Ansicht veredeln: Gemma sagt in einem Satz, wie die Person in der 3D-Ansicht steht und welcher Ausschnitt es
+# ist. Aussehen, Haare und Kleidung bleiben weg – die kommen aus den Vorlagen und dürfen nicht dagegen arbeiten.
+VIEW_SYSTEM = (
+    "You look at a picture rendered by a 3D program. An AI will turn it into a photo and must keep exactly this view. "
+    "Answer with ONE short English phrase of at most 18 words, nothing else: what is shown (a woman, a man, a person, "
+    "a garment, a product, a room …), which way the person faces relative to the camera (facing the camera / in left "
+    "or right profile / three-quarter view from the front / three-quarter view from behind / seen from behind, "
+    "turned away from the camera) and the framing (full body / from the knees up / from the hips up / head and "
+    "shoulders / close-up of a detail). Never describe looks, hair, skin, glasses, clothing or colours.")
+view_notes = {}  # (Pfad, Änderungszeit) -> Satz – solange die Brücke läuft
+
+
+def view_note(path, job_id=None, cached_only=False):
+    """Der Satz zur Ansicht eines Bilds (Gemma 4), sonst "" – ohne Gemma wird eben ohne ihn veredelt."""
+    try:
+        key = (path, os.path.getmtime(path))
+    except OSError:
+        return ""
+    if key in view_notes or cached_only:
+        return view_notes.get(key, "")
+    from PIL import Image
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        im.thumbnail((768, 768))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=88)
+    body = {"model": REWRITE_MODEL, "stream": False, "keep_alive": "30s", "think": False,
+            "options": {"temperature": 0.1, "num_predict": 60},
+            "messages": [{"role": "system", "content": VIEW_SYSTEM},
+                         {"role": "user", "content": "Describe this view.",
+                          "images": [base64.b64encode(buf.getvalue()).decode()]}]}
+    try:
+        note = gemma_chat(body, job_id, timeout=180)
+    except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException, ValueError) as error:
+        text_job_check(job_id)  # abgebrochen: das melden, nicht still ohne Satz weitermachen
+        print(f"[bruecke] Ansicht nicht beschrieben: {error}", flush=True)
+        return ""
+    note = re.sub(r"\s+", " ", note).strip().strip('"„“').rstrip(".")[:200]
+    if note:
+        view_notes[key] = note
+        print(f"[bruecke] Ansicht {os.path.basename(path)}: {note}", flush=True)
+    return note
+
+
+def describe_views(data, job_id=None):
+    """Fotoserie: Gemma beschreibt vorab jede 3D-Ansicht. Während der Serie muss es dann nicht mehr zwischen die
+    Bilder – die Brücke lädt vor jedem Bild die Grafikkarte neu, Gemma dazwischen kostete jedes Mal Zeit."""
+    paths = [path for path in (url_to_path(url) for url in (data.get("urls") or [])[:60] if isinstance(url, str))
+             if path]
+    if comfy_idle_to_free():
+        free_comfy_vram()
+    notes = [view_note(path, job_id) for path in paths]
+    free_ollama_vram()
+    return {"notizen": notes}
 
 
 # Nur diese Ordner darf das Studio öffnen lassen („Modellordner öffnen“ in der Modellliste).
@@ -5759,10 +5944,11 @@ def garment3d_action(data):
 # Wegwerf-Profil) – dafür braucht es keine weitere Software.
 # Ablage unter Ergebnisse: kind_folder("fashion") – Ergebnisse/KI-Schneider-Mappen oder der eigene Speicherort
 PROJECT_DIR = os.path.join(OUTPUT_DIR, "studio", "mappen")  # Originale und je Projekt eine .json
-PROJECT_FLOWS = ("schneiderei", "anprobe", "eigen")
+PROJECT_FLOWS = ("schneiderei", "anprobe", "eigen", "fotoserie")
 # was ein Projekt unter Ergebnisse ablegt: Mappe und ZIP (Schneiderei) oder Bild und Clip (Anprobe)
 PROJECT_FILES = {"pdf": "ablage_pdf", "zip": "ablage_zip", "bild": "ablage_bild", "video": "ablage_video"}
-ZIP_TEXT = {"Zuschnittplan.png": "Lage der Teile auf 140 cm breitem Stoff",
+ZIP_TEXT = {"Ansicht": "eine Ansicht der Fotoserie – aus der 3D-Ausgabe fotorealistisch gemacht (FLUX.2 Klein)",
+            "Zuschnittplan.png": "Lage der Teile auf 140 cm breitem Stoff",
             "Schnittmuster A4 zum Ausdrucken.pdf": "zum Zusammenkleben, bei 100 % drucken",
             "Foto": "die Vorlage", "Kleidung vorne und hinten": "das Fashion-Sheet",
             "Originalgröße": "für Plotter oder Copyshop", "Lies mich": "kurze Erklärung",
@@ -6113,7 +6299,12 @@ def make_folder(data, job_id=None):
 def make_project(data):
     """Am Ende eines Ablaufs ohne Mappe (Anprobe, eigener Ablauf): das Ziel – das letzte Bild und, falls es
     einen gibt, der Clip – unter Ergebnisse/KI-Schneider-Mappen. Kein ZIP: alle Zwischenbilder liegen schon in
-    der Galerie. Beide Dateien sind nur zweite Namen der Ergebnisse, kosten also keinen Platz."""
+    der Galerie. Beide Dateien sind nur zweite Namen der Ergebnisse, kosten also keinen Platz.
+    Eine Fotoserie (3D → Fotoserie) bringt alle ihre Bilder mit: sie kommen zusammen in ein ZIP."""
+    serie = [path for path in (url_to_path(url) for url in (data.get("bilder") or [])[:60]
+                               if isinstance(url, str)) if path]
+    if serie:
+        return series_project(data, serie)
     bild, video = url_to_path(data.get("bild")), url_to_path(data.get("video"))
     if not bild:
         raise ValueError("Dieser Ablauf hat noch kein fertiges Bild.")
@@ -6133,6 +6324,20 @@ def make_project(data):
     write_json(project_file(stamp, ".json"), project)
     newest_first(kind_folder("fashion"))
     return {"projekt": stamp, "ablage": project["ablage_bild"].replace(os.path.expanduser("~"), "~", 1)}
+
+
+def series_project(data, bilder):
+    """Fotoserie: alle Ansichten als ZIP („Ansicht 01.png“ …) unter Ergebnisse/KI-Schneider-Mappen, die erste
+    daneben als Titelbild."""
+    stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+    titel = safe_name(data.get("titel"), 90) or "Fotoserie"
+    files = [(path, f"Ansicht {i:02d}{os.path.splitext(path)[1]}") for i, path in enumerate(bilder, 1)]
+    project = save_project(stamp, titel, None, bilder[0], files, ablauf=flow_of(data), art="bilder")
+    base = os.path.join(kind_folder("fashion"), f"{stamp[:16].replace('_', ' ')} {titel}")
+    project["ablage_bild"] = publish(bilder[0], base + os.path.splitext(bilder[0])[1])
+    write_json(project_file(stamp, ".json"), project)
+    newest_first(kind_folder("fashion"))
+    return {"projekt": stamp, "ablage": project["ablage_zip"].replace(os.path.expanduser("~"), "~", 1)}
 
 
 def list_projects():
@@ -9606,6 +9811,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(preview)
         if path == "/local/upload/delete":
             return self.guarded(lambda: self.send_json(200, delete_upload(self.read_body().get("url"))))
+        if path == "/local/sammelordner":
+            return self.guarded(lambda: self.send_json(200, reference_sheet(self.read_body())))
+        if path == "/local/ansichten":
+            return self.guarded(lambda: self.text_job(describe_views))
         if path == "/files/delete":
             return self.guarded(lambda: self.send_json(200, {"deleted": delete_files(self.read_body())}))
         if path == "/files/generate-upload-url":
@@ -9784,6 +9993,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("ETag", etag)
+        # wann das Ergebnis entstand: der Download-Knopf stellt es dem Dateinamen voran (siehe download-media.ts)
+        self.send_header("Last-Modified", formatdate(os.path.getmtime(full), usegmt=True))
         # Kacheln laden ohne Origin (keine Freigabe), der Download-Knopf mit: getrennt zwischenspeichern,
         # sonst bekommt der Download die Kopie ohne Freigabe und scheitert.
         self.send_header("Vary", "Origin")

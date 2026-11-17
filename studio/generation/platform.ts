@@ -204,6 +204,17 @@ export function createPlatformClient(options: PlatformClientOptions) {
     async tryOnText(body: Record<string, unknown>): Promise<unknown> {
       return send("POST", "/local/anprobe-text", body)
     },
+    /** Local bridge only: Fashion-Werkstatt – several pictures of one Sammelordner (e.g. photos of the
+        model) as one reference sheet: FLUX.2 Klein takes four pictures at most. Answers `{ url }`. */
+    async referenceSheet(urls: string[]): Promise<unknown> {
+      return send("POST", "/local/sammelordner", { urls })
+    },
+    /** Local bridge only: Fashion-Werkstatt – Gemma 4 says for each 3D view which way the person faces
+        and how close it is, once before the photo series. Answers `{ notizen }`; stoppable like the
+        Steckbrief via `auftrag`. */
+    async describeViews(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/ansichten", body)
+    },
     /** Local bridge only: Vocals – Qwen3-TTS speaks a text (designed voice or cloned from a
         sample). Queued like a render job; answers `{ id }`, then poll `vocalsStatus`. */
     async vocals(body: Record<string, unknown>): Promise<unknown> {

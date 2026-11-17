@@ -3,6 +3,7 @@
 import { Fragment } from "react"
 import type { LucideIcon } from "lucide-react"
 import {
+  Camera,
   Eraser,
   FastForward,
   Film,
@@ -37,6 +38,7 @@ export const TOOL_ICONS: Record<string, LucideIcon> = {
   person: UserRoundPen,
   charakter: IdCard,
   fashion: Shirt,
+  veredeln: Camera,
   hochskalieren: ImageUpscale,
   verlaengern: FastForward,
   "video-freistellen": Eraser,

@@ -220,6 +220,10 @@ const SETTING_TEXT: Record<string, [label: string, hint?: string]> = {
     "wie lange gpt-oss vorher nachdenkt – hoch: durchdachter, aber langsamer",
   ],
   factor: ["Faktor"],
+  naehe: [
+    "Nähe zur 3D-Ansicht",
+    "nah: Pose, Blickwinkel und Bildausschnitt bleiben, die KI macht ein Foto daraus · sehr nah: behält noch mehr von der 3D-Ausgabe · locker/frei: malt freier nach den Vorlagen, der Blickwinkel kann abweichen",
+  ],
   style: ["Stil"],
   background: ["Hintergrund"],
   camera: ["Kamerafahrt"],
