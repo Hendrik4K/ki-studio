@@ -537,9 +537,17 @@ export type Flow = {
   onlyStep?: string
 }
 
-export type FlowId = "schneiderei" | "anprobe" | "fotoserie" | "eigen"
+/** A flow of the Fashion-Werkstatt: "eigen" is the workshop's own canvas, every entry under it
+    in the sidebar has one more ("schneiderei", "anprobe", "fotoserie" or "ablauf-…"). */
+export type FlowId = string
 
-export const FLOWS: { id: FlowId; title: string; hint: string }[] = [
+/** The canvas of the Fashion-Werkstatt row itself – free, no recipe. */
+export const MAIN_FLOW = "eigen"
+
+/** The recipes an entry can start from. */
+export type FlowPreset = "schneiderei" | "anprobe" | "fotoserie"
+
+export const FLOWS: { id: FlowPreset; title: string; hint: string }[] = [
   {
     id: "schneiderei",
     title: "Foto → Schneiderei",
@@ -555,12 +563,51 @@ export const FLOWS: { id: FlowId; title: string; hint: string }[] = [
     title: "3D → Fotoserie",
     hint: "Aus 3D-Ansichten (z. B. CLO 3D) eine Fotoserie machen – Model, Kleidung und Raum bleiben in jedem Bild gleich.",
   },
+]
+
+/** One workflow under the Fashion-Werkstatt in the sidebar. */
+export type WorkshopEntry = {
+  id: FlowId
+  title: string
+  /** a glyph's name (see ENTRY_ICONS in workshop-entries.tsx) or an uploaded picture (data URL) */
+  icon: string
+  /** the recipe "Zurücksetzen" goes back to – none: an empty canvas */
+  preset?: FlowPreset
+  /** "Anheften": on top of the entries, with a red pin */
+  pinned?: boolean
+  /** "Ablegen": folded away under "Abgelegt" – nothing is deleted */
+  hidden?: boolean
+}
+
+const DEFAULT_ENTRIES: WorkshopEntry[] = [
   {
-    id: "eigen",
-    title: "Eigener Ablauf",
-    hint: "Leere Fläche – Bausteine links anklicken und verbinden.",
+    id: "schneiderei",
+    title: "Foto → Schneiderei",
+    icon: "ruler",
+    preset: "schneiderei",
+  },
+  {
+    id: "anprobe",
+    title: "Webshop → Anprobe",
+    icon: "shirt",
+    preset: "anprobe",
+  },
+  {
+    id: "fotoserie",
+    title: "3D → Fotoserie",
+    icon: "camera",
+    preset: "fotoserie",
   },
 ]
+
+/** The Fashion-Werkstatt row itself: its name, where it sits and whether its entries show. */
+export type WorkshopMain = {
+  title: string
+  /** "Anheften": right under Home (otherwise below this PC's areas) */
+  pinned: boolean
+  /** "Ablegen": its entries folded in – only the row itself shows */
+  hidden: boolean
+}
 
 const COL = 285
 
@@ -578,7 +625,7 @@ function link(from: string, to: string, port: string): FlowLink {
   return { id: `${from}>${to}.${port}`, from, to, port }
 }
 
-export function presetFlow(id: FlowId): Flow {
+export function presetFlow(id: FlowPreset | undefined): Flow {
   if (id === "schneiderei")
     return {
       // one photo feeds three blocks side by side; the folder collects them
@@ -766,16 +813,30 @@ type FlowState = {
   durations: Partial<Record<BlockKind, number>>
   setDuration: (kind: BlockKind, seconds: number) => void
   flows: Record<FlowId, Flow>
+  /** the workflows under the Fashion-Werkstatt, in the order they were made */
+  entries: WorkshopEntry[]
+  main: WorkshopMain
   setActive: (id: FlowId) => void
   change: (id: FlowId, change: (flow: Flow) => Flow) => void
   patchBlock: (id: FlowId, blockId: string, patch: Partial<FlowBlock>) => void
   reset: (id: FlowId) => void
+  /** a new workflow (from a recipe or empty) – it opens right away; returns its id */
+  addEntry: (entry: Omit<WorkshopEntry, "id">) => FlowId
+  patchEntry: (id: FlowId, patch: Partial<WorkshopEntry>) => void
+  /** the entry and its canvas go; the workshop's own canvas opens if it was open */
+  removeEntry: (id: FlowId) => void
+  patchMain: (patch: Partial<WorkshopMain>) => void
+  /** Ergebnisse: a project's files as its ZIP, or unpacked as a normal folder in Downloads */
+  packen: "zip" | "ordner"
+  setPacken: (packen: "zip" | "ordner") => void
 }
 
 export const useFashionFlows = create<FlowState>()(
   persist(
     (set) => ({
       active: "schneiderei",
+      entries: DEFAULT_ENTRIES,
+      main: { title: "Fashion-Werkstatt", pinned: true, hidden: false },
       durations: {},
       setDuration: (kind, seconds) =>
         set((s) => ({ durations: { ...s.durations, [kind]: seconds } })),
@@ -783,14 +844,20 @@ export const useFashionFlows = create<FlowState>()(
         schneiderei: presetFlow("schneiderei"),
         anprobe: presetFlow("anprobe"),
         fotoserie: presetFlow("fotoserie"),
-        eigen: presetFlow("eigen"),
+        [MAIN_FLOW]: presetFlow(undefined),
       },
       setActive: (active) => set({ active }),
       change: (id, change) =>
-        set((s) => ({ flows: { ...s.flows, [id]: change(s.flows[id]) } })),
+        set((s) => ({
+          flows: {
+            ...s.flows,
+            [id]: change(s.flows[id] ?? presetFlow(undefined)),
+          },
+        })),
       patchBlock: (id, blockId, patch) =>
         set((s) => {
           const flow = s.flows[id]
+          if (!flow) return {}
           const before = flow.blocks.find((b) => b.id === blockId)
           const changed = (key: keyof FlowBlock) =>
             !!before &&
@@ -834,7 +901,38 @@ export const useFashionFlows = create<FlowState>()(
           }
         }),
       reset: (id) =>
-        set((s) => ({ flows: { ...s.flows, [id]: presetFlow(id) } })),
+        set((s) => ({
+          flows: {
+            ...s.flows,
+            [id]: presetFlow(s.entries.find((e) => e.id === id)?.preset),
+          },
+        })),
+      addEntry: (entry) => {
+        const id = `ablauf-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+        set((s) => ({
+          entries: [...s.entries, { ...entry, id }],
+          flows: { ...s.flows, [id]: presetFlow(entry.preset) },
+          active: id,
+        }))
+        return id
+      },
+      patchEntry: (id, patch) =>
+        set((s) => ({
+          entries: s.entries.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+        })),
+      removeEntry: (id) =>
+        set((s) => {
+          const flows = { ...s.flows }
+          delete flows[id]
+          return {
+            entries: s.entries.filter((e) => e.id !== id),
+            flows,
+            active: s.active === id ? MAIN_FLOW : s.active,
+          }
+        }),
+      patchMain: (patch) => set((s) => ({ main: { ...s.main, ...patch } })),
+      packen: "ordner",
+      setPacken: (packen) => set({ packen }),
     }),
     {
       name: "ki.fashion-werkstatt.v3",
@@ -859,8 +957,23 @@ export const useFashionFlows = create<FlowState>()(
       // computes stays running: the workshop takes the job up again (see FashionWorkshop)
       merge: (stored, current) => {
         const state = { ...current, ...(stored as Partial<FlowState>) }
-        // a flow added since this browser saved its canvases (3D → Fotoserie) starts as its recipe
-        state.flows = { ...current.flows, ...state.flows }
+        // a flow added since this browser saved its canvases (3D → Fotoserie) starts as its recipe –
+        // but not one whose entry was deleted (saved with entries, without that one)
+        const saved = (stored as Partial<FlowState>)?.entries
+        const recipes = Object.fromEntries(
+          Object.entries(current.flows).filter(
+            ([id]) =>
+              id === MAIN_FLOW || !saved || saved.some((e) => e.id === id)
+          )
+        )
+        state.flows = { ...recipes, ...state.flows }
+        for (const entry of state.entries)
+          state.flows[entry.id] ??= presetFlow(entry.preset)
+        if (
+          state.active !== MAIN_FLOW &&
+          !state.entries.some((e) => e.id === state.active)
+        )
+          state.active = MAIN_FLOW
         for (const flow of Object.values(state.flows))
           for (const b of flow.blocks)
             if (b.status === "question" || (b.status === "running" && !b.job)) {

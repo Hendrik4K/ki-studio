@@ -42,6 +42,7 @@ function NameDialog({
   onSubmit,
   open,
   onOpenChange,
+  label = "Name des Projekts",
 }: {
   trigger?: ReactElement
   title: string
@@ -51,6 +52,8 @@ function NameDialog({
   onSubmit: (name: string) => void | Promise<void>
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** what the field asks for */
+  label?: string
 }) {
   const [name, setName] = useState(initial)
   const [busy, setBusy] = useState(false)
@@ -89,8 +92,8 @@ function NameDialog({
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Name des Projekts"
-                aria-label="Name des Projekts"
+                placeholder={label}
+                aria-label={label}
                 maxLength={80}
               />
             </div>
@@ -127,7 +130,27 @@ export function ProjectCreateModal({
   )
 }
 
-/** Hover ⋯ menu on a sidebar project row: rename or delete. */
+/** What the menu and its questions say – a project by default, a workshop entry with its own. */
+export type ActionTexts = {
+  renameTitle: string
+  renameText: string
+  dissolveText: string
+  deleteText: string
+  /** what the rename field asks for */
+  nameLabel?: string
+}
+
+const PROJECT_TEXTS: ActionTexts = {
+  renameTitle: "Projekt umbenennen",
+  renameText: "Nur der Name ändert sich – die Generationen bleiben im Projekt.",
+  dissolveText:
+    "Das Projekt verschwindet aus der Liste. Alles, was darin erzeugt wurde, bleibt erhalten – unter Bild, Video, Code und „Alle Generationen“, auch die Dateien auf der Festplatte.",
+  deleteText:
+    "Das Projekt und alles darin werden gelöscht: Websites, Spiele, Code, Bilder und Videos. Die Dateien auf der Festplatte wandern in den Papierkorb.",
+}
+
+/** Hover ⋯ menu on a sidebar row: Umbenennen, Anheften, Ablegen, Auflösen, Löschen – in this
+    order; the ones without a handler are left out (the Fashion-Werkstatt itself has no Löschen). */
 export function ProjectActions({
   projectName,
   onRename,
@@ -137,11 +160,12 @@ export function ProjectActions({
   onPin,
   onHide,
   onDissolve,
+  texts = PROJECT_TEXTS,
   className,
 }: {
   projectName: string
   onRename: (name: string) => void | Promise<void>
-  onDelete: () => void | Promise<void>
+  onDelete?: () => void | Promise<void>
   pinned?: boolean
   hidden?: boolean
   /** "Anheften" / "Lösen" – only offered when given */
@@ -150,6 +174,7 @@ export function ProjectActions({
   onHide?: (hidden: boolean) => void
   /** "Auflösen": the project leaves the list for good; what was made in it stays */
   onDissolve?: () => void | Promise<void>
+  texts?: ActionTexts
   className?: string
 }) {
   const [renaming, setRenaming] = useState(false)
@@ -166,6 +191,9 @@ export function ProjectActions({
           <EllipsisVertical className="size-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+          <DropdownMenuItem onClick={() => setRenaming(true)}>
+            <Pencil /> Umbenennen
+          </DropdownMenuItem>
           {onPin && !hidden ? (
             <DropdownMenuItem onClick={() => onPin(!pinned)}>
               {pinned ? <PinOff /> : <Pin />}
@@ -183,24 +211,24 @@ export function ProjectActions({
               <Ungroup /> Auflösen
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem onClick={() => setRenaming(true)}>
-            <Pencil /> Umbenennen
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            variant="destructive"
-            onClick={() => setDeleting(true)}
-          >
-            <Trash2 /> Löschen
-          </DropdownMenuItem>
+          {onDelete ? (
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => setDeleting(true)}
+            >
+              <Trash2 /> Löschen
+            </DropdownMenuItem>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       <NameDialog
         open={renaming}
         onOpenChange={setRenaming}
-        title="Projekt umbenennen"
-        description="Nur der Name ändert sich – die Generationen bleiben im Projekt."
+        title={texts.renameTitle}
+        description={texts.renameText}
         initial={projectName}
         submitLabel="Umbenennen"
+        label={texts.nameLabel}
         onSubmit={onRename}
       />
       {onDissolve ? (
@@ -211,9 +239,7 @@ export function ProjectActions({
             </DialogHeader>
             <DialogBody>
               <p className="text-q-body-sm-regular text-q-text-secondary">
-                Das Projekt verschwindet aus der Liste. Alles, was darin erzeugt
-                wurde, bleibt erhalten – unter Bild, Video, Code und „Alle
-                Generationen“, auch die Dateien auf der Festplatte.
+                {texts.dissolveText}
               </p>
             </DialogBody>
             <DialogFooter>
@@ -232,34 +258,34 @@ export function ProjectActions({
           </DialogContent>
         </Dialog>
       ) : null}
-      <Dialog open={deleting} onOpenChange={setDeleting}>
-        <DialogContent size="xs">
-          <DialogHeader>
-            <DialogTitle>„{projectName}“ löschen?</DialogTitle>
-          </DialogHeader>
-          <DialogBody>
-            <p className="text-q-body-sm-regular text-q-text-secondary">
-              Das Projekt und alles darin werden gelöscht: Websites, Spiele,
-              Code, Bilder und Videos. Die Dateien auf der Festplatte wandern in
-              den Papierkorb.
-            </p>
-          </DialogBody>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleting(false)}>
-              Abbrechen
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={async () => {
-                await onDelete()
-                setDeleting(false)
-              }}
-            >
-              Löschen
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {onDelete ? (
+        <Dialog open={deleting} onOpenChange={setDeleting}>
+          <DialogContent size="xs">
+            <DialogHeader>
+              <DialogTitle>„{projectName}“ löschen?</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <p className="text-q-body-sm-regular text-q-text-secondary">
+                {texts.deleteText}
+              </p>
+            </DialogBody>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setDeleting(false)}>
+                Abbrechen
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={async () => {
+                  await onDelete()
+                  setDeleting(false)
+                }}
+              >
+                Löschen
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </>
   )
 }

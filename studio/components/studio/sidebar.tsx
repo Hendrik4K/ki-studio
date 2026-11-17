@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client"
 
-import { useState } from "react"
+import { useState, useSyncExternalStore } from "react"
 import type { ReactNode } from "react"
 import {
   Archive,
@@ -30,13 +30,22 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { listProjects, projectAction } from "@/generation/actions"
 import { appSymbolSrc, useAppSymbol } from "@/lib/studio/app-symbol"
+import {
+  MAIN_FLOW,
+  presetFlow,
+  useFashionFlows,
+  type Project,
+  type WorkshopEntry,
+} from "@/lib/studio/fashion-flow"
 import { shortName, useSystem, vramLabel } from "@/lib/studio/use-system"
 import { cn } from "@/lib/utils"
 
 import { IconTile, type IconTileGradient } from "./icon-tile"
 import type { MyProjectsProject } from "./my-projects"
 import { ProjectActions, ProjectCreateModal } from "./project-dialogs"
+import { AddEntryButton, AddEntryDialog, EntryIcon } from "./workshop-entries"
 
 /**
  * StudioSidebar — the projects-first left rail: Home, All Generations, one
@@ -86,7 +95,8 @@ export const WORK_SURFACES: {
   { id: "3d", title: "3D", icon: Box, gradient: "indigo" },
 ]
 
-/** The Fashion-Werkstatt in `busy`, `progress` and `batch`: its steps light up its own row. */
+/** The Fashion-Werkstatt in `busy`, `progress` and `batch`: its steps light up the row of the
+    workflow that runs. */
 export const WORKSHOP_KEY = "fashion"
 
 /** "labor:image" – identifies a workspace, e.g. in `busy`. */
@@ -135,6 +145,36 @@ export interface StudioSidebarProps {
   music?: { job: string; progress: number }
   /** The X on the Musik row while a song is made */
   onCancelMusic?: () => void
+}
+
+const ENTRY_TEXTS = {
+  renameTitle: "Ablauf umbenennen",
+  renameText: "Nur der Name ändert sich – Bausteine und Ergebnisse bleiben.",
+  nameLabel: "Name des Ablaufs",
+  dissolveText:
+    "Der Ablauf verschwindet aus der Seitenleiste. Was er gemacht hat, bleibt – unter „Alle Projekte“ in der Fashion-Werkstatt und unter Ergebnisse auf der Festplatte.",
+  deleteText:
+    "Der Ablauf und seine fertigen Projekte (Mappen, Fotoserien, ZIPs) werden gelöscht – die Dateien wandern in den Papierkorb. Bilder in der Galerie bleiben.",
+}
+
+const MAIN_TEXTS = {
+  renameTitle: "Fashion-Werkstatt umbenennen",
+  renameText: "Nur der Name in der Seitenleiste ändert sich.",
+  nameLabel: "Name",
+  dissolveText:
+    "Die freie Fläche der Werkstatt wird geleert – alle Bausteine und Verbindungen gehen. Fertige Projekte und Bilder bleiben, die Abläufe darunter auch.",
+  deleteText: "",
+}
+
+const SERVER_MAIN = { title: "Fashion-Werkstatt", pinned: true, hidden: false }
+const noSubscription = () => () => {}
+
+/** A workflow's finished projects – to the bin with the workflow ("Löschen"). */
+async function dropProjectsOf(flowId: string) {
+  const answer = (await listProjects()) as { projekte?: Project[] }
+  for (const project of answer.projekte ?? [])
+    if (project.ablauf === flowId)
+      await projectAction(project.id, "loeschen", "pdf").catch(() => undefined)
 }
 
 // Only the 1.5px border shows the spinning gradient underneath.
@@ -345,6 +385,189 @@ export function StudioSidebar({
             detail: "Brücke und ComfyUI laufen – alles rechnet auf diesem PC.",
           }
   const workshopBusy = busy.includes(WORKSHOP_KEY)
+  // the workflows live in this browser's storage: the server renders without them, the page
+  // shows them right after it woke up (otherwise the two would not match)
+  const awake = useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false
+  )
+  const flowActive = useFashionFlows((state) => state.active)
+  const storedEntries = useFashionFlows((state) => state.entries)
+  const storedMain = useFashionFlows((state) => state.main)
+  const entries = awake ? storedEntries : []
+  const main = awake ? storedMain : SERVER_MAIN
+  const [adding, setAdding] = useState(false)
+  const [entryShelfOpen, setEntryShelfOpen] = useState(false)
+  const inWorkshop = view.kind === "fashion"
+  const openFlow = (id: string) => {
+    useFashionFlows.getState().setActive(id)
+    onViewChange({ kind: "fashion" })
+  }
+  const shownEntries = [
+    ...entries.filter((e) => !e.hidden && e.pinned),
+    ...entries.filter((e) => !e.hidden && !e.pinned),
+  ]
+  const shelvedEntries = entries.filter((e) => e.hidden)
+  const entryShelfShown =
+    entryShelfOpen ||
+    (inWorkshop && shelvedEntries.some((e) => e.id === flowActive))
+  // the row of a workflow: lit while open, with the run's ring and bar while it computes
+  const flowRow = (
+    id: string,
+    title: string,
+    start: ReactNode,
+    action: ReactNode,
+    entry?: WorkshopEntry
+  ) => {
+    const running = workshopBusy && flowActive === id
+    return (
+      <Row
+        collapsed={collapsed}
+        selected={inWorkshop && flowActive === id}
+        // while a workflow runs, the others wait (as the switch above the canvas did)
+        disabled={workshopBusy && flowActive !== id}
+        onClick={() => openFlow(id)}
+        start={start}
+        title={title}
+        busy={running}
+        progress={running ? progress[WORKSHOP_KEY] : undefined}
+        progressKey={running ? progressJob[WORKSHOP_KEY] : undefined}
+        meta={running ? stepCount(batch[WORKSHOP_KEY]) : undefined}
+        action={
+          running && onCancel ? (
+            <CancelButton
+              label={`${title}: Ablauf anhalten`}
+              title="Ablauf anhalten"
+              onClick={() => onCancel(WORKSHOP_KEY)}
+            />
+          ) : (
+            action
+          )
+        }
+        ariaLabel={
+          title +
+          (entry?.pinned ? " (angeheftet)" : "") +
+          (entry?.hidden ? " (abgelegt)" : "") +
+          stepLabel(batch[WORKSHOP_KEY], running)
+        }
+      />
+    )
+  }
+  const pinMark = (
+    <span
+      aria-hidden
+      className="absolute -top-1.5 -right-1.5 flex size-3.5 items-center justify-center rounded-full bg-red-500 text-white shadow ring-2 ring-sidebar"
+    >
+      <Pin className="size-2" fill="currentColor" />
+    </span>
+  )
+  const entryRow = (entry: WorkshopEntry) => {
+    const patch = (change: Partial<WorkshopEntry>) =>
+      useFashionFlows.getState().patchEntry(entry.id, change)
+    return (
+      <div key={entry.id} className={cn(entry.hidden && "opacity-55")}>
+        {flowRow(
+          entry.id,
+          entry.title,
+          <span className="relative block">
+            <EntryIcon
+              icon={entry.icon}
+              className={cn(entry.hidden && "grayscale")}
+            />
+            {entry.pinned ? pinMark : null}
+          </span>,
+          <ProjectActions
+            projectName={entry.title}
+            pinned={entry.pinned}
+            hidden={entry.hidden}
+            texts={ENTRY_TEXTS}
+            onRename={(name) => patch({ title: name })}
+            onPin={(pinned) => patch({ pinned })}
+            onHide={(hidden) => patch({ hidden, pinned: false })}
+            onDissolve={() => useFashionFlows.getState().removeEntry(entry.id)}
+            onDelete={async () => {
+              await dropProjectsOf(entry.id)
+              useFashionFlows.getState().removeEntry(entry.id)
+            }}
+          />,
+          entry
+        )}
+      </div>
+    )
+  }
+  const workshop = (
+    <div className="flex flex-col gap-0.5">
+      {flowRow(
+        MAIN_FLOW,
+        main.title,
+        <span className="relative block">
+          <IconTile as={Scissors} gradient="red" />
+          {main.pinned ? pinMark : null}
+        </span>,
+        <ProjectActions
+          projectName={main.title}
+          pinned={main.pinned}
+          hidden={main.hidden}
+          texts={MAIN_TEXTS}
+          onRename={(title) => useFashionFlows.getState().patchMain({ title })}
+          onPin={(pinned) => useFashionFlows.getState().patchMain({ pinned })}
+          onHide={(hidden) => useFashionFlows.getState().patchMain({ hidden })}
+          onDissolve={() =>
+            useFashionFlows
+              .getState()
+              .change(MAIN_FLOW, () => presetFlow(undefined))
+          }
+        />
+      )}
+      {main.hidden ? null : (
+        <>
+          {[...shownEntries, ...(entryShelfShown ? shelvedEntries : [])].map(
+            entryRow
+          )}
+          {shelvedEntries.length > 0 && !collapsed ? (
+            <button
+              type="button"
+              aria-expanded={entryShelfShown}
+              onClick={() => setEntryShelfOpen((open) => !open)}
+              title={
+                entryShelfShown
+                  ? "Abgelegte Abläufe wieder einklappen"
+                  : "Abgelegte Abläufe zeigen – nichts davon ist gelöscht"
+              }
+              className="flex h-8 items-center gap-2 rounded-lg px-1.5 text-xs text-muted-foreground hover:bg-white/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <ChevronRight
+                className={cn(
+                  "size-3.5 transition-transform",
+                  entryShelfShown && "rotate-90"
+                )}
+              />
+              <Archive className="size-3.5" />
+              Abgelegt
+              <span className="ml-auto tabular-nums">
+                {shelvedEntries.length}
+              </span>
+            </button>
+          ) : null}
+          <div className="pt-0.5">
+            <AddEntryButton
+              collapsed={collapsed}
+              onClick={() => setAdding(true)}
+            />
+          </div>
+        </>
+      )}
+      <AddEntryDialog
+        open={adding}
+        onOpenChange={setAdding}
+        onCreate={(entry) => {
+          useFashionFlows.getState().addEntry(entry)
+          onViewChange({ kind: "fashion" })
+        }}
+      />
+    </div>
+  )
   // pinned first, then the rest in their order; shelved ones only when "Abgelegt" is open
   // (or the one being looked at, so it never vanishes from under the open project)
   const [shelfOpen, setShelfOpen] = useState(false)
@@ -404,30 +627,8 @@ export function StudioSidebar({
             title="Home"
             ariaLabel="Home"
           />
-          <Row
-            collapsed={collapsed}
-            selected={view.kind === "fashion"}
-            onClick={() => onViewChange({ kind: "fashion" })}
-            start={<IconTile as={Scissors} gradient="red" />}
-            title="Fashion-Werkstatt"
-            busy={workshopBusy}
-            progress={progress[WORKSHOP_KEY]}
-            progressKey={progressJob[WORKSHOP_KEY]}
-            meta={stepCount(batch[WORKSHOP_KEY])}
-            action={
-              workshopBusy && onCancel ? (
-                <CancelButton
-                  label="Fashion-Werkstatt: Ablauf anhalten"
-                  title="Ablauf anhalten"
-                  onClick={() => onCancel(WORKSHOP_KEY)}
-                />
-              ) : undefined
-            }
-            ariaLabel={
-              "Fashion-Werkstatt" + stepLabel(batch[WORKSHOP_KEY], workshopBusy)
-            }
-          />
         </div>
+        {main.pinned ? workshop : null}
 
         {MACHINES.map((machine) => (
           <div key={machine.id} className="flex flex-col gap-0.5">
@@ -558,6 +759,8 @@ export function StudioSidebar({
             ) : null}
           </div>
         ))}
+
+        {main.pinned ? null : workshop}
 
         <div className="flex flex-col gap-0.5">
           <div

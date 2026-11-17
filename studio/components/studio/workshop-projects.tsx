@@ -6,13 +6,20 @@ import {
   ClipboardCopy,
   Download,
   FileArchive,
+  Folder,
+  FolderDown,
   FolderOpen,
   Trash2,
   X,
 } from "lucide-react"
 
 import { listProjects, projectAction } from "@/generation/actions"
-import { FLOWS, type Project } from "@/lib/studio/fashion-flow"
+import {
+  FLOWS,
+  MAIN_FLOW,
+  useFashionFlows,
+  type Project,
+} from "@/lib/studio/fashion-flow"
 import { downloadMedia } from "@/lib/studio/download-media"
 import { cn } from "@/lib/utils"
 
@@ -82,6 +89,71 @@ function show(project: Project, datei: Datei) {
   void projectAction(project.id, "zeigen", datei).catch(() => undefined)
 }
 
+/** Schalter „Ordner“: the project's files unpacked into Downloads, the folder opens. */
+function unpack(project: Project) {
+  void projectAction(project.id, "auspacken", "zip").catch(() => undefined)
+}
+
+/** Which workflow a project came from – an entry under the Fashion-Werkstatt, maybe renamed. */
+function flowTitle(ablauf: string) {
+  const state = useFashionFlows.getState()
+  if (ablauf === MAIN_FLOW) return state.main.title
+  return (
+    state.entries.find((e) => e.id === ablauf)?.title ??
+    FLOWS.find((f) => f.id === ablauf)?.title ??
+    "Gelöschter Ablauf"
+  )
+}
+
+/** „ZIP | Ordner“ – as high as the word beside it: how a project's files come down. */
+export function PackSwitch({ className }: { className?: string }) {
+  const packen = useFashionFlows((s) => s.packen)
+  const setPacken = useFashionFlows((s) => s.setPacken)
+  const folder = packen === "ordner"
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={folder}
+      aria-label="Dateien als normaler Ordner statt als ZIP"
+      title={
+        folder
+          ? "Ordner: die Dateien kommen ausgepackt in den Downloads-Ordner – zum ZIP umschalten"
+          : "ZIP: die Dateien kommen gepackt – zum normalen Ordner umschalten"
+      }
+      onClick={() => setPacken(folder ? "zip" : "ordner")}
+      className={cn(
+        "relative grid h-[18px] shrink-0 grid-cols-2 items-center rounded-full border border-white/15 bg-white/[0.04] p-px text-[10px] leading-none font-semibold tracking-[0.08em] uppercase",
+        className
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-y-px left-px w-[calc(50%-1px)] rounded-full bg-primary/90 transition-transform duration-200",
+          folder && "translate-x-full"
+        )}
+      />
+      <span
+        className={cn(
+          "relative px-2 transition-colors",
+          folder ? "text-q-text-tertiary" : "text-black"
+        )}
+      >
+        ZIP
+      </span>
+      <span
+        className={cn(
+          "relative px-2 transition-colors",
+          folder ? "text-black" : "text-q-text-tertiary"
+        )}
+      >
+        Ordner
+      </span>
+    </button>
+  )
+}
+
 async function copyPath(project: Project, datei: Datei) {
   const answer = (await projectAction(project.id, "pfad", datei)) as {
     pfad?: string
@@ -92,8 +164,37 @@ async function copyPath(project: Project, datei: Datei) {
 function actionsFor(
   project: Project,
   datei: Datei,
-  onDelete: (id: string) => void
+  onDelete: (id: string) => void,
+  folder = false
 ): CardAction[] {
+  if (datei === "zip" && folder)
+    return [
+      {
+        id: "download",
+        label: "Als Ordner in Downloads",
+        icon: FolderDown,
+        onSelect: () => unpack(project),
+      },
+      {
+        id: "folder",
+        label: "ZIP unter Ergebnisse zeigen",
+        icon: FolderOpen,
+        onSelect: () => show(project, "zip"),
+      },
+      {
+        id: "copy",
+        label: "Speicherort kopieren",
+        icon: ClipboardCopy,
+        onSelect: () => void copyPath(project, datei).catch(() => undefined),
+      },
+      {
+        id: "delete",
+        label: "Projekt löschen (seine Dateien in den Papierkorb)",
+        icon: Trash2,
+        danger: true,
+        onSelect: () => onDelete(project.id),
+      },
+    ]
   const [url, name] =
     datei === "zip"
       ? [project.zip, project.zip_name]
@@ -190,6 +291,8 @@ export function ProjectPair({
   size?: "sm" | "md" | "lg"
 }) {
   const small = size === "sm"
+  const folder = useFashionFlows((s) => s.packen === "ordner")
+  const PackIcon = folder ? Folder : FileArchive
   const tile = cn(
     "aspect-[3/4] min-w-0 flex-1 overflow-hidden rounded-xl border border-white/10"
   )
@@ -241,7 +344,7 @@ export function ProjectPair({
                 small ? "gap-1 p-1.5" : "gap-2 p-3"
               )}
             >
-              <FileArchive
+              <PackIcon
                 className={cn(
                   "text-primary",
                   small ? "size-7" : size === "lg" ? "size-12" : "size-10"
@@ -254,7 +357,7 @@ export function ProjectPair({
                   small ? "text-[11px]" : "text-q-body-sm-medium"
                 )}
               >
-                ZIP
+                {folder ? "Ordner" : "ZIP"}
               </span>
               <span
                 className={cn(
@@ -266,14 +369,18 @@ export function ProjectPair({
               >
                 {project.dateien.length + 1} Dateien
                 <br />
-                {megabytes(project.zip_groesse)}
+                {folder ? "nach Downloads" : megabytes(project.zip_groesse)}
               </span>
             </div>
           }
-          actions={actionsFor(project, "zip", onDelete)}
+          actions={actionsFor(project, "zip", onDelete, folder)}
           maxActions={small ? 1 : 4}
-          onOpen={() => show(project, "zip")}
-          openLabel={`ZIP im Ordner zeigen: ${project.titel}`}
+          onOpen={() => (folder ? unpack(project) : show(project, "zip"))}
+          openLabel={
+            folder
+              ? `Als Ordner in Downloads öffnen: ${project.titel}`
+              : `ZIP im Ordner zeigen: ${project.titel}`
+          }
         />
       ) : null}
     </div>
@@ -291,9 +398,12 @@ export function ProjectResult({
   return (
     <div className="flex w-[300px] flex-col gap-2 rounded-2xl border border-primary/40 bg-[#141414]/95 p-3 shadow-[0_0_24px_-6px_color-mix(in_oklab,var(--primary)_45%,transparent)]">
       <div className="flex flex-col">
-        <span className="text-[10px] font-semibold tracking-[0.14em] text-primary uppercase">
-          Ergebnis
-        </span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] font-semibold tracking-[0.14em] text-primary uppercase">
+            Ergebnis
+          </span>
+          {project.zip ? <PackSwitch /> : null}
+        </div>
         <span
           className="truncate text-q-body-sm-medium text-foreground"
           title={project.titel}
@@ -302,7 +412,7 @@ export function ProjectResult({
         </span>
         <span className="text-q-caption-sm-regular text-q-text-tertiary">
           {projectDate(project.id)} · {kindOf(project)}
-          {project.zip ? " · ZIP" : ""}
+          {project.zip ? " · " + `${project.dateien.length + 1} Dateien` : ""}
         </span>
       </div>
       <ProjectPair project={project} onDelete={onDelete} />
@@ -401,6 +511,7 @@ export function ProjectsView({
           </span>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <PackSwitch className="mr-1" />
           {projects[0] ? (
             <button
               type="button"
@@ -442,8 +553,8 @@ export function ProjectsView({
                     {project.titel}
                   </span>
                   <span className="text-q-caption-sm-regular text-q-text-tertiary">
-                    {FLOWS.find((f) => f.id === project.ablauf)?.title} ·{" "}
-                    {projectDate(project.id)} · {kindOf(project)}
+                    {flowTitle(project.ablauf)} · {projectDate(project.id)} ·{" "}
+                    {kindOf(project)}
                     {project.zip
                       ? ` · ZIP ${megabytes(project.zip_groesse)}`
                       : ""}

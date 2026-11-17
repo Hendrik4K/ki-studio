@@ -5095,7 +5095,9 @@ def pattern_options(data):
 
 def flow_of(data):
     """Aus welchem Ablauf der Werkstatt ein Projekt stammt – danach trennt das Studio die letzten Projekte."""
-    return data.get("ablauf") if data.get("ablauf") in PROJECT_FLOWS else "schneiderei"
+    ablauf = str(data.get("ablauf") or "")
+    # die festen Abläufe und die selbst angelegten unter der Fashion-Werkstatt („ablauf-…“)
+    return ablauf if ablauf in PROJECT_FLOWS or re.fullmatch(r"ablauf-[a-z0-9]{4,24}", ablauf) else "schneiderei"
 
 
 def enqueue_pattern(url, allowed=False, options=None):
@@ -6435,12 +6437,50 @@ def list_projects():
     return {"projekte": out}
 
 
+def downloads_dir():
+    """Der Downloads-Ordner des Nutzers (xdg-user-dir), sonst ~/Downloads."""
+    try:
+        found = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        found = ""
+    home = os.path.expanduser("~")
+    return found if found and found != home and os.path.isdir(found) else os.path.join(home, "Downloads")
+
+
+def unpack_project(project):
+    """Schalter „Ordner“ bei den Ergebnissen: das ZIP des Projekts als normaler Ordner in Downloads, gleich
+    geöffnet. Schon ausgepackt: derselbe Ordner wird nur geöffnet, nichts doppelt."""
+    zipped = project.get("ablage_zip")
+    if not (zipped and os.path.exists(zipped)):
+        zipped = project_file(project["id"], ".zip")
+    if not os.path.exists(zipped):
+        raise ValueError("Zu diesem Projekt gibt es keine Dateien zum Auspacken.")
+    name = os.path.splitext(os.path.basename(project.get("ablage_zip") or zipped))[0]
+    target = os.path.join(downloads_dir(), safe_name(name, 120) or project["id"])
+    if not os.path.isdir(target):
+        part = target + ".teil"
+        shutil.rmtree(part, ignore_errors=True)
+        os.makedirs(part)
+        root = os.path.realpath(part)
+        with zipfile.ZipFile(zipped) as archive:
+            for member in archive.infolist():
+                dest = os.path.realpath(os.path.join(part, member.filename))
+                if not dest.startswith(root + os.sep):  # nichts außerhalb des Ordners
+                    continue
+                archive.extract(member, part)
+        os.rename(part, target)
+    show_in_file_manager(target, folder=True)
+    return {"pfad": target.replace(os.path.expanduser("~"), "~", 1)}
+
+
 def project_action(data):
-    """Am Projekt im Studio: „zeigen“ (Dateimanager, Datei markiert), „pfad“ (für die Zwischenablage) oder
-    „loeschen“ (alle seine Dateien unter Ergebnisse in den Papierkorb)."""
+    """Am Projekt im Studio: „zeigen“ (Dateimanager, Datei markiert), „pfad“ (für die Zwischenablage),
+    „auspacken“ (als Ordner in Downloads) oder „loeschen“ (alle seine Dateien unter Ergebnisse in den Papierkorb)."""
     project = load_project(data.get("id"))
     if not project:
         raise ValueError("Dieses Projekt gibt es nicht (mehr).")
+    if data.get("aktion") == "auspacken":
+        return unpack_project(project)
     target = project.get(PROJECT_FILES.get(data.get("datei"), "ablage_pdf"))
     if not (target and os.path.exists(target)):
         target = next((project[k] for k in PROJECT_FILES.values() if project.get(k) and os.path.exists(project[k])),

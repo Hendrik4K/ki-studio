@@ -58,6 +58,7 @@ import {
   BLOCKS,
   BLOCK_ORDER,
   FLOWS,
+  MAIN_FLOW,
   NAEHE,
   accepts,
   fabricFromProfile,
@@ -418,6 +419,10 @@ type Linking = {
   sticky: boolean
 }
 
+/** A workflow whose canvas is not there (yet): nothing on it – one object, so the store's
+    selector stays the same between renders. */
+const EMPTY_FLOW: Flow = { blocks: [], links: [] }
+
 export function FashionWorkshop({
   records,
   submit,
@@ -432,7 +437,9 @@ export function FashionWorkshop({
   upload: (file: File) => Promise<AssetLibraryItem>
 }) {
   const active = useFashionFlows((s) => s.active)
-  const flow = useFashionFlows((s) => s.flows[s.active])
+  const flow = useFashionFlows((s) => s.flows[s.active] ?? EMPTY_FLOW)
+  const entry = useFashionFlows((s) => s.entries.find((e) => e.id === s.active))
+  const mainTitle = useFashionFlows((s) => s.main.title)
   const { setActive, change, patchBlock, reset } = useFashionFlows()
 
   const [running, setRunning] = useState(false)
@@ -450,6 +457,12 @@ export function FashionWorkshop({
     remove: removeProject,
   } = useProjects()
   const [showProjects, setShowProjects] = useState(false)
+  // another workflow opened from the sidebar: its canvas, not the list of all projects
+  const [shownFlow, setShownFlow] = useState(active)
+  if (shownFlow !== active) {
+    setShownFlow(active)
+    setShowProjects(false)
+  }
   // after a run: bring its result into view once it is there
   const resultBox = useRef<HTMLDivElement>(null)
   const revealResult = useRef(false)
@@ -1477,7 +1490,13 @@ export function FashionWorkshop({
     const bild = last((b) => b.result?.bild)
     if (!bild) return
     const scene = flow.blocks.find((b) => b.kind === "szene")?.prompt?.trim()
-    const base = flowId === "anprobe" ? "Anprobe" : "Eigener Ablauf"
+    const base =
+      flowId === "anprobe"
+        ? "Anprobe"
+        : flowId === MAIN_FLOW
+          ? "Eigener Ablauf"
+          : (useFashionFlows.getState().entries.find((e) => e.id === flowId)
+              ?.title ?? "Eigener Ablauf")
     try {
       await makeProject({
         ablauf: flowId,
@@ -1523,13 +1542,13 @@ export function FashionWorkshop({
       return
     }
     const flows = useFashionFlows.getState().flows
-    const busy = FLOWS.map((f) => f.id).find((f) =>
-      flows[f].blocks.some((b) => b.status === "running" && b.job)
+    const busy = Object.keys(flows).find((f) =>
+      flows[f]!.blocks.some((b) => b.status === "running" && b.job)
     )
     if (busy && busy !== active) return setActive(busy)
     resumed.current = true
     // started after this render, not inside the effect
-    if (busy) window.setTimeout(() => void run(flows[busy].onlyStep, true))
+    if (busy) window.setTimeout(() => void run(flows[busy]!.onlyStep, true))
   })
 
   /** "Abbrechen" after a pause: what the run made is dropped, every block waits again */
@@ -1960,39 +1979,21 @@ export function FashionWorkshop({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pt-4 pb-4">
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <h1 className="text-2xl font-bold tracking-tight whitespace-nowrap text-foreground">
-          Fashion-Werkstatt
-        </h1>
-        <div
-          role="group"
-          aria-label="Ablauf"
-          className="flex items-center rounded-full border border-white/10 bg-white/[0.03] p-1 text-q-body-sm-medium"
+      {/* which workflow is open is chosen in the sidebar, under the Fashion-Werkstatt */}
+      <div className="flex items-baseline gap-2 whitespace-nowrap">
+        {entry ? (
+          <span className="text-q-body-sm-medium text-q-text-tertiary">
+            {mainTitle} /
+          </span>
+        ) : null}
+        <h1
+          className="truncate text-2xl font-bold tracking-tight text-foreground"
+          title={
+            entry ? FLOWS.find((f) => f.id === entry.preset)?.hint : undefined
+          }
         >
-          {FLOWS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              disabled={running}
-              aria-pressed={active === f.id}
-              title={f.hint}
-              onClick={() => {
-                setActive(f.id as FlowId)
-                setShowProjects(false)
-              }}
-              className={cn(
-                "rounded-full px-3.5 py-1.5 transition-colors disabled:cursor-not-allowed",
-                active === f.id
-                  ? "bg-primary font-semibold text-black shadow-[0_0_14px_1px_color-mix(in_oklab,var(--primary)_35%,transparent)]"
-                  : "text-q-text-secondary hover:text-foreground"
-              )}
-            >
-              {f.title}
-            </button>
-          ))}
-        </div>
-        {/* start, stop, undo and reset live in the canvas below, where one looks */}
-        <div />
+          {entry?.title ?? mainTitle}
+        </h1>
       </div>
 
       <div className="flex min-h-0 flex-1 gap-3">
@@ -2214,7 +2215,7 @@ export function FashionWorkshop({
                   <Undo2 className="size-4" />
                   Rückgängig
                 </button>
-                {active !== "eigen" ? (
+                {entry ? (
                   <button
                     type="button"
                     disabled={running}
@@ -2223,7 +2224,11 @@ export function FashionWorkshop({
                       setPaused(null)
                       reset(active)
                     }}
-                    title="Bausteine und Verbindungen wie am Anfang"
+                    title={
+                      entry.preset
+                        ? "Bausteine und Verbindungen wie am Anfang"
+                        : "Fläche leeren – alle Bausteine und Verbindungen gehen"
+                    }
                     aria-label="Zurücksetzen – Bausteine und Verbindungen wie am Anfang"
                     className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/40 px-3 py-1.5 text-q-body-sm-medium text-q-text-secondary backdrop-blur-md hover:text-foreground disabled:opacity-40"
                   >

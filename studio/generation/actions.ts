@@ -232,7 +232,12 @@ export async function projectAction(
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id)) {
     throw new Error("Ungültiges Projekt")
   }
-  if (aktion !== "zeigen" && aktion !== "pfad" && aktion !== "loeschen") {
+  if (
+    aktion !== "zeigen" &&
+    aktion !== "pfad" &&
+    aktion !== "loeschen" &&
+    aktion !== "auspacken"
+  ) {
     throw new Error("Ungültige Aktion")
   }
   return (await localClient()).projectAction({
