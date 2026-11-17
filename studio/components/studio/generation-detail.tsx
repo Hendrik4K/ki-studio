@@ -368,7 +368,7 @@ export function GenerationDetailModal({
                 <iframe
                   src={generation.src}
                   title={generation.prompt ?? "Erzeugte Seite"}
-                  sandbox="allow-scripts allow-same-origin allow-modals allow-pointer-lock allow-downloads"
+                  sandbox="allow-scripts allow-modals allow-pointer-lock allow-downloads"
                   className="size-full rounded-xl border-0 bg-white shadow-2xl"
                 />
               ) : isVideo ? (

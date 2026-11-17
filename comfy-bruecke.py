@@ -2678,6 +2678,8 @@ def change_app_icon(body):
             raise ValueError("Das Bild ist zu groß (höchstens 12 MB).")
         try:
             with Image.open(io.BytesIO(raw)) as im:
+                if im.width * im.height > 40_000_000:  # vor dem Entpacken: ein Riesenbild sprengte den Speicher
+                    raise ValueError("Das Bild ist zu groß (höchstens 40 Megapixel).")
                 im = im.convert("RGBA")
         except (UnidentifiedImageError, OSError) as err:
             raise ValueError("Das ist kein Bild, das ich lesen kann (PNG, JPG oder WebP).") from err
@@ -9151,6 +9153,41 @@ def extract_code(text):
     return (match.group(1) if match else text).strip()
 
 
+BLENDER_IMPORTS = {"bpy", "bmesh", "math", "mathutils", "random", "colorsys"}
+BLENDER_NAMES = {"exec", "eval", "compile", "open", "__import__", "getattr", "setattr", "delattr", "globals",
+                 "locals", "vars", "input", "breakpoint", "memoryview", "exit", "quit"}
+# was Dateien schreibt, Blender umstellt oder Code beim nächsten Öffnen von selbst laufen ließe
+BLENDER_ATTRS = {"wm", "script", "preferences", "utils", "app", "handlers", "driver_namespace", "texts",
+                 "save", "save_as", "save_render", "save_mainfile", "export_scene", "export_mesh", "export_anim",
+                 "addon_utils", "use_autoexec", "use_scripts_auto_execute", "system"}
+
+
+def blender_code_problem(code):
+    """Sicherheitsprüfung vor dem Ausführen in Blender (Sicherheitsprüfung 17.11.2026): Das Sprachmodell darf
+    nur bauen – keine fremden Module, keine Dateien, keine Blender-Einstellungen, kein Code, der später von selbst
+    läuft. Eine Sperrliste ist kein vollständiger Schutz, fängt aber eingeschleuste Befehle (z. B. aus
+    Objektnamen eines fremden Modells) ab. None = in Ordnung, sonst der Grund."""
+    import ast
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return None  # den Syntaxfehler meldet Blender selbst
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
+            bad = [n for n in names if n.split(".")[0] not in BLENDER_IMPORTS]
+            if bad:
+                return f"Import von {', '.join(bad)} ist nicht erlaubt (nur {', '.join(sorted(BLENDER_IMPORTS))})."
+        elif isinstance(node, ast.Name) and node.id in BLENDER_NAMES:
+            return f"„{node.id}“ ist nicht erlaubt."
+        elif isinstance(node, ast.Attribute):
+            if node.attr.startswith("_"):
+                return f"Zugriff auf „{node.attr}“ ist nicht erlaubt."
+            if node.attr in BLENDER_ATTRS:
+                return f"„.{node.attr}“ ist nicht erlaubt (keine Dateien, Einstellungen oder Autostart-Skripte)."
+    return None
+
+
 def blender_chat_run(pid, titel, text, tag):
     """Ein Schritt in einem Text-zu-3D-Projekt: Szene öffnen, Sprachmodell schreibt den Befehl, Blender baut,
     die Szene wird gespeichert und bekommt ein neues Vorschaubild."""
@@ -9180,7 +9217,8 @@ def blender_chat_run(pid, titel, text, tag):
                          {"role": "assistant", "content": f"```python\n{old['code']}\n```"}]
         frueher = "".join(f"\n- {t['antwort']}" for t in gelungen[:-6][-40:])
         kontext = f"Projekt „{meta.get('titel') or titel}“." + (f" Früher darin gebaut:{frueher}" if frueher else "")
-        szene = json.dumps({k: scene.get(k) for k in ("anzahl", "objekte")}, ensure_ascii=False)[:6000]
+        szene = json.dumps({k: scene.get(k) for k in ("anzahl", "objekte")}, ensure_ascii=False)
+        szene = re.sub(r"[^\w äöüÄÖÜß.,:;\-\[\]{}\"'()/#+*=<>]", "", szene)[:6000]  # nur harmlose Zeichen
         messages.append({"role": "user", "content": f"{kontext}\n\nSzene jetzt: {szene}\n\nWunsch: {text}"})
         for attempt in range(3):
             if state["abbrechen"].is_set():
@@ -9199,7 +9237,9 @@ def blender_chat_run(pid, titel, text, tag):
             turn.update(code=code, denkzeit=round(time.time() - started))
             state["schritt"] = "baut in Blender"
             szene_oeffnen(pid)  # falls in Blender inzwischen eine andere Datei offen ist
-            answer = blender_send({"befehl": "code", "code": code}, timeout=300)
+            problem = blender_code_problem(code)
+            answer = ({"ok": False, "fehler": f"Sicherheitsprüfung: {problem} Nur mit den Bausteinen und bpy bauen."}
+                      if problem else blender_send({"befehl": "code", "code": code}, timeout=300))
             if answer.get("ok"):
                 lines = [l for l in (answer.get("ausgabe") or "").strip().splitlines() if l.strip()]
                 turn.update(antwort=lines[-1] if lines else "Erledigt.", fehler=None, anzahl=answer.get("anzahl"))
@@ -9291,6 +9331,16 @@ def blender_action(data):
     raise ValueError("Unbekannte Aktion")
 
 
+# Ersatz für localStorage/sessionStorage in abgeschotteten Code-Seiten (siehe Handler.send_page)
+PAGE_STORAGE_SHIM = (b"<script>(function(){try{window.localStorage.getItem('x');return}catch(e){}"
+                     b"function m(){var d={};return{getItem:function(k){return Object.prototype.hasOwnProperty"
+                     b".call(d,k)?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete"
+                     b" d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length()"
+                     b"{return Object.keys(d).length}}}try{Object.defineProperty(window,'localStorage',{value:m(),"
+                     b"configurable:true});Object.defineProperty(window,'sessionStorage',{value:m(),"
+                     b"configurable:true})}catch(e){}})();</script>")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ComfyBruecke/1"
 
@@ -9299,6 +9349,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin not in COMFY_ORIGINS:
             return self.fail(403, "Nicht erlaubt")
+        life_sign()  # die ComfyUI-Seite ist offen (erst nach der Prüfung: fremde Seiten wecken ComfyUI nicht)
         with current_workflow_lock:
             data = json.dumps(current_workflow).encode()
         self.send_response(200)
@@ -9366,7 +9417,6 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/files/"):
             return self.serve_file(path[len("/files/"):])
         if path == "/workflow/aktuell":
-            life_sign()  # die ComfyUI-Seite ist offen
             return self.serve_current_workflow()
         if not self.trusted():
             return self.fail(403, "Nicht erlaubt")
@@ -9677,10 +9727,35 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin"))
             self.end_headers()
             return
+        if full.lower().endswith((".html", ".htm", ".xhtml")):
+            return self.send_page(full, etag)
         # Nur den angefragten Bereich lesen und in Blöcken schicken: Videos (bis 2 GB) nicht bei jeder
         # Range-Anfrage ganz in den Speicher laden – der Browser schickt beim Spulen viele davon.
         with open(full, "rb") as fh:
             self.send_file_range(fh, full, etag)
+
+    def send_page(self, full, etag):
+        """Erzeugte Webseiten (Bereich Code) laufen abgeschottet mit eigener, undurchsichtiger Herkunft: Sie
+        können weder /files (Bilder mit Prompts, Transkripte …) noch Ollama lesen – beide geben die Herkunft
+        „null“ nicht frei. Weil localStorage dann fehlt, ersetzt ein kleines Skript ihn durch einen Speicher,
+        der hält, solange die Seite offen ist (Highscores …). Sicherheitsprüfung 17.11.2026."""
+        with open(full, "rb") as fh:
+            page = fh.read()
+        head = re.search(rb"<head[^>]*>", page, re.IGNORECASE)
+        at = head.end() if head else 0
+        page = page[:at] + PAGE_STORAGE_SHIM + page[at:]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Security-Policy", "sandbox allow-scripts allow-modals allow-pointer-lock")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(page)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("ETag", etag)
+        self.end_headers()
+        try:
+            self.wfile.write(page)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def send_file_range(self, fh, full, etag):
         # Teilstücke (Range) erlauben, damit Browser in Videos spulen können
@@ -9702,15 +9777,10 @@ class Handler(BaseHTTPRequestHandler):
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.send_header("Accept-Ranges", "bytes")
-        if full.endswith(".html"):
-            # erzeugter Code läuft abgeschottet. allow-same-origin nur für localStorage (z. B. Highscores):
-            # Die Seite hat dann die Herkunft der Brücke (Port 8189), nicht die des Studios, und
-            # Aufträge von dieser Herkunft lehnt trusted() ab.
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Security-Policy",
-                             "sandbox allow-scripts allow-same-origin allow-modals allow-pointer-lock")
-        else:
-            self.send_header("Content-Type", mimetypes.guess_type(full)[0] or "application/octet-stream")
+        self.send_header("Content-Type", mimetypes.guess_type(full)[0] or "application/octet-stream")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if full.lower().endswith((".svg", ".xml")):
+            self.send_header("Content-Security-Policy", "sandbox")  # direkt geöffnet: keine Skripte
         self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("ETag", etag)

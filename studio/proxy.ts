@@ -18,6 +18,16 @@ export function proxy(request: NextRequest) {
   const host = (request.headers.get("host") ?? "").replace(/:\d+$/, "")
   if (!LOCAL_HOSTS.has(host))
     return new NextResponse("Nur lokal erreichbar", { status: 403 })
+  // The API is only for the studio's own pages: a request a browser makes from another site (or from a
+  // generated page) is refused – no cross-site requests that set the app symbol or wake ComfyUI.
+  const site = request.headers.get("sec-fetch-site")
+  if (
+    request.nextUrl.pathname.startsWith("/api/") &&
+    site &&
+    site !== "same-origin" &&
+    site !== "none"
+  )
+    return new NextResponse("Nicht erlaubt", { status: 403 })
   if (!DEVICE_PATHS.test(request.nextUrl.pathname)) return NextResponse.next()
   const { deviceId, minted } = resolveDeviceId(
     request.cookies.get(DEVICE_COOKIE)?.value

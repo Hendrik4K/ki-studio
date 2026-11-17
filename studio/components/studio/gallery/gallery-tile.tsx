@@ -302,7 +302,8 @@ function CodePreview({ item }: { item: GalleryItem }) {
         style={{ width: "400%", height: "400%", transform: "scale(0.25)" }}
         src={item.src}
         title={item.alt}
-        sandbox="allow-scripts allow-same-origin"
+        // own opaque origin: generated pages cannot read the bridge's /files (prompts, transcripts)
+        sandbox="allow-scripts"
         loading="lazy"
         tabIndex={-1}
       />
