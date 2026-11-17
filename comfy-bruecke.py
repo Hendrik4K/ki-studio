@@ -1269,6 +1269,22 @@ EDITABLE_TOOL_PROMPTS = ("hintergrund", "person", "charakter", "fashion", "vered
 # neu). Bildtest 17.11.2026: bis 0,98 bleibt die 3D-Optik, 0,99 wird fotorealistisch und hält Blickwinkel und
 # Bildausschnitt (auch Rückansicht und Nahaufnahme), ab 0,995 dreht es eine Rückansicht schon nach vorne.
 VEREDELN_NAEHE = {"sehr nah": 0.985, "nah": 0.99, "locker": 0.995, "frei": 1.0}
+# „Licht“ der Fotoserie: Der Professor (Kurs, Aufnahme 17.11.2026) vermisst bei KI-Bildern die Lichtsetzung – im
+# Prompt müssen Licht, Perspektive und Brennweite stehen. Perspektive und Brennweite gibt die 3D-Ansicht vor, das
+# Licht wählt man hier. Die Stufen folgen seiner Lichtreihe (Tutorial02_Photo: Führungslicht, + Aufheller seitlich,
+# + Reflex, + Hintergrundlicht, Kamerablitz). Der Satz kommt nach der Übersetzung dazu, ist also schon englisch.
+VEREDELN_LICHT = {
+    "wie 3D": "",
+    "Führungslicht": "Lighting: one soft key light from the front side, deep natural shadows on the other side.",
+    "Studio": "Studio lighting: a soft key light from the front side and a fill light from the side that gently "
+              "opens the shadows.",
+    "Studio + Reflex": "Studio lighting: a soft key light from the front side, a fill light from the side, a rim "
+                       "light from behind that outlines hair, shoulders and the edges of the coat, and a separate "
+                       "light on the background.",
+    "Tageslicht": "Lighting: soft natural daylight from a large window at the side, gentle shadows.",
+    "Kamerablitz": "Lighting: direct on-camera flash, hard frontal light, crisp shadows right behind the person, "
+                   "flash photography look.",
+}
 TOOL_PROMPT_FILE = os.path.join(STUDIO_DIR, "werkzeug-prompts.json")
 tool_prompt_lock = threading.Lock()
 
@@ -1540,6 +1556,9 @@ def edit_workflow(tool, body, on_labor):
     if tool == "charakter" and len(names) > 1:  # weitere Vorlagen: dieselbe Figur aus anderen Blickwinkeln
         others = "Image 2 shows" if len(names) == 2 else f"Images 2 to {len(names)} show"
         prompt = f"{others} the same character from other angles – use them for the views. {prompt}".rstrip()
+    light = VEREDELN_LICHT.get(str(body.get("licht") or ""), "") if tool == "veredeln" else ""
+    if light:
+        prompt = f"{prompt} {light}".strip()
     template = tool_prompt(tool)
     if "{ansicht}" in template:
         # 3D-Ansicht veredeln: wie die Person steht und was zu sehen ist (für eine Fotoserie schon vorab
@@ -5948,6 +5967,9 @@ PROJECT_FLOWS = ("schneiderei", "anprobe", "eigen", "fotoserie")
 # was ein Projekt unter Ergebnisse ablegt: Mappe und ZIP (Schneiderei) oder Bild und Clip (Anprobe)
 PROJECT_FILES = {"pdf": "ablage_pdf", "zip": "ablage_zip", "bild": "ablage_bild", "video": "ablage_video"}
 ZIP_TEXT = {"Ansicht": "eine Ansicht der Fotoserie – aus der 3D-Ausgabe fotorealistisch gemacht (FLUX.2 Klein)",
+            "3D-Ansichten": "die Ausgaben aus dem 3D-Programm, aus denen die Fotos entstanden sind",
+            "Sammelordner": "die Vorlagen (Model, Kleidung, Raum), die jedes Foto bekommen hat",
+            "Protokoll.txt": "Prompt, Einstellungen und Zufallswert – damit sich die Serie wiederholen lässt",
             "Zuschnittplan.png": "Lage der Teile auf 140 cm breitem Stoff",
             "Schnittmuster A4 zum Ausdrucken.pdf": "zum Zusammenkleben, bei 100 % drucken",
             "Foto": "die Vorlage", "Kleidung vorne und hinten": "das Fashion-Sheet",
@@ -6332,7 +6354,48 @@ def series_project(data, bilder):
     stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
     titel = safe_name(data.get("titel"), 90) or "Fotoserie"
     files = [(path, f"Ansicht {i:02d}{os.path.splitext(path)[1]}") for i, path in enumerate(bilder, 1)]
-    project = save_project(stamp, titel, None, bilder[0], files, ablauf=flow_of(data), art="bilder")
+    # Der Professor will „einen Ordner mit allen Bildern und den Prompts“, nachvollziehbar und wiederholbar:
+    # dazu die 3D-Ansichten, die Vorlagen der Sammelordner und ein Protokoll mit Prompt, Einstellungen, Zufallswert
+    ansichten = [path for path in (url_to_path(url) for url in (data.get("ansichten") or [])[:60]
+                                   if isinstance(url, str)) if path]
+    files += [(path, f"3D-Ansichten/Ansicht {i:02d}{os.path.splitext(path)[1]}") for i, path in enumerate(ansichten, 1)]
+    vorlagen = []
+    for item in (data.get("vorlagen") or [])[:6]:
+        path = url_to_path(item.get("url")) if isinstance(item, dict) else None
+        if path:
+            rolle = safe_name(item.get("rolle"), 40) or "Vorlage"
+            vorlagen.append((rolle, str(item.get("text") or "").strip()[:500]))
+            files.append((path, f"Sammelordner/{len(vorlagen)} {rolle}{os.path.splitext(path)[1]}"))
+    log = data.get("protokoll") if isinstance(data.get("protokoll"), dict) else None
+    with tempfile.TemporaryDirectory() as tmp:
+        if log:
+            lines = [titel, "", f"Erstellt: {time.strftime('%d.%m.%Y %H:%M')}",
+                     *(["Werkzeug: Krea 2 Turbo, „Bild als Vorlage“ (lokal) – keine Vorlagenbilder, nur Text",
+                        f"Stärke (wie viel neu gemalt wird): {log.get('staerke', 0.3)}"]
+                       if log.get("weg") == "krea" else
+                       ["Werkzeug: 3D-Ansicht veredeln (FLUX.2 Klein 4B, lokal)",
+                        f"Nähe zur 3D-Ansicht: {log.get('naehe') or 'nah'}"]),
+                     f"Licht: {log.get('licht') or 'wie 3D'}",
+                     f"Zufallswert (Seed): {log.get('seed', '–')} – derselbe für alle Bilder", "",
+                     "Prompt (so eingegeben, die Brücke übersetzt ihn ins Englische):",
+                     str(log.get("prompt") or "–").strip()[:4000], ""]
+            krea = log.get("weg") == "krea"  # Krea: Licht steht schon im Prompt, Gemma schaut nicht hin
+            light = "" if krea else VEREDELN_LICHT.get(str(log.get("licht") or ""), "")
+            if light:
+                lines += ["Dazu der Licht-Satz:", light, ""]
+            if vorlagen:
+                lines += ["Sammelordner:"] + [f"- {rolle}" + (f": {text}" if text else "") for rolle, text in vorlagen]
+                lines.append("")
+            notes = [] if krea else [view_note(path, cached_only=True) for path in ansichten]
+            if any(notes):
+                lines += ["Was Gemma in jeder 3D-Ansicht gesehen hat (steht so im Prompt des Bilds):"]
+                lines += [f"- Ansicht {i:02d}: {note or '–'}" for i, note in enumerate(notes, 1)]
+                lines.append("")
+            protocol = os.path.join(tmp, "Protokoll.txt")
+            with open(protocol, "w") as fh:
+                fh.write("\n".join(lines))
+            files.append((protocol, "Protokoll.txt"))
+        project = save_project(stamp, titel, None, bilder[0], files, ablauf=flow_of(data), art="bilder")
     base = os.path.join(kind_folder("fashion"), f"{stamp[:16].replace('_', ' ')} {titel}")
     project["ablage_bild"] = publish(bilder[0], base + os.path.splitext(bilder[0])[1])
     write_json(project_file(stamp, ".json"), project)

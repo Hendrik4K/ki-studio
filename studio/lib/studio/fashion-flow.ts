@@ -164,6 +164,41 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
 export const NAEHE = ["sehr nah", "nah", "locker", "frei"] as const
 export type Naehe = (typeof NAEHE)[number]
 
+/** "Licht" of the photo series – the bridge's VEREDELN_LICHT. The professor's light series
+    (key light, + side fill, + rim, + background light, on-camera flash); "wie 3D" adds nothing. */
+export const LICHT = [
+  "wie 3D",
+  "Führungslicht",
+  "Studio",
+  "Studio + Reflex",
+  "Tageslicht",
+  "Kamerablitz",
+] as const
+export type Licht = (typeof LICHT)[number]
+
+/** How the photo series is painted: "flux" – FLUX.2 Klein with the Sammelordner pictures as
+    references ("Nähe" sets how much stays); "krea" – Krea 2 "Bild als Vorlage" at a fixed
+    strength, the professor's way (Kurs 17.11.2026: CG render first, then the picture model at
+    low strength, start 0.3). Krea takes no reference pictures – only the words count. */
+export const WEGE = ["flux", "krea"] as const
+export type Weg = (typeof WEGE)[number]
+/** Krea 2's strengths offered for a series (the model's range is 0.2 … 0.9). */
+export const STAERKEN = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7] as const
+
+/** What a photo series was made from – it goes into the series' ZIP as "Protokoll.txt", with
+    the 3D views and the Sammelordner pictures, so the series can be followed and repeated. */
+export type SeriesLog = {
+  ansichten: string[]
+  vorlagen: { rolle: string; url: string; text: string }[]
+  prompt: string
+  naehe: Naehe
+  licht: Licht
+  seed: number
+  weg: Weg
+  /** Krea 2: how much was painted anew */
+  staerke?: number
+}
+
 /** What the order of the palette shows. */
 export const BLOCK_ORDER: BlockKind[] = [
   "person",
@@ -456,6 +491,12 @@ export type FlowBlock = {
   prompt?: string
   /** Fotoserie: how close the photos stay to the 3D views */
   naehe?: Naehe
+  /** Fotoserie: the light set for every picture */
+  licht?: Licht
+  /** Fotoserie: FLUX.2 Klein with references or Krea 2 at a fixed strength */
+  weg?: Weg
+  /** Fotoserie with Krea 2: how much is painted anew (0.3 if not set) */
+  staerke?: number
   /** Fotoserie: the one random value of all its pictures – kept, so a re-run matches */
   seed?: number
   /** Schnittmuster: own body measurements and seam allowance in cm (1 if not set) */
@@ -473,6 +514,8 @@ export type FlowBlock = {
     video?: string
     /** Fotoserie: one photo per 3D view, in their order (also while it is still at work) */
     bilder?: string[]
+    /** Fotoserie: what it was made from (for the project's ZIP) */
+    protokoll?: SeriesLog
   }
   /** status "question": what the block asks */
   question?: BlockQuestion
@@ -700,6 +743,9 @@ const OWN_INPUTS: (keyof FlowBlock)[] = [
   "naht",
   "stoffe",
   "naehe",
+  "licht",
+  "weg",
+  "staerke",
 ]
 
 /** Would a link from → to close a loop? */

@@ -302,6 +302,19 @@ const TOOLS: ToolSpec[] = [
         values: ["sehr nah", "nah", "locker", "frei"],
         default: "nah",
       },
+      // the professor's light series (comfy-bruecke.py VEREDELN_LICHT); "wie 3D" adds nothing
+      licht: {
+        type: "enum",
+        values: [
+          "wie 3D",
+          "Führungslicht",
+          "Studio",
+          "Studio + Reflex",
+          "Tageslicht",
+          "Kamerablitz",
+        ],
+        default: "wie 3D",
+      },
       ...EDIT_SETTINGS,
     },
   },

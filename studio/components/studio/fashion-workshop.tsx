@@ -82,6 +82,12 @@ import {
   type Garment3dResult,
   type GarmentKind,
   type Naehe,
+  LICHT,
+  type Licht,
+  type SeriesLog,
+  STAERKEN,
+  WEGE,
+  type Weg,
   type PatternResult,
   type PatternRoom,
   type PortType,
@@ -216,6 +222,13 @@ const SERIES_TEXT: Record<
 }
 
 /** A Sammelordner with words but no pictures yet: its words still count. */
+/** The Sammelordner's name in the series' ZIP and its protocol. */
+const SERIES_NAMES: Record<SeriesRole, string> = {
+  person: "Model",
+  kleidung: "Kleidung",
+  raum: "Raum und Dinge",
+}
+
 const SERIES_WORDS: Record<SeriesRole, string> = {
   person: "Die Person",
   kleidung: "Die Kleidung",
@@ -799,10 +812,12 @@ export function FashionWorkshop({
     const views = listOf(input.ansichten)
     if (!views.length)
       throw new Error("Bitte zuerst die 3D-Ansichten hinzufügen.")
+    if (block.weg === "krea") return kreaSeries(block, views, sources, made)
     // FLUX.2 Klein takes four pictures: the view and one per Sammelordner – several pictures of
     // one Sammelordner come together on a sheet
     const references: string[] = []
     const sentences: string[] = []
+    const vorlagen: SeriesLog["vorlagen"] = []
     for (const role of SERIES_ROLES) {
       const pictures = listOf(input[role])
       const from = sources[role]
@@ -829,6 +844,7 @@ export function FashionWorkshop({
         url = sheet.url
       }
       references.push(url)
+      vorlagen.push({ rolle: SERIES_NAMES[role], url, text })
       sentences.push(
         SERIES_TEXT[role](references.length + 1, pictures.length > 1, text)
       )
@@ -838,6 +854,17 @@ export function FashionWorkshop({
     // kept on the block: a re-run or "Fortsetzen" gives matching pictures
     const seed = block.seed ?? newSeed()
     if (block.seed === undefined) patchBlock(active, block.id, { seed })
+    const licht = block.licht ?? "wie 3D"
+    const naehe = block.naehe ?? "nah"
+    const protokoll: SeriesLog = {
+      ansichten: views,
+      vorlagen,
+      prompt: sentences.join(" "),
+      naehe,
+      licht,
+      seed,
+      weg: "flux",
+    }
     const done = made.slice(0, views.length)
     // Gemma says once for every view which way the person faces and how close it is – the bridge puts
     // it into each picture's instruction (front and back view look alike to the picture model). Without
@@ -865,16 +892,78 @@ export function FashionWorkshop({
           references,
           sentences.join(" "),
           true,
-          { naehe: block.naehe ?? "nah" },
+          { naehe, licht },
           seed
         )
       )
       // shown while it works – and kept when it is stopped, "Fortsetzen" goes on from here
       patchBlock(active, block.id, {
-        result: { bilder: [...done], bild: done[0] },
+        result: { bilder: [...done], bild: done[0], protokoll },
       })
     }
-    return { bilder: done, bild: done[0] }
+    return { bilder: done, bild: done[0], protokoll }
+  }
+
+  /** Fotoserie the professor's way: every 3D view through Krea 2 "Bild als Vorlage" at one low
+      strength – the render stays, only more photographic. No reference pictures (Krea takes
+      none): the Sammelordner add only their words. */
+  async function kreaSeries(
+    block: FlowBlock,
+    views: string[],
+    sources: Record<string, FlowBlock | undefined>,
+    made: string[]
+  ): Promise<FlowBlock["result"]> {
+    const sentences = [KREA_BASE]
+    for (const role of SERIES_ROLES) {
+      const from = sources[role]
+      const text =
+        from?.kind === "sammelordner" ? (from.prompt?.trim() ?? "") : ""
+      if (text) sentences.push(`${SERIES_WORDS[role]}: ${text}.`)
+    }
+    const extra = block.prompt?.trim()
+    if (extra) sentences.push(extra)
+    const licht = block.licht ?? "wie 3D"
+    if (LICHT_TEXT[licht]) sentences.push(LICHT_TEXT[licht])
+    const seed = block.seed ?? newSeed()
+    if (block.seed === undefined) patchBlock(active, block.id, { seed })
+    const staerke = block.staerke ?? 0.3
+    const prompt = sentences.join(" ")
+    const protokoll: SeriesLog = {
+      ansichten: views,
+      vorlagen: [],
+      prompt,
+      naehe: block.naehe ?? "nah",
+      licht,
+      seed,
+      weg: "krea",
+      staerke,
+    }
+    const done = made.slice(0, views.length)
+    for (let i = done.length; i < views.length; i++) {
+      if (stop.current) throw new Error("Angehalten")
+      patchBlock(active, block.id, {
+        progress: `Ansicht ${i + 1} von ${views.length} (Krea 2, Stärke ${staerke})`,
+      })
+      done.push(
+        await generate(
+          block.id,
+          "local-krea-2",
+          {
+            source: [
+              { id: views[i], url: views[i], role: "source", kind: "image" },
+            ],
+          },
+          prompt,
+          true,
+          { strength: staerke },
+          seed
+        )
+      )
+      patchBlock(active, block.id, {
+        result: { bilder: [...done], bild: done[0], protokoll },
+      })
+    }
+    return { bilder: done, bild: done[0], protokoll }
   }
 
   async function perform(
@@ -1350,14 +1439,29 @@ export function FashionWorkshop({
     // the folder and the pattern make their own projects
     if (done.some((b) => b.result?.mappe || b.result?.pattern)) return
     // a photo series: all its photos together (a ZIP), the first one as the cover
-    const serie = done.filter((b) => b.result?.bilder?.length).at(-1)
-      ?.result?.bilder
+    const made = done.filter((b) => b.result?.bilder?.length).at(-1)?.result
+    const serie = made?.bilder
     if (serie) {
+      const log = made?.protokoll
       try {
         await makeProject({
           ablauf: flowId,
           titel: `Fotoserie – ${serie.length} ${serie.length === 1 ? "Ansicht" : "Ansichten"}`,
           bilder: serie,
+          ...(log
+            ? {
+                ansichten: log.ansichten,
+                vorlagen: log.vorlagen,
+                protokoll: {
+                  prompt: log.prompt,
+                  naehe: log.naehe,
+                  licht: log.licht,
+                  seed: log.seed,
+                  weg: log.weg,
+                  staerke: log.staerke,
+                },
+              }
+            : {}),
         })
       } catch {
         // the photos are in the gallery anyway; only the project is missing
@@ -2720,7 +2824,13 @@ function BlockCard({
         ) : null}
 
         {block.kind === "veredeln" ? (
-          <NaeheRow block={block} disabled={running} onPatch={onPatch} />
+          <>
+            <WegRow block={block} disabled={running} onPatch={onPatch} />
+            {block.weg === "krea" ? null : (
+              <NaeheRow block={block} disabled={running} onPatch={onPatch} />
+            )}
+            <LichtRow block={block} disabled={running} onPatch={onPatch} />
+          </>
         ) : null}
         {block.kind in PROMPT_FIELD ? (
           <textarea
@@ -3943,6 +4053,170 @@ const NAEHE_HINT: Record<Naehe, string> = {
   locker:
     "Die KI malt freier – eine Rückansicht kann sich dabei schon nach vorne drehen.",
   frei: "Nur noch die Vorlagen zählen – der Blickwinkel kann deutlich abweichen.",
+}
+
+/** Krea 2's prompt for every view (German like the user's words – the bridge translates it). */
+const KREA_BASE =
+  "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und Brennweite, dieselben Formen und Farben."
+
+/** The light as words for Krea 2 (FLUX gets the bridge's VEREDELN_LICHT); "wie 3D": keep it. */
+const LICHT_TEXT: Record<Licht, string> = {
+  "wie 3D": "Das Licht genau wie in der Vorlage.",
+  Führungslicht:
+    "Licht: ein weiches Hauptlicht von vorne seitlich, tiefe natürliche Schatten auf der anderen Seite.",
+  Studio:
+    "Studiolicht: ein weiches Hauptlicht von vorne seitlich und ein Aufheller von der Seite, der die Schatten sanft aufhellt.",
+  "Studio + Reflex":
+    "Studiolicht: weiches Hauptlicht von vorne seitlich, Aufheller von der Seite, ein Reflexlicht von hinten, das Haare, Schultern und Kanten umrandet, und ein eigenes Licht auf dem Hintergrund.",
+  Tageslicht:
+    "Licht: weiches natürliches Tageslicht von einem großen Fenster an der Seite, sanfte Schatten.",
+  Kamerablitz:
+    "Licht: direkter Kamerablitz von vorne, hartes Licht, klare Schatten direkt hinter der Person.",
+}
+
+const WEG_LABEL: Record<Weg, string> = {
+  flux: "FLUX + Vorlagen",
+  krea: "Krea 2 + Stärke",
+}
+const WEG_HINT: Record<Weg, string> = {
+  flux: "FLUX.2 Klein bekommt die Bilder der Sammelordner als Vorlagen – Model, Kleidung und Raum bleiben gleich.",
+  krea: "Wie beim Professor: jede 3D-Ansicht mit derselben niedrigen Stärke durch Krea 2 – das Rendering bleibt, wird nur fotografischer. Krea nimmt keine Vorlagenbilder, nur der Text der Sammelordner zählt.",
+}
+
+/** Fotoserie: FLUX.2 Klein with references or Krea 2 at a fixed strength – and that strength. */
+function WegRow({
+  block,
+  disabled,
+  onPatch,
+}: {
+  block: FlowBlock
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+}) {
+  const weg = block.weg ?? "flux"
+  const staerke = block.staerke ?? 0.3
+  const pill = (active: boolean) =>
+    cn(
+      "flex-1 rounded-md px-1 py-1 text-[11px] leading-none whitespace-nowrap transition-colors disabled:opacity-50",
+      active
+        ? "bg-primary font-semibold text-black"
+        : "text-q-text-secondary hover:text-foreground"
+    )
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-q-caption-sm-regular text-q-text-secondary">
+        Bild-KI
+      </span>
+      <div
+        role="group"
+        aria-label="Bild-KI der Fotoserie"
+        className="flex rounded-lg border border-white/10 bg-black/20 p-0.5"
+      >
+        {WEGE.map((choice) => (
+          <button
+            key={choice}
+            type="button"
+            disabled={disabled}
+            aria-pressed={weg === choice}
+            title={WEG_HINT[choice]}
+            onClick={() => onPatch({ weg: choice })}
+            className={pill(weg === choice)}
+          >
+            {WEG_LABEL[choice]}
+          </button>
+        ))}
+      </div>
+      {weg === "krea" ? (
+        <>
+          <span className="text-q-caption-sm-regular text-q-text-secondary">
+            Stärke (wie viel neu gemalt wird)
+          </span>
+          <div
+            role="group"
+            aria-label="Stärke der Fotoserie"
+            className="flex rounded-lg border border-white/10 bg-black/20 p-0.5"
+          >
+            {STAERKEN.map((value) => (
+              <button
+                key={value}
+                type="button"
+                disabled={disabled}
+                aria-pressed={staerke === value}
+                title={
+                  value <= 0.3
+                    ? "Niedrig: das Rendering bleibt fast 1:1, nur fotorealistischer (Startwert des Professors: 0,3)"
+                    : value >= 0.6
+                      ? "Hoch: lebendiger, aber Gesicht und Kleidung können sich verändern"
+                      : "Mittel: etwas freier gemalt"
+                }
+                onClick={() => onPatch({ staerke: value })}
+                className={pill(staerke === value)}
+              >
+                {value.toLocaleString("de-DE")}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </div>
+  )
+}
+
+const LICHT_HINT: Record<Licht, string> = {
+  "wie 3D": "Kein eigenes Licht – die KI nimmt das Licht der 3D-Ansicht.",
+  Führungslicht:
+    "Ein weiches Hauptlicht von vorne seitlich, tiefe Schatten auf der anderen Seite.",
+  Studio:
+    "Hauptlicht plus Aufheller von der Seite – die Schatten werden weicher.",
+  "Studio + Reflex":
+    "Hauptlicht, Aufheller, ein Reflex von hinten auf Haaren und Mantelkanten und Licht auf dem Hintergrund.",
+  Tageslicht: "Weiches Tageslicht von einem großen Fenster an der Seite.",
+  Kamerablitz:
+    "Direkter Blitz von vorne: hartes Licht, klare Schatten direkt hinter der Person.",
+}
+
+/** Fotoserie: the light set for every picture – the professor's light series. */
+function LichtRow({
+  block,
+  disabled,
+  onPatch,
+}: {
+  block: FlowBlock
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+}) {
+  const chosen = block.licht ?? "wie 3D"
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-q-caption-sm-regular text-q-text-secondary">
+        Licht
+      </span>
+      <div
+        role="group"
+        aria-label="Licht der Fotoserie"
+        className="grid grid-cols-2 gap-0.5 rounded-lg border border-white/10 bg-black/20 p-0.5"
+      >
+        {LICHT.map((light) => (
+          <button
+            key={light}
+            type="button"
+            disabled={disabled}
+            aria-pressed={chosen === light}
+            title={LICHT_HINT[light]}
+            onClick={() => onPatch({ licht: light })}
+            className={cn(
+              "rounded-md px-1 py-1 text-[11px] leading-none whitespace-nowrap transition-colors disabled:opacity-50",
+              chosen === light
+                ? "bg-primary font-semibold text-black"
+                : "text-q-text-secondary hover:text-foreground"
+            )}
+          >
+            {light}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 /** Fotoserie: how close the photos stay to the 3D views, and a new variant of the whole series. */
