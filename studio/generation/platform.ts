@@ -148,6 +148,15 @@ export function createPlatformClient(options: PlatformClientOptions) {
         ? send("POST", "/local/translation", { modell: model })
         : send("GET", "/local/translation")
     },
+    /** Local bridge only: the wand in the prompt box – Gemma 4 rewrites the prompt into a clearer,
+        more vivid one in the same language. Answers `{ text }`. */
+    async improvePrompt(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/prompt-verbessern", body)
+    },
+    /** Local bridge only: forgets the latest translations (they live only in the bridge's memory). */
+    async clearTranslations(): Promise<unknown> {
+      return send("POST", "/local/translation", { verlauf: "leeren" })
+    },
     /** Local bridge only: everything a result file records – AI models, the prompt the model
         got, seed, steps, sampler … and its real size – as rows for the detail view. */
     async resultInfo(url: string): Promise<unknown> {
@@ -209,11 +218,37 @@ export function createPlatformClient(options: PlatformClientOptions) {
     async referenceSheet(urls: string[]): Promise<unknown> {
       return send("POST", "/local/sammelordner", { urls })
     },
+    /** Local bridge only: Charakter-Workflow – the finished fields as one sheet, filed as a workflow
+        project (ZIP or folder) under Ergebnisse/Workflows/Charakter-Sheet. Answers
+        `{ url, projekt, ablage }`. */
+    async characterSheet(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/charakter-blatt", body)
+    },
+    /** Local bridge only: Licht-Studio – the light of a Blender stage on the AI photo of it: the big
+        brightness from the render, the fine detail (skin, hair, fabric) from the photo. Answers
+        `{ url }`. */
+    async transferLight(body: {
+      ki: string
+      vorlage: string
+    }): Promise<unknown> {
+      return send("POST", "/local/licht-uebertragen", body)
+    },
     /** Local bridge only: Fashion-Werkstatt – Gemma 4 says for each 3D view which way the person faces
         and how close it is, once before the photo series. Answers `{ notizen }`; stoppable like the
         Steckbrief via `auftrag`. */
     async describeViews(body: Record<string, unknown>): Promise<unknown> {
       return send("POST", "/local/ansichten", body)
+    },
+    /** Local bridge only: Fashion-Werkstatt – a Sammelordner "Beschreiben": Gemma 4 improves the
+        words for the picture model, as freely as `naehe` allows (0 free … 1 only the words). Answers
+        `{ deutsch, englisch, verbessert }`; stoppable via `auftrag`. */
+    async describePicture(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/beschreiben", body)
+    },
+    /** Local bridge only: Fashion-Werkstatt – Gemma 4 invents a fresh example description for a
+        Sammelordner ("rolle"), different from the earlier ones ("vorher"). Answers `{ text }`. */
+    async suggestDescription(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/vorschlag", body)
     },
     /** Local bridge only: Vocals – Qwen3-TTS speaks a text (designed voice or cloned from a
         sample). Queued like a render job; answers `{ id }`, then poll `vocalsStatus`. */
@@ -357,6 +392,10 @@ export function createPlatformClient(options: PlatformClientOptions) {
     async storageSettings(): Promise<unknown> {
       return send("GET", "/local/einstellungen")
     },
+    /** Local bridge only: the own symbols of the areas and the models' pictures (Speichereinstellungen). */
+    async studioSymbols(): Promise<unknown> {
+      return send("GET", "/local/symbole")
+    },
     async changeStorageSettings(
       body: Record<string, unknown>
     ): Promise<unknown> {
@@ -408,6 +447,75 @@ export function createPlatformClient(options: PlatformClientOptions) {
     /** Local bridge only: on a simulated garment – "blender" (load it) or "zeigen" (folder). */
     async garment3dAction(body: Record<string, unknown>): Promise<unknown> {
       return send("POST", "/local/kleidung3d-aktion", body)
+    },
+    /** Local bridge only: the example rooms of the Raum block (~/ki-studio/werkstatt-raeume). */
+    async rooms(): Promise<unknown> {
+      return send("GET", "/local/raeume")
+    },
+    /** Local bridge only: the Fashion-Werkstatt's workflows, kept in the KI-Studio (not the browser). */
+    async workshopFlows(): Promise<unknown> {
+      return send("GET", "/local/werkstatt-ablaeufe")
+    },
+    /** `basis`: when the copy the window builds on was written; `entfernt`: workflows it deleted –
+        the bridge merges when another window wrote since */
+    async saveWorkshopFlows(body: {
+      daten: unknown
+      fenster: string
+      basis: number | null
+      entfernt: string[]
+    }): Promise<unknown> {
+      return send("POST", "/local/werkstatt-ablaeufe", body)
+    },
+    /** a window running a workflow says so every few seconds (`fertig`: it stopped) – another
+        window then does not take up its jobs */
+    async workshopRunner(body: { fenster: string; fertig?: boolean }): Promise<unknown> {
+      return send("POST", "/local/werkstatt-laeufer", body)
+    },
+    /** Local bridge only: Fashion-Werkstatt „Blender-Modell“ – what a .blend in a folder holds
+        (person, clothing, missing textures) and a small preview, `{ pfad, blend? }`. */
+    async modelCheck(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/modell-pruefen", body)
+    },
+    /** a folder dragged in: the browser gives no path – the bridge looks for the .blend by name and size */
+    async modelFind(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/modell-suchen", body)
+    },
+    /** the collection "Blender-Modelle" on the Desktop: `{ ordner, modelle: [{ name, ordner, blend }] }`;
+        `{ oeffnen: true }` shows the folder in the file manager */
+    async modelLibrary(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/modell-sammlung", body)
+    },
+    /** the poses for a DAZ figure from the DAZ library: `{ figur: "Genesis 9" }` → `{ posen: [{ gruppe, name, pfad, bild }] }` */
+    async dazPoses(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/daz-posen", body)
+    },
+    /** "Ordner wählen …" – the folder dialog on this PC's screen */
+    async modelChooseFolder(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/modell-ordner-waehlen", body)
+    },
+    /** Blender renders the chosen shots (queued like every GPU job). Answers `{ id }`, then poll `modelStatus`. */
+    async modelRender(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/modell", body)
+    },
+    async modelStatus(id: string): Promise<unknown> {
+      return send("GET", `/local/modell/${encodeURIComponent(id)}`)
+    },
+    async cancelModel(id: string): Promise<unknown> {
+      return send("POST", `/local/modell/${encodeURIComponent(id)}/cancel`, {})
+    },
+    /** Live-Blender (Licht-Studio): one Blender stays open with the figure – start a session, order a
+        picture (only the lamps), read its state and newest picture, end it. */
+    async liveStart(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/live", body)
+    },
+    async liveBild(id: string, body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", `/local/live/${encodeURIComponent(id)}/bild`, body)
+    },
+    async liveStatus(id: string): Promise<unknown> {
+      return send("GET", `/local/live/${encodeURIComponent(id)}`)
+    },
+    async liveEnde(id: string): Promise<unknown> {
+      return send("POST", `/local/live/${encodeURIComponent(id)}/ende`, {})
     },
     /** Local bridge only: the editable tool prompts (default and current); with a change
         `{ werkzeug, prompt }` it stores one – an empty prompt goes back to the default. */

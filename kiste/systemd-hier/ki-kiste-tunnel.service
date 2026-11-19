@@ -1,0 +1,10 @@
+[Unit]
+Description=Tunnel zum KI-Studio auf kiste (127.0.0.2:3100/8199, eingeschränkter Schlüssel)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/ki-studio/kiste/kiste-tunnel
+# Abbruch der Verbindung: neu verbinden; Ende nach Leerlauf (Exit 0): aus bleiben
+Restart=on-failure
+RestartSec=3

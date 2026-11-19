@@ -1,0 +1,1042 @@
+"use client"
+
+/* eslint-disable @next/next/no-img-element -- local previews bypass the image proxy */
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import type { PointerEvent as ReactPointerEvent, ReactNode } from "react"
+import { EyeOff, Footprints, Glasses, Shirt } from "lucide-react"
+
+import { GW_HAARFARBEN } from "@/lib/studio/goldener-workflow"
+import type {
+  GwBibliothek,
+  GwEintrag,
+  GwVariante,
+} from "@/lib/studio/goldener-workflow"
+import type { VorlageDaz } from "@/lib/studio/blender-vorlagen"
+import { cn } from "@/lib/utils"
+
+/* ---------- sets ---------- */
+
+const ordnerVon = (id: string) => id.slice(0, id.lastIndexOf("/"))
+
+/** A set of the library (Number 08 Outfit = Body + Coat, JMR Susane Underwear = Bottom + Top,
+    X-Fashion Sunshine in Cotton Set = Top + Bottom): its parts lie beside it in its folder. Hendrik
+    (19.11.2026): no sets – the parts are chosen one by one, so nothing is worn twice. */
+export function istSet(e: GwEintrag, alle: GwEintrag[]): boolean {
+  const geschwister = alle.filter(
+    (k) => k.id !== e.id && ordnerVon(k.id) === ordnerVon(e.id)
+  )
+  if (geschwister.length < 2) return false
+  const teile = new Set((e.varianten ?? []).map((v) => v.teil).filter(Boolean))
+  return teile.size >= 2 || /\b(set|outfit)\b/i.test(e.name)
+}
+
+const teileVon = (e: GwEintrag, alle: GwEintrag[]) =>
+  alle.filter(
+    (k) =>
+      k.id !== e.id && ordnerVon(k.id) === ordnerVon(e.id) && !istSet(k, alle)
+  )
+
+/** A Vorlage that wears a set wears its parts instead – with the colours chosen for them (the set's
+    colours are the parts' own presets). Unchanged when it wears no set. */
+export function ohneSets(wert: VorlageDaz, bib: GwBibliothek): VorlageDaz {
+  const alle = bib.kleidung
+  if (
+    !wert.kleidung.some((id) => {
+      const e = alle.find((k) => k.id === id)
+      return !!e && istSet(e, alle)
+    })
+  )
+    return wert
+  const kleidung: string[] = []
+  const farbe: VorlageDaz["kleidungFarbe"] = { ...wert.kleidungFarbe }
+  for (const id of wert.kleidung) {
+    const e = alle.find((k) => k.id === id)
+    if (!e || !istSet(e, alle)) {
+      if (!kleidung.includes(id)) kleidung.push(id)
+      continue
+    }
+    const teile = teileVon(e, alle)
+    for (const t of teile) if (!kleidung.includes(t.id)) kleidung.push(t.id)
+    for (const gewaehlt of Object.values(wert.kleidungFarbe[id] ?? {}))
+      for (const t of teile)
+        if (t.varianten?.some((v) => v.id === gewaehlt))
+          farbe[t.id] = { ...farbe[t.id], "": gewaehlt }
+    delete farbe[id]
+  }
+  return { ...wert, kleidung, kleidungFarbe: farbe }
+}
+
+/* ---------- always dressed ---------- */
+
+const UNTERWAESCHE =
+  /underwear|lingerie|bikini|panty|panties|briefs|thong|(^|[^a-z])bra([^a-z]|$)/
+const GANZ =
+  /(^|[^a-z])(body|bodysuit|outfit|dress|kleid|jumpsuit|overall|catsuit)([^a-z]|$)/
+const OBEN =
+  /(^|[^a-z])(shirt|top|coat|jacket|blouse|sweater|pullover|hoodie|vest|blazer)([^a-z]|$)/
+const UNTEN =
+  /(^|[^a-z])(shorts|bottom|skirt|pants|trousers|jeans|leggings)([^a-z]|$)/
+
+/** Hausregel „geschmackvoll“ (19.11.2026): a figure always wears clothes for the upper body AND the
+    hips – a body, dress or outfit covers both, otherwise a top and a bottom; underwear, shoes, gloves
+    and belts do not count. By the file name; the same rule is enforced when the figure is built
+    (bedeckung_fehlt in blender/daz/daz_auftrag.py). Gives what is still missing. */
+export function dazBedeckung(kleidung: string[]): string[] {
+  let oben = false
+  let unten = false
+  for (const id of kleidung) {
+    const pfad = id.toLowerCase()
+    if (UNTERWAESCHE.test(pfad)) continue
+    const name = pfad.slice(pfad.lastIndexOf("/") + 1)
+    if (GANZ.test(name)) oben = unten = true
+    oben ||= OBEN.test(name)
+    unten ||= UNTEN.test(name)
+  }
+  return [...(oben ? [] : ["Oberkörper"]), ...(unten ? [] : ["Hüfte"])]
+}
+
+/* ---------- pictures ---------- */
+
+/** DAZ's little product pictures show the piece small in a lot of empty space (a body suit is a
+    thin strip in the middle): cut to what is in them, so the tiles show the piece itself. */
+const zuschnitte = new Map<string, string | null>()
+
+function zuschneiden(bild: HTMLImageElement): string | null {
+  const b = bild.naturalWidth
+  const h = bild.naturalHeight
+  if (!b || !h) return null
+  const leinwand = document.createElement("canvas")
+  leinwand.width = b
+  leinwand.height = h
+  const ctx = leinwand.getContext("2d", { willReadFrequently: true })
+  if (!ctx) return null
+  ctx.drawImage(bild, 0, 0)
+  const { data } = ctx.getImageData(0, 0, b, h)
+  let x0 = b
+  let y0 = h
+  let x1 = -1
+  let y1 = -1
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < b; x++) {
+      const i = (y * b + x) * 4
+      // something there: not see-through and not the black backdrop
+      if (
+        data[i + 3] > 24 &&
+        Math.max(data[i], data[i + 1], data[i + 2]) > 22
+      ) {
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+    }
+  if (x1 < 0) return null
+  // a little room around it; a very thin piece keeps some width (a figure stays a figure)
+  let w = (x1 - x0 + 1) * 1.08
+  let hh = (y1 - y0 + 1) * 1.06
+  w = Math.max(w, hh * 0.62)
+  hh = Math.max(hh, w * 0.5)
+  w = Math.min(w, b)
+  hh = Math.min(hh, h)
+  if (w * hh > b * h * 0.85) return null // fills the picture already
+  const cx = Math.min(Math.max((x0 + x1) / 2, w / 2), b - w / 2)
+  const cy = Math.min(Math.max((y0 + y1) / 2, hh / 2), h - hh / 2)
+  const aus = document.createElement("canvas")
+  aus.width = Math.round(w)
+  aus.height = Math.round(hh)
+  aus
+    .getContext("2d")
+    ?.drawImage(bild, cx - w / 2, cy - hh / 2, w, hh, 0, 0, w, hh)
+  return aus.toDataURL("image/png")
+}
+
+function useZuschnitt(url: string | null): string | null {
+  const [, neu] = useState(0)
+  useEffect(() => {
+    if (!url || zuschnitte.has(url)) return
+    let aktiv = true
+    const bild = new Image()
+    bild.onload = () => {
+      try {
+        zuschnitte.set(url, zuschneiden(bild))
+      } catch {
+        zuschnitte.set(url, null)
+      }
+      if (aktiv) neu((n) => n + 1)
+    }
+    bild.onerror = () => zuschnitte.set(url, null)
+    bild.src = url
+    return () => {
+      aktiv = false
+    }
+  }, [url])
+  return url ? (zuschnitte.get(url) ?? url) : null
+}
+
+/** A picture cut to what is in it (see useZuschnitt) – for the pieces of a Blender model too. */
+export function ZugeschnittenBild({
+  src,
+  className,
+}: {
+  src: string
+  className?: string
+}) {
+  const bild = useZuschnitt(src)
+  return <img src={bild ?? src} alt="" className={className} />
+}
+
+/* ---------- tiles ---------- */
+
+/** A picture tile of the DAZ library – clothes, colours, hair; chosen: orange. In the list a
+    hover shows „Auswählen“ above and an eye below that hides the piece (Hendrik 19.11.2026).
+    Also the pieces of a Blender model (blender-modelle-teile.tsx). */
+export function Kachel({
+  eintrag,
+  an,
+  klein,
+  gross,
+  hinweis,
+  gedimmt,
+  laedt,
+  altBild,
+  offen,
+  symbol,
+  neu,
+  wechsel,
+  onClick,
+  onAusblenden,
+  onAusziehen,
+  onHover,
+}: {
+  eintrag: { id: string; name: string; bild: string | null }
+  an: boolean
+  /** a colour or style in the strip above */
+  klein?: boolean
+  /** a small piece (jewellery, glasses): a bigger tile, so it can be seen */
+  gross?: boolean
+  /** a short note over the bottom of the picture („immer an“, „nur mit Jacke“) */
+  hinweis?: string
+  /** can not be worn now (its partner is off) */
+  gedimmt?: boolean
+  /** a style was just picked: a short bar, then the new picture fades in */
+  laedt?: boolean
+  /** while the bar runs: the old picture, fading out over the new one */
+  altBild?: string | null
+  /** its styles are in the strip: a thick white dashed line that runs round, a hover says „Schließen“ */
+  offen?: boolean
+  /** a picture of its own when there is none (the „Keine Haare“ sign) */
+  symbol?: ReactNode
+  /** just came back with „Alles aufdecken“: fades in */
+  neu?: boolean
+  /** a style change is running (the bar): the old style's orange fades out in the first half, the
+      new one's in in the second, its white dashes fade away (Hendrik 19.11.2026) */
+  wechsel?: boolean
+  onClick: () => void
+  onAusblenden?: () => void
+  /** open: „Ausziehen“ beside the eye – takes the piece off */
+  onAusziehen?: () => void
+  /** the mouse over the tile (its picture) or gone (null) – for the big picture on the left */
+  onHover?: (bild: string | null) => void
+}) {
+  const bild = useZuschnitt(eintrag.bild)
+  const alt = useZuschnitt(altBild ?? null)
+  // Hendrik 19.11.2026: orange says „chosen“ – no tick; the open piece and the style under the
+  // mouse in the strip get the running white dashes
+  const laufend = offen || klein
+  // with a picture fading out: the old goes in the first half, the new comes in the second
+  const wechselt = !!alt && alt !== bild
+  return (
+    <div
+      className={cn(
+        "group/kachel relative shrink-0",
+        klein ? "w-28" : gross ? "w-44" : "w-32",
+        gedimmt && "opacity-45",
+        neu && "animate-in duration-500 zoom-in-95 fade-in"
+      )}
+      onPointerEnter={onHover ? () => onHover(eintrag.bild) : undefined}
+      onPointerLeave={onHover ? () => onHover(null) : undefined}
+    >
+      <button
+        type="button"
+        aria-pressed={an}
+        // the strip's styles: the orange is a block of its own that slides to the one picked
+        data-marke={klein ? "" : undefined}
+        onClick={onClick}
+        title={eintrag.name}
+        className={cn(
+          "relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg border text-left transition-colors",
+          wechsel && !klein && "duration-[350ms] ease-in-out",
+          wechsel && an && !klein && "delay-[350ms]",
+          offen
+            ? "border-transparent bg-black/20"
+            : an && klein
+              ? "border-transparent bg-transparent"
+              : an
+                ? "border-[#e87d0d] bg-[#e87d0d]/15"
+                : klein
+                  ? "border-white/10 bg-black/20 hover:border-transparent"
+                  : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
+        )}
+      >
+        {bild ? (
+          <img
+            key={bild}
+            src={bild}
+            alt=""
+            draggable={false}
+            className="aspect-[4/5] w-full animate-in object-contain fill-mode-both fade-in"
+            style={
+              wechselt
+                ? {
+                    animationDuration: `${LADEN_MS / 2}ms`,
+                    animationDelay: `${LADEN_MS / 2}ms`,
+                  }
+                : { animationDuration: `${LADEN_MS}ms` }
+            }
+          />
+        ) : (
+          <span className="flex aspect-[4/5] w-full items-center justify-center px-1 text-center text-[12px] text-q-text-secondary">
+            {symbol ?? eintrag.name}
+          </span>
+        )}
+        {alt && alt !== bild ? (
+          <img
+            key={`alt-${alt}`}
+            src={alt}
+            alt=""
+            draggable={false}
+            className="pointer-events-none absolute inset-x-0 top-0 aspect-[4/5] w-full animate-out object-contain fill-mode-forwards fade-out"
+            style={{ animationDuration: `${LADEN_MS / 2}ms` }}
+          />
+        ) : null}
+        {hinweis ? (
+          <span className="absolute inset-x-1.5 top-[calc(100%-3.6rem)] truncate rounded bg-black/70 px-1.5 py-0.5 text-center text-[10px] text-[#f0c090]">
+            {hinweis}
+          </span>
+        ) : null}
+        <span
+          className={cn(
+            "truncate px-1.5 py-1 text-[11px] leading-tight",
+            an ? "text-foreground" : "text-q-text-secondary"
+          )}
+        >
+          {eintrag.name}
+        </span>
+        {laedt ? (
+          <span className="absolute inset-x-1.5 top-[calc(100%-2.25rem)] h-1 overflow-hidden rounded-full bg-white/10">
+            <span
+              className="block h-full w-full animate-in rounded-full bg-[#e87d0d] slide-in-from-left-full"
+              style={{ animationDuration: `${LADEN_MS}ms` }}
+            />
+          </span>
+        ) : null}
+      </button>
+      {onAusblenden ? (
+        // over the picture only (the name below stays free): ⅔ „Auswählen“, ⅓ the eye – touching
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[4/5] flex-col overflow-hidden rounded-t-lg opacity-0 transition-opacity group-hover/kachel:opacity-100">
+          {offen ? (
+            <span className="flex flex-[2] items-center justify-center bg-red-500/30 text-[13px] font-semibold text-red-100">
+              Schließen
+            </span>
+          ) : (
+            <span className="flex flex-[2] items-center justify-center bg-[#e87d0d]/25 text-[13px] font-semibold text-white">
+              Auswählen
+            </span>
+          )}
+          {/* the bottom third: open – „Ausziehen“ beside the eye; otherwise only the eye */}
+          <div className="flex flex-1">
+            {offen && onAusziehen ? (
+              <button
+                type="button"
+                onClick={onAusziehen}
+                title="Ausziehen – die Figur trägt es nicht mehr"
+                className="pointer-events-auto flex flex-1 flex-col items-center justify-center gap-0.5 border-r border-white/15 bg-red-950/80 text-[11px] font-medium text-red-100 transition-colors hover:bg-red-600 hover:text-black"
+              >
+                <Shirt className="size-5" />
+                Ausziehen
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onAusblenden}
+              title="Ausblenden – „Alles aufdecken“ holt es zurück"
+              className="pointer-events-auto flex flex-1 flex-col items-center justify-center gap-0.5 bg-black/70 text-[11px] font-medium text-white transition-colors hover:bg-black/85"
+            >
+              <EyeOff className={offen && onAusziehen ? "size-5" : "size-6"} />
+              Ausblenden
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {laufend ? (
+        <svg
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute inset-0 size-full overflow-visible transition-opacity",
+            wechsel ? "duration-[350ms]" : "duration-200",
+            offen
+              ? "opacity-100"
+              : !an
+                ? "opacity-0 group-hover/kachel:opacity-100"
+                : "opacity-0"
+          )}
+        >
+          <rect
+            x="1.5"
+            y="1.5"
+            rx="8"
+            style={{ width: "calc(100% - 3px)", height: "calc(100% - 3px)" }}
+            fill="none"
+            stroke="white"
+            strokeWidth="3"
+            strokeDasharray="9 4"
+            className="gw-strichel"
+          />
+        </svg>
+      ) : null}
+    </div>
+  )
+}
+
+/** how long the bar runs after a style was picked, and how long the fly-out takes */
+export const LADEN_MS = 700
+export const KLAPP_MS = 300
+
+/** The strip above the list: click and hold drags it left and right, the wheel scrolls it –
+    a drag never picks anything. */
+export function Leiste({
+  leer,
+  children,
+}: {
+  leer: boolean
+  children: ReactNode
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const gezogen = useRef(false)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const rad = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return
+      e.preventDefault()
+      el.scrollLeft +=
+        Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+    }
+    el.addEventListener("wheel", rad, { passive: false })
+    return () => el.removeEventListener("wheel", rad)
+  }, [])
+  const ziehen = (e: ReactPointerEvent) => {
+    const el = box.current
+    if (!el || e.button !== 0) return
+    const start = e.clientX
+    const links = el.scrollLeft
+    gezogen.current = false
+    const bewegt = (m: PointerEvent) => {
+      if (Math.abs(m.clientX - start) > 4) gezogen.current = true
+      if (gezogen.current) el.scrollLeft = links - (m.clientX - start)
+    }
+    const los = () => {
+      window.removeEventListener("pointermove", bewegt)
+      window.removeEventListener("pointerup", los)
+    }
+    window.addEventListener("pointermove", bewegt)
+    window.addEventListener("pointerup", los)
+  }
+  return (
+    <div
+      ref={box}
+      onPointerDown={ziehen}
+      onClickCapture={(e) => {
+        if (!gezogen.current) return
+        e.stopPropagation()
+        e.preventDefault()
+        gezogen.current = false
+      }}
+      className={cn(
+        "flex min-h-[11.5rem] [scrollbar-width:thin] items-start gap-1.5 overflow-x-auto rounded-xl border p-1.5 transition-colors duration-[350ms] ease-in-out select-none",
+        leer
+          ? "border-black/60 bg-white/[0.04]"
+          : "cursor-grab border-[#e87d0d]/60 bg-[#e87d0d]/[0.06] active:cursor-grabbing"
+      )}
+    >
+      {children}
+    </div>
+  )
+}
+
+/** „Keine Haare“ as a sign: a head with hair, crossed out like a road sign (Hendrik 19.11.2026) */
+function KeineHaareSchild() {
+  return (
+    <svg viewBox="0 0 64 64" className="size-20" aria-label="Keine Haare">
+      {/* a head with long hair */}
+      <path
+        d="M32 15c-9 0-14 7-14 15 0 6-2 11-4 15h36c-2-4-4-9-4-15 0-8-5-15-14-15Z"
+        fill="#8a8a8a"
+      />
+      <ellipse cx="32" cy="31" rx="8.5" ry="10" fill="#cfcfcf" />
+      <path d="M23.5 29c2-6 8-9 15-7-3 1-8 3-15 7Z" fill="#8a8a8a" />
+      {/* the road sign: red ring, red bar */}
+      <circle
+        cx="32"
+        cy="32"
+        r="27"
+        fill="none"
+        stroke="#e5383b"
+        strokeWidth="6"
+      />
+      <path
+        d="M13 13 51 51"
+        stroke="#e5383b"
+        strokeWidth="6"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
+/** „Alles aufdecken“: a big light grey eye, the count in its middle */
+function AufdeckenAuge({ zahl }: { zahl: number }) {
+  return (
+    <svg
+      viewBox="0 0 80 48"
+      className="w-24 transition-transform duration-300 group-hover/auge:scale-105"
+      aria-hidden
+    >
+      <path
+        d="M4 24C16 7 64 7 76 24 64 41 16 41 4 24Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="4"
+        strokeLinejoin="round"
+      />
+      <circle cx="40" cy="24" r="13" fill="currentColor" />
+      <text
+        x="40"
+        y="24"
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={zahl > 99 ? 10 : 14}
+        fontWeight="800"
+        fill="#1b1b1b"
+      >
+        {zahl}
+      </text>
+    </svg>
+  )
+}
+
+/** pieces hidden from the list – per browser, one list for the whole library */
+const VERSTECKT_KEY = "ki.daz-ausgeblendet"
+const OHNE_HAARE = "ohne-haare"
+
+function versteckteLesen(): string[] {
+  try {
+    const roh = window.localStorage.getItem(VERSTECKT_KEY)
+    const liste: unknown = roh ? JSON.parse(roh) : []
+    return Array.isArray(liste)
+      ? liste.filter((x): x is string => typeof x === "string")
+      : []
+  } catch {
+    return []
+  }
+}
+
+// big like „STANDARD-POSE“, a little smaller – level with the person's name over the picture
+// (Hendrik 19.11.2026)
+const titel =
+  "flex h-8 items-center text-[22px] leading-none font-black tracking-wide text-[#e87d0d] uppercase"
+
+/**
+ * Dressing a DAZ figure for a Vorlage – the Goldener Workflow's library (clothes with their
+ * colours, hair with its colour). Building the figure stays the Goldener Workflow's
+ * (art "vorlage" in app/api/goldener-workflow).
+ *
+ * Hendrik 19.11.2026: one list of everything (clothes, „Keine Haare“, hair); clicking a piece
+ * shows its colours and styles in the strip above – the list itself never shifts. What he does
+ * not like he hides with the eye; „Alles aufdecken“ brings it all back.
+ */
+export function DazAnziehen({
+  bib,
+  wert,
+  onChange,
+  onHover,
+}: {
+  bib: GwBibliothek
+  wert: VorlageDaz
+  onChange: (wert: VorlageDaz) => void
+  /** the picture under the mouse (a piece or a style), null when it leaves – shown big on the left */
+  onHover?: (bild: string | null) => void
+}) {
+  const setze = (patch: Partial<VorlageDaz>) => onChange({ ...wert, ...patch })
+  const stuecke = bib.kleidung.filter((k) => !istSet(k, bib.kleidung))
+  /** hair made of surfaces brings colours of its own; strand hair (dForce) takes the studio's */
+  const haarEigen = (h: GwEintrag) =>
+    h.id.includes("dForce")
+      ? []
+      : (h.varianten ?? []).filter((v) => v.art === "farbe")
+
+  const [versteckt, setVersteckt] = useState<string[]>(() =>
+    typeof window === "undefined" ? [] : versteckteLesen()
+  )
+  const verstecke = (liste: string[]) => {
+    setVersteckt(liste)
+    try {
+      window.localStorage.setItem(VERSTECKT_KEY, JSON.stringify(liste))
+    } catch {
+      // private window: hidden only until the page closes
+    }
+  }
+
+  // „Alles aufdecken“: the pieces that come back fade in
+  const [neu, setNeu] = useState<string[]>([])
+  useEffect(() => {
+    if (!neu.length) return
+    const t = window.setTimeout(() => setNeu([]), 600)
+    return () => clearTimeout(t)
+  }, [neu])
+
+  // the piece whose styles are in the strip, the one showing its bar, the picture it keeps
+  const [offen, setOffen] = useState<string | null>(null)
+  const [laedt, setLaedt] = useState<{
+    id: string
+    bild: string | null
+    schritt: "balken" | "zu"
+  } | null>(null)
+  // Hendrik 19.11.2026: the orange slides to the style picked, the whole strip fades out in the
+  // first half (with the old picture below) and is gone at half time – the new picture fades in
+  // during the second half
+  useEffect(() => {
+    if (!laedt) return
+    const leeren =
+      laedt.schritt === "balken"
+        ? window.setTimeout(() => setOffen(null), LADEN_MS / 2)
+        : 0
+    const t = window.setTimeout(
+      () => {
+        if (laedt.schritt === "balken") setLaedt({ ...laedt, schritt: "zu" })
+        else setLaedt(null)
+      },
+      laedt.schritt === "balken" ? LADEN_MS : KLAPP_MS
+    )
+    return () => {
+      clearTimeout(leeren)
+      clearTimeout(t)
+    }
+  }, [laedt])
+  const blendetAus = laedt?.schritt === "balken"
+
+  // the orange block behind the picked style(s) of the strip – one per part, it slides when another
+  // one is picked
+  const streifen = useRef<HTMLDivElement>(null)
+  const [marken, setMarken] = useState<{
+    fuer: string | null
+    liste: { x: number; y: number; w: number; h: number }[]
+  }>({ fuer: null, liste: [] })
+  // every render: which style is pressed changes with the choice – set only when it moved
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const el = streifen.current
+    const box = el?.getBoundingClientRect()
+    const liste =
+      el && box
+        ? [
+            ...el.querySelectorAll<HTMLElement>(
+              '[data-marke][aria-pressed="true"]'
+            ),
+          ].map((b) => {
+            const r = b.getBoundingClientRect()
+            return {
+              x: r.left - box.left,
+              y: r.top - box.top,
+              w: r.width,
+              h: r.height,
+            }
+          })
+        : []
+    if (
+      marken.fuer !== offen ||
+      JSON.stringify(liste) !== JSON.stringify(marken.liste)
+    )
+      setMarken({ fuer: offen, liste })
+  })
+
+  /** the picture of a piece in the style it is worn in (the first part's style) */
+  const bildVon = (k: GwEintrag) => {
+    const liste = k.varianten ?? []
+    const teil = liste[0]?.teil ?? ""
+    const gewaehlt =
+      wert.kleidungFarbe[k.id]?.[teil] ??
+      liste.find((f) => (f.teil ?? "") === teil && f.standard)?.id
+    return liste.find((f) => f.id === gewaehlt)?.bild ?? k.bild
+  }
+  const haarBild = (h: GwEintrag) =>
+    (wert.haar[0] === h.id
+      ? haarEigen(h).find((v) => v.id === wert.haarVariante)?.bild
+      : null) ?? h.bild
+
+  // on: worn, its styles in the strip (the last picked one still marked) – off: the tick goes
+  const umschalten = (k: GwEintrag) => {
+    if (laedt) return
+    // open: „Schließen“ – only the strip closes
+    if (offen === k.id) {
+      setOffen(null)
+      return
+    }
+    const an = wert.kleidung.includes(k.id)
+    // worn already (e.g. back from another figure): a click opens its colours – taking it off is
+    // „Ausziehen“ on the open piece (Hendrik 19.11.2026); without colours a click takes it off
+    if (an && k.varianten?.length) {
+      setOffen(k.id)
+      return
+    }
+    setze({
+      kleidung: an
+        ? wert.kleidung.filter((x) => x !== k.id)
+        : [...wert.kleidung, k.id],
+    })
+    setOffen(!an && k.varianten?.length ? k.id : null)
+  }
+  /** the open piece (or hair) taken off – its strip closes */
+  const ausziehen = (id: string) => {
+    if (laedt) return
+    if (wert.kleidung.includes(id))
+      setze({ kleidung: wert.kleidung.filter((x) => x !== id) })
+    if (wert.haar[0] === id) setze({ haar: [], haarVariante: null })
+    setOffen(null)
+  }
+  const haarWaehlen = (h: GwEintrag | null) => {
+    if (laedt) return
+    if (h && offen === h.id) {
+      setOffen(null)
+      return
+    }
+    if (!h) {
+      setze({ haar: [], haarVariante: null })
+      setOffen(null)
+      return
+    }
+    // worn already: a click opens its colours („Ausziehen“ takes it off)
+    if (wert.haar[0] === h.id) {
+      setOffen(h.id)
+      return
+    }
+    setze({ haar: [h.id], haarVariante: null })
+    setOffen(h.id)
+  }
+
+  /** a style picked: the same one only closes; another one – bar, strip empties, new picture */
+  const gewaehlt = (
+    id: string,
+    bild: string | null,
+    gleich: boolean,
+    aendern: () => void
+  ) => {
+    if (laedt) return
+    if (gleich) {
+      setOffen(null)
+      return
+    }
+    setLaedt({ id, bild, schritt: "balken" })
+    aendern()
+  }
+
+  const ausblenden = (id: string) => {
+    if (laedt) return
+    if (wert.kleidung.includes(id))
+      setze({ kleidung: wert.kleidung.filter((x) => x !== id) })
+    if (wert.haar[0] === id) setze({ haar: [], haarVariante: null })
+    if (offen === id) setOffen(null)
+    verstecke([...versteckt, id])
+  }
+
+  /** the colours of a chosen piece, part by part ("" = the piece) */
+  const farben = (stueck: GwEintrag) => {
+    const liste = stueck.varianten ?? []
+    const teile = [...new Set(liste.map((f) => f.teil ?? ""))]
+    return teile.map((teil) => {
+      const eigene = liste.filter((f) => (f.teil ?? "") === teil)
+      const an =
+        wert.kleidungFarbe[stueck.id]?.[teil] ??
+        eigene.find((f) => f.standard)?.id
+      const waehle = (f: GwVariante | null) =>
+        setze({
+          kleidungFarbe: {
+            ...wert.kleidungFarbe,
+            [stueck.id]: f
+              ? { ...wert.kleidungFarbe[stueck.id], [teil]: f.id }
+              : Object.fromEntries(
+                  Object.entries(wert.kleidungFarbe[stueck.id] ?? {}).filter(
+                    ([t]) => t !== teil
+                  )
+                ),
+          },
+        })
+      const vorher = bildVon(stueck)
+      return (
+        <div key={teil} className="contents">
+          {teil ? (
+            <span className="flex aspect-[4/5] w-12 shrink-0 items-center justify-center text-center text-[11px] text-q-text-tertiary">
+              {teil === "Coat" ? "Jacke" : teil}
+            </span>
+          ) : null}
+          {eigene.some((f) => f.standard) ? null : (
+            <Kachel
+              onHover={onHover}
+              klein
+              wechsel={!!laedt}
+              eintrag={{ id: "", name: "wie geliefert", bild: stueck.bild }}
+              an={!an}
+              onClick={() =>
+                gewaehlt(stueck.id, vorher, !an, () => waehle(null))
+              }
+            />
+          )}
+          {eigene.map((f) => (
+            <Kachel
+              onHover={onHover}
+              key={f.id}
+              klein
+              wechsel={!!laedt}
+              eintrag={f}
+              an={f.id === an}
+              onClick={() =>
+                gewaehlt(stueck.id, vorher, f.id === an, () => waehle(f))
+              }
+            />
+          ))}
+        </div>
+      )
+    })
+  }
+
+  /** what the strip shows for the open piece or hair */
+  const leiste = () => {
+    const stueck = stuecke.find((k) => k.id === offen)
+    if (stueck) return farben(stueck)
+    const h = bib.haare.find((x) => x.id === offen)
+    if (!h) return null
+    const eigen = haarEigen(h)
+    const vorher = haarBild(h)
+    if (eigen.length)
+      return (
+        <>
+          <Kachel
+            onHover={onHover}
+            klein
+            wechsel={!!laedt}
+            eintrag={{ id: "", name: "wie geliefert", bild: h.bild }}
+            an={!wert.haarVariante}
+            onClick={() =>
+              gewaehlt(h.id, vorher, !wert.haarVariante, () =>
+                setze({ haarVariante: null })
+              )
+            }
+          />
+          {eigen.map((v) => (
+            <Kachel
+              onHover={onHover}
+              key={v.id}
+              klein
+              wechsel={!!laedt}
+              eintrag={v}
+              an={wert.haarVariante === v.id}
+              onClick={() =>
+                gewaehlt(h.id, vorher, wert.haarVariante === v.id, () =>
+                  setze({ haarVariante: v.id })
+                )
+              }
+            />
+          ))}
+        </>
+      )
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 self-center px-2">
+        <span className="text-[12px] text-q-text-secondary">Haarfarbe</span>
+        {GW_HAARFARBEN.map((f) => (
+          <button
+            key={f}
+            type="button"
+            aria-pressed={wert.haarfarbe === f}
+            onClick={() =>
+              gewaehlt(h.id, vorher, wert.haarfarbe === f, () =>
+                setze({ haarfarbe: f })
+              )
+            }
+            className={cn(
+              "rounded-md border px-3 py-1.5 text-[12px]",
+              wert.haarfarbe === f
+                ? "border-[#e87d0d] bg-[#e87d0d]/15 text-foreground"
+                : "border-white/10 text-q-text-secondary hover:text-foreground"
+            )}
+          >
+            {f}
+          </button>
+        ))}
+      </div>
+    )
+  }
+  const inLeiste = leiste()
+  const offenName =
+    stuecke.find((k) => k.id === offen)?.name ??
+    bib.haare.find((h) => h.id === offen)?.name
+
+  const sichtbar = (id: string) => !versteckt.includes(id)
+  const zahlVersteckt = versteckt.filter(
+    (id) =>
+      id === OHNE_HAARE ||
+      stuecke.some((k) => k.id === id) ||
+      bib.haare.some((h) => h.id === id)
+  ).length
+
+  return (
+    <div className="flex flex-col gap-2">
+      {/* the open piece's name, big – otherwise the section's title */}
+      {offenName ? (
+        <span
+          key={offenName}
+          className="flex h-8 animate-in items-center truncate text-[22px] leading-none font-black text-[#f0a050] transition-opacity ease-in-out fade-in"
+          style={{
+            opacity: blendetAus ? 0 : 1,
+            transitionDuration: `${LADEN_MS / 2}ms`,
+          }}
+        >
+          {offenName}
+        </span>
+      ) : (
+        <span
+          className={cn(titel, "animate-in fade-in")}
+          style={{ animationDuration: `${LADEN_MS / 2}ms` }}
+        >
+          Kleidung und Haare
+        </span>
+      )}
+
+      {/* the strip: styles of the piece just clicked */}
+      <Leiste leer={!inLeiste || blendetAus}>
+        {inLeiste ? (
+          <div
+            key={offen ?? ""}
+            ref={streifen}
+            className="relative flex animate-in items-start gap-1.5 transition-opacity ease-in-out fade-in slide-in-from-left-4"
+            style={{
+              animationDuration: "300ms",
+              opacity: blendetAus ? 0 : 1,
+              transitionDuration: `${LADEN_MS / 2}ms`,
+            }}
+          >
+            {marken.fuer === offen
+              ? marken.liste.map((m, i) => (
+                  <span
+                    key={i}
+                    aria-hidden
+                    className="pointer-events-none absolute rounded-lg border border-[#e87d0d] bg-[#e87d0d]/15 transition-all duration-200 ease-out"
+                    style={{ left: m.x, top: m.y, width: m.w, height: m.h }}
+                  />
+                ))
+              : null}
+            {inLeiste}
+          </div>
+        ) : (
+          <span
+            title="Ein Teil anklicken – hier erscheinen seine Farben und Stile"
+            className="flex min-h-[10.5rem] w-full animate-in items-center justify-center gap-6 text-white/20 fade-in"
+            style={{ animationDuration: `${LADEN_MS / 2}ms` }}
+          >
+            <Shirt className="size-10" strokeWidth={1.5} />
+            <Footprints className="size-10" strokeWidth={1.5} />
+            <Glasses className="size-10" strokeWidth={1.5} />
+          </span>
+        )}
+      </Leiste>
+
+      {dazBedeckung(wert.kleidung).length ? (
+        <p className="rounded-lg border border-[#e87d0d]/40 bg-[#e87d0d]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#f0c090]">
+          Noch nötig: Kleidung für {dazBedeckung(wert.kleidung).join(" und ")} –
+          die Figur ist im Studio immer angezogen (Unterwäsche, Schuhe und
+          Handschuhe zählen nicht).
+        </p>
+      ) : null}
+
+      {/* one list of everything */}
+      <div className="flex flex-wrap items-start gap-2">
+        {stuecke
+          .filter((k) => sichtbar(k.id))
+          .map((k) => {
+            const an = wert.kleidung.includes(k.id)
+            const halten = laedt?.id === k.id
+            return (
+              <Kachel
+                onHover={onHover}
+                key={k.id}
+                eintrag={{ ...k, bild: an ? bildVon(k) : k.bild }}
+                an={an}
+                offen={offen === k.id}
+                laedt={halten && laedt.schritt === "balken"}
+                altBild={
+                  halten && laedt.schritt === "balken" ? laedt.bild : null
+                }
+                neu={neu.includes(k.id)}
+                onClick={() => umschalten(k)}
+                onAusziehen={() => ausziehen(k.id)}
+                onAusblenden={() => ausblenden(k.id)}
+              />
+            )
+          })}
+        {sichtbar(OHNE_HAARE) ? (
+          <Kachel
+            onHover={onHover}
+            eintrag={{ id: OHNE_HAARE, name: "Keine Haare", bild: null }}
+            symbol={<KeineHaareSchild />}
+            neu={neu.includes(OHNE_HAARE)}
+            an={!wert.haar.length}
+            onClick={() => haarWaehlen(null)}
+            onAusblenden={() => ausblenden(OHNE_HAARE)}
+          />
+        ) : null}
+        {bib.haare
+          .filter((h) => sichtbar(h.id))
+          .map((h) => {
+            const halten = laedt?.id === h.id
+            return (
+              <Kachel
+                onHover={onHover}
+                key={h.id}
+                eintrag={{ ...h, bild: haarBild(h) }}
+                an={wert.haar[0] === h.id}
+                offen={offen === h.id}
+                laedt={halten && laedt.schritt === "balken"}
+                altBild={
+                  halten && laedt.schritt === "balken" ? laedt.bild : null
+                }
+                neu={neu.includes(h.id)}
+                onClick={() => haarWaehlen(h)}
+                onAusziehen={() => ausziehen(h.id)}
+                onAusblenden={() => ausblenden(h.id)}
+              />
+            )
+          })}
+        {zahlVersteckt ? (
+          // Hendrik 19.11.2026: a dark grey tile like the others – a big light grey eye with the
+          // count in its middle, „Alles aufdecken“ below
+          <button
+            type="button"
+            onClick={() => {
+              setNeu(versteckt)
+              verstecke([])
+            }}
+            title="Alle ausgeblendeten Teile wieder zeigen"
+            className="group/auge flex w-32 shrink-0 animate-in flex-col overflow-hidden rounded-lg border border-white/10 bg-white/[0.05] text-left text-[#bdbdbd] transition-all duration-300 fade-in hover:border-white/30 hover:bg-white/[0.09] hover:text-[#e6e6e6]"
+          >
+            <span className="flex aspect-[4/5] w-full items-center justify-center">
+              <AufdeckenAuge zahl={zahlVersteckt} />
+            </span>
+            <span className="truncate px-1.5 py-1 text-[11px] leading-tight">
+              Alles aufdecken
+            </span>
+          </button>
+        ) : null}
+      </div>
+    </div>
+  )
+}

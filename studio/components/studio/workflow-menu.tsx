@@ -275,7 +275,7 @@ export function WorkflowPanel({
             ) : null}
           </div>
           <div className="flex flex-col gap-1.5">
-            <Button
+            <Button data-nur-vor-ort
               variant="outline"
               size="sm"
               className="justify-start"
@@ -299,7 +299,7 @@ export function WorkflowPanel({
                 )}
                 Herunterladen
               </Button>
-              <Button
+              <Button data-nur-vor-ort
                 variant="outline"
                 size="sm"
                 className="flex-1"

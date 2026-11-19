@@ -1,0 +1,72 @@
+#!/usr/bin/python3 -I
+"""GPU-Verlauf von kiste für das Anwesenheits-Applet auf Hendriks PC (kommt über „ki-studio-dienst status“).
+
+Misst alle 2 s die Auslastung der großen Grafikkarte (gpu_busy_percent) und den belegten Grafikspeicher. Je 30 s
+entsteht ein Punkt (Spitze, Mittel, Speicher-Spitze); die letzten 120 Punkte (60 Minuten) stehen in
+~/.cache/ki-studio/gpu-verlauf.json. Kostet praktisch nichts: zwei kleine Dateien lesen alle 2 s.
+Läuft als systemd-user-Dienst ki-gpu-verlauf (kiste/systemd-kiste).
+"""
+import glob
+import json
+import os
+import time
+
+DATEI = os.path.expanduser("~/.cache/ki-studio/gpu-verlauf.json")
+TAKT_S, PUNKT_S, ANZAHL = 2, 30, 120
+
+
+def zahl(pfad):
+    try:
+        with open(pfad) as fh:
+            return int(fh.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def karte():
+    """Ordner der Karte mit dem meisten Grafikspeicher (auf kiste die W7900)."""
+    beste = (0, None)
+    for ordner in glob.glob("/sys/class/drm/card[0-9]*/device"):
+        gesamt = zahl(os.path.join(ordner, "mem_info_vram_total")) or 0
+        if gesamt > beste[0]:
+            beste = (gesamt, ordner)
+    return beste[1]
+
+
+def speichern(punkte):
+    os.makedirs(os.path.dirname(DATEI), mode=0o700, exist_ok=True)
+    zwischen = DATEI + ".neu"
+    fd = os.open(zwischen, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump({"takt_s": PUNKT_S, "punkte": punkte}, fh, separators=(",", ":"))
+    os.replace(zwischen, DATEI)
+
+
+def main():
+    try:
+        with open(DATEI) as fh:
+            punkte = [p for p in json.load(fh).get("punkte", []) if p.get("t", 0) > time.time() - ANZAHL * PUNKT_S]
+    except (OSError, ValueError, AttributeError):
+        punkte = []
+    ordner = karte()
+    proben, beginn = [], time.time()
+    while True:
+        if ordner:
+            last = zahl(os.path.join(ordner, "gpu_busy_percent"))
+            belegt = zahl(os.path.join(ordner, "mem_info_vram_used"))
+            if last is not None:
+                proben.append((last, belegt or 0))
+        if time.time() - beginn >= PUNKT_S:
+            if proben:
+                gesamt = zahl(os.path.join(ordner, "mem_info_vram_total")) or 0
+                punkte.append({"t": int(time.time()), "max": max(p[0] for p in proben),
+                               "mittel": round(sum(p[0] for p in proben) / len(proben)),
+                               "vram": round(max(p[1] for p in proben) / 1e9, 1), "vram_gesamt": round(gesamt / 1e9, 1)})
+                punkte = punkte[-ANZAHL:]
+                speichern(punkte)
+            proben, beginn = [], time.time()
+        time.sleep(TAKT_S)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,269 @@
+import { kreaOfRealismus } from "./fashion-flow"
+import type {
+  Flow,
+  FlowBlock,
+  LichtKi,
+  LichtQualitaet,
+  ModelDistance,
+  ModelHeight,
+  ModelLight,
+} from "./fashion-flow"
+import { KAMERA_ARTEN, punkteVon } from "./kamera-weg"
+import type { KameraModus } from "./kamera-weg"
+import { BRENNWEITE, brennweitenVarianten } from "./reihen/brennweite"
+import { EINSTELLUNG } from "./reihen/einstellung"
+import { bogenVon, POSITION, variantenAusBogen } from "./reihen/position"
+import {
+  blendenVon,
+  TIEFENSCHAERFE,
+  variantenAusBlenden,
+} from "./reihen/tiefenschaerfe"
+
+/**
+ * Studio-Reihen: the professor's teaching workflows (Brennweite, Einstellung, Tiefenschärfe, Position).
+ * Each is one block "Vergleich" behind a Blender-Modell: Blender renders the figure once per variant,
+ * and with "Realismus der Figur" Krea 2 makes a photo of each – shown as Blender on top, KI below.
+ *
+ * Every series lives in its own file under ./reihen/ (one chat per studio owns it): its variants, the
+ * choices shown in the block, the background and what Krea 2 has to keep. The camera values go to
+ * kamera_setzen in blender/modell_aufnahmen.py (checked by the bridge's modell_reihe_werte).
+ */
+
+/** One camera set-up for Blender (see kamera_setzen in blender/modell_aufnahmen.py). */
+export type StudioAufnahme = {
+  /** around the figure: 0 front, 90 her right side (clockwise from above) */
+  winkel?: number
+  hoehe?: ModelHeight
+  abstand?: ModelDistance
+  /** which part of the figure fills the picture: [from, to] as a share of her height from the feet
+      (below 0 / above 1: room around her, -4 … 6) */
+  rahmen?: [number, number]
+  /** focal length in mm – the frame stays, the camera moves */
+  brennweite?: number
+  /** the camera stands where it would with this focal length for the frame: another brennweite then
+      only zooms (same place, different frame) */
+  kamera_fest?: number
+  /** degrees, + from above, − from below (instead of hoehe) */
+  neigung?: number
+  /** f-number: depth of field, focused on the eyes (none: everything sharp) */
+  blende?: number
+  /** "portraet": Lichtstufe 3 and a reflector from below (Positions-Studio) */
+  /** "raum": the lamps of the series' room plus a soft key and fill light (blender/studio_raum.py) */
+  licht?: ModelLight | "portraet" | "raum"
+  /** Positions-Studio: the camera circles the eyes (not the frame's middle), abstand_m real metres
+      away; drittel puts the eyes on the upper third by shifting the lens */
+  drehpunkt?: "augen"
+  abstand_m?: number
+  drittel?: boolean
+  /** Einstellungs-Studio: "augen" – the camera stands at the figure's eye height and only tilts to the
+      frame's middle (instead of standing at the frame's middle) */
+  kamera_hoehe?: "augen"
+}
+
+export type ReiheVariante = {
+  /** column head, short: "24 mm" */
+  kurz: string
+  /** the long name (tooltip, project protocol) */
+  name: string
+  aufnahme: StudioAufnahme
+  /** what Krea 2 has to keep of this picture – German, the bridge translates */
+  kiText: string
+}
+
+/** A choice shown as pills in the block, e.g. "Vergleich: gleicher Ausschnitt | gleicher Standort". */
+export type ReiheWahl = {
+  id: string
+  label: string
+  werte: { wert: string; label: string; hinweis?: string }[]
+  standard: string
+}
+
+export type StudioReihe = {
+  /** the block's name after its title: "Brennweiten" */
+  titel: string
+  /** what the series teaches – one or two sentences for students, shown in the block */
+  hinweis: string
+  wahl?: ReiheWahl[]
+  /** the pictures, in their order, for the chosen options */
+  varianten: (wahl: Record<string, string>) => ReiheVariante[]
+  /** "datei": the .blend's own surroundings (floor, room); "grau": a plain studio grey */
+  hintergrund?: "grau" | "datei" | "transparent" | "hohlkehle"
+  /** "locker": the arms hang down instead of the rig's A or T pose (only in memory) */
+  pose?: "locker"
+  /** a room from a .blend the figure stands in, at real size (the bridge's MODELL_RAEUME, e.g. "salon":
+      the professor's room in Step03.blend). Without the file the series keeps the model folder's HDR. */
+  raum?: string
+  /** "fein": Cycles on the graphics card (in the bridge's queue) – cleaner skin and light than
+      EEVEE ("schnell", the default), which paints e.g. white lips in a bright room; slower */
+  qualitaet?: "schnell" | "fein"
+  format?: "4:5" | "2:3" | "1:1" | "16:9" | "9:16"
+  /** a sentence Krea 2 gets for every picture of the series */
+  kiBasis?: string
+  /** the highest Krea 2 strength the series keeps its effect with (Tiefenschärfe: above 0.3 Krea
+      paints a new room and sharpens the blur away) – "Realismus der Figur" stops there */
+  kiMax?: number
+  /** where "Realismus der Figur" starts (0 … 1) – the professor wants Blender and Blender + KI from
+      the first run. Without it: the series' kiMax (its best strength), else Krea 2 · 0.3 */
+  kiStart?: number
+  /** "licht": the Vergleich gets the AI settings of the Licht-Studio's Lichtstufen – Qualität, Format,
+      Auflösung and the AI (FLUX 3 Klein, its light put back from Blender, or Krea 2 Turbo, capped at
+      kiMax). Without it: Krea 2 at the series' own format (the classic way). */
+  kiWie?: "licht"
+  /** with kiWie: what the Vergleich starts with until it is changed there (otherwise FLUX 3 Klein,
+      Normal) – Tiefenschärfe: Krea 2 Turbo and Cycles, which keep the blur */
+  kiVorgabe?: { ki?: LichtKi; qualitaet?: LichtQualitaet }
+}
+
+/** The Vergleich's AI and quality in the Licht-Studio's way: what was chosen, else the series' kiVorgabe. */
+export function lichtWahlVon(
+  block: Pick<FlowBlock, "reihe" | "lichtKi" | "lichtQualitaet">
+): { lichtKi: LichtKi; lichtQualitaet: LichtQualitaet } {
+  const vorgabe = reiheVon(block).kiVorgabe
+  return {
+    lichtKi: block.lichtKi ?? vorgabe?.ki ?? "flux",
+    lichtQualitaet: block.lichtQualitaet ?? vorgabe?.qualitaet ?? "normal",
+  }
+}
+
+export const REIHEN_IDS = [
+  "brennweite",
+  "einstellung",
+  "tiefenschaerfe",
+  "position",
+] as const
+export type ReiheId = (typeof REIHEN_IDS)[number]
+
+export const REIHEN: Record<ReiheId, StudioReihe> = {
+  brennweite: BRENNWEITE,
+  einstellung: EINSTELLUNG,
+  tiefenschaerfe: TIEFENSCHAERFE,
+  position: POSITION,
+}
+
+/** The block's series – a block taken from the list without one shows the focal lengths. */
+export function reiheVon(block: Pick<FlowBlock, "reihe">): StudioReihe {
+  return REIHEN[block.reihe ?? "brennweite"] ?? BRENNWEITE
+}
+
+/** The block's choices, every one not chosen yet at its default. */
+export function wahlVon(
+  block: Pick<FlowBlock, "reihe" | "reiheWahl">
+): Record<string, string> {
+  const reihe = reiheVon(block)
+  const wahl: Record<string, string> = {}
+  for (const w of reihe.wahl ?? []) {
+    const chosen = block.reiheWahl?.[w.id]
+    wahl[w.id] = w.werte.some((v) => v.wert === chosen)
+      ? (chosen as string)
+      : w.standard
+  }
+  return wahl
+}
+
+export function variantenVon(
+  block: Pick<FlowBlock, "reihe" | "reiheWahl">
+): ReiheVariante[] {
+  return reiheVon(block).varianten(wahlVon(block))
+}
+
+/** CSS aspect ratio of the series' pictures. */
+export function seitenVon(reihe: StudioReihe): string {
+  const [w, h] = (reihe.format ?? "4:5").split(":")
+  return `${w} / ${h}`
+}
+
+/** Krea 2's strength for the block: "Realismus der Figur", capped at the series' kiMax (0: off). */
+export function kreaVon(block: Pick<FlowBlock, "reihe" | "realismus">): number {
+  const krea = kreaOfRealismus(realismusVon(block))
+  const max = reiheVon(block).kiMax
+  return max !== undefined ? Math.min(krea, max) : krea
+}
+
+/** "Realismus der Figur" of the block: what was set, else where the series starts (kiStart, or the
+    slider value of its kiMax, or Krea 2 · 0.3) – so both rows show from the first run. */
+export function realismusVon(
+  block: Pick<FlowBlock, "reihe" | "realismus">
+): number {
+  if (block.realismus !== undefined) return block.realismus
+  const reihe = reiheVon(block)
+  if (reihe.kiStart !== undefined) return reihe.kiStart
+  const krea = reihe.kiMax ?? 0.3
+  return Math.min(
+    1,
+    Math.max(0, Math.round(((krea - 0.15) / 0.35) * 100) / 100)
+  )
+}
+
+/** One series of a Vergleich: the Brennweiten-Studio has two („Kamera wandert“, „Objektiv
+    wechselt“), each from its own block and switched on or off there; every other studio has one. */
+export type ReiheTeil = {
+  /** "reihe" for a studio's only series, otherwise the Vergleich's input ("wandert", "objektiv") */
+  teil: string
+  titel?: string
+  untertitel?: string
+  /** its block is switched off: shown grey, not rendered */
+  aus: boolean
+  varianten: ReiheVariante[]
+}
+
+const KAMERA_PORTS: KameraModus[] = ["wandert", "objektiv"]
+/** the settings blocks linked to a Vergleich: the Brennweiten-Studio's two, the Tiefenschärfe's Blende,
+    the Kameraposition's arc */
+type Quellen = Partial<Record<KameraModus | "blende" | "bogen", FlowBlock>>
+
+/** The blocks linked to the Vergleich's Kamera inputs – also those switched off. */
+export function kameraQuellenVon(
+  flow: Pick<Flow, "blocks" | "links">,
+  block: Pick<FlowBlock, "id">
+): Quellen {
+  const quellen: Quellen = {}
+  for (const port of [...KAMERA_PORTS, "blende" as const, "bogen" as const]) {
+    const link = flow.links.find((l) => l.to === block.id && l.port === port)
+    const from = link && flow.blocks.find((b) => b.id === link.from)
+    if (from) quellen[port] = from
+  }
+  return quellen
+}
+
+/** The series of a Vergleich, in their order. A Brennweiten-Studio without its two blocks shows
+    the classic four (Kamera wandert). */
+export function studioTeileVon(
+  block: Pick<FlowBlock, "reihe" | "reiheWahl">,
+  quellen: Quellen = {}
+): ReiheTeil[] {
+  const reihe = reiheVon(block)
+  // Tiefenschärfe-Studio: one picture per point of the Blende block
+  if (reihe === TIEFENSCHAERFE && quellen.blende)
+    return [
+      {
+        teil: "reihe",
+        aus: !!quellen.blende.off,
+        varianten: variantenAusBlenden(blendenVon(quellen.blende)),
+      },
+    ]
+  // Tutorial Kameraposition: one picture per tile of the Kameraposition block
+  if (reihe === POSITION && quellen.bogen)
+    return [
+      {
+        teil: "reihe",
+        aus: !!quellen.bogen.off,
+        varianten: variantenAusBogen(bogenVon(quellen.bogen)),
+      },
+    ]
+  const verbunden = KAMERA_PORTS.filter((p) => quellen[p])
+  if (reihe !== BRENNWEITE || !verbunden.length)
+    return [{ teil: "reihe", aus: false, varianten: variantenVon(block) }]
+  return verbunden.map((modus) => {
+    const quelle = quellen[modus]!
+    return {
+      teil: modus,
+      titel: KAMERA_ARTEN[modus].titel,
+      untertitel: KAMERA_ARTEN[modus].untertitel,
+      aus: !!quelle.off,
+      varianten: brennweitenVarianten(
+        modus,
+        punkteVon(modus, quelle.kameraPunkte)
+      ),
+    }
+  })
+}

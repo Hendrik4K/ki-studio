@@ -138,6 +138,8 @@ export type ActionTexts = {
   deleteText: string
   /** what the rename field asks for */
   nameLabel?: string
+  /** the delete item and its button – "Löschen" unless said otherwise ("Endgültig löschen") */
+  deleteLabel?: string
 }
 
 const PROJECT_TEXTS: ActionTexts = {
@@ -160,6 +162,7 @@ export function ProjectActions({
   onPin,
   onHide,
   onDissolve,
+  onTrash,
   texts = PROJECT_TEXTS,
   className,
 }: {
@@ -174,12 +177,16 @@ export function ProjectActions({
   onHide?: (hidden: boolean) => void
   /** "Auflösen": the project leaves the list for good; what was made in it stays */
   onDissolve?: () => void | Promise<void>
+  /** "Löschen" without a question: the row only goes under "Abgelegt", like into a bin – from there
+      it can come back or go for good (onDelete) */
+  onTrash?: () => void
   texts?: ActionTexts
   className?: string
 }) {
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [dissolving, setDissolving] = useState(false)
+  const deleteLabel = texts.deleteLabel ?? "Löschen"
   return (
     <>
       <DropdownMenu>
@@ -211,12 +218,17 @@ export function ProjectActions({
               <Ungroup /> Auflösen
             </DropdownMenuItem>
           ) : null}
+          {onTrash ? (
+            <DropdownMenuItem variant="destructive" onClick={onTrash}>
+              <Trash2 /> Löschen
+            </DropdownMenuItem>
+          ) : null}
           {onDelete ? (
             <DropdownMenuItem
               variant="destructive"
               onClick={() => setDeleting(true)}
             >
-              <Trash2 /> Löschen
+              <Trash2 /> {deleteLabel}
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>
@@ -262,7 +274,10 @@ export function ProjectActions({
         <Dialog open={deleting} onOpenChange={setDeleting}>
           <DialogContent size="xs">
             <DialogHeader>
-              <DialogTitle>„{projectName}“ löschen?</DialogTitle>
+              <DialogTitle>
+                „{projectName}“ {deleteLabel.charAt(0).toLowerCase()}
+                {deleteLabel.slice(1)}?
+              </DialogTitle>
             </DialogHeader>
             <DialogBody>
               <p className="text-q-body-sm-regular text-q-text-secondary">
@@ -280,7 +295,7 @@ export function ProjectActions({
                   setDeleting(false)
                 }}
               >
-                Löschen
+                {deleteLabel}
               </Button>
             </DialogFooter>
           </DialogContent>

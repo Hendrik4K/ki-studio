@@ -16,27 +16,26 @@ import m11 from "./models/kling-o1";
 import m12 from "./models/kling-o3";
 import m13 from "./models/local-code";
 import m14 from "./models/local-images";
-import m15 from "./models/local-sdxl";
-import m16 from "./models/local-wan";
-import m17 from "./models/ltx-2.5-fast";
-import m18 from "./models/ltx-2.5-pro";
-import m19 from "./models/minimax-h3";
-import m20 from "./models/minimax-hailuo-2.3";
-import m21 from "./models/pixverse-6";
-import m22 from "./models/qwen-image-3";
-import m23 from "./models/recraft-4.1";
-import m24 from "./models/seedance-2";
-import m25 from "./models/seedance-2.5";
-import m26 from "./models/soul";
-import m27 from "./models/wan-2.6";
-import m28 from "./models/wan-2.7";
-import m29 from "./models/wan-3";
-import m30 from "./models/wan-3-prime";
-import m31 from "./models/z-image-turbo";
+import m15 from "./models/local-wan";
+import m16 from "./models/ltx-2.5-fast";
+import m17 from "./models/ltx-2.5-pro";
+import m18 from "./models/minimax-h3";
+import m19 from "./models/minimax-hailuo-2.3";
+import m20 from "./models/pixverse-6";
+import m21 from "./models/qwen-image-3";
+import m22 from "./models/recraft-4.1";
+import m23 from "./models/seedance-2";
+import m24 from "./models/seedance-2.5";
+import m25 from "./models/soul";
+import m26 from "./models/wan-2.6";
+import m27 from "./models/wan-2.7";
+import m28 from "./models/wan-3";
+import m29 from "./models/wan-3-prime";
+import m30 from "./models/z-image-turbo";
 
 const LAST = Number.MAX_SAFE_INTEGER;
 
-const installed: (ModelEntry | ModelEntry[])[] = [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16, m17, m18, m19, m20, m21, m22, m23, m24, m25, m26, m27, m28, m29, m30, m31];
+const installed: (ModelEntry | ModelEntry[])[] = [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16, m17, m18, m19, m20, m21, m22, m23, m24, m25, m26, m27, m28, m29, m30];
 
 export const MODELS: readonly ModelEntry[] = installed
   .flat()

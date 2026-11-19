@@ -17,6 +17,9 @@ export interface RunRecord {
   settings: Record<string, unknown>
   /** Owning project, when generated from a project view. */
   projectId?: string
+  /** made by a Fashion-Werkstatt workflow ("Tutorial Licht" …): its name and icon – the gallery shows
+      these instead of the tool that ran ("3D-Ansicht veredeln") */
+  werkstatt?: { titel: string; icon: string }
   /** Aspect ratio as width / height, used by the justified feed before media loads. */
   aspect: number
   /** `aspect` was measured on the finished picture or clip (tools keep their source's shape,

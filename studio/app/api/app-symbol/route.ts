@@ -1,3 +1,4 @@
+import { toAuthorizationHeader } from "@/generation/credentials"
 import { NextResponse, type NextRequest } from "next/server"
 
 /** The chosen app symbol (or the one named in ?name=) as PNG – sidebar, settings page and browser tab. */
@@ -9,7 +10,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const response = await fetch(
       `${baseUrl.replace(/\/$/, "")}/local/app-symbol-bild?name=${encodeURIComponent(name)}`,
       {
-        headers: { Authorization: "Bearer lokal" },
+        headers: { Authorization: toAuthorizationHeader("lokal") },
         cache: "no-store",
         signal: AbortSignal.timeout(5000),
       }

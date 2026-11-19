@@ -1,0 +1,381 @@
+"use client"
+
+import { create } from "zustand"
+import { persist } from "zustand/middleware"
+
+/**
+ * Hendrik's "Goldener Workflow" (19.11.2026): bought DAZ assets → Blender → picture, top to bottom:
+ * Person → Kleidung → Pose → Raum/Zimmer → Kamera → Position → Beleuchtung → Render.
+ * What is chosen lives here; the library and the pictures come from /api/goldener-workflow
+ * (blender/daz/*.py do the work). Nothing can be broken: every change can be taken back
+ * ("Schritt zurück") and everything goes back to the start values ("Zurücksetzen").
+ */
+export type GwEintrag = {
+  id: string
+  name: string
+  bild: string | null
+  gruppe?: string
+  /** a pose: the mirrored version of its group */
+  gespiegelt?: boolean
+  /** a figure: "w" or "m" */
+  geschlecht?: string | null
+  varianten?: GwVariante[]
+  /** a figure with a bought HD level: its file (see daz_hd.py) */
+  hd?: string
+}
+/** A colour of a piece of clothing; `teil` names the part of a set it belongs to ("" = the piece). */
+export type GwVariante = {
+  id: string
+  name: string
+  bild: string | null
+  teil?: string
+  standard?: boolean
+  /** hair: "farbe" (a colour of its own) or "stil" */
+  art?: string
+}
+export type GwZimmer = {
+  bild?: string | null
+  name: string
+  art: string
+  x: [number, number]
+  y: [number, number]
+  boden: number
+  kameras: string[]
+}
+export type GwRaum = GwEintrag & {
+  bereit: boolean
+  blend?: string
+  zimmer?: GwZimmer[]
+  lampen?: string[]
+  kameras?: {
+    name: string
+    ort: [number, number, number]
+    brennweite: number
+    zimmer: string | null
+  }[]
+  moebel?: {
+    name: string
+    umriss: [[number, number, number], [number, number, number]]
+    zimmer: string | null
+  }[]
+}
+export type GwBibliothek = {
+  figuren: GwEintrag[]
+  formen: GwEintrag[]
+  kleidung: GwEintrag[]
+  haare: GwEintrag[]
+  posen: GwEintrag[]
+  raeume: GwRaum[]
+  ordner: string[]
+}
+
+export const GW_HAARFARBEN = [
+  "blond",
+  "hellblond",
+  "dunkelblond",
+  "braun",
+  "schwarz",
+  "rot",
+  "grau",
+] as const
+export const GW_LICHTVORLAGEN = [
+  { id: "tag", name: "Tageslicht", hint: "Helles Licht durch die Fenster" },
+  { id: "abend", name: "Goldene Stunde", hint: "Warme, tiefe Sonne, Lampen an" },
+  { id: "nacht", name: "Nacht", hint: "Dunkel, nur die Lampen des Raums" },
+  { id: "studio", name: "Studio", hint: "Kräftiges Hauptlicht auf der Figur" },
+] as const
+export const GW_FORMATE = ["16:9", "3:2", "1:1", "4:5", "9:16"] as const
+
+export type GwLicht = {
+  vorlage: string
+  /** main light on the figure in watts */
+  haupt: number
+  /** daylight (sun and sky) as a factor */
+  tag: number
+  /** all lamps of the room as a factor */
+  lampen: number
+  /** single lamps: object name → factor (0: off) */
+  einzeln: Record<string, number>
+}
+export type GwAuswahl = {
+  figur: string | null
+  /** render with the figure's HD level (finest detail, a little slower) */
+  hd: boolean
+  haar: string[]
+  haarfarbe: string
+  /** a colour that comes with the hairstyle (hair made of surfaces, e.g. Kin Hair) – none: as delivered */
+  haarVariante: string | null
+  kleidung: string[]
+  /** chosen colours: piece → part ("" = the piece itself) → colour */
+  kleidungFarbe: Record<string, Record<string, string>>
+  pose: string | null
+  posenGruppe: string
+  /** show the mirrored poses */
+  posenGespiegelt: boolean
+  raum: string | null
+  zimmer: string | null
+  kamera: {
+    x: number
+    y: number
+    z: number
+    blick: number
+    neigung: number
+    brennweite: number
+    /** the camera turns to the person by itself */
+    aufPerson: boolean
+    /** depth of field like a photo: the f-number (sharp on the eyes) – null: everything sharp */
+    blende: number | null
+  }
+  ort: { x: number; y: number }
+  drehung: number
+  hoehe: number
+  augenkontakt: boolean
+  /** the live picture like Blender's viewport shading: wireframe, solid (one colour) or with colours */
+  ansicht: "draht" | "solid" | "farbe"
+  lichtAn: boolean
+  licht: GwLicht
+  render: {
+    art: "blender" | "ki"
+    lichtUebernehmen: boolean
+    qualitaet: number
+    realismus: number
+    format: string
+  }
+}
+
+export const GW_LICHT_STANDARD: GwLicht = {
+  vorlage: "tag",
+  haupt: 160,
+  tag: 1,
+  lampen: 1,
+  einzeln: {},
+}
+export const GW_STANDARD: GwAuswahl = {
+  figur: null,
+  hd: false,
+  haar: [],
+  haarfarbe: "blond",
+  haarVariante: null,
+  kleidung: [],
+  kleidungFarbe: {},
+  pose: null,
+  posenGruppe: "Grundposen",
+  posenGespiegelt: false,
+  raum: null,
+  zimmer: null,
+  kamera: {
+    x: 0,
+    y: -2,
+    z: 1.4,
+    blick: 0,
+    neigung: 0,
+    brennweite: 28,
+    aufPerson: true,
+    blende: null,
+  },
+  ort: { x: 0, y: 0 },
+  drehung: 180,
+  hoehe: 0,
+  augenkontakt: false,
+  ansicht: "farbe",
+  lichtAn: false,
+  licht: GW_LICHT_STANDARD,
+  render: {
+    art: "blender",
+    lichtUebernehmen: true,
+    qualitaet: 0.5,
+    realismus: 0.4,
+    format: "16:9",
+  },
+}
+
+export type GwErgebnis = {
+  id: string
+  /** shown in the browser (through the route) */
+  bild: string
+  /** the KI photo made of it, once there */
+  ki?: string
+  art: "blender" | "ki"
+  zeit: number
+  sekunden?: number
+  fehler?: string
+}
+
+type GwState = {
+  auswahl: GwAuswahl
+  /** earlier states, newest last – "Schritt zurück" */
+  verlauf: GwAuswahl[]
+  letzte: number
+  /** which fields the last change touched: dragging one control is one step */
+  letzteFelder: string
+  ergebnisse: GwErgebnis[]
+  offen: Record<string, boolean>
+  aendern: (teil: Partial<GwAuswahl>) => void
+  zurueck: () => void
+  zuruecksetzen: () => void
+  oeffnen: (id: string, auf?: boolean) => void
+  ergebnis: (e: GwErgebnis) => void
+  ergebnisWeg: (id: string) => void
+}
+
+export const useGoldenerWorkflow = create<GwState>()(
+  persist(
+    (set) => ({
+      auswahl: GW_STANDARD,
+      verlauf: [],
+      letzte: 0,
+      letzteFelder: "",
+      ergebnisse: [],
+      offen: { person: true },
+      aendern: (teil) =>
+        set((s) => {
+          // a slider or a point being dragged is one step back, not fifty
+          const jetzt = Date.now()
+          const felder = Object.keys(teil).sort().join(",")
+          const neu =
+            jetzt - s.letzte > (felder === s.letzteFelder ? 2500 : 300)
+          return {
+            auswahl: { ...s.auswahl, ...teil },
+            verlauf: neu ? [...s.verlauf, s.auswahl].slice(-40) : s.verlauf,
+            letzte: jetzt,
+            letzteFelder: felder,
+          }
+        }),
+      zurueck: () =>
+        set((s) =>
+          s.verlauf.length
+            ? {
+                auswahl: s.verlauf[s.verlauf.length - 1],
+                verlauf: s.verlauf.slice(0, -1),
+                letzte: 0,
+              }
+            : s
+        ),
+      zuruecksetzen: () =>
+        set((s) => ({
+          auswahl: GW_STANDARD,
+          verlauf: [...s.verlauf, s.auswahl].slice(-40),
+          letzte: 0,
+        })),
+      oeffnen: (id, auf) =>
+        set((s) => ({ offen: { ...s.offen, [id]: auf ?? !s.offen[id] } })),
+      ergebnis: (e) =>
+        set((s) => ({
+          ergebnisse: [e, ...s.ergebnisse.filter((x) => x.id !== e.id)].slice(
+            0,
+            24
+          ),
+        })),
+      ergebnisWeg: (id) =>
+        set((s) => ({ ergebnisse: s.ergebnisse.filter((x) => x.id !== id) })),
+    }),
+    {
+      name: "ki.goldener-workflow.v1",
+      version: 1,
+      partialize: (s) => ({
+        auswahl: s.auswahl,
+        ergebnisse: s.ergebnisse,
+        offen: s.offen,
+      }),
+      // a saved choice from an older build lacks newer fields: the start values fill them
+      merge: (gespeichert, start) => {
+        const g = (gespeichert ?? {}) as Partial<GwState>
+        return {
+          ...start,
+          ...g,
+          auswahl: {
+            ...GW_STANDARD,
+            ...g.auswahl,
+            kamera: { ...GW_STANDARD.kamera, ...g.auswahl?.kamera },
+            licht: { ...GW_LICHT_STANDARD, ...g.auswahl?.licht },
+            render: { ...GW_STANDARD.render, ...g.auswahl?.render },
+          },
+        }
+      },
+    }
+  )
+)
+
+/** Hendrik's test motif: Eight in a fighting pose in the Lotus Suite's bedroom. */
+export function gwTestmotiv(bib: GwBibliothek): Partial<GwAuswahl> {
+  // by file name: "Number 08 Outfit" is also the folder of its parts
+  const finde = (liste: GwEintrag[], datei: string) =>
+    liste.find((e) => e.id.endsWith(`/${datei}.duf`))?.id
+  const raum = bib.raeume.find((r) => r.bereit)
+  const zimmer = raum?.zimmer?.find((z) => z.name === "Schlafzimmer") ?? raum?.zimmer?.[0]
+  return {
+    figur: finde(bib.figuren, "CHT Eight 9 Feminine") ?? bib.figuren[0]?.id ?? null,
+    kleidung: [
+      finde(bib.kleidung, "CHT Number 08 Outfit"),
+      finde(bib.kleidung, "KLY Bootooth 08 Footwear"),
+    ].filter((x): x is string => !!x),
+    haar: [finde(bib.haare, "G9 Base dForce Pixie Hair")].filter((x): x is string => !!x),
+    haarfarbe: "blond",
+    pose: finde(bib.posen, "Z MIXMA Full 16 G9F Martial Art Pose") ?? null,
+    posenGruppe: "Ganzkörper",
+    posenGespiegelt: false,
+    raum: raum?.id ?? null,
+    zimmer: zimmer?.name ?? null,
+    ort: { x: 0.2, y: -2.5 },
+    drehung: 40,
+    hoehe: 0,
+    kamera: {
+      x: 1.0,
+      y: -5.2,
+      z: 1.1,
+      blick: 0,
+      neigung: 0,
+      brennweite: 26,
+      aufPerson: true,
+      blende: null,
+    },
+    augenkontakt: true,
+  }
+}
+
+/** Where person and camera start in a room just chosen: the person in the middle, the camera in
+    front of the lower wall, looking at her. */
+export function gwZimmerStart(z: GwZimmer): Partial<GwAuswahl> {
+  const mx = (z.x[0] + z.x[1]) / 2
+  const my = (z.y[0] + z.y[1]) / 2
+  return {
+    zimmer: z.name,
+    ort: { x: round(mx), y: round(my) },
+    drehung: 180,
+    hoehe: 0,
+    kamera: {
+      ...GW_STANDARD.kamera,
+      x: round(mx),
+      y: round(z.y[0] + (z.y[1] - z.y[0]) * 0.12),
+    },
+  }
+}
+
+const round = (n: number) => Math.round(n * 100) / 100
+
+/** The colours each piece comes with – sent as nothing, so the built figure stays the same one. */
+export function gwStandardFarben(bib: GwBibliothek | null | undefined): Set<string> {
+  return new Set(
+    (bib?.kleidung ?? []).flatMap((k) =>
+      (k.varianten ?? []).filter((v) => v.standard).map((v) => v.id)
+    )
+  )
+}
+
+/** What makes a built figure (KERN in blender/daz/daz_auftrag.py): person, clothes with their
+    colours, hair with its colour. Also used by the Licht-Studio's Blender templates. */
+export function gwFigurAuftrag(
+  a: Pick<GwAuswahl, "figur" | "kleidung" | "kleidungFarbe" | "haar" | "haarfarbe" | "haarVariante">,
+  standard: Set<string> = new Set()
+) {
+  return {
+    figur: a.figur,
+    kleidung: a.kleidung,
+    kleidung_farbe: a.kleidung
+      .flatMap((k) => Object.values(a.kleidungFarbe[k] ?? {}))
+      .filter((f) => !standard.has(f))
+      .concat(a.haar.length && a.haarVariante ? [a.haarVariante] : []),
+    haar: a.haar,
+    haarfarbe: a.haarfarbe,
+  }
+}

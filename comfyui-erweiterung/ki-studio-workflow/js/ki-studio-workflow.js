@@ -4,7 +4,9 @@
 // Werkzeug, Generierung gestartet), wird er hier ersetzt – es stapelt sich nichts.
 import { app } from "../../scripts/app.js"
 
-const BRIDGE = "http://127.0.0.1:8189/workflow/aktuell"
+// auf dem Labor-PC kiste (Studio unter 127.0.0.2) die Brücke dort, mit dem Studio-Cookie
+const KISTE = location.hostname === "127.0.0.2"
+const BRIDGE = KISTE ? "http://127.0.0.2:8199/workflow/aktuell" : "http://127.0.0.1:8189/workflow/aktuell"
 const NAME = "KI-Studio.json"
 
 // Zoom so every node is visible, centred. ComfyUI's own "fit view" zooms onto the
@@ -66,7 +68,7 @@ app.registerExtension({
       if (busy) return
       busy = true
       try {
-        const response = await fetch(BRIDGE, { cache: "no-store" })
+        const response = await fetch(BRIDGE, { cache: "no-store", credentials: KISTE ? "include" : "same-origin" })
         const data = await response.json()
         if (data.workflow && data.version !== shown) {
           shown = data.version

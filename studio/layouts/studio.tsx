@@ -28,6 +28,7 @@ import type {
 import { KeyframeStage } from "@/components/studio/keyframe-stage"
 import { LockedTool } from "@/components/studio/locked-tool"
 import { ThreeDWorkspace } from "@/components/studio/threed-workspace"
+import { CodeWerkstatt } from "@/components/studio/code-werkstatt"
 import { VocalsWorkspace } from "@/components/studio/vocals-workspace"
 import { StorageSettingsPage } from "@/components/studio/storage-settings"
 import { MusicWorkspace } from "@/components/studio/music-workspace"
@@ -53,6 +54,7 @@ import {
   useVocalsJob,
 } from "@/lib/studio/vocals-job"
 import { TranslationPage } from "@/components/studio/translation-page"
+import { ModelTraining } from "@/components/studio/model-training"
 import {
   EditOverlay,
   EditPickTile,
@@ -75,6 +77,7 @@ import {
 import { UserGenerations } from "@/components/studio/user-generations"
 import type { GalleryItem } from "@/components/studio/gallery/gallery-types"
 import {
+  clearTranslationHistory,
   deleteGenerationFiles,
   hasPlatformCredentials,
   loadAutoModels,
@@ -127,11 +130,13 @@ import {
   type AssetSelection,
 } from "@/lib/studio/uploads"
 import { useRuns } from "@/lib/studio/use-runs"
+import { areaGlyph, useStudioSymbols } from "@/lib/studio/studio-symbole"
 import {
   useBatchCounts,
   useRenderQueue,
   useRenderQueuePolling,
 } from "@/lib/studio/render-queue"
+import { AUF_KISTE } from "@/lib/studio/zugang-namen"
 
 /**
  * StudioTemplate — the full creative workspace: projects-first sidebar, hero,
@@ -163,7 +168,7 @@ type DockProps = Omit<
   "className" | "skin"
 >
 
-const COMFY_WORKFLOW_URL = "http://127.0.0.1:8188/?kistudio=1"
+const COMFY_WORKFLOW_URL = `${process.env.NEXT_PUBLIC_COMFY_URL ?? "http://127.0.0.1:8188"}/?kistudio=1`
 
 /** One ComfyUI window for the workflow: reuse it when it's open, else open it. */
 function openWorkflowWindow() {
@@ -232,7 +237,7 @@ function heroImages(items: GalleryItem[]): readonly [string, string, string] {
 const AREA_TEXT: Record<WorkSurface, string> = {
   image: "Bilder erzeugen und bearbeiten",
   video: "Clips aus Text oder Bild",
-  code: "Webseiten, Spiele und Code",
+  code: "Websites prüfen und bearbeiten",
   "3d": "3D-Objekte und Szenen",
 }
 
@@ -254,6 +259,8 @@ function HomeState({
   const machine = MACHINES[0].id
   // a click on „Ideen“ swaps the areas for its colour menu
   const [colorsOpen, setColorsOpen] = useState(false)
+  // the areas' own glyphs (Speichereinstellungen › Symbol ändern)
+  const glyphs = useStudioSymbols((state) => state.bereiche)
   const areas: {
     view: StudioView
     title: string
@@ -268,7 +275,7 @@ function HomeState({
         view: { kind: "workspace", machine, surface: surface.id } as const,
         title: surface.title,
         text: busy.includes(key) ? "läuft gerade …" : AREA_TEXT[surface.id],
-        icon: surface.icon,
+        icon: areaGlyph(glyphs[surface.id], surface.icon),
         gradient: surface.gradient,
       }
     }),
@@ -276,7 +283,7 @@ function HomeState({
       view: { kind: "fashion" },
       title: "Fashion-Werkstatt",
       text: "Vom Foto zur Schneider-Mappe",
-      icon: Scissors,
+      icon: areaGlyph(glyphs.fashion, Scissors),
       gradient: "red",
     },
     // the PC's own areas, as in the sidebar
@@ -286,17 +293,22 @@ function HomeState({
             view: { kind: "vocals" } as const,
             title: "Vocals",
             text: "Text zu Sprache und Stimmen",
-            icon: AudioLines,
+            icon: areaGlyph(glyphs.vocals, AudioLines),
             gradient: "purple" as const,
           },
-          {
-            view: { kind: "music" } as const,
-            title: "Musik",
-            text: "Songs mit Gesang und Texter",
-            icon: Music4,
-            gradient: "amber" as const,
-            outline: true,
-          },
+          // the song generator stays on KI-Kiste only (Hendrik, 18.11.2026)
+          ...(process.env.NEXT_PUBLIC_KI_STANDORT === "ki-kiste"
+            ? [
+                {
+                  view: { kind: "music" } as const,
+                  title: "Musik",
+                  text: "Songs mit Gesang und Texter",
+                  icon: Music4,
+                  gradient: "amber" as const,
+                  outline: true,
+                },
+              ]
+            : []),
           {
             view: { kind: "translation" } as const,
             title: "Übersetzung",
@@ -401,6 +413,9 @@ function HomeState({
   )
 }
 
+/** how far one scrolls on past the end of Home until „Alle ansehen“ opens (wheel pixels) */
+const ZIEHEN_PX = 700
+
 /** Home, right below the areas: the newest generations, edge to edge like the full list, coming
     in softly from the top and fading into black – only these few load. „Alle ansehen“ stays on
     screen without scrolling (pinned to the bottom until the preview is reached) and opens the
@@ -424,6 +439,57 @@ function RecentPreview({
     [items]
   )
   const marked = useWatermark((state) => state.on)
+  // Hendrik 19.11.2026: scrolling on down past the end opens „Alle ansehen“ – meanwhile its
+  // border fills red from the bottom up; a pause lets it sink back
+  const knopf = useRef<HTMLButtonElement>(null)
+  const [zug, setZug] = useState(0)
+  const oeffnen = useRef(onOpenAll)
+  useEffect(() => {
+    oeffnen.current = onOpenAll
+  })
+  const da = recent.length > 0
+  useEffect(() => {
+    if (!da) return
+    let summe = 0
+    let pause = 0
+    const scroller = () => {
+      for (let el = knopf.current?.parentElement; el; el = el.parentElement) {
+        const y = getComputedStyle(el).overflowY
+        if ((y === "auto" || y === "scroll") && el.scrollHeight > el.clientHeight)
+          return el
+      }
+      return document.scrollingElement
+    }
+    const rad = (e: WheelEvent) => {
+      const box = scroller()
+      if (e.deltaY <= 0 || !box) {
+        summe = 0
+        setZug(0)
+        return
+      }
+      if (box.scrollTop + box.clientHeight < box.scrollHeight - 2) return
+      const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
+      summe += e.deltaY * lines
+      const anteil = Math.min(1, summe / ZIEHEN_PX)
+      setZug(anteil)
+      clearTimeout(pause)
+      if (anteil >= 1) {
+        summe = 0
+        setZug(0)
+        oeffnen.current()
+        return
+      }
+      pause = window.setTimeout(() => {
+        summe = 0
+        setZug(0)
+      }, 450)
+    }
+    window.addEventListener("wheel", rad, { passive: true })
+    return () => {
+      window.removeEventListener("wheel", rad)
+      clearTimeout(pause)
+    }
+  }, [da])
   if (recent.length === 0) return null
   const runs = new Set(items.map((i) => i.runId)).size
   return (
@@ -483,10 +549,20 @@ function RecentPreview({
       {/* pinned to the bottom of the screen until the preview is reached, then over its fade */}
       <div className="pointer-events-none sticky bottom-6 z-10 -mt-[104px] flex w-full justify-center">
         <button
+          ref={knopf}
           type="button"
           onClick={onOpenAll}
-          className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-black/60 px-5 py-2.5 text-sm font-medium text-foreground shadow-[0_8px_30px_-8px_rgba(0,0,0,0.9)] backdrop-blur-md transition-colors hover:border-white/30 hover:bg-black/80"
+          className="pointer-events-auto relative flex items-center gap-2 rounded-full border border-white/15 bg-black/60 px-5 py-2.5 text-sm font-medium text-foreground shadow-[0_8px_30px_-8px_rgba(0,0,0,0.9)] backdrop-blur-md transition-colors hover:border-white/30 hover:bg-black/80"
         >
+          {/* scrolling on: the border fills red from the bottom up */}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -inset-px rounded-full border-2 border-red-500 shadow-[0_0_16px_rgba(239,68,68,0.7)] transition-[clip-path,opacity] duration-150 ease-out"
+            style={{
+              clipPath: `inset(${(1 - zug) * 100}% 0 0 0)`,
+              opacity: zug > 0 ? 1 : 0,
+            }}
+          />
           Alle ansehen
           <span className="text-q-text-tertiary tabular-nums">
             {runs.toLocaleString("de-DE")}
@@ -682,6 +758,7 @@ export function StudioTemplate({
   headline = "Aus Ideen werden Bilder, Videos und 3D",
 }: StudioTemplateProps) {
   const [view, setView] = useState<StudioView>({ kind: "home" })
+
   const [collapsed, setCollapsed] = useState(false)
   // Each category keeps its own text in the prompt box: Bild erzeugen, every tool, Video …
   // – switching to "Hintergrund entfernen" starts empty, and back again the old text is there.
@@ -701,6 +778,23 @@ export function StudioTemplate({
   const projectsStore = useProjects()
   const uploads = useUploads((s) => s.items)
   const runs = useRuns()
+
+  // The translation history is only for this sitting: once the window was closed (a new browser
+  // session – a reload keeps the mark), the next start empties it.
+  // the areas' own symbols and the models' pictures (Speichereinstellungen), kept on this PC
+  useEffect(() => {
+    void useStudioSymbols.getState().load()
+  }, [])
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("ki.sitzung")) return
+      sessionStorage.setItem("ki.sitzung", "1")
+    } catch {
+      return
+    }
+    void clearTranslationHistory().catch(() => {})
+  }, [])
 
   // Projects come from the local bridge; refresh them like the history does – and the scenes
   // of the Text-zu-3D projects with them (their previews are the covers in the list).
@@ -749,7 +843,8 @@ export function StudioTemplate({
         ? MODELS.filter(
             (m) =>
               m.surface === workspace.surface &&
-              m.info?.runsOn === workspace.machine
+              m.info?.runsOn === workspace.machine &&
+              !m.hidden
           ).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps -- autoVersion: MODELS changed
@@ -759,7 +854,7 @@ export function StudioTemplate({
     () =>
       workspaceModels.length
         ? workspaceModels
-        : MODELS.filter((m) => m.surface === surface).sort(
+        : MODELS.filter((m) => m.surface === surface && !m.hidden).sort(
             (a, b) => (a.order ?? 0) - (b.order ?? 0)
           ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- autoVersion: MODELS changed
@@ -1471,12 +1566,13 @@ export function StudioTemplate({
         onCancelMusic={() => stopMusic()}
       />
       <main className="relative flex min-w-0 flex-1 flex-col">
-        {/* stays mounted while its run goes on, even when another view is open */}
         {view.kind === "fashion" || workshop ? (
           <div className={view.kind === "fashion" ? "contents" : "hidden"}>
             <FashionWorkshop
               records={runs.records}
-              submit={(plane) => runs.submit(plane, undefined, true)}
+              submit={(plane, werkstatt) =>
+                runs.submit(plane, undefined, true, werkstatt)
+              }
               cancel={(id) => runs.cancel(id).then(() => undefined)}
               library={libraryItems}
               upload={uploadAsset}
@@ -1490,6 +1586,11 @@ export function StudioTemplate({
             library={libraryItems}
             {...threeDProjects}
           />
+        ) : workspace?.surface === "code" &&
+          workspace.machine === "local" &&
+          !AUF_KISTE ? (
+          // Code on this PC: the Code-Werkstatt (a website folder, reviewed and changed by a small local model)
+          <CodeWerkstatt />
         ) : workspace ? (
           (() => {
             const machineTitle = MACHINES.find(
@@ -1697,11 +1798,23 @@ export function StudioTemplate({
               </div>
             )
           })()
-        ) : view.kind === "translation" ? (
+        ) : view.kind === "claude-konsole" ? null : view.kind === "translation" ? (
           <TranslationPage />
+        ) : view.kind === "training" ? (
+          <ModelTraining />
         ) : view.kind === "storage" ? (
           <StorageSettingsPage />
 
+        ) : (view.kind === "music" || view.kind === "vocals") && AUF_KISTE ? (
+          // KI-Kiste: Stimmen- und Musikmodelle kommen in einer späteren Runde
+          <div className="flex min-h-0 flex-1 flex-col px-4 pt-4">
+            <ScreenEmptyState
+              images={heroImages(galleryItems)}
+              title={`${view.kind === "music" ? "Musik" : "Vocals"} auf KI-Kiste: Einrichtung in Arbeit`}
+              description="Die Modelle dafür kommen in einer der nächsten Runden auf den Labor-PC. Bis dahin geht das im Studio auf deinem PC."
+              className="flex-1"
+            />
+          </div>
         ) : view.kind === "music" ? (
           <MusicWorkspace upload={uploadAsset} />
         ) : view.kind === "vocals" ? (

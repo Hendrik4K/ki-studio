@@ -2,6 +2,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import type { ReactNode } from "react"
 import {
   ClipboardCopy,
   Download,
@@ -25,9 +26,10 @@ import { cn } from "@/lib/utils"
 
 import { GenerationTile, type CardAction } from "./generation-card"
 import { VideoBadge } from "./video-badge"
+import { WaveText } from "./wave-text"
 
 /**
- * The workshop's finished projects (Ergebnisse/KI-Schneider-Mappen): every one is a cover – the
+ * The workshop's finished projects (Ergebnisse/Workflows/<Workflow>): every one is a cover – the
  * tailor's folder as a PDF, the cutting plan, or the last picture of a try-on – and, under the
  * same name, a ZIP with all its files. Shown as a pair of tiles – next to the flow that made
  * it, as that flow's strip under the building blocks and all together in place of the canvas.
@@ -89,6 +91,21 @@ function show(project: Project, datei: Datei) {
   void projectAction(project.id, "zeigen", datei).catch(() => undefined)
 }
 
+/** „Herunterladen“ as a folder: unpacked into Downloads – without opening it. */
+function download(project: Project) {
+  void projectAction(project.id, "herunterladen", "zip").catch(() => undefined)
+}
+
+/** The picture of a result and its "Ordner öffnen": everything that was made, not only the PDF,
+    under Ergebnisse/Workflows/<Workflow> – a project kept as a folder opens; with „Ordner“ a ZIP is
+    unpacked there next to itself (once), with „ZIP“ the file manager shows the ZIP; a try-on
+    without a ZIP shows its picture. */
+function openFiles(project: Project, folder: boolean) {
+  void projectAction(project.id, "oeffnen", folder ? "ordner" : "zip").catch(
+    () => undefined
+  )
+}
+
 /** Schalter „Ordner“: the project's files unpacked into Downloads, the folder opens. */
 function unpack(project: Project) {
   void projectAction(project.id, "auspacken", "zip").catch(() => undefined)
@@ -106,7 +123,14 @@ function flowTitle(ablauf: string) {
 }
 
 /** „ZIP | Ordner“ – as high as the word beside it: how a project's files come down. */
-export function PackSwitch({ className }: { className?: string }) {
+export function PackSwitch({
+  className,
+  onBar = false,
+}: {
+  className?: string
+  /** on the green bar of the result card: dark track and thumb */
+  onBar?: boolean
+}) {
   const packen = useFashionFlows((s) => s.packen)
   const setPacken = useFashionFlows((s) => s.setPacken)
   const folder = packen === "ordner"
@@ -118,26 +142,36 @@ export function PackSwitch({ className }: { className?: string }) {
       aria-label="Dateien als normaler Ordner statt als ZIP"
       title={
         folder
-          ? "Ordner: die Dateien kommen ausgepackt in den Downloads-Ordner – zum ZIP umschalten"
-          : "ZIP: die Dateien kommen gepackt – zum normalen Ordner umschalten"
+          ? "Ordner: neue Ergebnisse liegen als normaler Ordner unter Workflows – zum ZIP umschalten"
+          : "ZIP: neue Ergebnisse liegen gepackt unter Workflows – zum normalen Ordner umschalten"
       }
       onClick={() => setPacken(folder ? "zip" : "ordner")}
       className={cn(
-        "relative grid h-[18px] shrink-0 grid-cols-2 items-center rounded-full border border-white/15 bg-white/[0.04] p-px text-[10px] leading-none font-semibold tracking-[0.08em] uppercase",
+        "relative grid h-[18px] shrink-0 grid-cols-2 items-center rounded-full border p-px text-[10px] leading-none font-semibold tracking-[0.08em] uppercase",
+        onBar
+          ? "h-[22px] border-black/30 bg-black/15"
+          : "border-white/15 bg-white/[0.04]",
         className
       )}
     >
       <span
         aria-hidden
         className={cn(
-          "absolute inset-y-px left-px w-[calc(50%-1px)] rounded-full bg-primary/90 transition-transform duration-200",
+          "absolute inset-y-px left-px w-[calc(50%-1px)] rounded-full transition-transform duration-200",
+          onBar ? "bg-black" : "bg-primary/90",
           folder && "translate-x-full"
         )}
       />
       <span
         className={cn(
           "relative px-2 transition-colors",
-          folder ? "text-q-text-tertiary" : "text-black"
+          folder
+            ? onBar
+              ? "text-black/60"
+              : "text-q-text-tertiary"
+            : onBar
+              ? "text-primary"
+              : "text-black"
         )}
       >
         ZIP
@@ -145,7 +179,13 @@ export function PackSwitch({ className }: { className?: string }) {
       <span
         className={cn(
           "relative px-2 transition-colors",
-          folder ? "text-black" : "text-q-text-tertiary"
+          folder
+            ? onBar
+              ? "text-primary"
+              : "text-black"
+            : onBar
+              ? "text-black/60"
+              : "text-q-text-tertiary"
         )}
       >
         Ordner
@@ -279,26 +319,149 @@ function ClipTile({
   )
 }
 
+/** A tile of the result card on the canvas: a header always sits over it (rounded like an index
+    card: what a click does, or the tabs ZIP | Ordner), a quarter circle with a bin fills the
+    bottom right corner on hover and deletes the whole project (its files go to the trash). */
+function ResultTile({
+  className,
+  header,
+  joins = false,
+  openLabel,
+  onOpen,
+  onDelete,
+  children,
+}: {
+  className?: string
+  header: ReactNode
+  /** a green header: its inner corners curve into the tile's sides, like the "Fertig" bar turned round */
+  joins?: boolean
+  openLabel: string
+  onOpen: () => void
+  onDelete: () => void
+  children: ReactNode
+}) {
+  return (
+    <div className={cn("flex min-w-0 flex-1 flex-col", className)}>
+      {header}
+      <div className="group/res relative aspect-[4/5] w-full overflow-hidden rounded-b-xl border border-t-0 border-white/10">
+        {children}
+        {joins ? (
+          <>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-0 left-0 z-20 size-2.5 bg-[radial-gradient(circle_at_100%_100%,transparent_9.5px,var(--primary)_10px)]"
+            />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-0 right-0 z-20 size-2.5 bg-[radial-gradient(circle_at_0_100%,transparent_9.5px,var(--primary)_10px)]"
+            />
+          </>
+        ) : null}
+        <button
+          type="button"
+          aria-label={openLabel}
+          onClick={onOpen}
+          className="absolute inset-0 z-10 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
+        />
+        <button
+          type="button"
+          title="Projekt löschen (seine Dateien kommen in den Papierkorb)"
+          aria-label="Projekt löschen"
+          onClick={onDelete}
+          // a red bin in a dark quarter circle, like on the pictures; red on hover
+          className="absolute right-0 bottom-0 z-30 size-16 rounded-tl-full bg-black/45 text-red-400 opacity-0 backdrop-blur-md transition-[opacity,background-color,color] duration-500 group-focus-within/res:opacity-100 group-hover/res:opacity-100 hover:bg-red-500 hover:text-black focus-visible:bg-red-500 focus-visible:text-black focus-visible:opacity-100 focus-visible:outline-none"
+        >
+          <Trash2 className="absolute right-3 bottom-3 size-7" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** One index-card tab over the zip tile: the chosen one glows green and stands up, the other
+    one is dark grey and lower. */
+function PackTab({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={active}
+      onClick={onClick}
+      className={cn(
+        "flex flex-1 items-center justify-center rounded-t-xl text-sm font-bold transition-colors",
+        active
+          ? "h-8 bg-primary text-black"
+          : "h-6 bg-white/10 text-q-text-tertiary hover:bg-white/15 hover:text-foreground"
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
 /** The project's two tiles: its cover (folder, cutting plan or picture) and the ZIP – or, for a
     try-on, the clip. */
 export function ProjectPair({
   project,
   onDelete,
   size = "md",
+  hover = false,
 }: {
   project: Project
   onDelete: (id: string) => void
   size?: "sm" | "md" | "lg"
+  /** the result card on the canvas: tiles with the bar on hover (ResultTile) */
+  hover?: boolean
 }) {
   const small = size === "sm"
   const folder = useFashionFlows((s) => s.packen === "ordner")
   const PackIcon = folder ? Folder : FileArchive
-  const tile = cn(
-    "aspect-[3/4] min-w-0 flex-1 overflow-hidden rounded-xl border border-white/10"
-  )
+  const tileBox =
+    "min-w-0 flex-1 overflow-hidden rounded-xl border border-white/10"
+  const tile = cn("aspect-[3/4]", tileBox)
   return (
     <div className={cn("flex", small ? "gap-1.5" : "gap-2.5")}>
-      {project.bild ? (
+      {project.bild && hover ? (
+        <ResultTile
+          joins
+          header={
+            <button
+              type="button"
+              onClick={() => openFiles(project, folder)}
+              className="mx-px flex h-8 items-center justify-center rounded-t-xl bg-primary px-2 text-sm font-bold whitespace-nowrap text-black hover:brightness-110"
+            >
+              Ordner öffnen
+            </button>
+          }
+          openLabel={`Ordner mit den Dateien öffnen: ${project.titel}`}
+          onOpen={() => openFiles(project, folder)}
+          onDelete={() => onDelete(project.id)}
+        >
+          <span
+            className={cn(
+              "block size-full",
+              project.art === "bilder" ? "bg-black" : "bg-white"
+            )}
+          >
+            {/* whole, never cut off: a tall photo gets bars at the sides instead of losing its feet */}
+            <img
+              src={project.bild}
+              alt={`${coverName(project)}: ${project.titel}`}
+              className="size-full object-contain"
+              loading="lazy"
+              draggable={false}
+            />
+          </span>
+        </ResultTile>
+      ) : project.bild ? (
         <GenerationTile
           className={cn(
             tile,
@@ -334,7 +497,58 @@ export function ProjectPair({
           onDelete={onDelete}
         />
       ) : null}
-      {project.zip ? (
+      {project.zip && hover ? (
+        <ResultTile
+          header={
+            <div
+              role="radiogroup"
+              aria-label="Dateien als ZIP oder als normaler Ordner"
+              className="flex items-end gap-1"
+            >
+              <PackTab
+                active={!folder}
+                onClick={() => useFashionFlows.getState().setPacken("zip")}
+              >
+                ZIP
+              </PackTab>
+              <PackTab
+                active={folder}
+                onClick={() => useFashionFlows.getState().setPacken("ordner")}
+              >
+                Ordner
+              </PackTab>
+            </div>
+          }
+          openLabel={
+            folder
+              ? `Als Ordner in Downloads: ${project.titel}`
+              : `ZIP herunterladen: ${project.titel}`
+          }
+          onOpen={() =>
+            folder
+              ? download(project)
+              : void downloadMedia(project.zip!, project.zip_name ?? undefined)
+          }
+          onDelete={() => onDelete(project.id)}
+        >
+          <div className="flex size-full flex-col items-center justify-center gap-2 p-3 text-center">
+            <PackIcon className="size-10 text-primary" strokeWidth={1.5} />
+            <span className="text-q-body-sm-medium font-semibold text-foreground">
+              {folder ? "Ordner herunterladen" : "ZIP herunterladen"}
+            </span>
+            <span className="relative grid w-full text-center text-q-caption-sm-regular">
+              <span className="col-start-1 row-start-1 text-q-text-tertiary transition-opacity duration-500 group-hover/res:opacity-0">
+                {project.dateien.length + 1} Dateien
+                <br />
+                {folder ? "nach Downloads" : megabytes(project.zip_groesse)}
+              </span>
+              <span className="col-start-1 row-start-1 flex items-center justify-center text-sm font-bold text-primary opacity-0 transition-opacity duration-500 group-hover/res:opacity-100">
+                Starten
+              </span>
+            </span>
+          </div>
+        </ResultTile>
+      ) : project.zip ? (
         <GenerationTile
           className={cn(tile, "bg-white/[0.04]")}
           media={
@@ -396,26 +610,28 @@ export function ProjectResult({
   onDelete: (id: string) => void
 }) {
   return (
-    <div className="flex w-[300px] flex-col gap-2 rounded-2xl border border-primary/40 bg-[#141414]/95 p-3 shadow-[0_0_24px_-6px_color-mix(in_oklab,var(--primary)_45%,transparent)]">
-      <div className="flex flex-col">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] font-semibold tracking-[0.14em] text-primary uppercase">
-            Ergebnis
+    <div className="flex w-[340px] flex-col gap-3 rounded-2xl border border-primary/40 bg-[#141414]/95 p-3 shadow-[0_0_24px_-6px_color-mix(in_oklab,var(--primary)_45%,transparent)]">
+      {/* only "Ergebnis" (its letters lift now and then), how many files and the name – date and
+          kind are in the tooltip */}
+      <div
+        className="flex flex-col"
+        title={`${project.titel}\n${projectDate(project.id)} · ${kindOf(project)}`}
+      >
+        <div className="flex items-baseline justify-between gap-2 text-[10px] font-semibold tracking-[0.14em] uppercase">
+          <span className="text-primary">
+            <WaveText text="Ergebnis" />
           </span>
-          {project.zip ? <PackSwitch /> : null}
+          {project.zip ? (
+            <span className="text-q-text-secondary">
+              {project.dateien.length + 1} Dateien
+            </span>
+          ) : null}
         </div>
-        <span
-          className="truncate text-q-body-sm-medium text-foreground"
-          title={project.titel}
-        >
+        <span className="truncate text-q-body-sm-medium text-foreground">
           {project.titel}
         </span>
-        <span className="text-q-caption-sm-regular text-q-text-tertiary">
-          {projectDate(project.id)} · {kindOf(project)}
-          {project.zip ? " · " + `${project.dateien.length + 1} Dateien` : ""}
-        </span>
       </div>
-      <ProjectPair project={project} onDelete={onDelete} />
+      <ProjectPair project={project} onDelete={onDelete} hover />
     </div>
   )
 }
@@ -433,7 +649,8 @@ export function RecentProjects({
   total: number
   open: boolean
   onDelete: (id: string) => void
-  onToggleAll: () => void
+  /** the button to all projects here (the Fashion-Werkstatt has it in its top row) */
+  onToggleAll?: () => void
 }) {
   const [latest, before] = projects
   return (
@@ -468,6 +685,7 @@ export function RecentProjects({
           ) : null}
         </>
       )}
+      {onToggleAll ? (
       <button
         type="button"
         aria-pressed={open}
@@ -482,6 +700,7 @@ export function RecentProjects({
         <FolderOpen className="size-3.5" />
         {open ? "Alle Projekte schließen" : `Alle Projekte (${total})`}
       </button>
+      ) : null}
     </div>
   )
 }
@@ -506,8 +725,7 @@ export function ProjectsView({
           <span className="truncate text-q-caption-sm-regular text-q-text-tertiary">
             Schneiderei: Mappe und ZIP mit allen Dateien · Anprobe: fertiges
             Bild und Video –{" "}
-            {projects[0]?.ordner ??
-              "~/ki-studio/Ergebnisse/KI-Schneider-Mappen"}
+            {projects[0]?.ordner ?? "~/ki-studio/Ergebnisse/Workflows"}
           </span>
         </div>
         <div className="ml-auto flex items-center gap-2">

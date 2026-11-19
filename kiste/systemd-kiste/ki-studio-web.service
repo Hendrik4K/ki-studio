@@ -1,0 +1,19 @@
+[Unit]
+Description=KI-Studio Oberfläche (127.0.0.2:3100)
+PartOf=ki-studio.target
+# ohne die eigene Brücke nicht starten: sonst ginge der Zugangsschlüssel an einen fremden Port
+BindsTo=ki-studio-bruecke.service
+After=ki-studio-bruecke.service
+
+[Service]
+Type=simple
+Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=127.0.0.2 PORT=3100
+Environment=HF_API_BASE_URL=http://127.0.0.2:8199 KI_STANDORT=ki-kiste
+EnvironmentFile=%h/.config/ki-studio/zugang.env
+WorkingDirectory=%h/ki-studio-app/current/studio
+ExecStart=%h/.local/opt/node/bin/node server.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=ki-studio.target

@@ -43,11 +43,12 @@ export function roleKind(
 
 export function roleLabel(
   role: MediaRole,
-  model?: Pick<ModelEntry, "surface">
+  model?: Pick<ModelEntry, "surface" | "tool">
 ): string {
-  return role === "source" && model?.surface === "image"
-    ? "Source image"
-    : ROLE_LABEL[role]
+  if (role !== "source" || model?.surface !== "image") return ROLE_LABEL[role]
+  // an image model that starts from a picture (Krea 2, Z-Image: "Bild als Vorlage", with
+  // "Stärke") – a tool like "Bild bearbeiten" edits the very picture: its source image
+  return model.tool ? "Source image" : "Vorlage"
 }
 
 export function inputRoles(

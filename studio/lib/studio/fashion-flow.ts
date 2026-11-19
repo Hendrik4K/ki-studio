@@ -1,7 +1,10 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
-import { browserStorage } from "@/generation/stores/browser-storage"
+import { studioStorage } from "./werkstatt-speicher"
+import { AUF_KISTE } from "./zugang-namen"
+import type { LichtSetup } from "./licht-setup"
+import type { ReiheId } from "./studio-reihen"
 
 /**
  * Fashion-Werkstatt: small workflows made of building blocks ("Bausteine") joined by dotted
@@ -12,7 +15,29 @@ import { browserStorage } from "@/generation/stores/browser-storage"
 
 /** "bilder": several pictures at once (3D views, a Sammelordner, a photo series). An input for
     them also takes a single "bild" – as a list of one. */
-export type PortType = "bild" | "bilder" | "text"
+export type PortType =
+  | "bild"
+  | "bilder"
+  | "text"
+  | "modell"
+  | "licht"
+  // Brennweiten-Studio: the settings of „Kamera wandert“ and „Objektiv wechselt“ (orange links)
+  | "kamera"
+  | "objektiv"
+  // Tiefenschärfe-Studio: the f-stops of the Blende block (orange link)
+  | "blende"
+  // Tutorial Kameraposition: the three camera tilts of the Kameraposition block (orange link)
+  | "bogen"
+  // Goldener Workflow: the scene as it grows block by block – figure, pose, room, camera … (gold link)
+  | "szene"
+
+/** The inputs a block shows: a Vergleich has some only for its series (the Brennweiten-Studio's
+    „Kamera wandert“ and „Objektiv wechselt“). */
+export function portsOf(block: Pick<FlowBlock, "kind" | "reihe">) {
+  return BLOCKS[block.kind].inputs.filter(
+    (p) => !p.reihe || p.reihe === (block.reihe ?? "brennweite")
+  )
+}
 
 /** May an output of type `output` be linked to an input of type `input`? */
 export function accepts(input: string | undefined, output: PortType) {
@@ -34,12 +59,43 @@ export type BlockKind =
   | "ansichten"
   | "sammelordner"
   | "veredeln"
+  | "szenen"
+  | "fotoset"
+  | "blendermodell"
+  | "shots"
+  | "lichtstufen"
+  | "lichter"
+  | "studioreihe"
+  | "kamerawandert"
+  | "objektivwechsel"
+  | "blende"
+  | "kamerabogen"
+  | "raum"
+  // Goldener Workflow (Hendrik 19.11.2026): its connectors as blocks – the choice lives in
+  // lib/studio/goldener-workflow (one scene), the blocks show and change it
+  | "gwpose"
+  | "gwraum"
+  | "gwkamera"
+  | "gwposition"
+  | "gwlicht"
+  | "gwrender"
+  // Charakter-Sheet (Hendrik 19.11.2026): Figur → Nahaufnahmen → Blatt + Ordner, as blocks
+  | "chfigur"
+  | "chfelder"
+  | "chblatt"
 
 export type BlockSpec = {
   title: string
   hint: string
   /** an optional input may stay unlinked or empty: the block runs without it */
-  inputs: { id: string; label: string; type: PortType; optional?: boolean }[]
+  inputs: {
+    id: string
+    label: string
+    type: PortType
+    optional?: boolean
+    /** a Vergleich input only this series has (see portsOf) */
+    reihe?: ReiheId
+  }[]
   output?: PortType
   /** not built yet: shown with this note, the flow stops there */
   soon?: string
@@ -47,8 +103,32 @@ export type BlockSpec = {
   experimental?: string
   /** its inputs may stay empty – it works with whatever is connected and arrives */
   optional?: boolean
+  /** what makes the result, shown under the title: the model's name (white, bold) and a short grey
+      sentence – the long hint opens on the (i) */
+  ki?: [name: string, sentence: string, limit?: string]
+  /** where to read more: opened in a new tab from the (i) */
+  links?: { label: string; url: string }[]
+  /** offered in the list of building blocks only in flows made from these recipes (a flow
+      without a recipe offers everything in BLOCK_ORDER; a block a flow already has stays offered
+      there) – [] for a block that belongs to no recipe */
+  only?: FlowPreset[]
   /** an input block that holds several pictures (up to this many) instead of one */
   many?: number
+}
+
+/** The professor's teaching studios beside the Licht-Studio – each a Blender-Modell and a Vergleich. */
+export const STUDIO_PRESETS = [
+  "brennweitenstudio",
+  "einstellungsstudio",
+  "tiefenschaerfestudio",
+  "positionsstudio",
+] as const
+export type StudioPreset = (typeof STUDIO_PRESETS)[number]
+const STUDIO_REIHE: Record<StudioPreset, ReiheId> = {
+  brennweitenstudio: "brennweite",
+  einstellungsstudio: "einstellung",
+  tiefenschaerfestudio: "tiefenschaerfe",
+  positionsstudio: "position",
 }
 
 export const BLOCKS: Record<BlockKind, BlockSpec> = {
@@ -57,6 +137,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
     hint: "Ein echtes Foto – z. B. von einer Influencerin oder einem Model. Fürs Schnittmuster am besten die ganze Person von vorne.",
     inputs: [],
     output: "bild",
+    only: ["schneiderei"],
   },
   kleidung: {
     title: "Kleidungsstück",
@@ -93,43 +174,83 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   steckbrief: {
     title: "Stoff-Steckbrief",
+    ki: ["Gemma 4 AI", "schätzt Stoffdetails"],
     hint: "Gemma 4 schätzt Stoff, Gewicht, Schnittteile und welcher Stoff wohin gehört.",
     inputs: [{ id: "bild", label: "Bild", type: "bild" }],
     output: "text",
+    only: ["schneiderei"],
   },
   schnittmuster: {
     title: "Schnittmuster",
+    ki: [
+      "ChatGarment AI",
+      "liest Shirts, Kleider, Röcke und Hosen –",
+      "keine Jacken oder Mäntel",
+    ],
+    links: [
+      {
+        label: "Projektseite (CVPR 2025)",
+        url: "https://chatgarment.github.io/",
+      },
+      {
+        label: "Code auf GitHub",
+        url: "https://github.com/biansy000/ChatGarment",
+      },
+    ],
     hint: "ChatGarment liest den Schnitt aus einem Ganzkörperfoto von vorne, GarmentCode zeichnet die Teile – Zuschnittplan und PDF zum Ausdrucken (ca. 2 Minuten).",
     inputs: [{ id: "bild", label: "Foto", type: "bild" }],
     output: "bild",
     experimental:
       "Forschungs-KI (ChatGarment, CVPR 2025): kennt Shirts, Kleider, Röcke, Hosen und Kapuzen – keine Jacken, Mäntel, Taschen oder Knöpfe. Maße für einen Durchschnittskörper, ohne Nahtzugabe.",
+    only: ["schneiderei"],
   },
   kleidung3d: {
     title: "3D-Kleidung simulieren",
+    links: [
+      {
+        label: "GarmentCode (ETH Zürich)",
+        url: "https://igl.ethz.ch/projects/garmentcode/",
+      },
+      {
+        label: "GarmentCode auf GitHub",
+        url: "https://github.com/maria-korosteleva/GarmentCode",
+      },
+      {
+        label: "GarmentCodeData (Stoffsimulation)",
+        url: "https://igl.ethz.ch/projects/GarmentCodeData/",
+      },
+      { label: "Blender", url: "https://www.blender.org/" },
+    ],
+    ki: [
+      "GarmentCode + Blender",
+      "simuliert den Stoff und zeigt ihn auf einem Körper – keine KI",
+    ],
     hint: "GarmentCode näht die Schnittteile entlang ihrer Nähte zusammen und lässt den Stoff auf einen Körper fallen (echte Stoffsimulation); Blender rendert ihn mit Stoffmuster – Drehansicht, GLB, OBJ und Blender-Datei (je Kleidungsstück etwa 3 bis 5 Minuten).",
     inputs: [
-      { id: "schnitt", label: "Schnitt", type: "bild" },
       // color and fabric per garment; without it the block asks
       { id: "text", label: "Steckbrief", type: "text", optional: true },
+      { id: "schnitt", label: "Schnitt", type: "bild" },
     ],
     output: "bild",
     experimental:
       "Forschungscode: GarmentCodes Stoffsimulation mit dem NVIDIA-Warp-Fork von GarmentCodeData, hier auf dem Prozessor (die AMD-Karte kann kein CUDA) – nur für Forschung und Evaluation (NVIDIA-Lizenz). Körper: GarmentCodes Durchschnitt, bei eigenen Maßen angenähert; Stoffwerte: GarmentCodes Standard.",
+    only: ["schneiderei"],
   },
   mappe: {
     title: "Schneider-Mappe",
     hint: "Foto, Fashion-Sheet, Steckbrief, Zuschnittplan und Maße als PDF für die Schneiderei – nimmt, was angeschlossen ist.",
     inputs: [
       { id: "bild", label: "Kleidung", type: "bild" },
-      { id: "schnitt", label: "Schnitt", type: "bild" },
       { id: "text", label: "Steckbrief", type: "text" },
+      { id: "schnitt", label: "Schnitt", type: "bild" },
       { id: "drei_d", label: "3D-Kleidung", type: "bild" },
     ],
     optional: true,
+    only: ["schneiderei"],
   },
   video: {
     title: "Video",
+    ki: ["Wan 2.2 AI", "macht aus dem Bild einen kurzen Clip"],
     hint: "Das Werbebild als kurzer Clip (Wan 2.2, 5 Sekunden) – rechnet einige Minuten.",
     inputs: [{ id: "bild", label: "Bild", type: "bild" }],
   },
@@ -139,6 +260,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
     inputs: [],
     output: "bilder",
     many: 24,
+    only: ["fotoserie"],
   },
   sammelordner: {
     title: "Sammelordner",
@@ -146,6 +268,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
     inputs: [],
     output: "bilder",
     many: 9,
+    only: ["fotoserie", "photoshoot"],
   },
   veredeln: {
     title: "Fotoserie veredeln",
@@ -157,8 +280,246 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
       { id: "raum", label: "Raum & Dinge", type: "bilder", optional: true },
     ],
     output: "bilder",
+    only: ["fotoserie"],
+  },
+  fotoset: {
+    title: "Person → Fotoset",
+    hint: "Aus einem oder mehreren Fotos der Person entsteht ein Charakter-Sheet: vorne, seitlich, hinten und Dreiviertelansicht, dazu das Gesicht. Auf Wunsch mit Kleidung: sie kommt als zweite Vorlage dazu. Das Sheet ersetzt in den Szenen die Fotos der Person – so bleiben Gesicht und Figur in jedem Bild gleich.",
+    inputs: [
+      { id: "person", label: "Person", type: "bilder" },
+      { id: "kleidung", label: "Kleidung", type: "bilder", optional: true },
+    ],
+    output: "bilder",
+    only: ["photoshoot"],
+    ki: [
+      "FLUX.2 Klein AI",
+      "macht aus Fotos der Person ein Sheet: vorne, seitlich, hinten",
+    ],
+  },
+  blendermodell: {
+    title: "Blender-Modell",
+    hint: "Die Puppe für die Shots: ein Ordner mit einer fertigen Figur aus Blender (.blend mit Person, Kleidung und Texturen) – hineinziehen oder wählen. Kleidung und Accessoires lassen sich einzeln ausblenden. Weil jedes Bild aus demselben Modell kommt, bleiben Gesicht, Figur und Kleidung in allen Shots gleich. Die .blend wird nur gelesen, nie verändert.",
+    inputs: [],
+    output: "modell",
+    ki: ["Blender", "die Figur als 3D-Puppe – keine KI"],
+    links: [{ label: "Blender", url: "https://www.blender.org/" }],
+    only: ["lichtstudio", "goldener", ...STUDIO_PRESETS],
+  },
+  gwpose: {
+    title: "Pose",
+    hint: "Die Pose der Figur aus der DAZ-Bibliothek – Grundposen zuerst. Ohne Wahl gilt die Standard-Pose der Vorlage aus „Blender-Modelle“.",
+    inputs: [{ id: "modell", label: "Modell", type: "modell" }],
+    output: "szene",
+    // no longer offered: the pose is chosen in the Blender-Modell block itself, which links
+    // straight into the Raum (Hendrik 19.11.2026)
+    only: [],
+  },
+  gwraum: {
+    title: "Raum",
+    hint: "Ein vorbereiteter Raum und darin das Zimmer – ohne Raum steht die Figur im Fotostudio. Die Figur samt Pose kommt direkt aus dem Blender-Modell.",
+    inputs: [{ id: "modell", label: "Modell", type: "modell" }],
+    output: "szene",
+    only: ["goldener"],
+  },
+  gwkamera: {
+    title: "Kamera",
+    hint: "Wo die Kamera im Zimmer steht (goldener Punkt auf der Karte), wie hoch, wohin sie schaut und welche Brennweite – mit Live-Bild aus Blender.",
+    inputs: [{ id: "szene", label: "Szene", type: "szene" }],
+    output: "szene",
+    only: ["goldener"],
+  },
+  gwposition: {
+    title: "Position der Person",
+    hint: "Wo die Person im Zimmer steht – immer auf dem Boden –, wie sie gedreht ist und ob sie in die Kamera schaut.",
+    inputs: [{ id: "szene", label: "Szene", type: "szene" }],
+    output: "szene",
+    only: ["goldener"],
+  },
+  gwlicht: {
+    title: "Beleuchtung",
+    hint: "Optional: Lichtvorlage, Hauptlicht, Tageslicht und jede Lampe des Raums einzeln – ohne gilt das Standardlicht.",
+    inputs: [{ id: "szene", label: "Szene", type: "szene" }],
+    output: "szene",
+    only: ["goldener"],
+  },
+  gwrender: {
+    title: "Render",
+    hint: "Blender rendert die Szene; der KI-Render macht danach mit Krea 2 ein Foto daraus. Die Ergebnisse stehen nebeneinander.",
+    inputs: [{ id: "szene", label: "Szene", type: "szene" }],
+    ki: ["Blender + Krea 2 AI", "rendert die Szene, auf Wunsch fotorealistisch"],
+    only: ["goldener"],
+  },
+  chfigur: {
+    title: "Figur",
+    hint: "Die Person des Charakter-Sheets: eigene Fotos hineinziehen (das erste ist das Startbild) – oder auf „Beschreiben“ stellen, dann malt FLUX 3 Klein sie von Kopf bis Fuß nach deinen Worten. Beim Beschreiben helfen Referenzbilder (z. B. ein Gesicht oder ein Kleid): sie gehen als Vorlage mit. Alles, was das Startbild zeigt, übernehmen die Nahaufnahmen – was fehlt, erfinden sie.",
+    inputs: [],
+    output: "bilder",
+    // up to four photos of the person – the fields take all of them as Vorlagen (FLUX 3 Klein: four at most)
+    many: 4,
+    ki: ["FLUX 3 Klein AI", "malt die Figur, wenn du sie beschreibst"],
+    only: ["charakter"],
+  },
+  chfelder: {
+    title: "Nahaufnahmen",
+    hint: "Aus dem Startbild entstehen sieben Felder, jedes für sich: Seite, vorne, hinten, Gesicht bis zum Ausschnitt, Hände, Kleidung und Schuhe – alle mit demselben Zufallswert, damit sie zusammenpassen. Einzelne Felder lassen sich abschalten oder mit dem Würfel neu machen.",
+    inputs: [{ id: "figur", label: "Figur", type: "bilder" }],
+    output: "bilder",
+    ki: ["FLUX 3 Klein AI", "macht jedes Feld des Blatts einzeln"],
+    only: ["charakter"],
+  },
+  chblatt: {
+    title: "Charakter-Sheet",
+    hint: "Setzt die fertigen Nahaufnahmen zu einem Blatt zusammen und legt alles in einen Ordner unter Ergebnisse/Workflows/Charakter-Sheet: das Blatt, das Startbild, jedes Feld einzeln und ein Protokoll.",
+    inputs: [{ id: "felder", label: "Nahaufnahmen", type: "bilder" }],
+    output: "bild",
+    ki: ["Zusammensetzen", "Blatt + Ordner – keine KI"],
+    only: ["charakter"],
+  },
+  shots: {
+    title: "Shots",
+    hint: "Jede Zeile ein Bild, z. B. „Closeup vom Knopf an der Jacke“ oder „Fernshot von schräg vorne“. Aus den Wörtern wird Kamera, Abstand und Licht – Blender rendert die Puppe genau so, dann macht FLUX.2 Klein ein Foto daraus, im gewählten Raum. „Prompt-Treue“: wie frei die KI den Text umsetzen darf (Pose, Ausdruck) – niedrig bleibt sie beim Render. „Fotorealismus“: ein zweiter Durchgang mit Krea 2, der eine grobe Figur realistisch macht.",
+    inputs: [
+      { id: "modell", label: "Modell", type: "modell" },
+      { id: "kleidung", label: "Andere Kleidung", type: "bilder", optional: true },
+      { id: "raum", label: "Raum", type: "bild", optional: true },
+    ],
+    output: "bilder",
+    ki: [
+      "Blender + FLUX.2 Klein AI",
+      "rendert jeden Shot und macht ein Foto daraus",
+    ],
+    only: [],
+  },
+  lichtstufen: {
+    title: "Lichtstufen",
+    hint: "Die klassische Lichtreihe der Porträtfotografie, in Blender aufgebaut: Bild 1 nur mit Führungslicht (Softbox etwa 45° seitlich oben), Bild 2 dazu das Aufhelllicht von der Gegenseite (etwa 3 : 1), Bild 3 dazu das Streiflicht schräg von hinten, Bild 4 dazu das Hintergrundlicht auf der dunkelgrauen Studiowand. Ein Belichtungsmesser stellt die Belichtung einmal im Führungslicht ein. Kamera und Figur bleiben in allen vier Bildern gleich – nur das Licht kommt dazu. Gezeigt werden immer Kopf und Schultern (Porträt). „Realismus der Figur“: ganz links bleibt das Blender-Bild, wie es ist; weiter rechts macht die KI über dem Regler (FLUX 3 Klein oder Krea 2 Turbo) aus jedem Bild ein Foto, danach kommt das Licht der Stufe aus Blender zurück aufs Foto (alle vier mit demselben Zufallswert, damit sich nur das Licht unterscheidet).",
+    inputs: [
+      { id: "modell", label: "Modell", type: "modell" },
+      // the Lichter block: where each lamp stands – without it the standard portrait set
+      { id: "licht", label: "Beleuchtung", type: "licht", optional: true },
+    ],
+    output: "bilder",
+    ki: [
+      "Blender + FLUX.2 Klein AI",
+      "baut das Licht Stufe für Stufe auf, FLUX.2 Klein macht es auf Wunsch fotorealistisch – das Licht bleibt das aus Blender",
+    ],
+    links: [{ label: "Blender", url: "https://www.blender.org/" }],
+    only: ["lichtstudio"],
+  },
+  lichter: {
+    title: "Beleuchtung",
+    hint: "Wo die vier Lampen der Lichtstufen stehen – eine Kachel je Licht, genau über dem Bild, in dem es dazukommt. Oben zeigt ein kleiner Plan die Lampe: von oben, beim Höhe-Regler von der Seite. Darunter die Regler: Drehung (im Kreis um die Figur), Abstand, Höhe über den Augen, Weichheit (große, weiche oder kleine, harte Softbox) und Helligkeit in Blenden. Fährt man mit der Maus auf eine verstellte Lampe, blinkt ein Knopf zum Zurücksetzen. Am Anfang steht alles auf dem klassischen Porträt-Licht; unten links wählen „Presets“ fertige Lichtsetzungen (Rembrandt, Butterfly, Split …), das X geht zurück zum klassischen Porträt-Licht.",
+    inputs: [],
+    output: "licht",
+    only: ["lichtstudio"],
+  },
+  studioreihe: {
+    title: "Vergleich",
+    hint: "Ein Lehr-Studio des Professors: Blender rendert dieselbe Figur einmal je Variante (Brennweite, Einstellungsgröße, Blende oder Kameraposition) – oben jeweils das Blender-Bild ohne KI, darunter dieselbe Variante fotorealistisch mit Krea 2. „Realismus der Figur“ ganz links: nur Blender. Alle Bilder mit demselben Zufallswert, damit sich nur die Variante unterscheidet.",
+    inputs: [
+      { id: "modell", label: "Modell", type: "modell" },
+      // Brennweiten-Studio: the two series, each from its own settings block (orange link)
+      {
+        id: "wandert",
+        label: "Kamera wandert",
+        type: "kamera",
+        optional: true,
+        reihe: "brennweite",
+      },
+      {
+        id: "objektiv",
+        label: "Objektiv wechselt",
+        type: "objektiv",
+        optional: true,
+        reihe: "brennweite",
+      },
+      // Tiefenschärfe-Studio: the f-stops from the Blende block (orange link)
+      {
+        id: "blende",
+        label: "Blende",
+        type: "blende",
+        optional: true,
+        reihe: "tiefenschaerfe",
+      },
+      // Tutorial Kameraposition: the three camera tilts from the Kameraposition block (orange link)
+      {
+        id: "bogen",
+        label: "Kameraposition",
+        type: "bogen",
+        optional: true,
+        reihe: "position",
+      },
+    ],
+    output: "bilder",
+    ki: [
+      "Blender + Krea 2 AI",
+      "rendert die Reihe, Krea 2 macht sie auf Wunsch fotorealistisch",
+    ],
+    links: [{ label: "Blender", url: "https://www.blender.org/" }],
+    only: [...STUDIO_PRESETS],
+  },
+  kamerawandert: {
+    title: "Kamera wandert",
+    hint: "Die erste Reihe des Brennweiten-Studios: der Kopf bleibt in jedem Bild gleich groß, die Kamera wandert. Jeder Punkt auf der Leiste ist ein Standort der Kamera – wie weit sie vor der Person steht. Die Brennweite, mit der der Kopf gleich groß bleibt, rechnet das Studio aus (doppelter Abstand = doppelte Brennweite). Oben die Zahl der Aufnahmen, die Punkte lassen sich mit der Maus verschieben; beim Drüberfahren klappen die Abstände auf. Ausgeschaltet wird die Reihe nicht gerendert.",
+    inputs: [],
+    output: "kamera",
+    only: ["brennweitenstudio"],
+  },
+  objektivwechsel: {
+    title: "Objektiv wechselt",
+    hint: "Die zweite Reihe des Brennweiten-Studios: die Kamera bleibt 2 m vor der Person stehen, nur das Objektiv wechselt. Jeder Punkt auf der Leiste ist eine Brennweite – die Grafik zeigt, wie weit die Linse dafür vor dem Sensor steht. Aus der Totale mit 24 mm wird so das Porträt mit 135 mm; die Proportionen bleiben gleich, jedes Bild ist ein Ausschnitt des Weitwinkelbilds. Ausgeschaltet wird die Reihe nicht gerendert.",
+    inputs: [],
+    output: "objektiv",
+    only: ["brennweitenstudio"],
+  },
+  blende: {
+    title: "Blende",
+    hint: "Die Blenden des Tiefenschärfe-Studios: jeder Punkt auf der Leiste ist eine Aufnahme – links f/1.4 (weit offen: nur die Augen scharf, der Raum verschwimmt), rechts „ohne“ (Blenders Standard: alles scharf). Oben die Zahl der Aufnahmen, die Punkte lassen sich mit der Maus oder den Pfeiltasten verschieben; über der Leiste geht die Blende des gezogenen Punkts auf und zu. Fokus immer auf den Augen.",
+    inputs: [],
+    output: "blende",
+    only: ["tiefenschaerfestudio"],
+  },
+  kamerabogen: {
+    title: "Kameraposition",
+    hint: "Oben die Zahl der Aufnahmen (2 bis 6), darunter je Bild eine Kachel: die Person von der Seite, links die Kamera auf Augenhöhe. Die Kamera anklicken und auf dem Bogen nach oben oder unten ziehen – sie bleibt immer 1,4 m von den Augen entfernt und zielt auf den Kopf (50 mm, gleiches Licht). Nach oben: Aufsicht bis Vogelperspektive (die Person wirkt kleiner), nach unten: Untersicht bis Froschperspektive (sie wirkt größer und mächtiger). Ein Klick auf den Bogen holt die Kamera dorthin, die Pfeiltasten verschieben sie um 1° (mit Umschalt 5°), ein Doppelklick setzt die Kachel zurück. Der orange Kegel zeigt, was aufs Bild kommt. Unten Min und Max: wie weit die Kameras auf dem Bogen fahren dürfen. Der Kreis oben links im Baustein setzt alles zurück.",
+    inputs: [],
+    output: "bogen",
+    only: ["positionsstudio"],
+  },
+  raum: {
+    title: "Raum",
+    hint: "Der Hintergrund der Shots: eins der Beispiele anklicken, ein eigenes Bild hineinziehen (dann verschwinden die Beispiele) – oder den Raum ausschalten, dann steht die Figur vor einer einfarbigen Fläche (Standard: Weiß). Die Beispiele liegen in ~/ki-studio/werkstatt-raeume und lassen sich dort austauschen.",
+    inputs: [],
+    output: "bild",
+    only: [],
+  },
+  szenen: {
+    title: "Szenen",
+    hint: "Aus Person, Kleidung und Ambiente entsteht zu jeder Zeile ein Bild – dieselbe Person, dieselbe Kleidung, derselbe Ort. Alle Bilder mit demselben Zufallswert; FLUX.2 Klein bekommt höchstens vier Vorlagen (je ein Blatt für Person, Kleidung und Ambiente). Jede Szene kann dazu eine Referenz-Pose bekommen: ein Bild, dessen Körperhaltung die Person übernimmt.",
+    // whatever is connected and has arrived: a place alone or a person alone also works
+    inputs: [
+      { id: "person", label: "Person", type: "bilder" },
+      { id: "kleidung", label: "Kleidung", type: "bilder" },
+      { id: "raum", label: "Ambiente", type: "bilder" },
+    ],
+    optional: true,
+    output: "bilder",
+    ki: [
+      "FLUX.2 Klein AI",
+      "malt jede Szene mit derselben Person, Kleidung und Umgebung",
+    ],
+    only: ["photoshoot"],
   },
 }
+
+/** Where a Sammelordner's picture comes from: made by Krea 2 from the words, or own photos. */
+export const QUELLEN = ["beschreiben", "fotos"] as const
+export type Quelle = (typeof QUELLEN)[number]
+/** The shapes a described picture can take – "3D": like the photo series' 3D views. */
+export const FORMATE = ["3D", "16:9", "4:3", "1:1", "3:4", "9:16"] as const
+export type Format = (typeof FORMATE)[number]
+export const AUFLOESUNGEN = ["1 MP", "2 MP"] as const
+export type Aufloesung = (typeof AUFLOESUNGEN)[number]
 
 /** "Nähe zur 3D-Ansicht" of the photo series – the bridge's VEREDELN_NAEHE. */
 export const NAEHE = ["sehr nah", "nah", "locker", "frei"] as const
@@ -194,28 +555,387 @@ export type SeriesLog = {
   naehe: Naehe
   licht: Licht
   seed: number
-  weg: Weg
+  weg: Weg | "szenen"
   /** Krea 2: how much was painted anew */
   staerke?: number
+  /** Szenen: the lines, and what the place was changed by */
+  szenen?: string[]
+  /** Szenen: the reference pose of each line (null: none) */
+  posen?: (string | null)[]
+  angepasst?: string
+}
+
+/** The scenes of a Szenen block: one per line, empty lines left out – the order the poses follow. */
+export function sceneLines(scenes?: string) {
+  return (scenes ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
 }
 
 /** What the order of the palette shows. */
 export const BLOCK_ORDER: BlockKind[] = [
   "person",
+  "steckbrief",
+  "schnittmuster",
+  "kleidung3d",
+  "mappe",
+  "ansichten",
+  "blendermodell",
+  "shots",
+  "lichter",
+  "lichtstufen",
+  "kamerawandert",
+  "objektivwechsel",
+  "blende",
+  "kamerabogen",
+  "studioreihe",
+  "raum",
+  "gwpose",
+  "gwraum",
+  "gwkamera",
+  "gwposition",
+  "gwlicht",
+  "gwrender",
+  "sammelordner",
+  "veredeln",
+  "fotoset",
+  "szenen",
+  "chfigur",
+  "chfelder",
+  "chblatt",
+]
+
+/** Blocks no recipe uses any more: out of the palette, but kept – saved flows (e.g. „Webshop →
+    Anprobe“ under „Abgelegt“) still show and run them, and their list offers them again. */
+export const RETIRED_BLOCKS: BlockKind[] = [
   "kleidung",
   "herausloesen",
   "freistellen",
   "anprobe",
   "szene",
-  "steckbrief",
-  "schnittmuster",
-  "kleidung3d",
-  "mappe",
   "video",
-  "ansichten",
-  "sammelordner",
-  "veredeln",
 ]
+
+/* ---------------------------------------------------------------- Blender-Modell */
+
+/** Where the camera stands, seen from the figure's front (0) clockwise from above: 90 is her right side. */
+export const MODEL_ANGLES = [0, 45, 90, 135, 180, -135, -90, -45] as const
+export const MODEL_ANGLE_LABEL: Record<number, string> = {
+  0: "vorne",
+  45: "schräg rechts",
+  90: "rechts",
+  135: "hinten rechts",
+  180: "hinten",
+  [-135]: "hinten links",
+  [-90]: "links",
+  [-45]: "schräg links",
+}
+export const MODEL_DISTANCES = [
+  "ganz",
+  "halbnah",
+  "nah",
+  "detail",
+  "portraet",
+  "closeup",
+] as const
+export type ModelDistance = (typeof MODEL_DISTANCES)[number]
+export const MODEL_DISTANCE_LABEL: Record<ModelDistance, string> = {
+  ganz: "Ganze Figur",
+  halbnah: "Ab Hüfte",
+  nah: "Brust & Kopf",
+  detail: "Stoff-Detail",
+  portraet: "Kopf & Schultern",
+  closeup: "Close-up Kopf",
+}
+export const MODEL_HEIGHTS = ["auge", "oben", "unten"] as const
+export type ModelHeight = (typeof MODEL_HEIGHTS)[number]
+export const MODEL_HEIGHT_LABEL: Record<ModelHeight, string> = {
+  auge: "Augenhöhe",
+  oben: "von oben",
+  unten: "von unten",
+}
+export const MODEL_LIGHTS = [
+  "studio",
+  "hdr",
+  "seitenlicht",
+  "gegenlicht",
+  "datei",
+] as const
+/** Lichtstufen: the portrait light series, one light more each – what each picture shows. */
+export const LICHT_STUFEN = [
+  { licht: "stufe1", name: "Führungslicht", kurz: "Führungslicht" },
+  { licht: "stufe2", name: "Führungslicht + Aufhelllicht", kurz: "+ Aufhelllicht" },
+  { licht: "stufe3", name: "Führungs-, Aufhell- und Streiflicht", kurz: "+ Streiflicht" },
+  { licht: "stufe4", name: "Alle drei + Hintergrundlicht", kurz: "+ Hintergrundlicht" },
+] as const
+export type LichtStufe = (typeof LICHT_STUFEN)[number]["licht"]
+/** Lichtstufen: what the camera shows – head and shoulders, or the head alone. */
+/** Lichtstufen: how fine they are rendered – Blender's way and the AI's steps (FLUX 3 Klein since
+    19.11.2026: 8 to 24, its template takes 16; Krea 2 Turbo keeps its own). */
+export const LICHT_QUALITAETEN = {
+  entwurf: { label: "Entwurf", blender: "schnell", schritte: 8 },
+  normal: { label: "Normal", blender: "schnell", schritte: 16 },
+  fein: { label: "Fein", blender: "fein", schritte: 24 },
+} as const
+/** Lichtstufen: the AI that makes a photo of each Blender picture, and what it can make – the
+    smallest and largest picture in megapixels (comfy-bruecke.py: edit_workflow and image_size). */
+export const LICHT_KIS = {
+  flux: { name: "FLUX 3 Klein", minMp: 0.5, maxMp: 4 },
+  krea: { name: "Krea 2 Turbo", minMp: 0.25, maxMp: 4 },
+} as const
+export type LichtKi = keyof typeof LICHT_KIS
+/** Lichtstufen: an own picture size – each side in pixels, what Blender can render. */
+export const LICHT_SEITE = { min: 256, max: 2048 } as const
+
+/** An own shape at a resolution: the picture's size in pixels (sides a multiple of 8, like Blender). */
+export function lichtPixel(
+  verhaeltnis: [number, number],
+  mp: number
+): [number, number] {
+  const [b, h] = verhaeltnis
+  const breite = Math.sqrt((mp * 1_000_000 * b) / h)
+  return [Math.floor(breite / 8) * 8, Math.floor((breite * h) / b / 8) * 8]
+}
+export type LichtQualitaet = keyof typeof LICHT_QUALITAETEN
+export const LICHT_FORMATE = ["4:5", "2:3", "1:1", "16:9", "9:16"] as const
+export type LichtFormat = (typeof LICHT_FORMATE)[number]
+export const LICHT_VERGLEICHE = {
+  uebereinander: "Übereinander",
+  nebeneinander: "Nebeneinander",
+  schieber: "Schieber",
+} as const
+export type LichtVergleich = keyof typeof LICHT_VERGLEICHE
+
+export const AUSSCHNITTE = ["portraet", "closeup"] as const
+export type Ausschnitt = (typeof AUSSCHNITTE)[number]
+export const AUSSCHNITT_LABEL: Record<Ausschnitt, string> = {
+  portraet: "Porträt",
+  closeup: "Close-up",
+}
+export type ModelLight = (typeof MODEL_LIGHTS)[number] | LichtStufe
+export const MODEL_LIGHT_LABEL: Record<ModelLight, string> = {
+  stufe1: "Führungslicht",
+  stufe2: "+ Aufhelllicht",
+  stufe3: "+ Streiflicht",
+  stufe4: "+ Hintergrundlicht",
+  studio: "Studio",
+  hdr: "HDR aus dem Ordner",
+  seitenlicht: "Seitenlicht",
+  gegenlicht: "Gegenlicht",
+  datei: "wie in der Datei",
+}
+export const MODEL_BACKGROUNDS = ["grau", "transparent", "datei"] as const
+export type ModelBackground = (typeof MODEL_BACKGROUNDS)[number]
+export const MODEL_FORMATS = ["4:5", "2:3", "1:1", "9:16", "16:9"] as const
+export type ModelFormat = (typeof MODEL_FORMATS)[number]
+/** the bridge renders at most this many shots per run */
+export const MODEL_MAX_SHOTS = 48
+
+/** What the bridge found in the .blend. */
+export type ModelCheck = {
+  ordner: string
+  ordner_kurz: string
+  blend: string
+  blends: string[]
+  objekte: {
+    name: string
+    typ: string
+    rolle:
+      | "person"
+      | "kleidung"
+      | "accessoire"
+      | "umgebung"
+      | "steuerung"
+      | "licht"
+      | "kamera"
+    punkte?: number
+    materialien?: string[]
+    /** the piece's name for the tiles (ki_titel in the .blend, e.g. „Jacke“) */
+    titel?: string
+    /** colours the piece offers (ki_farben): tinted when rendering */
+    farben?: { name: string; farbe: string }[]
+    /** never left out (the bikini under the Professorin's suit) – Blender ignores hiding it */
+    immer_an?: boolean
+    /** only worn with this other piece (her blouse is an insert under the jacket) */
+    nur_mit?: string
+  }[]
+  hdr: string | null
+  rig: boolean
+  repariert: { bild: string; war: string; jetzt: string }[]
+  fehlt: string[]
+  vorschau: string
+  /** a small picture of each piece of clothing, accessory and surrounding alone: object name → file
+      next to the preview (teile_vorschau in blender/modell_aufnahmen.py) */
+  teile?: Record<string, string>
+  /** the same pictures in the piece's colours: object name → "#rrggbb" → file */
+  teile_farben?: Record<string, Record<string, string>>
+  /** Auto-Rig Pro: the arms can hang down loosely (pose "locker") */
+  arme_locker?: boolean
+  /** a DAZ figure (Hendrik4K's Eight …): poses from the DAZ library fit it (daz_figur in Blender) */
+  daz?: "Genesis 9" | "Genesis 8" | null
+}
+
+/** The groups of a model that can be switched off as a whole in the Blender-Modell block. */
+export const MODEL_GROUPS = ["kleidung", "accessoire", "umgebung"] as const
+export type ModelGroup = (typeof MODEL_GROUPS)[number]
+
+/** Every object left out of the renders: the single ones and those of a group switched off. Sorted. */
+export function modelHidden(choice: ModelChoice): string[] {
+  const aus = new Set<string>(choice.aus ?? [])
+  return [
+    ...new Set([
+      ...(choice.ausblenden ?? []),
+      ...(choice.pruefung?.objekte ?? [])
+        .filter((o) => aus.has(o.rolle))
+        .map((o) => o.name),
+    ]),
+  ].sort()
+}
+
+/** The Blender-Modell block's choice: the folder, what is left out, and the shots to render. */
+export type ModelChoice = {
+  pfad: string
+  blend?: string
+  pruefung?: ModelCheck
+  /** objects not rendered – e.g. the jacket, to show what is under it */
+  ausblenden?: string[]
+  /** colours of single pieces from the Vorlage (object name → "#rrggbb", see BlenderVorlage.farben) */
+  farben?: Record<string, string>
+  /** groups switched off as a whole (their single choices stay for switching on again) */
+  aus?: ModelGroup[]
+  /** "locker": the arms hang down instead of the A or T pose (only Auto-Rig Pro) */
+  pose?: "locker"
+  /** DAZ figures: a pose (.duf) from the DAZ library, its path under Bibliothek/DAZ/Inhalte */
+  dazPose?: string
+  /** the Vorlage from „Blender-Modelle“ it is linked to (lib/studio/blender-vorlagen.ts) */
+  vorlage?: string
+  /** which folder/file `pruefung` was read from ("<pfad>/<blend>") – a Vorlage that changed them reads anew */
+  pruefKey?: string
+  /** the pose was set in the block itself (it belongs to the scene): the Vorlage's pose does not replace it */
+  poseEigen?: boolean
+  /** a Tutorial's model chosen by file before the Vorlagen (version 15): the block links itself once
+      to the Vorlage of that file (see vorlageFuer in lib/studio/blender-vorlagen.ts) */
+  vorlageSuchen?: boolean
+  /** where the little blocks "Im Bild" and "Pose" beside the block were moved to (canvas units) */
+  knoten?: Partial<Record<"imbild" | "pose", [number, number]>>
+  /** a little block unlinked from the block (chain icon, Hendrik 19.11.2026): where the block stood when
+      it was unlinked or the little block last moved – from there it keeps its own place on the canvas */
+  knotenFrei?: Partial<Record<"imbild" | "pose", [number, number]>>
+  winkel?: number[]
+  abstaende?: ModelDistance[]
+  hoehen?: ModelHeight[]
+  lichter?: ModelLight[]
+  hintergrund?: ModelBackground
+  format?: ModelFormat
+  qualitaet?: "schnell" | "fein"
+}
+
+export type ModelShot = {
+  winkel: number
+  hoehe: ModelHeight
+  abstand: ModelDistance
+  licht: ModelLight
+}
+
+/** Every angle × distance × height × light – one picture each, in this order. */
+export function modelShots(choice: ModelChoice): ModelShot[] {
+  const shots: ModelShot[] = []
+  for (const licht of choice.lichter?.length ? choice.lichter : ["studio" as const])
+    for (const abstand of choice.abstaende?.length ? choice.abstaende : ["ganz" as const])
+      for (const hoehe of choice.hoehen?.length ? choice.hoehen : ["auge" as const])
+        for (const winkel of choice.winkel?.length ? choice.winkel : [0])
+          shots.push({ winkel, hoehe, abstand, licht })
+  return shots
+}
+
+/** What the renders depend on – changed, the next run renders anew; the same, the pictures stay. */
+export function modelKey(choice: ModelChoice): string {
+  return JSON.stringify([
+    choice.pfad,
+    choice.blend ?? choice.pruefung?.blend,
+    modelHidden(choice),
+    modelShots(choice),
+    ...(choice.pose ? [choice.pose] : []),
+    ...(choice.dazPose ? [choice.dazPose] : []),
+    ...(choice.farben ? [choice.farben] : []),
+    choice.hintergrund ?? "grau",
+    choice.format ?? "4:5",
+    choice.qualitaet ?? "schnell",
+  ])
+}
+
+/** How a Shots line becomes a camera: the words that count (German and English). The first rule that
+    matches wins – a close-up of a button is a detail, not a full shot. */
+const SHOT_DISTANCE: [ModelDistance, RegExp][] = [
+  ["detail", /detail|close.?up|makro|macro|nahaufnahme|knopf|kn(ö|oe)pfe|button|stoff|naht|n(ä|ae)hte|tasche|kragen|revers|(ä|ae)rmel|manschette|struktur|muster/i],
+  ["nah", /portr(ä|ae)t|portrait|gesicht|kopf|face|head|brust|schulter|nah\b|nahe/i],
+  ["halbnah", /halbnah|halbtotale|h(ü|ue)fte|taille|oberk(ö|oe)rper|medium|waist|amerikanisch/i],
+  ["ganz", /fern|totale|ganzk(ö|oe)rper|ganze figur|full|weit|wide|long shot|von kopf bis fu(ß|ss)/i],
+]
+const SHOT_ANGLE: [number, RegExp][] = [
+  [180, /hinten|r(ü|ue)cken|back|von hinten|behind/i],
+  [-45, /schr(ä|ae)g links|links schr(ä|ae)g|dreiviertel links/i],
+  [45, /schr(ä|ae)g|dreiviertel|3\/4|three.?quarter/i],
+  [-90, /von links|links|left/i],
+  [90, /von rechts|rechts|seitlich|seite|profil|side|right/i],
+]
+const SHOT_HEIGHT: [ModelHeight, RegExp][] = [
+  ["oben", /von oben|vogel|high.?angle|aufsicht|top.?down/i],
+  ["unten", /von unten|frosch|low.?angle|untersicht|heroisch/i],
+]
+const SHOT_LIGHT: [ModelLight, RegExp][] = [
+  ["gegenlicht", /gegenlicht|backlight|silhouette|rim/i],
+  ["seitenlicht", /seitenlicht|dramatisch|dramatic|low.?key|schatten/i],
+]
+
+export function shotFromText(text: string): ModelShot {
+  const pick = <T>(rules: [T, RegExp][], fallback: T) =>
+    rules.find(([, words]) => words.test(text))?.[0] ?? fallback
+  return {
+    abstand: pick(SHOT_DISTANCE, "ganz" as ModelDistance),
+    winkel: pick(SHOT_ANGLE, 0),
+    hoehe: pick(SHOT_HEIGHT, "auge" as ModelHeight),
+    licht: pick(SHOT_LIGHT, "studio" as ModelLight),
+  }
+}
+
+/** "Stoff-Detail · schräg rechts · Augenhöhe" – what the camera will do, under each Shots line. */
+export function shotLabel(shot: ModelShot) {
+  return [
+    MODEL_DISTANCE_LABEL[shot.abstand],
+    MODEL_ANGLE_LABEL[shot.winkel],
+    MODEL_HEIGHT_LABEL[shot.hoehe],
+    ...(shot.licht === "studio" ? [] : [MODEL_LIGHT_LABEL[shot.licht]]),
+  ].join(" · ")
+}
+
+/** The Shots lines that count – empty ones are left out. */
+export function shotTexts(block: { shots?: string[] }) {
+  return (block.shots ?? []).map((s) => s.trim()).filter(Boolean)
+}
+
+/** "Prompt-Treue" → how close FLUX.2 Klein stays to the render (the bridge's VEREDELN_NAEHE). */
+export function naeheOfTreue(treue: number): Naehe {
+  return treue < 0.25 ? "sehr nah" : treue < 0.5 ? "nah" : treue < 0.75 ? "locker" : "frei"
+}
+
+/** "Fotorealismus" → Krea 2's strength for the second pass, 0 when it is off. */
+export function kreaOfRealismus(realismus: number) {
+  return realismus < 0.05 ? 0 : Math.round((0.15 + 0.35 * realismus) * 100) / 100
+}
+
+/** What the bridge answers for finished renders. */
+export type ModelRenderResult = {
+  id: string
+  /** url: the render in its room (or before its colour); roh: the figure alone (transparent) */
+  bilder: (ModelShot & { url: string; roh?: string })[]
+  geraet: string
+  sekunden: number
+  ordner: string
+  repariert: { bild: string; war: string; jetzt: string }[]
+  fehlt: string[]
+}
 
 export type FabricPart = {
   name: string
@@ -465,7 +1185,7 @@ export type BlockQuestion = {
     it up again – the bridge computes on – instead of leaving it unseen or starting a second one. */
 export type BlockJob = {
   /** a studio model in the bridge's queue (its request id), ChatGarment, or the 3D garment */
-  art: "studio" | "schnitt" | "kleidung3d"
+  art: "studio" | "schnitt" | "kleidung3d" | "modell"
   id: string
 }
 
@@ -486,9 +1206,30 @@ export type FlowBlock = {
   images?: string[]
   /** shown after the block's title – which Sammelordner it is ("Model", "Kleidung" …) */
   name?: string
+  /** a block holding several pictures, pulled wider at its right edge (otherwise its kind's width) */
+  w?: number
   /** Werbe-Szene: the new background; Video: what happens in the clip; Sammelordner: what its
       pictures show; Fotoserie: light, mood and small things for every picture */
   prompt?: string
+  /** Sammelordner: its picture is made from the words ("beschreiben") or it holds own photos */
+  quelle?: Quelle
+  /** Sammelordner "beschreiben": how close the picture stays to the words – 0 Gemma adds freely,
+      1 only the words, translated (0.5 if not set) */
+  textnaehe?: number
+  /** Sammelordner "beschreiben": the picture's shape ("3D": like the 3D views, the default) and size */
+  format?: Format
+  aufloesung?: Aufloesung
+  /** Szenen: one scene per line – each makes a picture */
+  scenes?: string
+  /** Szenen: a reference pose per scene, in the order of the lines (empty lines left out) – the
+      person takes the pose of the figure in that picture */
+  posen?: (string | null)[]
+  /** Szenen: each pose photo's grey mannequin (photo → mannequin) – only the posture goes into a
+      scene, not the face or the clothes of the photo; made once, kept for the next run */
+  puppen?: Record<string, string>
+  /** Sammelordner "Ambiente": changes the place once before the scenes ("Herbst") – the picture
+      with the change goes into every scene; empty: the original goes through */
+  anpassen?: string
   /** Fotoserie: how close the photos stay to the 3D views */
   naehe?: Naehe
   /** Fotoserie: the light set for every picture */
@@ -501,21 +1242,95 @@ export type FlowBlock = {
   seed?: number
   /** Schnittmuster: own body measurements and seam allowance in cm (1 if not set) */
   masse?: BodyMeasures
+  /** Schnittmuster: the slider "Standard | Körpermaße" – on: the measures above count, off: the average
+      body (the measures stay saved). Not set: on when there are measures. */
+  eigeneMasse?: boolean
   naht?: number
   /** 3D-Kleidung: the fabric per kind of garment (the bridge has a default for each) */
   stoffe?: Partial<Record<GarmentKind, FabricChoice>>
+  /** Blender-Modell: the folder and what is left out */
+  modell?: ModelChoice
+  /** Shots: one picture per entry, in this order */
+  shots?: string[]
+  /** Shots: how freely the picture model follows the words (0 stays at the render, 1 free) */
+  treue?: number
+  /** Shots: a second pass with Krea 2 that makes a coarse figure realistic (0 off) */
+  realismus?: number
+  /** Lichtstufen: head and shoulders or the head alone (old runs; the block now always shows Porträt) */
+  ausschnitt?: Ausschnitt
+  /** Lichtstufen: how fine – Entwurf/Normal (EEVEE) or Fein (Cycles); the AI takes more steps for finer */
+  lichtQualitaet?: LichtQualitaet
+  /** Lichtstufen: the shape and size of the pictures – the same for Blender and the AI */
+  lichtFormat?: LichtFormat
+  lichtMp?: 1 | 2
+  /** Lichtstufen: an own size in pixels [width, height] – takes the place of format and resolution */
+  lichtGroesse?: [number, number]
+  /** Lichtstufen: an own shape [width, height] (e.g. 3 : 4) – takes the place of the format, the
+      resolution stays */
+  lichtVerhaeltnis?: [number, number]
+  /** Lichtstufen: the AI for the photos (FLUX 3 Klein when not set) */
+  lichtKi?: LichtKi
+  /** Lichtstufen: how the Blender pictures and the AI photos are compared */
+  vergleich?: LichtVergleich
+  /** Lichter: where each lamp of the Lichtstufen stands (licht-setup.ts), standard when missing */
+  lichter?: LichtSetup
+  /** Vergleich (Studio-Reihe): which series it shows and the choices made in it (see studio-reihen.ts) */
+  reihe?: ReiheId
+  reiheWahl?: Record<string, string>
+  /** Kamera wandert (metres from the person) / Objektiv wechselt (mm): the points on the bar */
+  kameraPunkte?: number[]
+  /** Blende (Tiefenschärfe-Studio): the f-number of each picture, null = without depth of field */
+  blenden?: (number | null)[]
+  /** Kameraposition (Tutorial Kameraposition): the camera's tilt on the arc around the eyes for each of
+      the pictures (2 to 6), whole degrees, + from above (see reihen/position.ts) */
+  kameraBogen?: number[]
+  /** Kameraposition: how far the cameras may go on the arc, [min, max] in degrees (unset: −60 … +75) */
+  kameraGrenzen?: [number, number]
+  /** Raum: switched off – the figure stands before a plain colour */
+  raumAus?: boolean
+  /** Raum switched off: its colour (#rrggbb, white if not set) */
+  farbe?: string
+  /** Raum: the chosen example room (its file name) – an own picture (image) takes its place */
+  raumBeispiel?: string
+  /** Figur (Charakter-Sheet) „Beschreiben“: pictures that go with the words as Vorlagen (a face, a dress …) */
+  referenzen?: string[]
+  /** Nahaufnahmen (Charakter-Sheet): the ready prompt the fields follow („Wie Vorlage“ if not set) */
+  vorlage?: "Wie Vorlage" | "Fotorealistisch"
+  /** Nahaufnahmen: the fields switched off (ids of CHARAKTER_KACHELN) */
+  felderAus?: string[]
+  /** Nahaufnahmen: a field rolled anew with the dice keeps its own random value */
+  feldSeeds?: Record<string, number>
   result?: {
     bild?: string
     text?: FabricProfile
     pattern?: PatternResult
     mappe?: FolderResult
     kleidung3d?: Garment3dResult
+    /** Blender-Modell: the renders, and what they were made from (see modelKey) */
+    modell?: ModelRenderResult
+    modellKey?: string
+    /** Shots: the photo of the whole figure every other shot takes the person from */
+    anker?: string
+    /** Lichtstufen: Krea 2's strength the pictures were made with (0: the renders as they are) */
+    krea?: number
+    /** Lichtstufen: which AI made the photos, and how (photos made otherwise are not carried on) */
+    kiKey?: string
+    /** Vergleich (Brennweiten-Studio): which series the pictures are, in their order, how many each */
+    reiheAufbau?: { teil: string; anzahl: number }[]
     /** Video: the clip */
     video?: string
     /** Fotoserie: one photo per 3D view, in their order (also while it is still at work) */
     bilder?: string[]
     /** Fotoserie: what it was made from (for the project's ZIP) */
     protokoll?: SeriesLog
+    /** Sammelordner "beschreiben": Gemma's wording of the picture (German) and what it was made
+        from (words and settings – changed, the picture is made anew on the next run) */
+    beschreibung?: { text: string; aus: string; hinweis?: string }
+    /** Nahaufnahmen (Charakter-Sheet): each field's picture by its id, and the start picture they came from */
+    felder?: Record<string, string>
+    startbild?: string
+    /** Charakter-Sheet: the project the sheet was put into (Ergebnisse/Workflows/Charakter-Sheet) */
+    ordner?: { projekt: string; ablage: string }
   }
   /** status "question": what the block asks */
   question?: BlockQuestion
@@ -545,13 +1360,22 @@ export type FlowId = string
 export const MAIN_FLOW = "eigen"
 
 /** The recipes an entry can start from. */
-export type FlowPreset = "schneiderei" | "anprobe" | "fotoserie"
+export type FlowPreset =
+  | "schneiderei"
+  | "anprobe"
+  | "fotoserie"
+  | "photoshoot"
+  | "lichtstudio"
+  | "goldener"
+  | "charakter"
+  | StudioPreset
+
 
 export const FLOWS: { id: FlowPreset; title: string; hint: string }[] = [
   {
     id: "schneiderei",
-    title: "Foto → Schneiderei",
-    hint: "Kleidung von einem Foto herauslösen und für die Schneiderei beschreiben.",
+    title: "Fashion-Werkstatt",
+    hint: "Kleidung von einem Foto für die Schneiderei aufbereiten: Stoff-Steckbrief, Schnittmuster, auf Wunsch 3D-Kleidung und die Schneider-Mappe.",
   },
   {
     id: "anprobe",
@@ -559,9 +1383,44 @@ export const FLOWS: { id: FlowPreset; title: string; hint: string }[] = [
     hint: "Ein Kleidungsstück aus dem Webshop an einer echten Person zeigen.",
   },
   {
+    id: "photoshoot",
+    title: "Photoshoot",
+    hint: "Person, Kleidung und Ambiente vorgeben und Szenen aufschreiben – am Ende Bilder derselben Person am selben Ort, zum Beispiel „läuft durch den Park“, „kniet im Gras“.",
+  },
+  {
     id: "fotoserie",
     title: "3D → Fotoserie",
     hint: "Aus 3D-Ansichten (z. B. CLO 3D) eine Fotoserie machen – Model, Kleidung und Raum bleiben in jedem Bild gleich.",
+  },
+  {
+    id: "charakter",
+    title: "Charakter-Sheet",
+    hint: "Eine Figur von allen Seiten: Fotos hineinziehen oder die Person beschreiben – daraus entstehen sieben Nahaufnahmen (Seite, vorne, hinten, Gesicht, Hände, Kleidung, Schuhe), ein Blatt und ein Ordner mit allem.",
+  },
+  {
+    id: "lichtstudio",
+    title: "Tutorial Licht",
+    hint: "Eine 3D-Figur aus Blender Schritt für Schritt belichten: Führungslicht, dazu Aufhelllicht, Streiflicht und Hintergrundlicht – vier Bilder nebeneinander, als Porträt oder Close-up, auf Wunsch fotorealistisch.",
+  },
+  {
+    id: "brennweitenstudio",
+    title: "Tutorial Brennweite",
+    hint: "Kleine gegen große Brennweite an einer Blender-Figur: was Weitwinkel und Tele mit Gesicht, Perspektive und Hintergrund machen – jeweils Blender und darunter fotorealistisch.",
+  },
+  {
+    id: "einstellungsstudio",
+    title: "Einstellungs-Studio",
+    hint: "Die Einstellungsgrößen von der Totale bis zur Nahaufnahme an einer Blender-Figur – jeweils Blender und darunter fotorealistisch.",
+  },
+  {
+    id: "tiefenschaerfestudio",
+    title: "Tutorial Tiefenschärfe",
+    hint: "Mit gegen ohne Schärfentiefe, Fokus auf den Augen – die Figur im Raum, jeweils Blender und darunter fotorealistisch.",
+  },
+  {
+    id: "positionsstudio",
+    title: "Positions-Studio",
+    hint: "Aufsicht, Augenhöhe und Untersicht: wie die Kamerahöhe die Wirkung einer Person verändert – jeweils Blender und darunter fotorealistisch.",
   },
 ]
 
@@ -579,26 +1438,188 @@ export type WorkshopEntry = {
   hidden?: boolean
 }
 
-const DEFAULT_ENTRIES: WorkshopEntry[] = [
+/** Finished workflows that ship with the studio: every browser shows them (version 4 adds them to
+    saved workshops that lack them) – nobody has to make them by hand with "+" first. The
+    "Photoshoot" was one of them until 19.11.2026 (see RETIRED). */
+const BUILT_IN_ENTRIES: WorkshopEntry[] = [
+  {
+    id: "lichtstudio",
+    title: "Tutorial Licht",
+    icon: "sun",
+    preset: "lichtstudio",
+  },
+]
+
+/** The professor's teaching studios (version 5 adds them to saved workshops that lack them) –
+    Einstellungs- and Positions-Studio wait under "Abgelegt" since 19.11.2026 (see SHELVED_NOW). */
+const STUDIO_ENTRIES: WorkshopEntry[] = [
+  {
+    id: "brennweitenstudio",
+    title: "Tutorial Brennweite",
+    icon: "zoom",
+    preset: "brennweitenstudio",
+  },
+  {
+    id: "einstellungsstudio",
+    title: "Einstellungs-Studio",
+    icon: "frame",
+    preset: "einstellungsstudio",
+    hidden: true,
+  },
+  {
+    id: "tiefenschaerfestudio",
+    title: "Tutorial Tiefenschärfe",
+    icon: "aperture",
+    preset: "tiefenschaerfestudio",
+  },
+  {
+    id: "positionsstudio",
+    title: "Positions-Studio",
+    icon: "angle",
+    preset: "positionsstudio",
+    hidden: true,
+  },
+]
+
+/** Hendrik's own, most important workflow (19.11.2026): Blender-Modell (a Vorlage of „Blender-Modelle“:
+    DAZ figure, clothes, hair) → Pose → Raum → Kamera → Position → Licht → Blender-/KI-Render, as
+    blocks on the canvas (version 14; before that a page of its own). */
+const GOLDEN_ENTRY: WorkshopEntry = {
+  id: "goldener-workflow",
+  title: "Goldener Workflow",
+  icon: "crown",
+  preset: "goldener",
+}
+
+/** „Blender-Modelle“ (Hendrik 19.11.2026): the persons and their Vorlagen – dressed once, every
+    Blender-Modell block picks one (components/studio/blender-modelle.tsx). A page of its own, not a
+    canvas; it cannot be deleted (sidebar.tsx). */
+export const BLENDER_MODELLE_ID = "blender-modelle"
+const BLENDER_MODELLE_ENTRY: WorkshopEntry = {
+  id: BLENDER_MODELLE_ID,
+  title: "Blender-Modelle",
+  icon: "user",
+}
+
+/** „Charakter-Sheet“ (Hendrik 19.11.2026): the detailed character sheet as a workflow – Figur (photos or
+    described, with Vorlagen), seven close-ups made one by one, sheet + folder. Blocks on the canvas since
+    version 18 (presetFlow("charakter")); the icon is the Charakter-Sheet tool's (IdCard). */
+export const CHARAKTER_ID = "charakter-sheet"
+const CHARAKTER_ENTRY: WorkshopEntry = {
+  id: CHARAKTER_ID,
+  title: "Charakter-Sheet",
+  icon: "idcard",
+  preset: "charakter",
+}
+
+/** Hendrik's order of the workflows (18.11.2026): the Fashion-Werkstatt, then the professor's
+    studios; what is not in it keeps its place behind them. The Goldene Workflow comes first. */
+const ENTRY_ORDER = [
+  "goldener-workflow",
+  BLENDER_MODELLE_ID,
+  CHARAKTER_ID,
+  "schneiderei",
+  "lichtstudio",
+  ...STUDIO_PRESETS,
+] as readonly string[]
+
+/** The four Tutorials (Licht, Brennweite, Tiefenschärfe, Kameraposition): their figure comes from a
+    Vorlage of „Blender-Modelle“ like in the Goldener Workflow (Hendrik 19.11.2026, version 15). */
+const TUTORIAL_FIGUREN: readonly string[] = [
+  "lichtstudio",
+  "brennweitenstudio",
+  "tiefenschaerfestudio",
+  "positionsstudio",
+]
+/** Is this saved flow one of the Tutorials (by its recipe)? */
+function istTutorial(state: Partial<FlowState>, key: string): boolean {
+  const preset = state.entries?.find((e) => e.id === key)?.preset ?? key
+  return TUTORIAL_FIGUREN.includes(preset)
+}
+
+/** Workflows put away with the clean-up of 18.11.2026 – under "Abgelegt", nothing deleted. */
+const SHELVED = ["anprobe", "fotoserie", "photoshoot"]
+
+/** The clean-up of 19.11.2026 (Hendrik): the teaching studios are called "Tutorial …" – a name
+    changed by hand since stays as it is. */
+const RENAMED: Record<string, [from: string, to: string]> = {
+  lichtstudio: ["Licht-Studio", "Tutorial Licht"],
+  brennweitenstudio: ["Brennweiten-Studio", "Tutorial Brennweite"],
+  tiefenschaerfestudio: ["Tiefenschärfe-Studio", "Tutorial Tiefenschärfe"],
+}
+
+/** …the Einstellungs- and Positions-Studio go under "Abgelegt" (one shown again by hand since –
+    hidden: false – stays shown)… */
+const SHELVED_NOW = ["einstellungsstudio", "positionsstudio"]
+
+/** …and the old try-on, photo series and photoshoot workflows leave "Abgelegt" for good. What they
+    made stays: under "Alle Projekte" and in Ergebnisse/Workflows on the disk. */
+function retired(entry: WorkshopEntry): boolean {
+  return (
+    !!entry.hidden &&
+    (SHELVED.includes(entry.id) || /^Photoshoot (Test|Fotoset)$/.test(entry.title))
+  )
+}
+
+/** The clean-up of 19.11.2026 on saved workflows (version 7) – also when a window still open from
+    before wrote the old state back (it saves as version 6): every step finds its work done then. */
+function tidy(state: Partial<FlowState>) {
+  if (!state.entries) return
+  const gone = new Set(state.entries.filter(retired).map((e) => e.id))
+  state.entries = state.entries
+    .filter((e) => !gone.has(e.id))
+    .map((e) => {
+      const rename = RENAMED[e.id]
+      const named =
+        rename && e.title === rename[0] ? { ...e, title: rename[1] } : e
+      return SHELVED_NOW.includes(e.id) && e.hidden === undefined
+        ? { ...named, hidden: true, pinned: false }
+        : named
+    })
+  if (state.flows) for (const id of gone) delete state.flows[id]
+}
+
+const DEFAULT_ENTRIES: WorkshopEntry[] = sortEntries([
+  GOLDEN_ENTRY,
+  BLENDER_MODELLE_ENTRY,
+  CHARAKTER_ENTRY,
   {
     id: "schneiderei",
-    title: "Foto → Schneiderei",
+    title: "Fashion-Werkstatt",
     icon: "ruler",
     preset: "schneiderei",
   },
-  {
-    id: "anprobe",
-    title: "Webshop → Anprobe",
-    icon: "shirt",
-    preset: "anprobe",
-  },
-  {
-    id: "fotoserie",
-    title: "3D → Fotoserie",
-    icon: "camera",
-    preset: "fotoserie",
-  },
-]
+  ...BUILT_IN_ENTRIES,
+  ...STUDIO_ENTRIES,
+])
+
+/** The clean-up of 18.11.2026: the old try-on, photo series and photoshoot entries go under
+    "Abgelegt" (pinned ones stay), "Foto → Schneiderei" is called "Fashion-Werkstatt". */
+function shelve(entries: WorkshopEntry[]): WorkshopEntry[] {
+  return entries.map((e) =>
+    e.id === "schneiderei" && e.title === "Foto → Schneiderei"
+      ? { ...e, title: "Fashion-Werkstatt" }
+      : !e.pinned &&
+          (SHELVED.includes(e.id) || /^Photoshoot (Test|Fotoset)$/.test(e.title))
+        ? { ...e, hidden: true }
+        : e
+  )
+}
+
+/** Hendrik's order first (ENTRY_ORDER), every other entry after them in its own order. */
+function sortEntries(entries: WorkshopEntry[]): WorkshopEntry[] {
+  const rank = (e: WorkshopEntry) => {
+    const i = ENTRY_ORDER.indexOf(e.id)
+    return i < 0 ? ENTRY_ORDER.length : i
+  }
+  return entries
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => rank(a.e) - rank(b.e) || a.i - b.i)
+    .map(({ e }) => e)
+}
+
+/** set after the first load of the saved workshop – see merge in useFashionFlows */
+let hydratedOnce = false
 
 /** The Fashion-Werkstatt row itself: its name, where it sits and whether its entries show. */
 export type WorkshopMain = {
@@ -610,6 +1631,12 @@ export type WorkshopMain = {
 }
 
 const COL = 285
+
+/** How much room a Kamera block of the Brennweiten-Studio takes above the next (its height and a gap). */
+const KAMERA_HOEHE = 440
+
+/** How much room the Lichter block takes above the Lichtstufen (its height and a gap). */
+const LICHTER_HOEHE = 470
 
 function block(
   id: string,
@@ -628,23 +1655,23 @@ function link(from: string, to: string, port: string): FlowLink {
 export function presetFlow(id: FlowPreset | undefined): Flow {
   if (id === "schneiderei")
     return {
-      // one photo feeds three blocks side by side; the folder collects them
+      // one photo feeds the blocks side by side; the folder collects them. The photo itself goes
+      // into the folder: the AI "Fashion-Sheet" of "Kleidung herauslösen" is not part of the recipe
+      // any more (the professor found such pictures unrealistic) – the block stays in the list
       blocks: [
-        block("foto", "person", 0, 300),
-        block("raus", "herausloesen", 1, 24),
-        block("stoff", "steckbrief", 1, 330),
-        block("schnitt", "schnittmuster", 1, 620),
+        block("foto", "person", 0, 170),
+        block("stoff", "steckbrief", 1, 24),
+        block("schnitt", "schnittmuster", 1, 330),
         // optional and slow (minutes on the processor): there, but switched off
-        block("drei", "kleidung3d", 2, 620, { off: true }),
-        block("mappe", "mappe", 3, 300),
+        block("drei", "kleidung3d", 2, 330, { off: true }),
+        block("mappe", "mappe", 3, 170),
       ],
       links: [
-        link("foto", "raus", "bild"),
         // the fabric shows best on the real photo
         link("foto", "stoff", "bild"),
         // ChatGarment learned from photos of people wearing the clothes
         link("foto", "schnitt", "bild"),
-        link("raus", "mappe", "bild"),
+        link("foto", "mappe", "bild"),
         link("schnitt", "mappe", "schnitt"),
         link("stoff", "mappe", "text"),
         link("schnitt", "drei", "schnitt"),
@@ -691,7 +1718,311 @@ export function presetFlow(id: FlowPreset | undefined): Flow {
         link("raum", "serie", "raum"),
       ],
     }
+  if (id === "photoshoot")
+    return {
+      // the same three Sammelordner as the photo series, without 3D views: scenes written as words
+      blocks: [
+        block("person", "sammelordner", 0, 24, { name: "Person" }),
+        block("outfit", "sammelordner", 0, 444, { name: "Kleidung" }),
+        block("ort", "sammelordner", 0, 864, { name: "Ambiente" }),
+        // the person becomes a sheet (front, side, back), which stands for her in every scene
+        block("set", "fotoset", 1, 24),
+        block("szenen", "szenen", 2, 300, {
+          scenes: "geht durch den Park\nkniet im Gras\numarmt einen Baum",
+          format: "3:4",
+          aufloesung: "1 MP",
+        }),
+      ],
+      links: [
+        link("person", "set", "person"),
+        link("outfit", "set", "kleidung"),
+        link("set", "szenen", "person"),
+        link("outfit", "szenen", "kleidung"),
+        link("ort", "szenen", "raum"),
+      ],
+    }
+  if (id === "brennweitenstudio")
+    return {
+      // the figure on the left, the two settings blocks in the middle (orange links), the
+      // Vergleich with both series on the right
+      blocks: [
+        block("figur", "blendermodell", 0, 24),
+        block("wandert", "kamerawandert", 1, 24, { x: 24 + 304 + 96 }),
+        block("objektiv", "objektivwechsel", 1, 24 + KAMERA_HOEHE, {
+          x: 24 + 304 + 96,
+        }),
+        // right of Objektiv wechselt, which is wider (its person big on the right)
+        block("reihe", "studioreihe", 2, 24, {
+          x: 24 + 304 + 96 + 424 + 96,
+          reihe: "brennweite",
+        }),
+      ],
+      links: [
+        link("figur", "reihe", "modell"),
+        link("wandert", "reihe", "wandert"),
+        link("objektiv", "reihe", "objektiv"),
+      ],
+    }
+  if (id === "tiefenschaerfestudio")
+    return {
+      // the figure on the left, the Blende in the middle (orange link), the Vergleich on the right
+      blocks: [
+        block("figur", "blendermodell", 0, 24),
+        block("blende", "blende", 1, 24, { x: 24 + 304 + 96 }),
+        block("reihe", "studioreihe", 2, 24, {
+          x: 24 + 2 * (304 + 96),
+          reihe: "tiefenschaerfe",
+        }),
+      ],
+      links: [
+        link("figur", "reihe", "modell"),
+        link("blende", "reihe", "blende"),
+      ],
+    }
+  if (id === "positionsstudio")
+    return {
+      // the figure on the left, the Kameraposition in the middle (orange link), the Vergleich right
+      blocks: [
+        block("figur", "blendermodell", 0, 24),
+        block("bogen", "kamerabogen", 1, 24, { x: 24 + 304 + 96 }),
+        block("reihe", "studioreihe", 2, 24, {
+          x: 24 + 2 * (304 + 96),
+          reihe: "position",
+        }),
+      ],
+      links: [
+        link("figur", "reihe", "modell"),
+        link("bogen", "reihe", "bogen"),
+      ],
+    }
+  if (id && (STUDIO_PRESETS as readonly string[]).includes(id))
+    return {
+      // the figure on the left, the series to the right of it
+      blocks: [
+        block("figur", "blendermodell", 0, 24),
+        // "Realismus der Figur" not set: the series' start value – Blender and Blender + KI from
+        // the first run, as the professor wants (see realismusVon in studio-reihen.ts)
+        block("reihe", "studioreihe", 1, 24, {
+          x: 24 + 304 + 96,
+          reihe: STUDIO_REIHE[id as StudioPreset],
+        }),
+      ],
+      links: [link("figur", "reihe", "modell")],
+    }
+  if (id === "goldener")
+    return {
+      // left to right in rows: the figure (with its pose) and the room – the camera, where the
+      // person stands and the light – at the end the render (Hendrik 19.11.2026)
+      blocks: [
+        block("figur", "blendermodell", 0, 24),
+        block("raum", "gwraum", 0, 24, { x: 24 + 304 + 72 }),
+        block("kamera", "gwkamera", 0, 900),
+        block("position", "gwposition", 0, 900, { x: 24 + 620 + 72 }),
+        block("licht", "gwlicht", 0, 900, { x: 24 + 2 * (620 + 72) }),
+        block("render", "gwrender", 0, 1720),
+      ],
+      links: [
+        link("figur", "raum", "modell"),
+        link("raum", "kamera", "szene"),
+        link("kamera", "position", "szene"),
+        link("position", "licht", "szene"),
+        link("licht", "render", "szene"),
+      ],
+    }
+  if (id === "charakter")
+    return {
+      // left to right: the figure (photos or described), its seven close-ups, the sheet with its folder
+      blocks: [
+        block("figur", "chfigur", 0, 24, { quelle: "fotos" }),
+        block("felder", "chfelder", 0, 24, { x: 24 + 272 + 96 }),
+        block("blatt", "chblatt", 0, 24, { x: 24 + 272 + 96 + 440 + 96 }),
+      ],
+      links: [link("figur", "felder", "figur"), link("felder", "blatt", "felder")],
+    }
+  if (id === "lichtstudio")
+    return {
+      // the figure on the left, its four light stages on the right of it – and above them the
+      // Lichter, one tile per lamp right over the picture it joins in
+      blocks: [
+        block("figur", "blendermodell", 0, 24),
+        block("lampen", "lichter", 1, 24, { x: 24 + COL + 120 }),
+        block("licht", "lichtstufen", 1, 24 + LICHTER_HOEHE, {
+          x: 24 + COL + 120,
+          ausschnitt: "portraet",
+          realismus: 0,
+        }),
+      ],
+      links: [
+        link("figur", "licht", "modell"),
+        link("lampen", "licht", "licht"),
+      ],
+    }
   return { blocks: [], links: [] }
+}
+
+/** A Licht-Studio saved before the Lichter block existed gets one: where its Lichtstufen stood,
+    which move down to make room, with the lamps the Lichtstufen had (the Licht-Panel of
+    19.11.2026). A flow whose Lichtstufen already have Lichter stays as it is. */
+export function withLichter(flow: Flow): Flow {
+  const stufen = flow.blocks.filter(
+    (b) =>
+      b.kind === "lichtstufen" &&
+      !flow.links.some((l) => l.to === b.id && l.port === "licht")
+  )
+  if (!stufen.length) return flow
+  const neu = stufen.map((s) =>
+    block(newBlockId("lichter"), "lichter", 0, s.y, {
+      x: s.x,
+      ...(s.lichter ? { lichter: s.lichter } : {}),
+    })
+  )
+  return {
+    ...flow,
+    blocks: [
+      ...flow.blocks.map((b) => {
+        if (!stufen.includes(b)) return b
+        // the lamps now live in the Lichter block
+        const rest = { ...b, y: b.y + LICHTER_HOEHE }
+        delete rest.lichter
+        return rest
+      }),
+      ...neu,
+    ],
+    links: [
+      ...flow.links,
+      ...neu.map((n, i) => link(n.id, stufen[i].id, "licht")),
+    ],
+  }
+}
+
+/** A Tiefenschärfe-Studio saved before the Blende had its own block (19.11.2026) gets one: where its
+    Vergleich stood, the Vergleich moves to the right of it. Its choice „Mit gegen ohne“ becomes the
+    two points f/1.4 and „ohne“, „Blendenreihe“ the four. A Vergleich that has one stays as it is. */
+export function withBlende(flow: Flow): Flow {
+  const reihen = flow.blocks.filter(
+    (b) =>
+      b.kind === "studioreihe" &&
+      b.reihe === "tiefenschaerfe" &&
+      !flow.links.some((l) => l.to === b.id && l.port === "blende")
+  )
+  if (!reihen.length) return flow
+  const neu = reihen.map((r) =>
+    block(newBlockId("blende"), "blende", 0, r.y, {
+      x: r.x,
+      blenden:
+        r.reiheWahl?.reihe === "reihe" ? [1.4, 2.8, 8, null] : [1.4, null],
+    })
+  )
+  return {
+    ...flow,
+    blocks: [
+      ...flow.blocks.map((b) =>
+        reihen.includes(b)
+          ? {
+              ...b,
+              x: b.x + 304 + 96,
+              status: "idle" as const,
+              error: undefined,
+              job: undefined,
+              result: undefined,
+            }
+          : b
+      ),
+      ...neu,
+    ],
+    links: [
+      ...flow.links,
+      ...neu.map((n, i) => link(n.id, reihen[i].id, "blende")),
+    ],
+  }
+}
+
+/** A Tutorial Kameraposition saved before the Kameraposition block (19.11.2026) gets one: where its
+    Vergleich stood, the Vergleich moves to the right of it. Its old choice „Mit Extremen“ becomes the
+    three tilts Vogel · Augenhöhe · Frosch, otherwise Aufsicht · Augenhöhe · Untersicht. A Vergleich
+    that has one stays as it is. */
+export function withKamerabogen(flow: Flow): Flow {
+  const reihen = flow.blocks.filter(
+    (b) =>
+      b.kind === "studioreihe" &&
+      b.reihe === "position" &&
+      !flow.links.some((l) => l.to === b.id && l.port === "bogen")
+  )
+  if (!reihen.length) return flow
+  const neu = reihen.map((r) =>
+    block(newBlockId("kamerabogen"), "kamerabogen", 0, r.y, {
+      x: r.x,
+      ...(r.reiheWahl?.reihe === "fuenf" ? { kameraBogen: [60, 0, -60] } : {}),
+    })
+  )
+  return {
+    ...flow,
+    blocks: [
+      ...flow.blocks.map((b) =>
+        reihen.includes(b)
+          ? {
+              ...b,
+              x: b.x + 304 + 96,
+              status: "idle" as const,
+              error: undefined,
+              job: undefined,
+              result: undefined,
+            }
+          : b
+      ),
+      ...neu,
+    ],
+    links: [
+      ...flow.links,
+      ...neu.map((n, i) => link(n.id, reihen[i].id, "bogen")),
+    ],
+  }
+}
+
+/** A Brennweiten-Studio saved before the two series had their own blocks (19.11.2026) gets them:
+    „Kamera wandert“ and „Objektiv wechselt“ where its Vergleich stood, the Vergleich moves to the
+    right of them. A Vergleich that already has one stays as it is. */
+export function withKameraweg(flow: Flow): Flow {
+  const reihen = flow.blocks.filter(
+    (b) =>
+      b.kind === "studioreihe" &&
+      (b.reihe ?? "brennweite") === "brennweite" &&
+      !flow.links.some(
+        (l) => l.to === b.id && (l.port === "wandert" || l.port === "objektiv")
+      )
+  )
+  if (!reihen.length) return flow
+  const neu = reihen.flatMap((r) => [
+    block(newBlockId("kamerawandert"), "kamerawandert", 0, r.y, { x: r.x }),
+    block(newBlockId("objektivwechsel"), "objektivwechsel", 0, r.y + KAMERA_HOEHE, {
+      x: r.x,
+    }),
+  ])
+  return {
+    ...flow,
+    blocks: [
+      ...flow.blocks.map((b) =>
+        reihen.includes(b)
+          ? {
+              ...b,
+              x: b.x + 304 + 96,
+              status: "idle" as const,
+              error: undefined,
+              job: undefined,
+              result: undefined,
+            }
+          : b
+      ),
+      ...neu,
+    ],
+    links: [
+      ...flow.links,
+      ...reihen.flatMap((r, i) => [
+        link(neu[2 * i].id, r.id, "wandert"),
+        link(neu[2 * i + 1].id, r.id, "objektiv"),
+      ]),
+    ],
+  }
 }
 
 /** A flow saved before the 3D garment existed gets one: right of its pattern block, fed by it and
@@ -720,6 +2051,54 @@ export function withGarment3d(flow: Flow): Flow {
       link(schnitt.id, drei.id, "schnitt"),
       ...(mappe ? [link(drei.id, mappe.id, "drei_d")] : []),
     ],
+  }
+}
+
+/** The recipe "Foto → Schneiderei" lost its "Kleidung herauslösen" block: a saved one that still
+    has it as the recipe made it (two links, nothing else) loses it, and the photo goes straight into
+    the folder. Where the blocks also still sit where the recipe put them, they take the new places
+    (no gap); a flow rebuilt by hand keeps its layout. */
+export function withoutExtraction(flow: Flow): Flow {
+  const raus = flow.blocks.find(
+    (b) => b.id === "raus" && b.kind === "herausloesen"
+  )
+  if (!raus) return flow
+  const own = flow.links.filter((l) => l.from === raus.id || l.to === raus.id)
+  const mappe = flow.blocks.find((b) => b.kind === "mappe")
+  const fedBy = flow.links.find((l) => l.to === raus.id && l.port === "bild")
+  const feeds = own.find((l) => l.from === raus.id)
+  if (own.length !== 2 || !fedBy || !feeds || feeds.to !== mappe?.id)
+    return flow
+  const links = [
+    ...flow.links.filter((l) => !own.includes(l)),
+    link(fedBy.from, mappe.id, "bild"),
+  ]
+  // where the recipe once put each block (column, y) and where it puts it now
+  const was: Record<string, [number, number]> = {
+    foto: [0, 300],
+    stoff: [1, 330],
+    schnitt: [1, 620],
+    drei: [2, 620],
+    mappe: [3, 300],
+  }
+  const now: Record<string, [number, number]> = {
+    foto: [0, 170],
+    stoff: [1, 24],
+    schnitt: [1, 330],
+    drei: [2, 330],
+    mappe: [3, 170],
+  }
+  const rest = flow.blocks.filter((b) => b !== raus)
+  const unmoved = rest.every((b) => {
+    const at = was[b.id]
+    return !!at && b.x === 24 + at[0] * COL && b.y === at[1]
+  })
+  return {
+    ...flow,
+    blocks: unmoved
+      ? rest.map((b) => ({ ...b, x: 24 + now[b.id][0] * COL, y: now[b.id][1] }))
+      : rest,
+    links,
   }
 }
 
@@ -782,11 +2161,25 @@ export function downstream(flow: Flow, blockId: string): Set<string> {
 }
 
 /** What a block passes on (its photo, switched off or skipped): changed, everything after it is out of date. */
-const FEEDS: (keyof FlowBlock)[] = ["image", "images", "off", "skip"]
+const FEEDS: (keyof FlowBlock)[] = [
+  "image",
+  "images",
+  "off",
+  "skip",
+  "quelle",
+  "lichter",
+  "kameraPunkte",
+  "blenden",
+]
 /** What a block computes from: changed, its own result is out of date too. */
 const OWN_INPUTS: (keyof FlowBlock)[] = [
   "prompt",
+  "scenes",
+  "anpassen",
+  "format",
+  "aufloesung",
   "masse",
+  "eigeneMasse",
   "naht",
   "stoffe",
   "naehe",
@@ -834,16 +2227,15 @@ type FlowState = {
 export const useFashionFlows = create<FlowState>()(
   persist(
     (set) => ({
-      active: "schneiderei",
-      entries: DEFAULT_ENTRIES,
+      // KI-Kiste: nur das Grundgerüst – dort entstehen eigene, größere Abläufe
+      active: AUF_KISTE ? MAIN_FLOW : "schneiderei",
+      entries: AUF_KISTE ? [] : DEFAULT_ENTRIES,
       main: { title: "Fashion-Werkstatt", pinned: true, hidden: false },
       durations: {},
       setDuration: (kind, seconds) =>
         set((s) => ({ durations: { ...s.durations, [kind]: seconds } })),
       flows: {
         schneiderei: presetFlow("schneiderei"),
-        anprobe: presetFlow("anprobe"),
-        fotoserie: presetFlow("fotoserie"),
         [MAIN_FLOW]: presetFlow(undefined),
       },
       setActive: (active) => set({ active }),
@@ -868,11 +2260,14 @@ export const useFashionFlows = create<FlowState>()(
           // results made from the old photo (or prompt, measures …) go – "Fortsetzen" after a pause
           // would otherwise mix them with new ones. A block at work right now is left alone.
           const ownInput = OWN_INPUTS.some(changed)
+          // an input block's own picture (a described Sammelordner's) feeds what comes after it
+          const input = !!before && BLOCKS[before.kind].inputs.length === 0
           const stale =
-            ownInput || FEEDS.some(changed)
+            ownInput || FEEDS.some(changed) || (input && changed("result"))
               ? downstream(flow, blockId)
               : new Set<string>()
-          if (ownInput) stale.add(blockId)
+          // an input block keeps its picture while its words change – the next run makes it anew
+          if (ownInput && !input) stale.add(blockId)
           const outdated = (b: FlowBlock): FlowBlock =>
             stale.has(b.id) && b.status !== "running" && b.status !== "question"
               ? {
@@ -924,10 +2319,12 @@ export const useFashionFlows = create<FlowState>()(
         set((s) => {
           const flows = { ...s.flows }
           delete flows[id]
+          const entries = s.entries.filter((e) => e.id !== id)
           return {
-            entries: s.entries.filter((e) => e.id !== id),
+            entries,
             flows,
-            active: s.active === id ? MAIN_FLOW : s.active,
+            // the next workflow opens – the bare canvas only once none is left
+            active: s.active === id ? (entries[0]?.id ?? MAIN_FLOW) : s.active,
           }
         }),
       patchMain: (patch) => set((s) => ({ main: { ...s.main, ...patch } })),
@@ -936,10 +2333,27 @@ export const useFashionFlows = create<FlowState>()(
     }),
     {
       name: "ki.fashion-werkstatt.v3",
-      storage: browserStorage(),
+      // in the KI-Studio on this PC, not in the browser (see werkstatt-speicher)
+      storage: studioStorage(),
       // 1: the 3D garment – once, a saved "Foto → Schneiderei" gets the block (see withGarment3d)
       // 2: it reads the Steckbrief (see withFabricLink)
-      version: 2,
+      // 3: "Kleidung herauslösen" left the recipe "Foto → Schneiderei" (see withoutExtraction)
+      // 4: the finished workflows "Photoshoot" and "Licht-Studio" are there (see BUILT_IN_ENTRIES)
+      // 5: the clean-up of 18.11.2026 – the four teaching studios, "Fashion-Werkstatt", old ones shelved
+      // 6: the studios' "Realismus der Figur" starts at the series' value (both rows), not at 0
+      // 7: the clean-up of 19.11.2026 – "Tutorial Licht/Brennweite/Tiefenschärfe", Einstellungs- and
+      //    Positions-Studio under "Abgelegt", the old try-on/photo series/photoshoot workflows gone
+      // 8: the Lichtstufen get their own Lichter block (see withLichter)
+      // 9: Hendrik's "Goldener Workflow" is there, on top (see GOLDEN_ENTRY)
+      // 10: the Brennweiten-Studio's two series get their own blocks (see withKameraweg)
+      // 11: the Tiefenschärfe-Studio gets its Blende block (see withBlende)
+      // 13: the Tutorial Kameraposition gets its Kameraposition block (see withKamerabogen)
+      // 14: the Goldener Workflow becomes blocks on the canvas (see presetFlow("goldener"))
+      // 15: the four Tutorials' figures link to their Vorlage of „Blender-Modelle“ (see TUTORIAL_FIGUREN)
+      // 16: the Goldener Workflow loses its Pose block, the figure links into the Raum
+      // 17: „Charakter-Sheet“, under „Blender-Modelle“ (see CHARAKTER_ENTRY)
+      // 18: „Charakter-Sheet“ becomes blocks on the canvas, with the tool's icon (see presetFlow("charakter"))
+      version: 18,
       migrate: (stored, version) => {
         const state = stored as Partial<FlowState>
         try {
@@ -947,6 +2361,113 @@ export const useFashionFlows = create<FlowState>()(
             state.flows.schneiderei = withGarment3d(state.flows.schneiderei)
           if (version < 2 && state?.flows?.schneiderei)
             state.flows.schneiderei = withFabricLink(state.flows.schneiderei)
+          if (version < 3 && state?.flows?.schneiderei)
+            state.flows.schneiderei = withoutExtraction(state.flows.schneiderei)
+          if (version < 4 && state?.entries && !AUF_KISTE)
+            for (const entry of BUILT_IN_ENTRIES)
+              if (
+                !state.entries.some(
+                  (e) => e.id === entry.id || e.preset === entry.preset
+                )
+              )
+                state.entries = [...state.entries, entry]
+          if (version < 5 && state?.entries && !AUF_KISTE) {
+            for (const entry of STUDIO_ENTRIES)
+              if (
+                !state.entries.some(
+                  (e) => e.id === entry.id || e.preset === entry.preset
+                )
+              )
+                state.entries = [...state.entries, entry]
+            state.entries = sortEntries(shelve(state.entries))
+          }
+          if (version < 6 && state?.flows)
+            for (const flow of Object.values(state.flows))
+              for (const b of flow?.blocks ?? [])
+                if (b.kind === "studioreihe" && b.realismus === 0)
+                  delete b.realismus
+          if (version < 7 && !AUF_KISTE) tidy(state)
+          if (version < 8 && state?.flows)
+            for (const [key, flow] of Object.entries(state.flows))
+              if (flow?.blocks) state.flows[key] = withLichter(flow)
+          if (version < 10 && state?.flows)
+            for (const [key, flow] of Object.entries(state.flows))
+              if (flow?.blocks) state.flows[key] = withKameraweg(flow)
+          if (version < 11 && state?.flows)
+            for (const [key, flow] of Object.entries(state.flows))
+              if (flow?.blocks) state.flows[key] = withBlende(flow)
+          if (
+            version < 9 &&
+            state?.entries &&
+            !AUF_KISTE &&
+            !state.entries.some((e) => e.id === GOLDEN_ENTRY.id)
+          )
+            state.entries = sortEntries([GOLDEN_ENTRY, ...state.entries])
+          // 12: „Blender-Modelle“, under the Goldener Workflow (see BLENDER_MODELLE_ENTRY)
+          if (
+            version < 12 &&
+            state?.entries &&
+            !AUF_KISTE &&
+            !state.entries.some((e) => e.id === BLENDER_MODELLE_ID)
+          )
+            state.entries = sortEntries([BLENDER_MODELLE_ENTRY, ...state.entries])
+          if (
+            version < 17 &&
+            state?.entries &&
+            !AUF_KISTE &&
+            !state.entries.some((e) => e.id === CHARAKTER_ID)
+          )
+            state.entries = sortEntries([CHARAKTER_ENTRY, ...state.entries])
+          if (version < 18 && state?.entries) {
+            state.entries = state.entries.map((e) =>
+              e.id === CHARAKTER_ID
+                ? {
+                    ...e,
+                    preset: "charakter",
+                    icon: e.icon === "layers" ? "idcard" : e.icon,
+                  }
+                : e
+            )
+            // it was an empty canvas behind its own page: now its blocks
+            if (state.flows && !state.flows[CHARAKTER_ID]?.blocks?.length)
+              state.flows[CHARAKTER_ID] = presetFlow("charakter")
+          }
+          if (version < 13 && state?.flows)
+            for (const [key, flow] of Object.entries(state.flows))
+              if (flow?.blocks) state.flows[key] = withKamerabogen(flow)
+          if (version < 15 && state?.flows)
+            for (const [key, flow] of Object.entries(state.flows))
+              if (istTutorial(state, key))
+                for (const b of flow?.blocks ?? [])
+                  if (
+                    b.kind === "blendermodell" &&
+                    b.modell?.pfad &&
+                    b.modell.blend &&
+                    !b.modell.vorlage
+                  )
+                    b.modell.vorlageSuchen = true
+          if (version < 14 && state?.entries) {
+            state.entries = state.entries.map((e) =>
+              e.id === GOLDEN_ENTRY.id && !e.preset ? { ...e, preset: "goldener" } : e
+            )
+            // it was an empty canvas behind its own page: now its blocks
+            if (state.flows && !state.flows[GOLDEN_ENTRY.id]?.blocks?.length)
+              state.flows[GOLDEN_ENTRY.id] = presetFlow("goldener")
+          }
+          // 16: the Pose block is gone – the Blender-Modell links straight into the Raum
+          const gw = state.flows?.[GOLDEN_ENTRY.id]
+          if (version < 16 && gw?.blocks && gw.links) {
+            const weg = new Set(gw.blocks.filter((b) => b.kind === "gwpose").map((b) => b.id))
+            gw.blocks = gw.blocks.filter((b) => !weg.has(b.id))
+            const raum = new Set(gw.blocks.filter((b) => b.kind === "gwraum").map((b) => b.id))
+            gw.links = gw.links.filter(
+              (l) => !weg.has(l.from) && !weg.has(l.to) && !(raum.has(l.to) && l.port === "szene")
+            )
+            const figur = gw.blocks.find((b) => b.kind === "blendermodell")
+            for (const r of raum)
+              if (figur && !gw.links.some((l) => l.to === r))
+                gw.links.push(link(figur.id, r, "modell"))
+          }
         } catch {
           // a flow in an unexpected shape stays as it was
         }
@@ -957,6 +2478,11 @@ export const useFashionFlows = create<FlowState>()(
       // computes stays running: the workshop takes the job up again (see FashionWorkshop)
       merge: (stored, current) => {
         const state = { ...current, ...(stored as Partial<FlowState>) }
+        // which workflow is open belongs to this window: the first load restores the last one,
+        // a later reload (another window saved something newer) keeps the one open here – two
+        // windows no longer switch each other's canvas (19.11.2026)
+        if (hydratedOnce) state.active = current.active
+        hydratedOnce = true
         // a flow added since this browser saved its canvases (3D → Fotoserie) starts as its recipe –
         // but not one whose entry was deleted (saved with entries, without that one)
         const saved = (stored as Partial<FlowState>)?.entries
@@ -967,13 +2493,21 @@ export const useFashionFlows = create<FlowState>()(
           )
         )
         state.flows = { ...recipes, ...state.flows }
+        // the free canvas of the old "Fashion-Werkstatt" row: kept as a workflow of its own when
+        // something is on it (that row is gone, its canvas would be out of reach otherwise)
+        const free = state.flows[MAIN_FLOW]
+        if (
+          free?.blocks.length &&
+          !state.entries.some((e) => e.id === MAIN_FLOW)
+        )
+          state.entries = [
+            ...state.entries,
+            { id: MAIN_FLOW, title: "Eigener Ablauf", icon: "sparkles" },
+          ]
         for (const entry of state.entries)
           state.flows[entry.id] ??= presetFlow(entry.preset)
-        if (
-          state.active !== MAIN_FLOW &&
-          !state.entries.some((e) => e.id === state.active)
-        )
-          state.active = MAIN_FLOW
+        if (!state.entries.some((e) => e.id === state.active))
+          state.active = state.entries[0]?.id ?? MAIN_FLOW
         for (const flow of Object.values(state.flows))
           for (const b of flow.blocks)
             if (b.status === "question" || (b.status === "running" && !b.job)) {

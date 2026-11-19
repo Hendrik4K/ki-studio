@@ -1,0 +1,318 @@
+import { spawn, type ChildProcess } from "node:child_process"
+import { randomUUID } from "node:crypto"
+import { promises as fs } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+import { NextResponse } from "next/server"
+
+import { failure, readBody } from "@/generation/local-route"
+
+/**
+ * The "Goldener Workflow": Hendrik's bought DAZ assets → Blender. This route only hands over:
+ * the library is read by blender/daz/daz_bibliothek.py, a picture is made by
+ * blender/daz/daz_auftrag.py, which starts Blender as its own process (CPU, 8 threads). Blender
+ * and the assets stay outside the studio's code; nothing here leaves this PC.
+ */
+export const runtime = "nodejs"
+export const dynamic = "force-dynamic"
+
+const HOME = os.homedir()
+const KI = path.join(HOME, "ki-studio")
+const SKRIPTE = path.join(KI, "blender", "daz")
+const STANDARD_ORDNER = path.join(KI, "Bibliothek", "DAZ", "Inhalte")
+const EINSTELLUNG = path.join(KI, "Bibliothek", "goldener-workflow.json")
+const AUSGABE = path.join(KI, "ComfyUI", "output", "studio", "goldener-workflow")
+const ARBEIT = path.join(os.tmpdir(), "ki-studio-goldener-workflow")
+/** the Licht-Studio's Blender templates: one lasting picture per template (art "vorlage") */
+const VORLAGEN = path.join(KI, "ComfyUI", "output", "studio", "blender-vorlagen")
+/** prepared rooms and built figures; the rooms' preview pictures lie there */
+const RAEUME = path.join(KI, "Bibliothek", "DAZ", "Blender")
+
+type Auftrag = {
+  id: string
+  art: "vorschau" | "render" | "vorlage"
+  stand: string
+  bild: string
+  kind?: ChildProcess
+  ende?: { stand: "fertig" | "fehler" | "abgebrochen"; text: string }
+}
+const lager = globalThis as unknown as {
+  gwAuftraege?: Map<string, Auftrag>
+  gwBibliothek?: { ordner: string; daten: unknown; zeit: number }
+}
+const auftraege = (lager.gwAuftraege ??= new Map<string, Auftrag>())
+
+function fremd(request: Request) {
+  const origin = request.headers.get("origin")
+  return !!origin && new URL(origin).host !== request.headers.get("host")
+}
+
+async function ordnerListe(): Promise<string[]> {
+  try {
+    const gelesen = JSON.parse(await fs.readFile(EINSTELLUNG, "utf8")) as {
+      ordner?: unknown
+    }
+    if (Array.isArray(gelesen.ordner)) {
+      const liste = gelesen.ordner.filter(
+        (o): o is string => typeof o === "string" && path.isAbsolute(o)
+      )
+      if (liste.length) return liste
+    }
+  } catch {
+    // no file yet: the standard folder
+  }
+  return [STANDARD_ORDNER]
+}
+
+function laufen(befehl: string, argumente: string[]): Promise<number> {
+  return new Promise((fertig) => {
+    const kind = spawn(befehl, argumente, { stdio: "ignore" })
+    kind.on("error", () => fertig(1))
+    kind.on("close", (code) => fertig(code ?? 1))
+  })
+}
+
+async function bibliothek(neu: boolean) {
+  const ordner = await ordnerListe()
+  const schluessel = ordner.join("|")
+  // reading takes a fraction of a second: kept only briefly, so new purchases show up by themselves
+  if (
+    !neu &&
+    lager.gwBibliothek?.ordner === schluessel &&
+    Date.now() - lager.gwBibliothek.zeit < 30_000
+  )
+    return lager.gwBibliothek.daten
+  await fs.mkdir(ARBEIT, { recursive: true })
+  const datei = path.join(ARBEIT, "bibliothek.json")
+  const code = await laufen("python3", [
+    path.join(SKRIPTE, "daz_bibliothek.py"),
+    datei,
+    ...ordner,
+  ])
+  if (code !== 0) throw new Error("Die Bibliothek ließ sich nicht lesen.")
+  const daten = JSON.parse(await fs.readFile(datei, "utf8")) as Record<
+    string,
+    unknown
+  >
+  // pictures go through this route: the browser never gets a path it could open itself
+  for (const liste of Object.values(daten))
+    if (Array.isArray(liste))
+      for (const eintrag of liste as Record<string, unknown>[])
+        bildAdresse(eintrag)
+  lager.gwBibliothek = { ordner: schluessel, daten, zeit: Date.now() }
+  return daten
+}
+
+function bildAdresse(eintrag: Record<string, unknown>) {
+  if (typeof eintrag !== "object" || !eintrag) return
+  if (typeof eintrag.bild === "string")
+    eintrag.bild = `/api/goldener-workflow?bild=${encodeURIComponent(eintrag.bild)}`
+  for (const feld of ["varianten", "zimmer"])
+    if (Array.isArray(eintrag[feld]))
+      for (const v of eintrag[feld] as Record<string, unknown>[]) bildAdresse(v)
+}
+
+/** A picture file that lies inside one of the linked folders or the results folder. */
+async function erlaubt(datei: string): Promise<string | null> {
+  if (!/\.(png|jpe?g|webp)$/i.test(datei)) return null
+  let echt: string
+  try {
+    echt = await fs.realpath(datei)
+  } catch {
+    return null
+  }
+  for (const wurzel of [...(await ordnerListe()), AUSGABE, ARBEIT, RAEUME, VORLAGEN]) {
+    const basis = await fs.realpath(wurzel).catch(() => null)
+    if (basis && echt.startsWith(basis + path.sep)) return echt
+  }
+  return null
+}
+
+export async function GET(request: Request): Promise<Response> {
+  if (fremd(request))
+    return failure(403, "Anfragen von fremden Seiten sind nicht erlaubt.")
+  const frage = new URL(request.url).searchParams
+  const bild = frage.get("bild")
+  if (bild) {
+    const datei = await erlaubt(bild)
+    if (!datei) return failure(404, "Bild nicht gefunden.")
+    const daten = await fs.readFile(datei)
+    return new Response(new Uint8Array(daten), {
+      headers: {
+        "Content-Type": /\.png$/i.test(datei)
+          ? "image/png"
+          : /\.webp$/i.test(datei)
+            ? "image/webp"
+            : "image/jpeg",
+        "Cache-Control": frage.get("frisch") ? "no-store" : "private, max-age=3600",
+      },
+    })
+  }
+  const id = frage.get("auftrag")
+  if (id) {
+    const auftrag = auftraege.get(id)
+    if (!auftrag) return failure(404, "Diesen Auftrag gibt es nicht mehr.")
+    if (auftrag.ende)
+      return NextResponse.json(
+        { ...auftrag.ende, ...(await standVon(auftrag)), stand: auftrag.ende.stand },
+        { headers: { "Cache-Control": "no-store" } }
+      )
+    return NextResponse.json(await standVon(auftrag), {
+      headers: { "Cache-Control": "no-store" },
+    })
+  }
+  try {
+    return NextResponse.json(await bibliothek(frage.get("neu") === "1"), {
+      headers: { "Cache-Control": "no-store" },
+    })
+  } catch (caught) {
+    return failure(500, caught instanceof Error ? caught.message : String(caught))
+  }
+}
+
+async function standVon(auftrag: Auftrag) {
+  try {
+    const stand = JSON.parse(await fs.readFile(auftrag.stand, "utf8")) as {
+      stand: string
+      text: string
+      bild?: string
+      figur?: string
+      sekunden?: number
+    }
+    return {
+      stand: stand.stand,
+      text: stand.text,
+      sekunden: stand.sekunden,
+      // the built figure's .blend (with HD for a render) – the Licht-Studio hands it to the bridge
+      ...(stand.figur ? { figur: stand.figur } : {}),
+      ...(stand.bild
+        ? {
+            bild: `/api/goldener-workflow?frisch=1&bild=${encodeURIComponent(stand.bild)}`,
+            // what the bridge serves from ComfyUI/output: the KI-Render reads the picture there
+            quelle: bridgeUrl(stand.bild),
+          }
+        : {}),
+    }
+  } catch {
+    return { stand: "start", text: "Blender startet …" }
+  }
+}
+
+/** The picture as the bridge serves it (ComfyUI/output under /files/) – what Krea 2 reads. */
+function bridgeUrl(datei: string): string | undefined {
+  const basis = process.env.HF_API_BASE_URL
+  const rel = path.relative(path.join(KI, "ComfyUI", "output"), datei)
+  if (!basis || rel.startsWith("..")) return undefined
+  return `${new URL(basis).origin}/files/${rel.split(path.sep).map(encodeURIComponent).join("/")}`
+}
+
+function beenden(auftrag: Auftrag) {
+  if (auftrag.ende || !auftrag.kind?.pid) return
+  auftrag.ende = { stand: "abgebrochen", text: "Abgebrochen." }
+  try {
+    // the script and the Blender it started: its own process group
+    process.kill(-auftrag.kind.pid, "SIGTERM")
+  } catch {
+    auftrag.kind.kill("SIGTERM")
+  }
+}
+
+export async function POST(request: Request): Promise<NextResponse> {
+  if (fremd(request))
+    return failure(403, "Anfragen von fremden Seiten sind nicht erlaubt.")
+  const { aktion, ...body } = await readBody(request)
+
+  if (aktion === "ordner") {
+    const liste = Array.isArray(body.ordner)
+      ? body.ordner.filter((o): o is string => typeof o === "string")
+      : []
+    const gut: string[] = []
+    for (const roh of liste) {
+      const o = roh.trim().replace(/^~(?=\/|$)/, HOME)
+      if (!path.isAbsolute(o)) continue
+      const ist = await fs.stat(o).catch(() => null)
+      if (!ist?.isDirectory())
+        return failure(400, `Diesen Ordner gibt es nicht: ${roh}`)
+      gut.push(path.resolve(o))
+    }
+    await fs.writeFile(
+      EINSTELLUNG,
+      JSON.stringify({ ordner: gut.length ? gut : [STANDARD_ORDNER] }, null, 1)
+    )
+    lager.gwBibliothek = undefined
+    return NextResponse.json(await bibliothek(true))
+  }
+
+  if (aktion === "abbrechen") {
+    for (const auftrag of auftraege.values())
+      // without an id: everything of the Goldener Workflow – a Licht-Studio template keeps running
+      if (body.auftrag ? body.auftrag === auftrag.id : auftrag.art !== "vorlage") beenden(auftrag)
+    return NextResponse.json({ ok: true })
+  }
+
+  if (aktion === "render") {
+    const art =
+      body.art === "render" ? "render" : body.art === "vorlage" ? "vorlage" : "vorschau"
+    // a template (Licht-Studio) runs beside everything on 4 threads: it neither stops nor waits
+    for (const laeuft of art === "vorlage" ? [] : auftraege.values()) {
+      if (laeuft.ende || laeuft.art === "vorlage") continue
+      // a new preview replaces the one still drawing; a render is never pushed aside
+      if (laeuft.art === "vorschau") beenden(laeuft)
+      else
+        return failure(
+          409,
+          "Blender rendert gerade ein Bild – bitte kurz warten oder abbrechen."
+        )
+    }
+    const auswahl = (body.auswahl ?? {}) as Record<string, unknown>
+    const raum = typeof auswahl.raum === "string" ? auswahl.raum : ""
+    if (raum) {
+      const basis = path.join(KI, "Bibliothek") + path.sep
+      if (!path.resolve(raum).startsWith(basis) || !raum.endsWith(".blend"))
+        return failure(400, "Dieser Raum ist nicht vorbereitet.")
+    }
+    const id = randomUUID()
+    await fs.mkdir(ARBEIT, { recursive: true })
+    await fs.mkdir(AUSGABE, { recursive: true })
+    const tag = new Date().toISOString().slice(0, 10)
+    const bild =
+      art === "vorschau"
+        ? path.join(ARBEIT, `vorschau-${id}.png`)
+        : art === "vorlage"
+          ? path.join(VORLAGEN, `${tag}-vorlage-${id.slice(0, 8)}.png`)
+          : path.join(AUSGABE, `${tag}-goldener-workflow-${id.slice(0, 8)}.png`)
+    const auftragDatei = path.join(ARBEIT, `${id}.json`)
+    const stand = path.join(ARBEIT, `${id}.stand.json`)
+    await fs.writeFile(
+      auftragDatei,
+      JSON.stringify({ ...auswahl, art, ausgabe: bild })
+    )
+    const kind = spawn(
+      "python3",
+      [path.join(SKRIPTE, "daz_auftrag.py"), auftragDatei, stand],
+      { stdio: "ignore", detached: true }
+    )
+    const auftrag: Auftrag = { id, art, stand, bild, kind }
+    auftraege.set(id, auftrag)
+    kind.on("close", (code) => {
+      auftrag.ende ??= {
+        stand: code === 0 ? "fertig" : "fehler",
+        text: code === 0 ? "Fertig." : "Blender wurde beendet.",
+      }
+      // old previews go, the last few stay for the browser to load
+      const alte = [...auftraege.values()].filter((a) => a.ende).slice(0, -6)
+      for (const a of alte) {
+        auftraege.delete(a.id)
+        if (a.art === "vorschau") void fs.rm(a.bild, { force: true })
+        void fs.rm(a.stand, { force: true })
+      }
+    })
+    kind.on("error", () => {
+      auftrag.ende = { stand: "fehler", text: "Python ließ sich nicht starten." }
+    })
+    return NextResponse.json({ auftrag: id })
+  }
+
+  return failure(400, "Unbekannte Aktion.")
+}

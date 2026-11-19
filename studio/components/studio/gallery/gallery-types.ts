@@ -19,9 +19,13 @@ export interface GalleryItem {
   prompt: string
   alt: string
   modelLabel: string
+  /** the catalog id of the model that made it – its picture in the watermark */
+  modelId?: string
   settings: Record<string, unknown>
   /** Image/video tool that made it ("freistellen", "bearbeiten" …); unset for generators. */
   tool?: string
+  /** made by a Fashion-Werkstatt workflow: its name and icon (instead of the tool's) */
+  werkstatt?: { titel: string; icon: string }
   /** Path of the saved file under Ergebnisse, when the bridge reported one. */
   location?: string
   groupId: string

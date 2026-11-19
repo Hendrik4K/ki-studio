@@ -1,0 +1,508 @@
+"use client"
+
+import type { FlowBlock } from "@/lib/studio/fashion-flow"
+import {
+  ANZAHL_MAX,
+  ANZAHL_MIN,
+  artVon,
+  ausschnittVon,
+  KAMERA_ARTEN,
+  meterText,
+  mmVon,
+  perspektiveVon,
+  punkteVon,
+  runden,
+  STANDORT_M,
+  verteilen,
+} from "@/lib/studio/kamera-weg"
+import type { KameraModus } from "@/lib/studio/kamera-weg"
+import { cn } from "@/lib/utils"
+
+import {
+  gleichmaessig,
+  LEISTE_BREITE as W,
+  leisteX,
+  mitAlpha,
+  PunkteLeiste,
+} from "./punkte-leiste"
+import type { LeistenArt, LeistenStand } from "./punkte-leiste"
+
+/** Kamera wandert: the points purple, the camera and its field of view a lighter purple */
+const LILA = "#a855f7"
+const LILA_HELL = "#d8b4fe"
+/** Objektiv wechselt: the points blue – the focal length at the lens and the distance lens – sensor
+    light up in the same blue */
+const BLAU = "#38bdf8"
+
+/** Kamera wandert: the bar runs from 3.3 m (left) to the person (right). 80 % of it is even – the
+    camera in the drawing stands right over its point; the last 20 % stretch 0.66 … 0.3 m, so the
+    points go all the way to the right and the last centimetres can be set finer (Hendrik 19.11.2026). */
+const WANDER_SKALA: [number, number] = [3.3, 0]
+const GLEICH_BIS = 0.8
+const NAH_M = 3.3 * (1 - GLEICH_BIS)
+const wanderAnteil = (m: number) => {
+  if (m >= NAH_M) return gleichmaessig({ skala: WANDER_SKALA }, m)
+  const min = KAMERA_ARTEN.wandert.min
+  return GLEICH_BIS + ((NAH_M - m) / (NAH_M - min)) * (1 - GLEICH_BIS)
+}
+const wanderWert = (t: number) => {
+  if (t <= GLEICH_BIS) return 3.3 * (1 - t)
+  const min = KAMERA_ARTEN.wandert.min
+  return NAH_M - ((t - GLEICH_BIS) / (1 - GLEICH_BIS)) * (NAH_M - min)
+}
+
+const LEISTEN: Record<KameraModus, LeistenArt> = {
+  wandert: {
+    titel: KAMERA_ARTEN.wandert.titel,
+    min: KAMERA_ARTEN.wandert.min,
+    max: KAMERA_ARTEN.wandert.max,
+    // the person on the right (0 m), the camera comes from the left (Hendrik 19.11.2026)
+    skala: WANDER_SKALA,
+    zuAnteil: wanderAnteil,
+    zuWert: wanderWert,
+    abstand: KAMERA_ARTEN.wandert.abstand,
+    schritt: 0.05,
+    runden: (wert) => runden("wandert", wert),
+    text: meterText,
+    erklaerung: (wert) => {
+      const mm = mmVon("wandert", wert)
+      return (
+        <>
+          <span className="font-semibold whitespace-nowrap text-foreground">
+            {meterText(wert)} · {mm} mm
+          </span>
+          {` – ${artVon(mm)}: ${perspektiveVon(wert)}`}
+        </>
+      )
+    },
+    zahlen: [0.5, 1, 1.5, 2, 2.5, 3].map((m) => ({
+      wert: m,
+      text: m === 3 ? "3 m" : String(m).replace(".", ","),
+    })),
+    // purple – the camera above is a lighter purple: they belong together (Hendrik 19.11.2026)
+    farbe: LILA,
+    anzahlMin: ANZAHL_MIN,
+    anzahlMax: ANZAHL_MAX,
+    verteilen: (n) => verteilen("wandert", n),
+  },
+  objektiv: {
+    titel: KAMERA_ARTEN.objektiv.titel,
+    min: KAMERA_ARTEN.objektiv.min,
+    max: KAMERA_ARTEN.objektiv.max,
+    skala: [0, 210],
+    abstand: KAMERA_ARTEN.objektiv.abstand,
+    schritt: 1,
+    runden: (wert) => runden("objektiv", wert),
+    text: (wert) => `${Math.round(wert)} mm`,
+    erklaerung: (wert) => {
+      const mm = Math.round(wert)
+      return (
+        <>
+          <span className="font-semibold whitespace-nowrap text-foreground">
+            {mm} mm
+          </span>
+          {` – ${artVon(mm)} aus ${meterText(STANDORT_M)}: ${ausschnittVon(mm)}`}
+        </>
+      )
+    },
+    zahlen: [24, 50, 85, 135, 200].map((mm) => ({
+      wert: mm,
+      text: mm === 200 ? "200 mm" : String(mm),
+    })),
+    farbe: BLAU,
+    anzahlMin: ANZAHL_MIN,
+    anzahlMax: ANZAHL_MAX,
+    verteilen: (n) => verteilen("objektiv", n),
+  },
+}
+/** where a value stands in the drawing: Objektiv like its bar; Kamera wandert in real metres – the
+    camera stops before the person while its point goes on to the bar's end */
+const xVon = (modus: KameraModus, wert: number) =>
+  modus === "wandert"
+    ? leisteX({ skala: WANDER_SKALA }, wert)
+    : leisteX(LEISTEN.objektiv, wert)
+
+/** a soft glow in a colour, for what lights up together with its point */
+const glimmen = (farbe: string, an: boolean) =>
+  an ? `drop-shadow(0 0 4px ${mitAlpha(farbe, 0.95)})` : "none"
+
+/**
+ * Baustein „Kamera wandert“ / „Objektiv wechselt“ (Brennweiten-Studio, Hendrik 19.11.2026): the
+ * switch for its series, then the PunkteLeiste – above it a small drawing: the person and the camera
+ * walking up to her, or the camera's lens moving in front of its sensor, always over the point it
+ * shows. Every point is one picture of the series. Objektiv wechselt has the person big on the right,
+ * with what of her fits into the picture.
+ */
+export function KameraWegEditor({
+  block,
+  modus,
+  disabled,
+  onPatch,
+}: {
+  block: FlowBlock
+  modus: KameraModus
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+}) {
+  const art = KAMERA_ARTEN[modus]
+  const aus = !!block.off
+  return (
+    <div className={cn("flex flex-col gap-2", aus && "grayscale")}>
+      <span className="truncate text-q-caption-sm-regular text-q-text-secondary">
+        {aus ? "Ausgeschaltet – wird nicht gerendert" : art.untertitel}
+      </span>
+      <PunkteLeiste
+        art={LEISTEN[modus]}
+        punkte={punkteVon(modus, block.kameraPunkte)}
+        disabled={disabled || aus}
+        onChange={(kameraPunkte) =>
+          onPatch({ kameraPunkte, status: "idle", error: undefined })
+        }
+        ruhe={modus === "wandert" ? -1 : 0}
+        // what the bar sets, over the drawing: „Abstand zur Person“ / „Brennweite“
+        kopf={
+          <p className="-mb-1 text-[13px] leading-tight font-bold text-foreground">
+            {art.leiste}
+          </p>
+        }
+        bild={(stand) =>
+          modus === "wandert" ? (
+            <WanderBild stand={stand} />
+          ) : (
+            <ObjektivBild stand={stand} />
+          )
+        }
+        seite={
+          modus === "objektiv"
+            ? (stand) => <PersonRahmen stand={stand} />
+            : undefined
+        }
+      />
+    </div>
+  )
+}
+
+/** The series on or off – in the block's header, left of its title (Hendrik 19.11.2026). */
+export function ReiheSchalter({
+  block,
+  disabled,
+  onPatch,
+}: {
+  block: FlowBlock
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+}) {
+  const aus = !!block.off
+  const titel =
+    KAMERA_ARTEN[block.kind === "kamerawandert" ? "wandert" : "objektiv"].titel
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={!aus}
+      aria-label={`${titel} ${aus ? "einschalten" : "ausschalten"}`}
+      title={aus ? "Reihe einschalten" : "Reihe ausschalten"}
+      disabled={disabled}
+      // the header moves the block: the switch only switches
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={() => onPatch({ off: !aus, status: "idle", error: undefined })}
+      className={cn(
+        "relative z-10 h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors disabled:opacity-50",
+        aus ? "bg-white/15" : "bg-[#e87d0d]"
+      )}
+    >
+      <span
+        className={cn(
+          "absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform",
+          !aus && "translate-x-4"
+        )}
+      />
+    </button>
+  )
+}
+
+/** a small camera seen from the side, its lens to the right (at x 8) */
+function KameraForm({ farbe }: { farbe: string }) {
+  return (
+    <g transform="scale(-1 1)">
+      <rect x={-2} y={-9} width={20} height={14} rx={2.5} fill={farbe} />
+      <rect x={4} y={-12} width={8} height={4} rx={1} fill={farbe} />
+      <rect x={-8} y={-6} width={7} height={8} rx={1.5} fill={farbe} />
+    </g>
+  )
+}
+
+/** a small standing person, her eyes at (0, 0) */
+function PersonForm() {
+  return (
+    <g fill="rgba(255,255,255,0.75)">
+      <circle cx={0} cy={0} r={5} />
+      <path d="M -6 7 Q 0 4 6 7 L 7 30 L 3 30 L 2 52 L -2 52 L -3 30 L -7 30 Z" />
+    </g>
+  )
+}
+
+/**
+ * Kamera wandert: the person on the right, the camera coming from the left – in real metres, so it
+ * stops before her. Its field of view always just takes in head and shoulders – farther away it gets
+ * narrower (longer focal length), close up wide (wide angle): the head stays the same size. Over the
+ * camera its distance; it lights up purple with its point. The purple marks on the floor (one per
+ * point) go while a point is moved.
+ */
+function WanderBild({ stand }: { stand: LeistenStand }) {
+  const { wert, punkte, sofort, leuchtet } = stand
+  const H = 80
+  const auge = 26
+  const boden = 76
+  const px = xVon("wandert", 0)
+  const kx = xVon("wandert", wert)
+  // head and shoulders, 0.55 m tall, drawn 34 px per metre upwards
+  const halb = 0.55 * 34 * 0.5
+  const mm = mmVon("wandert", wert)
+  const uebergang = sofort ? "none" : "transform 0.45s ease"
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      className="block w-full overflow-visible"
+      role="img"
+      aria-label={`Die Kamera steht ${meterText(wert)} vor der Person, mit ${mm} mm`}
+    >
+      <line
+        x1={0}
+        x2={W}
+        y1={boden}
+        y2={boden}
+        stroke="rgba(255,255,255,0.12)"
+      />
+      <g
+        className="transition-opacity duration-300"
+        style={{ opacity: sofort ? 0 : 1 }}
+      >
+        {punkte.map((p, i) => (
+          <line
+            key={i}
+            x1={xVon("wandert", p)}
+            x2={xVon("wandert", p)}
+            y1={boden - 3}
+            y2={boden + 3}
+            stroke={mitAlpha(LILA, 0.8)}
+          />
+        ))}
+      </g>
+      <g transform={`translate(${px} ${auge - 2})`}>
+        <PersonForm />
+      </g>
+      <g style={{ transform: `translateX(${kx}px)`, transition: uebergang }}>
+        {/* the field of view: from the lens to head and shoulders */}
+        <path
+          d={`M 8 ${auge} L ${px - kx - 8} ${auge - halb} L ${px - kx - 8} ${auge + halb} Z`}
+          fill={mitAlpha(LILA_HELL, leuchtet ? 0.22 : 0.14)}
+          stroke={mitAlpha(LILA_HELL, 0.6)}
+          strokeWidth={0.8}
+          style={{ transition: sofort ? "none" : "d 0.45s ease, fill 0.5s" }}
+        />
+        <g
+          transform={`translate(0 ${auge})`}
+          style={{
+            filter: glimmen(LILA_HELL, leuchtet),
+            transition: "filter 0.5s",
+          }}
+        >
+          <KameraForm farbe={LILA_HELL} />
+        </g>
+        <line
+          x1={-4}
+          x2={-4}
+          y1={auge + 7}
+          y2={boden}
+          stroke={mitAlpha(LILA_HELL, 0.6)}
+          strokeDasharray="2 2"
+        />
+        <text
+          x={-4}
+          y={auge - 15}
+          textAnchor="middle"
+          fill={leuchtet ? LILA_HELL : "white"}
+          className="text-[10px] font-bold"
+          style={{
+            filter: glimmen(LILA, leuchtet),
+            transition: "fill 0.5s, filter 0.5s",
+          }}
+        >
+          {meterText(wert)}
+        </text>
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * Objektiv wechselt: the camera's inside, big – the sensor on the left, the lens above the bar where
+ * its point is: the focal length is about how far the lens stands in front of the sensor (focused far
+ * away). The focal length over the lens and the line lens – sensor are blue and light up with the
+ * point: this distance is meant.
+ */
+function ObjektivBild({ stand }: { stand: LeistenStand }) {
+  const { wert, punkte, sofort, leuchtet } = stand
+  const H = 92
+  const achse = 54
+  const sx = xVon("objektiv", 0)
+  const lx = xVon("objektiv", wert)
+  const uebergang = sofort ? "none" : "transform 0.45s ease"
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      className="block w-full overflow-visible"
+      role="img"
+      aria-label={`Objektiv mit ${Math.round(wert)} mm, die Linse steht ${Math.round(wert)} mm vor dem Sensor`}
+    >
+      <text
+        x={W - 2}
+        y={10}
+        textAnchor="end"
+        className="fill-white/50 text-[9px]"
+      >
+        Person {meterText(STANDORT_M)} entfernt →
+      </text>
+      {/* the optical axis */}
+      <line
+        x1={sx}
+        x2={W}
+        y1={achse}
+        y2={achse}
+        stroke="rgba(255,255,255,0.15)"
+        strokeDasharray="3 3"
+      />
+      <g
+        className="transition-opacity duration-300"
+        style={{ opacity: sofort ? 0 : 1 }}
+      >
+        {punkte.map((p, i) => (
+          <line
+            key={i}
+            x1={xVon("objektiv", p)}
+            x2={xVon("objektiv", p)}
+            y1={H - 4}
+            y2={H}
+            stroke={mitAlpha(BLAU, 0.7)}
+          />
+        ))}
+      </g>
+      <rect
+        x={sx - 3}
+        y={achse - 16}
+        width={5}
+        height={32}
+        rx={1}
+        fill="rgba(255,255,255,0.8)"
+      />
+      <text x={sx + 4} y={achse + 30} className="fill-white/50 text-[9px]">
+        Sensor
+      </text>
+      {/* the distance lens – sensor: what the focal length means */}
+      <line
+        x1={sx + 2}
+        x2={lx}
+        y1={achse - 20}
+        y2={achse - 20}
+        stroke={BLAU}
+        strokeWidth={leuchtet ? 2 : 1.2}
+        style={{
+          filter: glimmen(BLAU, leuchtet),
+          transition: sofort
+            ? "none"
+            : "x2 0.45s ease, stroke-width 0.5s, filter 0.5s",
+        }}
+      />
+      <g style={{ transform: `translateX(${lx}px)`, transition: uebergang }}>
+        {/* light from far away: parallel in, meeting on the sensor */}
+        <path
+          d={`M 0 ${achse - 18} L ${sx - lx + 1} ${achse} M 0 ${achse + 18} L ${sx - lx + 1} ${achse}`}
+          stroke="rgba(190,225,255,0.45)"
+          strokeWidth={1}
+          fill="none"
+          style={{ transition: sofort ? "none" : "d 0.45s ease" }}
+        />
+        <path
+          d={`M 0 ${achse - 22} Q 7 ${achse} 0 ${achse + 22} Q -7 ${achse} 0 ${achse - 22} Z`}
+          fill="rgba(140,200,255,0.35)"
+          stroke="rgba(190,225,255,0.9)"
+          strokeWidth={1}
+        />
+        <text
+          x={0}
+          y={achse - 27}
+          textAnchor="middle"
+          fill={BLAU}
+          className="text-[11px] font-bold"
+          style={{
+            filter: glimmen(BLAU, leuchtet),
+            transition: "filter 0.5s",
+          }}
+        >
+          {Math.round(wert)} mm
+        </text>
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * Objektiv wechselt, on the right and big: the person 2 m away and the frame of the picture – what
+ * of her fits in with this focal length (36 mm sensor, upright 4 : 5, the camera aimed at the middle
+ * of the portrait frame). The frame lights up with its point.
+ */
+function PersonRahmen({ stand }: { stand: LeistenStand }) {
+  const { wert, sofort, leuchtet } = stand
+  const B = 100
+  const H = 220
+  const S = 55 // px per metre
+  const boden = H - 12
+  const mitte = 1.47 // m: the middle of the portrait frame, about the eyes
+  const hoch = ((STANDORT_M * 36) / wert) * S
+  const breit = hoch * 0.8
+  const oben = boden - mitte * S - hoch / 2
+  const k = (1.6 * S) / 52
+  const orange = "#e87d0d"
+  return (
+    <div className="flex h-full flex-col rounded-lg border border-white/10 bg-black/25 p-1">
+      <svg
+        viewBox={`0 0 ${B} ${H}`}
+        preserveAspectRatio="xMidYMax meet"
+        className="min-h-0 w-full flex-1"
+        role="img"
+        aria-label={`Was mit ${Math.round(wert)} mm aufs Bild passt: ${ausschnittVon(wert)}`}
+      >
+        <line
+          x1={0}
+          x2={B}
+          y1={boden}
+          y2={boden}
+          stroke="rgba(255,255,255,0.15)"
+        />
+        <g transform={`translate(${B / 2} ${boden - 1.6 * S}) scale(${k})`}>
+          <PersonForm />
+        </g>
+        <rect
+          x={B / 2 - breit / 2}
+          y={oben}
+          width={breit}
+          height={hoch}
+          rx={1.5}
+          fill={mitAlpha(orange, leuchtet ? 0.16 : 0.1)}
+          stroke={orange}
+          strokeWidth={leuchtet ? 1.8 : 1.2}
+          style={{
+            filter: glimmen(orange, leuchtet),
+            transition: sofort
+              ? "fill 0.5s, stroke-width 0.5s, filter 0.5s"
+              : "x 0.45s ease, y 0.45s ease, width 0.45s ease, height 0.45s ease, fill 0.5s, stroke-width 0.5s, filter 0.5s",
+          }}
+        />
+      </svg>
+      <span className="truncate text-center text-[10px] leading-tight font-semibold text-q-text-secondary">
+        {ausschnittVon(wert).split(" – ")[0]}
+      </span>
+    </div>
+  )
+}

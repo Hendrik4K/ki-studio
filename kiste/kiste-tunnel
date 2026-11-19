@@ -1,0 +1,64 @@
+#!/usr/bin/python3 -I
+"""Tunnel zum KI-Studio auf kiste (läuft als ki-kiste-tunnel.service auf Hendriks PC).
+
+Leitet 127.0.0.2:3100 (Studio) und 127.0.0.2:8199 (Brücke: Bilder, Videos, Uploads) dieses PCs auf dieselben
+Adressen an kiste weiter – nur über den eingeschränkten Schlüssel (Host „kiste-studio“). Auf kiste wird
+kein Netzwerk-Port geöffnet.
+
+Hält sich selbst nicht ewig offen: Kommt von der Fernansicht 5 Minuten lang kein Lebenszeichen mehr (laut
+„ki-studio-dienst status“ auf kiste), endet der Tunnel von allein. Reißt die Verbindung ab, startet systemd
+ihn neu (Restart=on-failure).
+"""
+import json
+import signal
+import subprocess
+import sys
+import time
+
+HOST = "kiste-studio"
+WEITERLEITUNGEN = ["127.0.0.2:3100:127.0.0.2:3100", "127.0.0.2:8199:127.0.0.2:8199"]
+LEERLAUF = 300  # Sekunden ohne Fernansicht, dann Tunnel zu
+PRUEFEN_ALLE = 60
+
+ssh = subprocess.Popen(["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+                        "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+                        *[a for w in WEITERLEITUNGEN for a in ("-L", w)], HOST])
+
+
+def beenden(*_):
+    ssh.terminate()
+    try:
+        ssh.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        ssh.kill()
+    sys.exit(0)
+
+
+signal.signal(signal.SIGTERM, beenden)
+signal.signal(signal.SIGINT, beenden)
+
+
+def puls_vor():
+    """Sekunden seit dem letzten Lebenszeichen der Fernansicht, None = noch keins (oder kiste stumm)."""
+    try:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", HOST, "status"],
+                           capture_output=True, text=True, timeout=20)
+        return json.loads(r.stdout).get("fern_puls_vor")
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        return None
+
+
+start = time.time()
+naechste = start + PRUEFEN_ALLE
+while True:
+    try:
+        code = ssh.wait(timeout=5)
+        sys.exit(code or 1)  # Verbindung weg: systemd startet neu
+    except subprocess.TimeoutExpired:
+        pass
+    if time.time() >= naechste:
+        naechste = time.time() + PRUEFEN_ALLE
+        vor = puls_vor()
+        ruhig = vor is None or vor > LEERLAUF
+        if ruhig and time.time() - start > LEERLAUF:
+            beenden()

@@ -27,6 +27,8 @@ import {
   Plus,
   Settings,
   Trash2,
+  Undo2,
+  WandSparkles,
   X,
   Hammer,
 } from "lucide-react"
@@ -56,7 +58,7 @@ import type {
   Surface,
 } from "@/generation/catalog"
 import type { SettingField } from "@/generation/catalog/types"
-import { openModelsFolder } from "@/generation/actions"
+import { improvePrompt, openModelsFolder } from "@/generation/actions"
 import { useAutoModels } from "@/generation/stores/auto-models"
 import { CODE_SETTING_FOR } from "@/generation/catalog/models/local-code"
 import { parseAspect, useCustomAspect } from "@/generation/stores/custom-aspect"
@@ -96,7 +98,9 @@ import { DropGlow } from "./drop-glow"
 import { BritishFlag, GermanFlag, NoFlag } from "./language-flags"
 import { PromptBox, type PromptBoxSurface } from "./prompt-box"
 import { Ticker, tickerSpeedAt } from "./ticker"
+import { WaveText } from "./wave-text"
 import { SettingsDialog, settingLabel } from "./settings-dialog"
+import { ModelIcon } from "./symbol-picker"
 import {
   WorkflowButton,
   WorkflowPanel,
@@ -190,21 +194,23 @@ const SURFACE_ICON: Record<Surface, ReactNode> = {
   code: <CodeXml />,
 }
 
-/** Brand logo if the model has one, else what it makes: camera for images,
-    clapperboard for video, code brackets for code. */
+/** The model's own picture (Speichereinstellungen) or brand logo, else what it makes: camera for
+    images, clapperboard for video, code brackets for code. */
 function modelIcon(model: ModelEntry): ReactNode {
-  if (model.icon)
-    return (
-      // eslint-disable-next-line @next/next/no-img-element -- Static SVG logos do not need an image proxy.
-      <img
-        src={`/model-icons/${model.icon}.svg`}
-        alt=""
-        className="brightness-0 invert"
-      />
-    )
-  if (model.surface === "image") return <Camera />
-  if (model.surface === "code") return <CodeXml />
-  return <Clapperboard />
+  return (
+    <ModelIcon
+      model={model}
+      fallback={
+        model.surface === "image" ? (
+          <Camera />
+        ) : model.surface === "code" ? (
+          <CodeXml />
+        ) : (
+          <Clapperboard />
+        )
+      }
+    />
+  )
 }
 
 const RUNS_ON = {
@@ -948,6 +954,7 @@ export function ModelsFolderRow({
     <>
       {/* The list treats a press outside its items as "close": act on press instead. */}
       <button
+        data-nur-vor-ort
         type="button"
         onPointerDown={(event) => {
           event.preventDefault()
@@ -1212,13 +1219,30 @@ function ReferencePicker({
 
 /** "@Bild2" on an image of an image tool, in that image's colour (see mention-colors). */
 function MentionBadge({ number }: { number: number }) {
+  // bottom centre of the picture; it pops up when the picture comes in (q-mention-pop) – this is
+  // what to write in the prompt to mean this picture
   return (
-    <span
-      className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-[5px] px-1 text-[9px] leading-[14px] font-semibold text-black"
-      style={{ backgroundColor: mentionColor(number - 1) }}
-    >
-      @Bild{number}
+    <span className="pointer-events-none absolute inset-x-0 bottom-1 flex justify-center">
+      <span
+        className="q-mention-pop rounded-[5px] px-1 text-[9px] leading-[14px] font-semibold text-black shadow-[0_1px_4px_rgba(0,0,0,0.5)]"
+        style={{ backgroundColor: mentionColor(number - 1) }}
+      >
+        @Bild{number}
+      </span>
     </span>
+  )
+}
+
+/** The example text of an empty field while it has the cursor: letter by letter, a short lift
+    runs from left to right (q-placeholder-wave), so one sees the field is waiting for words. */
+function WavingPlaceholder({ text }: { text: string }) {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-0 q-prompt-box-field overflow-hidden break-words"
+    >
+      <WaveText text={text} tint />
+    </div>
   )
 }
 
@@ -1454,7 +1478,10 @@ function MediaInputs({
           ).length
         // Image tools: the source image is @Bild1 in the prompt, references follow as Bild 2, Bild 3 …
         const number = ordinal + (model.roles.source ? 1 : 0)
-        const mentioned = !!model.tool && kind === "image"
+        const mentioned =
+          kind === "image" &&
+          (!!model.tool ||
+            (model.surface === "image" && !!model.roles.reference))
         const label = mentioned
           ? `Bild ${number}`
           : `${kind === "image" ? "Image" : kind === "video" ? "Video" : "Audio"} ${ordinal}`
@@ -1487,6 +1514,88 @@ function MediaInputs({
             )}
             {roleMenu(item)}
             {remove(item)}
+          </div>
+        )
+      })}
+      {(() => {
+        // like "Eigene Fotos" in the Fashion-Werkstatt: dashed grey places for the pictures that
+        // still fit (four at most), each opening the library – one sees at once how many go in
+        if (tilesOnly) return null
+        const max = inputRoles(model, inputMode).reference ?? 0
+        const count = references.filter(
+          (item) => (item.kind ?? ROLE_KIND[item.role]) === "image"
+        ).length
+        const free = max - count
+        if (!count || free <= 0) return null
+        return Array.from({ length: Math.min(free, 4) }, (_, i) => (
+          <AssetLibraryModal
+            key={`frei-${i}`}
+            items={library.items}
+            onUpload={library.onUpload}
+            accept={["image"]}
+            maxSelections={free}
+            excludeIds={media.map((entry) => entry.url)}
+            onSelectMany={(selection) => onMediaAdd("reference", selection)}
+            trigger={
+              <button
+                type="button"
+                tabIndex={i ? -1 : undefined}
+                aria-label={`Weitere Bilder hinzufügen – noch ${free} frei`}
+                title="Platz für ein weiteres Bild – klicken oder hierher ziehen"
+                className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-dashed border-white/15 text-transparent transition-colors hover:border-white/35 hover:text-q-icon-secondary"
+              >
+                <Plus className="size-4" />
+              </button>
+            }
+          />
+        ))
+      })()}
+      {(["image", "video", "audio"] as const).map((kind) => {
+        // right of the pictures: how many this model takes at most – "Max. 1 Bild"
+        const max = inputRoles(model, inputMode)[REFERENCE_ROLE[kind]] ?? 0
+        const count = references.filter(
+          (item) => (item.kind ?? ROLE_KIND[item.role]) === kind
+        ).length
+        if (!count || !max) return null
+        const full = count >= max
+        const noun =
+          kind === "image"
+            ? max === 1
+              ? "Bild"
+              : "Bilder"
+            : kind === "video"
+              ? max === 1
+                ? "Video"
+                : "Videos"
+              : "Audio"
+        return (
+          <div
+            key={kind}
+            role="status"
+            title={
+              full
+                ? `Alle Plätze belegt – dieses Modell nimmt höchstens ${max} ${noun}`
+                : `Noch ${max - count} frei – dieses Modell nimmt höchstens ${max} ${noun}`
+            }
+            className={cn(
+              "flex h-12 shrink-0 flex-col justify-center rounded-xl border px-3 leading-tight transition-colors",
+              full
+                ? "border-primary/50 bg-primary/10"
+                : "border-white/10 bg-white/[0.04]"
+            )}
+          >
+            <span
+              className={cn(
+                "text-q-body-sm-medium",
+                full ? "text-primary" : "text-foreground"
+              )}
+            >
+              Max. {max}
+            </span>
+            <span className="text-q-caption-sm-regular text-q-text-secondary">
+              {noun}
+              {max > 1 ? ` · ${count}/${max}` : ""}
+            </span>
           </div>
         )
       })}
@@ -1573,6 +1682,8 @@ export function StudioPromptBox({
   } | null>(null)
 
   // Image tools: the source image is @Bild1, the references follow (same numbering as their chips).
+  // FLUX.2 Klein in "Bild erzeugen" names its references @Bild1 … @Bild4 as well (the bridge
+  // makes "image 1" … of them)
   const mentionables = model.tool
     ? [
         ...media.filter((item) => item.role === "source"),
@@ -1581,7 +1692,14 @@ export function StudioPromptBox({
             item.role === "reference" && (item.kind ?? "image") === "image"
         ),
       ].map((item, index) => ({ item, token: `@Bild${index + 1}` }))
-    : []
+    : model.surface === "image" && model.roles.reference
+      ? media
+          .filter(
+            (item) =>
+              item.role === "reference" && (item.kind ?? "image") === "image"
+          )
+          .map((item, index) => ({ item, token: `@Bild${index + 1}` }))
+      : []
   // image tools colour their @Bild mentions like the images they mean
   const colored = mentionables.length > 0 && /@\s?Bild\s?\d/i.test(prompt)
   const [fieldScroll, setFieldScroll] = useState(0)
@@ -1625,12 +1743,50 @@ export function StudioPromptBox({
 
   const gaugesOpen = useDockSettings((state) => state.gaugesOpen)
   const toggleGauges = useDockSettings((state) => state.toggleGauges)
+  const [fieldFocused, setFieldFocused] = useState(false)
+  // the wand: Gemma's better prompt; while the field still shows it, the wand is a red "back"
+  const [improving, setImproving] = useState(false)
+  const [improved, setImproved] = useState<{
+    original: string
+    text: string
+  } | null>(null)
+  const latestPrompt = useRef(prompt)
+  useEffect(() => {
+    latestPrompt.current = prompt
+  }, [prompt])
+  const canImprove = model.surface === "image" || model.surface === "video"
+  const showsImproved = !!improved && improved.text === prompt
+  const improve = async () => {
+    if (showsImproved) {
+      onPromptChange(improved.original)
+      setImproved(null)
+      return
+    }
+    const asked = prompt
+    if (!asked.trim() || improving) return
+    setImproving(true)
+    setDropError(null)
+    try {
+      const answer = await improvePrompt(asked, model.surface)
+      if ("error" in answer) setDropError(answer.error)
+      // typed on meanwhile: the own words win, the suggestion is dropped
+      else if (latestPrompt.current === asked) {
+        setImproved({ original: asked, text: answer.text })
+        onPromptChange(answer.text)
+      }
+    } catch (caught) {
+      setDropError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setImproving(false)
+    }
+  }
   const shownPlaceholder =
     model.tool?.id === "bearbeiten"
       ? "Beschreibe die Änderung – mit @ erwähnst du die Bilder, z. B. „trägt die Jacke aus @Bild2“"
       : model.surface === "code" && adjusting
         ? "Was soll sich an der Seite ändern? Z. B. „Nimm das Bild als großes Titelbild“ oder „Mach den Header dunkler“"
         : placeholder
+  const waving = fieldFocused && !prompt
   const mentionMatches = mention
     ? mentionables.filter((entry) =>
         entry.token.toLowerCase().startsWith(`@${mention.query.toLowerCase()}`)
@@ -1823,9 +1979,12 @@ export function StudioPromptBox({
             {colored ? (
               <MentionHighlight text={prompt} scrollTop={fieldScroll} />
             ) : null}
+            {waving ? <WavingPlaceholder text={shownPlaceholder} /> : null}
             <PromptBox.Field
               ref={fieldRef}
               placeholder={shownPlaceholder}
+              className={waving ? "placeholder:text-transparent" : undefined}
+              onFocus={() => setFieldFocused(true)}
               aria-label={shownPlaceholder}
               value={prompt}
               onScroll={(event) =>
@@ -1854,7 +2013,10 @@ export function StudioPromptBox({
                     : null
                 )
               }}
-              onBlur={() => setMention(null)}
+              onBlur={() => {
+                setMention(null)
+                setFieldFocused(false)
+              }}
               onPaste={(event) => {
                 if (!onMediaDrop || !event.clipboardData.files.length) return
                 event.preventDefault()
@@ -2020,6 +2182,39 @@ export function StudioPromptBox({
                 />
               }
             />
+          ) : null}
+          {canImprove ? (
+            <button
+              type="button"
+              onClick={() => void improve()}
+              disabled={improving || (!showsImproved && !prompt.trim())}
+              aria-label={
+                showsImproved ? "Zurück zu deinem Text" : "Prompt verbessern"
+              }
+              title={
+                improving
+                  ? "Gemma 4 verbessert deinen Prompt …"
+                  : showsImproved
+                    ? "Zurück zu deinem Text"
+                    : prompt.trim()
+                      ? "Prompt verbessern – Gemma 4 macht deinen Text klarer und bildhafter (lokal)"
+                      : "Prompt verbessern – schreib zuerst etwas ins Feld"
+              }
+              className={cn(
+                "ml-auto flex size-8 shrink-0 items-center justify-center rounded-full transition-[color,background-color,filter,opacity]",
+                showsImproved
+                  ? "text-red-400 hover:bg-white/5"
+                  : "text-primary hover:bg-white/5 hover:drop-shadow-[0_0_6px_color-mix(in_oklab,var(--primary)_60%,transparent)]",
+                "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:drop-shadow-none",
+                improving && "animate-pulse disabled:opacity-100"
+              )}
+            >
+              {showsImproved ? (
+                <Undo2 className="size-4" />
+              ) : (
+                <WandSparkles className="size-4" />
+              )}
+            </button>
           ) : null}
         </PromptBox.Actions>
       </PromptBox.Body>

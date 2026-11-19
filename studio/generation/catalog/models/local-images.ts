@@ -129,10 +129,10 @@ const LUCIDA: Engine = {
 }
 const FLUX_EDIT: Engine = {
   key: "flux2-klein",
-  name: "FLUX.2 Klein 4B",
+  name: "FLUX 3 Klein",
   vramGb: 8,
-  params: "3,9 Mrd.",
-  released: "Jan. 2026",
+  params: "5,6 Mrd.",
+  released: "Okt. 2026",
   strengths:
     "Bearbeitet nach Anweisung und hält Gesichter, Kleidung und Stil gut fest; bis zu drei Bilder als Vorlage, schnell.",
 }
@@ -185,7 +185,8 @@ const EDIT_ENGINES = [FLUX_EDIT, QWEN_EDIT_HERE]
 const EDIT_SETTINGS: ModelEntry["settings"] = {
   resolution: { type: "enum", values: ["1 MP", "2 MP"], default: "1 MP" },
   ...tuningSettings({
-    steps: [2, 12, 4, 1],
+    // FLUX 3 Klein (seit 19.11.2026): Vorlage 16 Schritte; unter 8 nimmt die Brücke 16
+    steps: [8, 24, 16, 2],
     // Parametertest 2.11.2026: ab CFG 3 grell und kratzig
     cfg: [1, 2, 1, 0.5],
     samplers: ["euler", "res_multistep", "dpmpp_2m"],
@@ -205,21 +206,41 @@ type ToolSpec = {
   laborEngine?: Engine
   /** needs what only FLUX.2 Klein here can do: no "(Labor)" twin */
   localOnly?: boolean
+  /** only the Fashion-Werkstatt uses it (by id): not in the tool bar */
+  hidden?: boolean
   settings: ModelEntry["settings"]
 }
 
 /** Image tools of the bridge (path "<local|labor>/tool/<id>"). In the prompt, @Bild1 is the
     source image and @Bild2, @Bild3 … the further reference images. */
 const TOOLS: ToolSpec[] = [
+  // Reihenfolge = Reihenfolge der Werkzeugleiste (19.11.2026: Charakter-Sheet direkt neben „Bild“)
   {
-    id: "freistellen",
-    title: "Hintergrund entfernen",
-    hint: "Bild als Quelle hinzufügen – ergibt ein PNG mit durchsichtigem Hintergrund.",
-    roles: { source: 1 },
-    requiredRoles: ["source"],
+    id: "charakter",
+    title: "Charakter-Sheet",
+    hint: "Ein bis vier Bilder der Figur als Vorlage – ergibt in einem Bild ein Blatt mit der Figur von allen Seiten. Unter „Stil“: Ansichten + Gesicht, Turnaround (5 Ansichten) oder Modellblatt (mit Köpfen). Das ausführliche Blatt mit Gesicht, Händen und Nahaufnahmen gibt es als Workflow „Charakter-Sheet“.",
+    // FLUX.2 Klein nimmt laut Black Forest Labs bis zu 4 Vorlagen
+    roles: { reference: 4 },
+    requiredRoles: ["reference"],
     requirePrompt: false,
-    engines: [BIREFNET, LUCIDA],
-    settings: {},
+    engines: EDIT_ENGINES,
+    laborEngine: QWEN_EDIT,
+    settings: {
+      // der Aufbau des Blatts – die Texte stehen in comfy-bruecke.py (CHARAKTER_STILE), Bildtest 19.11.2026;
+      // „Blatt mit Details“ (jede Kachel einzeln) ist seit 19.11.2026 ein eigener Workflow
+      // „Charakter-Sheet“ (Werkstatt) – die Brücke versteht den Stil weiterhin
+      style: {
+        type: "enum",
+        values: ["Ansichten + Gesicht", "Turnaround", "Modellblatt"],
+        default: "Ansichten + Gesicht",
+      },
+      aspectRatio: {
+        type: "enum",
+        values: ["16:9", "4:3", "1:1"],
+        default: "16:9",
+      },
+      ...EDIT_SETTINGS,
+    },
   },
   {
     id: "bearbeiten",
@@ -256,40 +277,52 @@ const TOOLS: ToolSpec[] = [
     settings: EDIT_SETTINGS,
   },
   {
-    id: "charakter",
-    title: "Charakter-Sheet",
-    hint: "Ein bis vier Bilder der Figur als Vorlage – ergibt Vorder-, Seiten-, Rück- und Dreiviertelansicht plus Gesicht.",
-    // FLUX.2 Klein nimmt laut Black Forest Labs bis zu 4 Vorlagen
-    roles: { reference: 4 },
-    requiredRoles: ["reference"],
+    id: "freistellen",
+    title: "Hintergrund entfernen",
+    hint: "Bild als Quelle hinzufügen – ergibt ein PNG mit durchsichtigem Hintergrund.",
+    roles: { source: 1 },
+    requiredRoles: ["source"],
     requirePrompt: false,
-    engines: EDIT_ENGINES,
-    laborEngine: QWEN_EDIT,
-    settings: {
-      aspectRatio: {
-        type: "enum",
-        values: ["16:9", "4:3", "1:1"],
-        default: "16:9",
-      },
-      ...EDIT_SETTINGS,
-    },
+    engines: [BIREFNET, LUCIDA],
+    settings: {},
   },
   {
     id: "fashion",
     title: "Fashion-Sheet",
-    hint: "Foto mit Kleidung hinzufügen – ergibt ein Schnittmuster-Blatt aller Kleidungsstücke (vorne und hinten).",
+    hint: "Foto mit Kleidung hinzufügen – ergibt die Kleidung der Person einzeln und fotorealistisch, ohne die Person. Unter „Stil“: unsichtbare Puppe (vorne und hinten), Flatlay, Produktblatt oder technische Zeichnung.",
     roles: { source: 1 },
     requiredRoles: ["source"],
     requirePrompt: false,
     engines: EDIT_ENGINES,
     laborEngine: QWEN_EDIT,
-    settings: EDIT_SETTINGS,
+    settings: {
+      // die Texte dazu stehen in comfy-bruecke.py (FASHION_STILE); 19.11.2026 mit FLUX 3 Klein getestet
+      style: {
+        type: "enum",
+        values: [
+          "Unsichtbare Puppe",
+          "Flatlay",
+          "Produktblatt",
+          "Technische Zeichnung",
+        ],
+        default: "Unsichtbare Puppe",
+      },
+      // „wie Foto“: Format des Fotos; sonst ein eigenes Blatt (die Brücke kennt 3:4, 1:1, 4:3, 16:9)
+      aspectRatio: {
+        type: "enum",
+        values: ["wie Foto", "3:4", "1:1", "4:3", "16:9"],
+        default: "wie Foto",
+      },
+      ...EDIT_SETTINGS,
+    },
   },
   {
     // Fashion-Pipeline: the 3D output (e.g. from CLO 3D) sets everything, the AI only makes it a
     // photo. FLUX.2 Klein starts from the view itself (see VEREDELN_NAEHE in comfy-bruecke.py)
     id: "veredeln",
     title: "3D-Ansicht veredeln",
+    // the workshop's „Fotoserie veredeln“ and „Shots“ still run on it – the image page no longer offers it
+    hidden: true,
     hint: "Die 3D-Ansicht (z. B. aus CLO 3D) als Quelle hinzufügen, dazu bis zu drei Vorlagen: Model, Kleidung, Raum. Unten sagen, was jede zeigt – z. B. „@Bild2 ist das Model: kurzer blonder Bob“. Pose, Blickwinkel und Bildausschnitt bleiben, die KI macht daraus ein Foto.",
     roles: { source: 1, reference: 3 },
     requiredRoles: ["source"],
@@ -330,6 +363,42 @@ const TOOLS: ToolSpec[] = [
       factor: { type: "enum", values: ["2x", "4x"], default: "2x" },
     },
   },
+  {
+    // Charakter-Workflow (Werkstatt, components/studio/charakter-workflow.tsx): ein Feld des Blatts
+    // für sich – so lässt sich jedes Feld einzeln neu würfeln. Nicht in der Werkzeugleiste.
+    // Texte und Felder: CHARAKTER_KACHELN in comfy-bruecke.py
+    id: "charakterkachel",
+    title: "Charakter-Sheet: ein Feld",
+    hidden: true,
+    hint: "Ein Feld des Charakter-Sheets (Seite, vorne, hinten, Gesicht, Hände, Kleidung, Schuhe) aus dem Startbild.",
+    roles: { reference: 4 },
+    requiredRoles: ["reference"],
+    requirePrompt: false,
+    engines: [FLUX_EDIT],
+    localOnly: true,
+    settings: {
+      kachel: {
+        type: "enum",
+        values: [
+          "seite",
+          "vorne",
+          "hinten",
+          "gesicht",
+          "haende",
+          "oben",
+          "schuhe",
+        ],
+        default: "vorne",
+      },
+      // die Vorlagen am Stift des Charakter-Sheets (TOOL_PROMPT_PRESETS)
+      vorlage: {
+        type: "enum",
+        values: ["Wie Vorlage", "Fotorealistisch"],
+        default: "Wie Vorlage",
+      },
+      ...EDIT_SETTINGS,
+    },
+  },
 ]
 
 /** Tools that pass the prompt to the model. Editing understood German poorly (a German
@@ -362,6 +431,7 @@ function toolModel(
     requirePrompt: spec.requirePrompt,
     settings: { ...spec.settings, ...engine.settings },
     order,
+    ...(spec.hidden ? { hidden: true } : {}),
     info: {
       runsOn,
       vramGb: engine.vramGb,
@@ -416,6 +486,29 @@ const tools = [
 
 const models = [
   ...tools,
+  // FLUX.2 dev (32B, 35 GB + 18 GB Textkodierer): nur für die 48-GB-Karte des Labor-PCs (Studio „KI-Kiste“)
+  localImageModel(
+    "labor-flux2-dev",
+    "FLUX.2 dev 32B (Labor)",
+    "labor/flux2-dev",
+    -8,
+    {
+      runsOn: "labor",
+      vramGb: 36,
+      released: "Nov. 2025",
+      params: "32 Mrd.",
+      strengths:
+        "Das große FLUX.2: sehr detailreich, versteht lange Beschreibungen und Schrift im Bild, bis 4 Megapixel und bis zu vier Referenzbilder (@Bild1 … @Bild4). Der Regler „CFG“ ist hier die Führungsstärke (Standard 4).",
+    },
+    ["1 MP", "2 MP", "4 MP"],
+    {
+      steps: [16, 50, 28, 1],
+      cfg: [1.5, 6, 4, 0.5],
+      samplers: ["euler", "res_multistep"],
+    },
+    false,
+    4
+  ),
   localImageModel(
     "labor-qwen-image-2512",
     "Qwen-Image 2512 (Labor)",
@@ -480,27 +573,42 @@ const models = [
     },
     true
   ),
+  localImageModel(
+    "local-qwen-image-2.1",
+    "Qwen-Image 2.1 Turbo (lokal)",
+    "local/qwen-image-2.1",
+    -5,
+    {
+      runsOn: "local",
+      vramGb: 10,
+      released: "Nov. 2026",
+      params: "7 Mrd.",
+      strengths:
+        "Neues Bildmodell von Alibaba: bis 2K, sehr gut bei Schrift im Bild und genauen Anweisungen; 8 feste Schritte.",
+    },
+    ["1 MP", "2 MP"]
+  ),
   // Qwen-Image 2512 (20 GB) is too large for the 16 GB RX 7800 XT: offloading it crashed the GPU
   // on 2026-10-30. It runs on the lab PC instead (see above).
   localImageModel(
     "local-flux2-klein-4b",
-    "FLUX.2 Klein 4B (lokal)",
+    "FLUX 3 Klein (lokal)",
     "local/flux2-klein-4b",
     -6,
     {
       runsOn: "local",
       vramGb: 8,
-      released: "Jan. 2026",
-      params: "3,9 Mrd.",
+      released: "Okt. 2026",
+      params: "5,6 Mrd.",
       strengths:
-        // Bildtest 7.11.2026: 26 s je Bild (1 MP, mit Laden), Schrift im Bild falsch
-        "Allrounder: schnell (etwa 25 s), stark bei Produkten, Material und Kunststilen, bis 4 Megapixel, nimmt bis zu vier Referenzbilder (@Bild1 … @Bild4) – Schrift im Bild gelingt selten.",
+        // seit 19.11.2026 FLUX 3 Image [klein] statt FLUX.2 Klein 4B (gleicher Schlüssel, gleiche Route)
+        "Allrounder von Black Forest Labs (FLUX 3): erzeugt und bearbeitet, stark bei Produkten, Material und Kunststilen, bis 4 Megapixel, nimmt bis zu vier Referenzbilder (@Bild1 … @Bild4).",
     },
     // FLUX.2 is trained up to 4 megapixels; the 4B model leaves room for it on 16 GB.
     ["1 MP", "2 MP", "4 MP"],
-    // Flux2Scheduler spaces the steps itself: no scheduler choice here.
+    // the bridge spaces the steps itself (BasicScheduler "simple"): no scheduler choice here.
     {
-      steps: [2, 12, 4, 1],
+      steps: [8, 24, 16, 2],
       // Parametertest 2.11.2026: ab CFG 3 verbrannt/orange
       cfg: [1, 2, 1, 0.5],
       samplers: ["euler", "res_multistep", "dpmpp_2m"],

@@ -1,0 +1,12 @@
+{
+  "name": "The Lotus Suite",
+  "szene": "Environments/Architecture/Stonemason/The Lotus Suite/The Lotus Suite.duf",
+  "kameras": "Environments/Architecture/Stonemason/The Lotus Suite/Camera Presets/The Lotus Suite Cameras.duf",
+  "zimmer": [
+    {"name": "Schlafzimmer", "art": "innen", "x": [-3.0, 3.0], "y": [-5.6, 1.25], "boden": 0.03},
+    {"name": "Wohnraum", "art": "innen", "x": [-9.0, -3.0], "y": [-8.0, -2.2], "boden": 0.03},
+    {"name": "Zen-Garten West", "art": "aussen", "x": [-9.5, -3.0], "y": [-2.2, 1.8], "boden": -0.06},
+    {"name": "Kiesgarten Nord", "art": "aussen", "x": [-3.5, 3.0], "y": [1.25, 4.0], "boden": 0.0},
+    {"name": "Garten Ost", "art": "aussen", "x": [3.0, 6.4], "y": [-3.0, 1.25], "boden": 0.0}
+  ]
+}

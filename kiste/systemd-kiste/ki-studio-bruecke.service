@@ -1,0 +1,23 @@
+[Unit]
+Description=KI-Studio Brücke (127.0.0.2:8199)
+PartOf=ki-studio.target
+
+[Service]
+Type=simple
+# Profil „ki-kiste“: spricht nur mit dem eigenen ComfyUI und Ollama (8188/11434 gehören anderen Nutzern)
+Environment=KI_STANDORT=ki-kiste KI_HOST=127.0.0.2 KI_PORT=8199
+Environment=KI_COMFY=http://127.0.0.2:8191 KI_OLLAMA=http://127.0.0.2:11435
+Environment=KI_STUDIO_ORIGINS=http://127.0.0.2:3100
+Environment=KI_ZUGANG_DATEI=%h/.config/ki-studio/zugang
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -I %h/ki-studio/comfy-bruecke.py
+Restart=on-failure
+RestartSec=5
+# Das Modelltraining (musubi-tuner) läuft als Unterprozess der Brücke: Mehr Arbeitsspeicher als hier bekommt es
+# nie – läuft es aus dem Ruder, beendet der Kernel nur das Training, nicht kiste und nicht die anderen Konten.
+MemoryHigh=28G
+MemoryMax=32G
+MemorySwapMax=4G
+
+[Install]
+WantedBy=ki-studio.target

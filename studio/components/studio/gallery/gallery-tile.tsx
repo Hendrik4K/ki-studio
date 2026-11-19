@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client"
 
+import { istFernansicht } from "@/lib/studio/use-fernansicht"
 import { memo, useEffect, useRef, useState } from "react"
 import type { CSSProperties } from "react"
 import {
@@ -32,12 +33,31 @@ import {
 import type { GenerationDetail } from "@/components/studio/generation-detail"
 
 import { useRenderQueue } from "@/lib/studio/render-queue"
+import { modelPicture, useStudioSymbols } from "@/lib/studio/studio-symbole"
 import { cn } from "@/lib/utils"
 
+import { ModelPictureTile } from "../symbol-picker"
 import { TOOL_ICONS } from "../tool-bar"
+import { EntryIcon } from "../workshop-entries"
 import { VideoBadge } from "../video-badge"
 import type { TileRect } from "./justified-engine"
 import type { GalleryItem, LoadTier } from "./gallery-types"
+
+/** The model whose picture a tile's watermark shows: the one that made it – for a tool's result the
+    AI model it ran on ("3D-Ansicht veredeln · FLUX.2 Klein 4B"). */
+function pictureModel(id: string | undefined, label: string) {
+  const own = id ? MODELS.find((model) => model.id === id) : undefined
+  if (own && !own.tool) return own
+  // "3D-Ansicht veredeln · FLUX.2 Klein 4B (lokal)" → "FLUX.2 Klein 4B"
+  const engine = watermarkLabel(label.split(" · ").pop())
+  return (
+    (engine
+      ? MODELS.find(
+          (model) => !model.tool && watermarkLabel(model.label) === engine
+        )
+      : undefined) ?? own
+  )
+}
 
 /**
  * One gallery tile, absolutely positioned at the engine-computed rect.
@@ -46,6 +66,7 @@ import type { GalleryItem, LoadTier } from "./gallery-types"
  */
 /** What a result was made for: its tool ("Hintergrund entfernen" …), else making one. */
 function purposeOf(item: GalleryItem): string {
+  if (item.werkstatt) return item.werkstatt.titel
   const tool = item.tool
     ? MODELS.find((model) => model.tool?.id === item.tool)?.tool?.title
     : undefined
@@ -102,7 +123,7 @@ function rectStyle(rect: TileRect, top: number): CSSProperties {
 
 /** Results of this PC lie in the bridge's folders (Ergebnisse); cloud ones only online. */
 function isLocalFile(url: string) {
-  return /^http:\/\/(127\.0\.0\.1|localhost):8189\/files\//.test(url)
+  return /^http:\/\/(127\.0\.0\.[12]|localhost):(8189|8199)\/files\//.test(url)
 }
 
 /** The buttons of a result – on the tile (top right, on hover) and under the opened picture.
@@ -118,7 +139,7 @@ export function tileActions(
   }
 ): CardAction[] {
   const file = item.kind === "video" ? (item.videoSrc ?? item.src) : item.src
-  const folder: CardAction[] = isLocalFile(file)
+  const folder: CardAction[] = isLocalFile(file) && !istFernansicht()
     ? [
         {
           id: "folder",
@@ -327,6 +348,11 @@ function GalleryTileComponent({
 }: GalleryTileProps) {
   const [hovered, setHovered] = useState(false)
   const watermarkOn = useWatermark((state) => state.on)
+  // the model's own picture (Speichereinstellungen) beside its name in the watermark
+  const markModel = pictureModel(item.modelId, item.modelLabel)
+  const ownPicture = useStudioSymbols((state) =>
+    markModel ? state.modelle[markModel.id] : undefined
+  )
   const style = rectStyle(rect, top)
   // the bridge's waiting list: place for a waiting job, estimated progress for the running one
   const place = useRenderQueue((state) => state.waiting[item.runId])
@@ -401,8 +427,12 @@ function GalleryTileComponent({
       <StillMedia item={item} tier={tier} />
     )
 
-  const ToolIcon = item.tool ? (TOOL_ICONS[item.tool] ?? Wand2) : null
+  const ToolIcon =
+    item.tool && !item.werkstatt ? (TOOL_ICONS[item.tool] ?? Wand2) : null
   const marked = watermarkOn && item.status === "ready" && item.kind !== "code"
+  const markPicture = marked
+    ? modelPicture(ownPicture, markModel?.icon)
+    : undefined
 
   const actions = quiet ? [] : tileActions(item, { onDelete, onReuse })
 
@@ -449,6 +479,16 @@ function GalleryTileComponent({
             className="pointer-events-none absolute inset-0 z-[2] rounded-[inherit] shadow-[inset_0_0_0_3px_var(--primary)]"
           />
         ) : null}
+        {item.werkstatt ? (
+          // made by a workflow ("Tutorial Licht" …): its icon, bottom left, where a tool's sits
+          <span
+            className="pointer-events-none absolute bottom-2 left-2 z-[2] flex shadow-md"
+            aria-hidden
+            title={item.werkstatt.titel}
+          >
+            <EntryIcon icon={item.werkstatt.icon} />
+          </span>
+        ) : null}
         {ToolIcon ? (
           // Which tool made it (remove background, edit …), bottom left.
           <span
@@ -462,11 +502,21 @@ function GalleryTileComponent({
           // „Modell-Wasserzeichen“ (Speichereinstellungen): which model made it, to compare
           <span
             className={cn(
-              "pointer-events-none absolute bottom-2 z-[2] max-w-[70%] truncate rounded-full bg-black/50 px-2 py-0.5 text-[11px] font-semibold text-white/90 backdrop-blur-sm",
-              ToolIcon ? "left-10" : "left-2"
+              "pointer-events-none absolute bottom-2 z-[2] flex max-w-[70%] items-center gap-1 rounded-full bg-black/50 py-0.5 text-[11px] font-semibold text-white/90 backdrop-blur-sm",
+              markPicture ? "pr-2 pl-0.5" : "px-2",
+              ToolIcon || item.werkstatt ? "left-10" : "left-2"
             )}
           >
-            {watermarkLabel(item.modelLabel)}
+            {markPicture ? (
+              <ModelPictureTile
+                picture={markPicture}
+                className={cn(
+                  "size-4 rounded-full",
+                  markPicture.brand && "bg-transparent p-0.5"
+                )}
+              />
+            ) : null}
+            <span className="truncate">{watermarkLabel(item.modelLabel)}</span>
           </span>
         ) : null}
       </GenerationTile>

@@ -1,3 +1,4 @@
+import { toAuthorizationHeader } from "@/generation/credentials"
 import { NextResponse } from "next/server"
 
 /** List of app symbols (templates and own uploads) and the chosen one; POST chooses or uploads. */
@@ -8,7 +9,7 @@ async function bridge(init?: RequestInit): Promise<NextResponse> {
   try {
     const response = await fetch(`${baseUrl.replace(/\/$/, "")}/local/app-symbole`, {
       ...init,
-      headers: { Authorization: "Bearer lokal", "Content-Type": "application/json" },
+      headers: { Authorization: toAuthorizationHeader("lokal"), "Content-Type": "application/json" },
       cache: "no-store",
       signal: AbortSignal.timeout(30000),
     })

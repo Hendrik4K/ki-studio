@@ -202,6 +202,16 @@
   50% { filter: drop-shadow(0 0 6px color-mix(in oklab, var(--primary) 70%, transparent)); }
 }
 
+/* The symbol in an empty picture drop of the Fashion-Werkstatt: round its own axis, like on a turntable. */
+/* the "+" in it lights up white in the beat of the green border (q-border-pulse) */
+@keyframes fw-plus-pulse {
+  0%, 100% { color: rgb(255 255 255 / 0.35); filter: none; }
+  50% { color: #fff; filter: drop-shadow(0 0 5px rgb(255 255 255 / 0.8)); }
+}
+@keyframes fw-spin-y {
+  to { transform: rotateY(360deg); }
+}
+
 /* The voice archive growing upward over the text field (Vocals, Stimme klonen). */
 @keyframes q-rise {
   from { clip-path: inset(55% 0 0 0 round 12px); opacity: 0.6; }

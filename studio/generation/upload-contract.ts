@@ -28,18 +28,23 @@ export type UploadTicket = {
 }
 
 export function requireUploadContentType(value: unknown): string {
-  if (typeof value !== "string" || !CONTENT_TYPES.has(value)) {
+  // MediaRecorder includes codec parameters, e.g. audio/webm;codecs=opus.
+  // Only the allowlisted base MIME type is forwarded to upload tickets/headers.
+  const contentType = typeof value === "string" && !/[\r\n\0]/.test(value)
+    ? value.split(";", 1)[0].trim().toLowerCase()
+    : ""
+  if (!CONTENT_TYPES.has(contentType)) {
     throw new Error(
       "Dieser Dateityp geht nicht. Erlaubt sind JPEG, PNG, WebP, GIF, MP4, MOV, WebM, WAV, MP3, M4A, OGG und FLAC."
     )
   }
-  return value
+  return contentType
 }
 
 export function mediaKindFromMime(contentType: string): MediaKind {
-  requireUploadContentType(contentType)
-  if (contentType.startsWith("audio/")) return "audio"
-  return contentType.startsWith("video/") ? "video" : "image"
+  const mime = requireUploadContentType(contentType)
+  if (mime.startsWith("audio/")) return "audio"
+  return mime.startsWith("video/") ? "video" : "image"
 }
 
 export function parseUploadTicket(
@@ -93,7 +98,9 @@ function isUploadUrl(value: unknown): value is string {
     const url = new URL(value)
     const local =
       url.protocol === "http:" &&
-      (url.hostname === "127.0.0.1" || url.hostname === "localhost")
+      (url.hostname === "127.0.0.1" ||
+        url.hostname === "127.0.0.2" || // die Brücke des Studios auf kiste
+        url.hostname === "localhost")
     return (
       (url.protocol === "https:" || local) && !url.username && !url.password
     )

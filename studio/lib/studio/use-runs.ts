@@ -210,7 +210,9 @@ export function useRuns() {
       plane: GenerationPlane,
       projectId?: string,
       /** throw the reason instead of showing it in the dock (Fashion-Werkstatt shows it on its block) */
-      rethrow = false
+      rethrow = false,
+      /** the Fashion-Werkstatt workflow it is made for (name and icon in the gallery) */
+      werkstatt?: RunRecord["werkstatt"]
     ): Promise<RunRecord | null> => {
       setError(null)
       const model = getModel(plane.model)
@@ -228,6 +230,7 @@ export function useRuns() {
           prompt: plane.prompt.text,
           settings: plane.settings,
           ...(projectId ? { projectId } : {}),
+          ...(werkstatt ? { werkstatt } : {}),
           // code results are pages, shown as landscape previews
           aspect:
             model.surface === "code"

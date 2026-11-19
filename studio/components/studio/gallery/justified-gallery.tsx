@@ -343,7 +343,7 @@ export function JustifiedGallery({
             </span>
             {chosen.length ? (
               <>
-                <button
+                <button data-nur-vor-ort
                   type="button"
                   disabled={!oneFolder}
                   onClick={() =>

@@ -45,7 +45,8 @@ export function defaultShown(model: ModelEntry): string[] {
     return ["files", "engine", "css", "language", "thinking"].filter((k) =>
       keys.includes(k)
     )
-  const basics = ["aspectRatio", "resolution", "strength"].filter((k) =>
+  // "style": e.g. the Fashion-Sheet's look (Flatlay, unsichtbare Puppe …) – right in the dock
+  const basics = ["style", "aspectRatio", "resolution", "strength"].filter((k) =>
     keys.includes(k)
   )
   if (basics.length) return basics

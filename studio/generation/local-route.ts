@@ -26,7 +26,7 @@ export async function routeClient(
   const jar = await cookies()
   const local =
     process.env.KI_STANDORT === "kiste" ||
-    /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(baseUrl)
+    /^https?:\/\/(127\.0\.0\.[12]|localhost)(:\d+)?(\/|$)/.test(baseUrl)
   const credentials =
     decodeCredentials(jar.get(PLATFORM_KEY_COOKIE)?.value) ??
     (local ? { apiKey: "lokal" } : null)

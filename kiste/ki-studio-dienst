@@ -1,0 +1,384 @@
+#!/usr/bin/python3 -I
+"""KI-Studio auf dem Labor-PC kiste (Konto hendrik4k): Dienste, Zugang und Zuschauerfenster.
+
+Aufrufe (an kiste selbst):
+  einrichten               Zugangsschlüssel anlegen (einmalig, nur für hendrik4k lesbar)
+  start                    Studio-Dienste starten und warten, bis sie bereit sind
+  status                   Zustand als JSON: Dienste, Ports, Fernsitzung, Zuschauerfenster
+  einmal <rolle>           Einmal-Code (60 s gültig) für fern | zuschauer | vor-ort
+  zuschauer start|stop|status
+                           Zuschauerfenster auf dem Bildschirm von kiste (folgt der Fernansicht)
+  vor-ort                  Studio hier am Bildschirm öffnen (Desktop-Starter „KI-Studio“)
+
+Von Hendriks PC kommt nur der eingeschränkte Schlüssel ~/.ssh/kiste_studio_dienst an. In
+~/.ssh/authorized_keys steht für ihn command="… --ssh": dann sind nur „start“, „status“ und
+„einmal fern“ erlaubt, keine Shell. Weiterleiten darf er nur 127.0.0.2:3100 und 127.0.0.2:8199.
+
+Sicherheit (kiste ist ein Mehrbenutzer-PC, Ports auf 127.0.0.x erreicht jedes Konto):
+- Der Schlüssel in ~/.config/ki-studio/zugang verlässt kiste nie. Browser bekommen nur ein
+  signiertes Cookie mit Rolle und Ablaufzeit, über einen Einmal-Code.
+- Bevor ein Code ausgegeben wird, muss jeder Studio-Port wirklich diesem Konto gehören
+  (/proc/net/tcp) – sonst hätte ein anderes Konto den Port vorher belegen können.
+"""
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+UID = os.getuid()
+KONFIG = os.path.join(HOME, ".config", "ki-studio")
+ZUGANG = os.path.join(KONFIG, "zugang")
+ZUGANG_ENV = os.path.join(KONFIG, "zugang.env")
+CACHE = os.path.join(HOME, ".cache", "ki-studio")
+FERN = os.path.join(CACHE, "fern.json")  # schreibt das Studio (/api/spiegel): letzter Puls der Fernansicht
+START_HTML = os.path.join(CACHE, "start.html")
+GPU_VERLAUF = os.path.join(CACHE, "gpu-verlauf.json")
+# Anwesenheit (Gold-Settings-Applet): Fernzugriff, offene Türen, wer rechnet – das Applet auf Hendriks PC darf kiste
+# nur über „status“ fragen, darum kommt es hier mit
+ANWESENHEIT = os.path.join(HOME, ".local", "share", "cinnamon", "applets", "anwesenheit@hendrik", "anwesenheit.py")
+PROFIL =os.path.join(HOME, ".local", "share", "ki-studio", "zuschauer-profil")
+HOST = "127.0.0.2"
+WEB, BRUECKE, COMFY, OLLAMA = 3100, 8199, 8191, 11435
+STUDIO = f"http://{HOST}:{WEB}"
+ROLLEN = ("fern", "zuschauer", "vor-ort")
+EINMAL_SEKUNDEN = 60
+ZUSCHAUER_UNIT = "ki-studio-zuschauer"
+DIENSTE = ("ki-studio-web", "ki-studio-bruecke", "ki-comfyui", "ki-ollama")
+SSH_ERLAUBT = {("start",), ("status",), ("einmal", "fern")}
+
+
+def fehler(text, code=1):
+    print(json.dumps({"ok": False, "fehler": text}, ensure_ascii=False))
+    sys.exit(code)
+
+
+# ---------- Zugang ----------
+
+def ordner(pfad):
+    os.makedirs(pfad, mode=0o700, exist_ok=True)
+    os.chmod(pfad, 0o700)
+
+
+def einrichten():
+    ordner(KONFIG)
+    ordner(CACHE)
+    if not os.path.exists(ZUGANG):
+        wert = secrets.token_hex(32)
+        for pfad, inhalt in ((ZUGANG, wert + "\n"), (ZUGANG_ENV, f"KI_ZUGANG={wert}\n")):
+            fd = os.open(pfad, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as fh:
+                fh.write(inhalt)
+    for pfad in (ZUGANG, ZUGANG_ENV):
+        os.chmod(pfad, 0o600)
+    print(json.dumps({"ok": True, "zugang": ZUGANG}))
+
+
+def schluessel():
+    try:
+        with open(ZUGANG) as fh:
+            wert = fh.read().strip()
+    except OSError:
+        fehler("Kein Zugangsschlüssel – erst „ki-studio-dienst einrichten“.")
+    if len(wert) < 32:
+        fehler("Zugangsschlüssel ist zu kurz.")
+    return wert
+
+
+def signieren(text):
+    return hmac.new(schluessel().encode(), text.encode(), hashlib.sha256).hexdigest()
+
+
+def einmal_code(rolle):
+    """v1.<rolle>.<ablauf>.<zufall>.<hmac> – das Studio prüft Signatur und Ablauf und nimmt jeden Code nur einmal an."""
+    if rolle not in ROLLEN:
+        fehler(f"Unbekannte Rolle: {rolle}")
+    ablauf = int(time.time()) + EINMAL_SEKUNDEN
+    zufall = secrets.token_hex(12)
+    return f"v1.{rolle}.{ablauf}.{zufall}.{signieren(f'einmal.{rolle}.{ablauf}.{zufall}')}"
+
+
+# ---------- Ports: gehören sie wirklich uns? ----------
+
+def port_besitzer(port, ip=HOST):
+    """uid des Prozesses, der auf ip:port lauscht (aus /proc/net/tcp), oder None."""
+    adresse = socket.inet_aton(ip)[::-1].hex().upper() + f":{port:04X}"
+    try:
+        with open("/proc/net/tcp") as fh:
+            next(fh)
+            for zeile in fh:
+                teile = zeile.split()
+                if teile[1] == adresse and teile[3] == "0A":  # 0A = LISTEN
+                    return int(teile[7])
+    except OSError:
+        pass
+    return None
+
+
+def port_zustand(port):
+    uid = port_besitzer(port)
+    return "frei" if uid is None else ("unser" if uid == UID else "fremd")
+
+
+def ports_pruefen(*ports):
+    fremd = [p for p in ports if port_zustand(p) == "fremd"]
+    if fremd:
+        fehler(f"Port {', '.join(map(str, fremd))} auf {HOST} gehört einem anderen Konto – Studio nicht gestartet.")
+
+
+# ---------- Dienste ----------
+
+def systemctl(*args, timeout=30):
+    return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, timeout=timeout)
+
+
+def aktiv(unit):
+    return systemctl("is-active", unit).stdout.strip()
+
+
+def start():
+    ports_pruefen(WEB, BRUECKE, COMFY, OLLAMA)
+    r = systemctl("start", "ki-studio.target", timeout=120)
+    if r.returncode != 0:
+        fehler("Dienste ließen sich nicht starten: " + (r.stderr.strip() or r.stdout.strip())[:300])
+    for _ in range(120):
+        if port_zustand(WEB) == "unser" and port_zustand(BRUECKE) == "unser":
+            print(json.dumps({"ok": True, "studio": STUDIO}))
+            return
+        ports_pruefen(WEB, BRUECKE)
+        time.sleep(0.5)
+    fehler("Das Studio ist nach 60 s noch nicht bereit (journalctl --user -u ki-studio-web).")
+
+
+def comfy_pruefen():
+    """ExecStartPost von ki-comfyui: Erst wenn ComfyUI ohne Zugang mit 403 antwortet, gilt es als gestartet.
+    Fehlt die Prüfung (Erweiterung nicht geladen), wäre Port 8191 für jedes Konto auf kiste offen – dann aus."""
+    import urllib.error
+    import urllib.request
+    for _ in range(340):
+        zustand = port_zustand(COMFY)
+        if zustand == "fremd":
+            fehler(f"Port {COMFY} gehört einem anderen Konto.")
+        if zustand == "unser":
+            break
+        time.sleep(0.5)
+    else:
+        fehler("ComfyUI lauscht nach 170 s noch nicht.")
+    url = f"http://{HOST}:{COMFY}/system_stats"
+
+    def abfrage(kopf):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=kopf), timeout=10) as antwort:
+                return antwort.status
+        except urllib.error.HTTPError as e:
+            return e.code
+    ohne, mit = abfrage({}), abfrage({"X-KI-Zugang": schluessel()})
+    if ohne != 403 or mit != 200:
+        fehler(f"ComfyUI-Zugangsprüfung fehlt (ohne Schlüssel {ohne}, mit {mit}) – ComfyUI wird beendet.")
+    print(json.dumps({"ok": True, "comfyui": "geschützt"}))
+
+
+# ---------- Bildschirm von kiste ----------
+
+def sitzung():
+    """Die grafische Sitzung dieses Kontos am Bildschirm von kiste: {"id","display","gesperrt"} oder None."""
+    def wert(*args):
+        return subprocess.run(["loginctl", *args], capture_output=True, text=True, timeout=5).stdout.strip()
+    sid = wert("show-user", str(UID), "-p", "Display", "--value")
+    if not sid:
+        return None
+    eig = dict(z.split("=", 1) for z in wert("show-session", sid, "-p", "Type", "-p", "Active", "-p", "State",
+                                             "-p", "Display", "-p", "LockedHint").splitlines() if "=" in z)
+    if eig.get("Type") != "x11" or eig.get("Active") != "yes" or not eig.get("Display"):
+        return None
+    return {"id": sid, "display": eig["Display"], "gesperrt": eig.get("LockedHint") == "yes" or bildschirmschoner()}
+
+
+def sitzungs_umgebung():
+    """DISPLAY/XAUTHORITY/DBUS aus der laufenden Cinnamon-Sitzung (der Studio-Dienst selbst hat keine)."""
+    umg = {"DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{UID}/bus", "XAUTHORITY": os.path.join(HOME, ".Xauthority")}
+    pids = subprocess.run(["pgrep", "-u", str(UID), "-f", "cinnamon-session-binary"],
+                          capture_output=True, text=True).stdout.split()
+    for pid in pids:
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as fh:
+                for eintrag in fh.read().split(b"\0"):
+                    name, _, inhalt = eintrag.decode(errors="replace").partition("=")
+                    if name in ("XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS") and inhalt:
+                        umg[name] = inhalt
+            break
+        except OSError:
+            continue
+    return umg
+
+
+def bildschirmschoner():
+    """Cinnamons Sperrbildschirm aktiv? (unabhängig von der Sprache, über D-Bus)"""
+    umg = dict(os.environ, **sitzungs_umgebung())
+    try:
+        r = subprocess.run(["gdbus", "call", "--session", "--timeout", "2", "--dest", "org.cinnamon.ScreenSaver",
+                            "--object-path", "/org/cinnamon/ScreenSaver", "--method",
+                            "org.cinnamon.ScreenSaver.GetActive"], capture_output=True, text=True, timeout=4, env=umg)
+        return "true" in r.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def start_seite(rolle, ziel):
+    """Kleine Startseite mit Einmal-Code – so steht der Code nicht in der Prozessliste (ps), die jedes Konto sieht."""
+    ordner(CACHE)
+    url = f"{STUDIO}/zugang?code={einmal_code(rolle)}&ziel={ziel}"
+    inhalt = (f'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url={url}">'
+              f"<title>KI-Studio</title><body style=\"background:#131416\"></body>")
+    fd = os.open(START_HTML, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(inhalt)
+    return "file://" + START_HTML
+
+
+def zuschauer_status():
+    s = sitzung()
+    if aktiv(ZUSCHAUER_UNIT) in ("active", "activating"):
+        return "gesperrt" if s and s["gesperrt"] else "offen"
+    if not s:
+        return "abgemeldet"
+    return "aus"
+
+
+def zuschauer_stop(warten=True):
+    if aktiv(ZUSCHAUER_UNIT) in ("active", "activating", "deactivating"):
+        systemctl("stop", ZUSCHAUER_UNIT, timeout=20)
+    if warten:  # sonst übergibt Chromium (SingletonLock) an die Instanz, die gerade endet
+        for _ in range(40):
+            if aktiv(ZUSCHAUER_UNIT) not in ("active", "activating", "deactivating"):
+                break
+            time.sleep(0.25)
+    systemctl("reset-failed", ZUSCHAUER_UNIT)
+
+
+def zuschauer_start():
+    s = sitzung()
+    if not s:
+        print(json.dumps({"ok": True, "zuschauer": "abgemeldet"}))
+        return
+    ports_pruefen(WEB, BRUECKE)
+    zuschauer_stop()
+    browser = shutil.which("chromium-browser") or shutil.which("chromium")
+    if not browser:
+        fehler("Chromium fehlt auf kiste.")
+    os.makedirs(PROFIL, mode=0o700, exist_ok=True)
+    umg = sitzungs_umgebung()
+    befehl = ["systemd-run", "--user", "--quiet", "--collect", f"--unit={ZUSCHAUER_UNIT}",
+              "--description=KI-Studio Zuschauerfenster",
+              f"--setenv=DISPLAY={s['display']}", f"--setenv=XAUTHORITY={umg['XAUTHORITY']}",
+              f"--setenv=DBUS_SESSION_BUS_ADDRESS={umg['DBUS_SESSION_BUS_ADDRESS']}", "--setenv=LANG=de_DE.UTF-8",
+              browser, f"--app={start_seite('zuschauer', '/zuschauer')}", f"--user-data-dir={PROFIL}",
+              "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--start-maximized",
+              "--window-position=0,0", "--disable-session-crashed-bubble", "--noerrdialogs",
+              "--disable-features=Translate", "--class=KiStudioZuschauer"]
+    r = subprocess.run(befehl, capture_output=True, text=True, timeout=20)
+    if r.returncode != 0:
+        fehler("Zuschauerfenster ließ sich nicht öffnen: " + r.stderr.strip()[:300])
+    maximieren(s["display"], umg)
+    print(json.dumps({"ok": True, "zuschauer": "gesperrt" if s["gesperrt"] else "offen"}))
+
+
+def maximieren(display, umg):
+    """Chromium übergeht --start-maximized im App-Modus oft: das Fenster selbst maximieren (bis 10 s warten)."""
+    if not shutil.which("wmctrl"):
+        return
+    env = dict(os.environ, DISPLAY=display, XAUTHORITY=umg["XAUTHORITY"])
+    for _ in range(40):
+        liste = subprocess.run(["wmctrl", "-lx"], capture_output=True, text=True, env=env, timeout=5).stdout
+        fenster = [z.split()[0] for z in liste.splitlines() if "kistudiozuschauer" in z.lower()]
+        if fenster:
+            for kennung in fenster:
+                subprocess.run(["wmctrl", "-i", "-r", kennung, "-b", "add,maximized_vert,maximized_horz"],
+                               env=env, timeout=5)
+            return
+        time.sleep(0.25)
+
+
+def vor_ort():
+    start()
+    umg = dict(os.environ, **sitzungs_umgebung())
+    subprocess.Popen(["xdg-open", start_seite("vor-ort", "/")], env=umg, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+# ---------- Zustand ----------
+
+def status():
+    try:
+        with open(FERN) as fh:
+            fern = json.load(fh)
+    except (OSError, ValueError):
+        fern = {}
+    puls = fern.get("letzter_puls")
+    try:  # misst ki-gpu-verlauf: je 30 s ein Punkt, 60 Minuten (für das Anwesenheits-Applet auf Hendriks PC)
+        with open(GPU_VERLAUF) as fh:
+            verlauf = json.load(fh).get("punkte", [])
+    except (OSError, ValueError, AttributeError):
+        verlauf = []
+    anwesenheit = None
+    if os.path.isfile(ANWESENHEIT):
+        try:
+            anwesenheit = json.loads(subprocess.run([sys.executable, "-I", ANWESENHEIT], capture_output=True,
+                                                    text=True, timeout=10).stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            anwesenheit = None
+    print(json.dumps({
+        "ok": True,
+        "dienste": {d: aktiv(d) for d in DIENSTE},
+        "ports": {str(p): port_zustand(p) for p in (WEB, BRUECKE, COMFY, OLLAMA)},
+        "fern_puls_vor": None if not puls else max(0, int(time.time() - puls)),
+        "zuschauer": zuschauer_status(),
+        "gpu_verlauf": verlauf,
+        "anwesenheit": anwesenheit,
+        "zeit": int(time.time()),
+    }, ensure_ascii=False))
+
+
+def ausfuehren(args):
+    if args == ["einrichten"]:
+        einrichten()
+    elif args == ["start"]:
+        start()
+    elif args == ["status"]:
+        status()
+    elif len(args) == 2 and args[0] == "einmal":
+        if args[1] == "fern":  # nur wenn das Studio wirklich unseres ist
+            ports_pruefen(WEB, BRUECKE)
+            if port_zustand(WEB) != "unser" or port_zustand(BRUECKE) != "unser":
+                fehler("Das Studio läuft nicht – erst „start“.")
+        print(einmal_code(args[1]))
+    elif len(args) == 2 and args[0] == "zuschauer" and args[1] in ("start", "stop", "status"):
+        if args[1] == "start":
+            zuschauer_start()
+        elif args[1] == "stop":
+            zuschauer_stop()
+            print(json.dumps({"ok": True, "zuschauer": zuschauer_status()}))
+        else:
+            print(json.dumps({"ok": True, "zuschauer": zuschauer_status()}))
+    elif args == ["vor-ort"]:
+        vor_ort()
+    elif args == ["comfy-pruefen"]:
+        comfy_pruefen()
+    else:
+        fehler(__doc__.split("\n\n")[1] if args else "Aufruf fehlt.", code=2)
+
+
+if __name__ == "__main__":
+    argv = sys.argv[1:]
+    if argv[:1] == ["--ssh"]:  # erzwungener Befehl des eingeschränkten Schlüssels
+        gewuenscht = tuple(os.environ.get("SSH_ORIGINAL_COMMAND", "").split())
+        if gewuenscht not in SSH_ERLAUBT:
+            fehler("Über diesen Schlüssel nicht erlaubt.", code=3)
+        argv = list(gewuenscht)
+    ausfuehren(argv)

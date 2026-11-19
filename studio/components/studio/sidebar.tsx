@@ -1,24 +1,24 @@
 /* eslint-disable @next/next/no-img-element */
 "use client"
 
-import { useState, useSyncExternalStore } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import type { ReactNode } from "react"
 import {
   Archive,
+  BrainCircuit,
   Box,
   ChevronRight,
+  ChevronsRight,
   Pin,
   Clapperboard,
   AudioLines,
   Languages,
   Music4,
-  Scissors,
   CodeXml,
   House,
   ImageIcon,
   KeyRound,
   PanelLeftClose,
-  PanelLeftOpen,
   Plus,
   Settings,
   X,
@@ -32,14 +32,20 @@ import {
 } from "@/components/ui/tooltip"
 import { listProjects, projectAction } from "@/generation/actions"
 import { appSymbolSrc, useAppSymbol } from "@/lib/studio/app-symbol"
+import { PcWechsler } from "@/components/studio/pc-wechsler"
 import {
-  MAIN_FLOW,
-  presetFlow,
+  BLENDER_MODELLE_ID,
   useFashionFlows,
+  useWorkshopRun,
   type Project,
   type WorkshopEntry,
 } from "@/lib/studio/fashion-flow"
+import { areaGlyph, useStudioSymbols } from "@/lib/studio/studio-symbole"
 import { shortName, useSystem, vramLabel } from "@/lib/studio/use-system"
+import {
+  unsavedWorkshopChanges,
+  whenStudioNewer,
+} from "@/lib/studio/werkstatt-speicher"
 import { cn } from "@/lib/utils"
 
 import { IconTile, type IconTileGradient } from "./icon-tile"
@@ -64,17 +70,26 @@ export type StudioView =
   | { kind: "project"; projectId: string }
   /** the local translation of prompts: setting, model, latest translations */
   | { kind: "translation" }
+  /** Modelltraining: train an own character as a LoRA (model-training.tsx) */
+  | { kind: "training" }
   /** Musik: songs with vocals (ACE-Step 1.5) and the songwriter on this PC */
   | { kind: "music" }
   /** how new results are named (may Gemma name them) */
   | { kind: "storage" }
   /** Vocals: text to speech and voice cloning on this PC */
   | { kind: "vocals" }
+  /** Claude Code with the user's own Anthropic API key */
+  | { kind: "claude-konsole" }
+
+/** The song generator stays on KI-Kiste only – on this PC Hendrik does not need it (18.11.2026). */
+const MUSIK_SICHTBAR = process.env.NEXT_PUBLIC_KI_STANDORT === "ki-kiste"
 
 // On the lab PC itself (NEXT_PUBLIC_KI_STANDORT=kiste) there is only one machine: kiste.
 // While the lab PC is paused (NEXT_PUBLIC_LABOR_PAUSIERT=1) this PC shows only itself.
 export const MACHINES: { id: Machine; title: string }[] =
-  process.env.NEXT_PUBLIC_KI_STANDORT === "kiste"
+  process.env.NEXT_PUBLIC_KI_STANDORT === "ki-kiste"
+    ? [{ id: "local", title: "KI-Kiste" }]
+    : process.env.NEXT_PUBLIC_KI_STANDORT === "kiste"
     ? [{ id: "labor", title: "Dieser PC (kiste)" }]
     : process.env.NEXT_PUBLIC_LABOR_PAUSIERT === "1"
       ? [{ id: "local", title: "Dieser PC" }]
@@ -154,22 +169,14 @@ const ENTRY_TEXTS = {
   dissolveText:
     "Der Ablauf verschwindet aus der Seitenleiste. Was er gemacht hat, bleibt – unter „Alle Projekte“ in der Fashion-Werkstatt und unter Ergebnisse auf der Festplatte.",
   deleteText:
-    "Der Ablauf und seine fertigen Projekte (Mappen, Fotoserien, ZIPs) werden gelöscht – die Dateien wandern in den Papierkorb. Bilder in der Galerie bleiben.",
+    "Der Ablauf und seine fertigen Projekte (Mappen, Fotoserien, ZIPs) werden gelöscht – die Dateien wandern in den Papierkorb. Bilder in der Galerie bleiben. Nur den Ablauf entfernen und die Projekte behalten: „Auflösen“.",
+  // only offered under "Abgelegt": "Löschen" on a shown workflow puts it there first
+  deleteLabel: "Endgültig löschen",
 }
 
-const MAIN_TEXTS = {
-  renameTitle: "Fashion-Werkstatt umbenennen",
-  renameText: "Nur der Name in der Seitenleiste ändert sich.",
-  nameLabel: "Name",
-  dissolveText:
-    "Die freie Fläche der Werkstatt wird geleert – alle Bausteine und Verbindungen gehen. Fertige Projekte und Bilder bleiben, die Abläufe darunter auch.",
-  deleteText: "",
-}
-
-const SERVER_MAIN = { title: "Fashion-Werkstatt", pinned: true, hidden: false }
 const noSubscription = () => () => {}
 
-/** A workflow's finished projects – to the bin with the workflow ("Löschen"). */
+/** A workflow's finished projects – to the bin with it ("Endgültig löschen" under "Abgelegt"). */
 async function dropProjectsOf(flowId: string) {
   const answer = (await listProjects()) as { projekte?: Project[] }
   for (const project of answer.projekte ?? [])
@@ -394,11 +401,35 @@ export function StudioSidebar({
   )
   const flowActive = useFashionFlows((state) => state.active)
   const storedEntries = useFashionFlows((state) => state.entries)
-  const storedMain = useFashionFlows((state) => state.main)
-  const entries = awake ? storedEntries : []
-  const main = awake ? storedMain : SERVER_MAIN
+  // the workflows come from the KI-Studio on this PC: none are shown before they arrived
+  const loaded = useSyncExternalStore(
+    (changed) => useFashionFlows.persist.onFinishHydration(changed),
+    () => useFashionFlows.persist.hasHydrated(),
+    () => false
+  )
+  const entries = awake && loaded ? storedEntries : []
+  // another window or browser may have changed them: read them again when this one comes to the
+  // front – not while a run goes on here or a change of this window is still on its way
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState !== "visible") return
+      if (useWorkshopRun.getState().run || unsavedWorkshopChanges()) return
+      void useFashionFlows.persist.rehydrate()
+    }
+    document.addEventListener("visibilitychange", again)
+    window.addEventListener("focus", again)
+    // the bridge kept a newer copy from another window: read it now, if nothing speaks against it
+    whenStudioNewer(again)
+    return () => {
+      document.removeEventListener("visibilitychange", again)
+      window.removeEventListener("focus", again)
+      whenStudioNewer(undefined)
+    }
+  }, [])
   const [adding, setAdding] = useState(false)
   const [entryShelfOpen, setEntryShelfOpen] = useState(false)
+  // the areas' own glyphs (Speichereinstellungen › Symbol ändern)
+  const glyphs = useStudioSymbols((state) => state.bereiche)
   const inWorkshop = view.kind === "fashion"
   const openFlow = (id: string) => {
     useFashionFlows.getState().setActive(id)
@@ -484,80 +515,71 @@ export function StudioSidebar({
             texts={ENTRY_TEXTS}
             onRename={(name) => patch({ title: name })}
             onPin={(pinned) => patch({ pinned })}
-            onHide={(hidden) => patch({ hidden, pinned: false })}
-            onDissolve={() => useFashionFlows.getState().removeEntry(entry.id)}
-            onDelete={async () => {
-              await dropProjectsOf(entry.id)
-              useFashionFlows.getState().removeEntry(entry.id)
-            }}
+            onHide={
+              entry.id === BLENDER_MODELLE_ID
+                ? undefined
+                : (hidden) => patch({ hidden, pinned: false })
+            }
+            // "Löschen" puts a workflow under "Abgelegt", like into a bin (Hendrik, 19.11.2026) – only
+            // from there it leaves for good: "Auflösen" keeps its projects, "Endgültig löschen" not
+            // „Blender-Modelle“ stays: the Vorlagen of every Blender-Modell block live there
+            onTrash={
+              entry.hidden || entry.id === BLENDER_MODELLE_ID
+                ? undefined
+                : () => patch({ hidden: true, pinned: false })
+            }
+            onDissolve={
+              entry.hidden
+                ? () => useFashionFlows.getState().removeEntry(entry.id)
+                : undefined
+            }
+            onDelete={
+              entry.hidden
+                ? async () => {
+                    await dropProjectsOf(entry.id)
+                    useFashionFlows.getState().removeEntry(entry.id)
+                  }
+                : undefined
+            }
           />,
           entry
         )}
       </div>
     )
   }
+  // the workflows (Foto → Schneiderei, 3D → Fotoserie …) right under Home, on its level – there
+  // is no "Fashion-Werkstatt" row above them any more
   const workshop = (
-    <div className="flex flex-col gap-0.5">
-      {flowRow(
-        MAIN_FLOW,
-        main.title,
-        <span className="relative block">
-          <IconTile as={Scissors} gradient="red" />
-          {main.pinned ? pinMark : null}
-        </span>,
-        <ProjectActions
-          projectName={main.title}
-          pinned={main.pinned}
-          hidden={main.hidden}
-          texts={MAIN_TEXTS}
-          onRename={(title) => useFashionFlows.getState().patchMain({ title })}
-          onPin={(pinned) => useFashionFlows.getState().patchMain({ pinned })}
-          onHide={(hidden) => useFashionFlows.getState().patchMain({ hidden })}
-          onDissolve={() =>
-            useFashionFlows
-              .getState()
-              .change(MAIN_FLOW, () => presetFlow(undefined))
+    <>
+      {shownEntries.map(entryRow)}
+      {/* what lies under "Abgelegt" right above it, like a folder's content (19.11.2026) */}
+      {entryShelfShown ? shelvedEntries.map(entryRow) : null}
+      {shelvedEntries.length > 0 && !collapsed ? (
+        <button
+          type="button"
+          aria-expanded={entryShelfShown}
+          onClick={() => setEntryShelfOpen((open) => !open)}
+          title={
+            entryShelfShown
+              ? "Abgelegte Abläufe wieder einklappen"
+              : "Abgelegte und gelöschte Abläufe zeigen – wie ein Papierkorb: „Wieder einblenden“ holt einen zurück, erst „Endgültig löschen“ nimmt ihn ganz weg"
           }
-        />
-      )}
-      {main.hidden ? null : (
-        <>
-          {[...shownEntries, ...(entryShelfShown ? shelvedEntries : [])].map(
-            entryRow
-          )}
-          {shelvedEntries.length > 0 && !collapsed ? (
-            <button
-              type="button"
-              aria-expanded={entryShelfShown}
-              onClick={() => setEntryShelfOpen((open) => !open)}
-              title={
-                entryShelfShown
-                  ? "Abgelegte Abläufe wieder einklappen"
-                  : "Abgelegte Abläufe zeigen – nichts davon ist gelöscht"
-              }
-              className="flex h-8 items-center gap-2 rounded-lg px-1.5 text-xs text-muted-foreground hover:bg-white/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <ChevronRight
-                className={cn(
-                  "size-3.5 transition-transform",
-                  entryShelfShown && "rotate-90"
-                )}
-              />
-              <Archive className="size-3.5" />
-              Abgelegt
-              <span className="ml-auto tabular-nums">
-                {shelvedEntries.length}
-              </span>
-            </button>
-          ) : null}
-          <div className="pt-0.5">
-            <AddEntryButton
-              collapsed={collapsed}
-              onClick={() => setAdding(true)}
-            />
-          </div>
-        </>
-      )}
+          className="flex h-8 items-center gap-2 rounded-lg px-1.5 text-xs text-muted-foreground hover:bg-white/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <ChevronRight
+            className={cn(
+              "size-3.5 transition-transform",
+              entryShelfShown && "rotate-90"
+            )}
+          />
+          <Archive className="size-3.5" />
+          Abgelegt
+          <span className="ml-auto tabular-nums">{shelvedEntries.length}</span>
+        </button>
+      ) : null}
+      <div className="pt-0.5">
+        <AddEntryButton collapsed={collapsed} onClick={() => setAdding(true)} />
+      </div>
       <AddEntryDialog
         open={adding}
         onOpenChange={setAdding}
@@ -566,7 +588,7 @@ export function StudioSidebar({
           onViewChange({ kind: "fashion" })
         }}
       />
-    </div>
+    </>
   )
   // pinned first, then the rest in their order; shelved ones only when "Abgelegt" is open
   // (or the one being looked at, so it never vanishes from under the open project)
@@ -586,35 +608,39 @@ export function StudioSidebar({
         collapsed ? "w-14" : "w-64"
       )}
     >
-      <div
-        className={cn(
-          "flex items-center gap-2 px-1 pb-2",
-          collapsed && "flex-col"
-        )}
-      >
-        <span className="relative flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-primary text-[11px] font-bold text-primary-foreground">
-          {logo ?? title.slice(0, 1).toUpperCase()}
-        </span>
-        {!collapsed ? (
+      {collapsed ? (
+        // folded: the round "open" button takes the logo's place – a little larger, so one sees
+        // at once how to get the menu back; the picture returns with it
+        <div className="flex justify-center pb-2">
+          <button
+            type="button"
+            aria-label="Seitenleiste ausklappen"
+            title="Seitenleiste ausklappen"
+            className="inline-flex size-8 items-center justify-center rounded-full border border-white/15 bg-white/[0.06] text-foreground transition-colors hover:border-white/35 hover:bg-white/12 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            onClick={() => onCollapsedChange(false)}
+          >
+            <ChevronsRight className="size-4" />
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 px-1 pb-2">
+          <span className="relative flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-primary text-[11px] font-bold text-primary-foreground">
+            {logo ?? title.slice(0, 1).toUpperCase()}
+          </span>
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">
             {title}
           </span>
-        ) : null}
-        <button
-          type="button"
-          aria-label={
-            collapsed ? "Seitenleiste ausklappen" : "Seitenleiste einklappen"
-          }
-          className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          onClick={() => onCollapsedChange(!collapsed)}
-        >
-          {collapsed ? (
-            <PanelLeftOpen className="size-4" />
-          ) : (
+          <button
+            type="button"
+            aria-label="Seitenleiste einklappen"
+            title="Seitenleiste einklappen"
+            className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            onClick={() => onCollapsedChange(true)}
+          >
             <PanelLeftClose className="size-4" />
-          )}
-        </button>
-      </div>
+          </button>
+        </div>
+      )}
 
       <nav className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
         <div className="flex flex-col gap-0.5">
@@ -628,10 +654,12 @@ export function StudioSidebar({
             ariaLabel="Home"
           />
         </div>
-        {main.pinned ? workshop : null}
 
         {MACHINES.map((machine) => (
           <div key={machine.id} className="flex flex-col gap-0.5">
+            {collapsed ? (
+              <span aria-hidden className="mx-auto mb-1 h-px w-6 bg-white/10" />
+            ) : null}
             {!collapsed ? (
               <span className="px-1.5 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
                 {machine.title}
@@ -679,7 +707,10 @@ export function StudioSidebar({
                     })
                   }
                   start={
-                    <IconTile as={surface.icon} gradient={surface.gradient} />
+                    <IconTile
+                      as={areaGlyph(glyphs[surface.id], surface.icon)}
+                      gradient={surface.gradient}
+                    />
                   }
                   title={surface.title}
                   ariaLabel={
@@ -706,12 +737,17 @@ export function StudioSidebar({
                   ) : undefined
                 }
                 onClick={() => onViewChange({ kind: "vocals" })}
-                start={<IconTile as={AudioLines} gradient="purple" />}
+                start={
+                  <IconTile
+                    as={areaGlyph(glyphs.vocals, AudioLines)}
+                    gradient="purple"
+                  />
+                }
                 title="Vocals"
                 ariaLabel="Vocals – Text zu Sprache und Stimmen"
               />
             ) : null}
-            {machine.id === "local" ? (
+            {machine.id === "local" && MUSIK_SICHTBAR ? (
               <Row
                 collapsed={collapsed}
                 selected={view.kind === "music"}
@@ -731,6 +767,18 @@ export function StudioSidebar({
                 start={<IconTile as={Music4} gradient="amber" outline />}
                 title="Musik"
                 ariaLabel="Musik – Songs mit Gesang und Songtexter"
+              />
+            ) : null}
+            {machine.id === "local" ? (
+              // Hendrik 19.11.2026: out of the workflows, under Vocals – one page with every own
+              // model, how long it trained and how good it is
+              <Row
+                collapsed={collapsed}
+                selected={view.kind === "training"}
+                onClick={() => onViewChange({ kind: "training" })}
+                start={<IconTile as={BrainCircuit} gradient="indigo" />}
+                title="Eigene Modelle"
+                ariaLabel="Eigene Modelle – Charaktere als LoRA trainieren"
               />
             ) : null}
             {machine.id === "local" ? (
@@ -760,7 +808,19 @@ export function StudioSidebar({
           </div>
         ))}
 
-        {main.pinned ? null : workshop}
+        {/* below the PC (Hendrik 19.11.2026: the PC stays the same size, workflows keep growing) –
+            Hendrik's workflows (Fashion-Werkstatt, the professor's studios …) as their own area,
+            announced like "Dieser PC" below – collapsed, a thin line keeps them apart from Home */}
+        <div className="flex flex-col gap-0.5">
+          {!collapsed ? (
+            <span className="px-1.5 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Workflows
+            </span>
+          ) : (
+            <span aria-hidden className="mx-auto mb-1 h-px w-6 bg-white/10" />
+          )}
+          {workshop}
+        </div>
 
         <div className="flex flex-col gap-0.5">
           <div
@@ -895,33 +955,15 @@ export function StudioSidebar({
         </div>
       </nav>
 
-      <div className="pt-2" title={link.detail}>
-        <Row
-          collapsed={collapsed}
-          ariaLabel={`Dieser PC – ${link.text}. ${link.detail} Klick: App-Symbol wählen.`}
-          onClick={() => {
-            openSymbol(true)
-            onViewChange({ kind: "storage" })
-          }}
-          start={
-            <span className="relative flex size-6 items-center justify-center">
-              <img
-                src={appSymbolSrc(symbolVersion)}
-                alt=""
-                className="size-6 rounded-md object-contain"
-              />
-              <span
-                className={cn(
-                  "absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2 ring-sidebar",
-                  link.dot
-                )}
-                aria-hidden
-              />
-            </span>
-          }
-          title="Dieser PC"
-          meta={<span className={link.tone}>{link.text}</span>}
-          action={
+      <PcWechsler
+        collapsed={collapsed}
+        symbolSrc={appSymbolSrc(symbolVersion)}
+        verbindung={link}
+        onOpenStorage={() => {
+          openSymbol(true)
+          onViewChange({ kind: "storage" })
+        }}
+        action={
             // the cloud key is only needed for cloud models – a small button, shown on hover
             <button
               type="button"
@@ -940,9 +982,8 @@ export function StudioSidebar({
             >
               <KeyRound className="size-3.5" />
             </button>
-          }
-        />
-      </div>
+        }
+      />
     </aside>
   )
 }

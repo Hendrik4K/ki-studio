@@ -198,6 +198,10 @@ const SETTING_TEXT: Record<string, [label: string, hint?: string]> = {
     "Stärke",
     "Bild als Vorlage: wie viel neu gemalt wird – wenig bleibt nah an der Vorlage, viel nimmt nur grob ihren Aufbau",
   ],
+  characterStrength: [
+    "Charakter-Stärke",
+    "wie stark der eigene Charakter (Modelltraining) wirkt – 1 ist normal, weniger lässt Pose und Stil mehr Freiheit, mehr hält das Gesicht strenger",
+  ],
   duration: ["Dauer", "Sekunden"],
   fps: [
     "Bilder pro Sekunde",

@@ -17,6 +17,16 @@ import { createPlatformClient } from "./platform"
 import { statusFault } from "./status-fault"
 import type { StatusResult } from "./platform"
 import { toPlatform } from "./to-platform"
+import { desktopErlaubt } from "../lib/studio/zugang-anfrage"
+
+/** KI-Kiste (Studio auf dem Labor-PC): Ordner zeigen, Blender öffnen, Ordner wählen … öffnen etwas auf dem
+    Bildschirm von kiste – aus der Fernansicht oder dem Zuschauerfenster nicht (auf Hendriks PC immer erlaubt). */
+async function nurVorOrt() {
+  if (!(await desktopErlaubt()))
+    throw new Error(
+      "Das geht nur direkt am Bildschirm von kiste. Die Ergebnisse liegen dort unter ~/ki-studio/Ergebnisse – herunterladen geht von hier."
+    )
+}
 
 export async function savePlatformCredentials(data: unknown) {
   const { apiKey } = parseCredentialInput(data)
@@ -45,7 +55,7 @@ export async function hasPlatformCredentials() {
 function localCredentials() {
   const baseUrl = process.env.HF_API_BASE_URL ?? ""
   return process.env.KI_STANDORT === "kiste" ||
-    /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(baseUrl)
+    /^https?:\/\/(127\.0\.0\.[12]|localhost)(:\d+)?(\/|$)/.test(baseUrl)
     ? { apiKey: "lokal" }
     : null
 }
@@ -160,11 +170,13 @@ export async function previewWorkflow(
 
 /** Save the workflow last shown as a ComfyUI file; `show` opens its folder too. */
 export async function saveCurrentWorkflow(show: unknown): Promise<unknown> {
+  if (show === true) await nurVorOrt()
   return (await localClient()).saveWorkflow(show === true)
 }
 
 /** "Modellordner öffnen": the bridge opens the matching KI-Modelle folder. */
 export async function openModelsFolder(surface: unknown): Promise<unknown> {
+  await nurVorOrt()
   if (
     surface !== "image" &&
     surface !== "video" &&
@@ -182,6 +194,7 @@ export async function loadResultInfo(url: unknown): Promise<unknown> {
 }
 
 export async function showResultInFolder(url: unknown): Promise<unknown> {
+  await nurVorOrt()
   if (typeof url !== "string" || !url) throw new Error("Ungültige Adresse")
   return (await localClient()).showFile(url)
 }
@@ -229,6 +242,8 @@ export async function projectAction(
   aktion: unknown,
   datei: unknown
 ): Promise<unknown> {
+  if (aktion === "zeigen" || aktion === "auspacken" || aktion === "oeffnen")
+    await nurVorOrt()
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id)) {
     throw new Error("Ungültiges Projekt")
   }
@@ -236,7 +251,9 @@ export async function projectAction(
     aktion !== "zeigen" &&
     aktion !== "pfad" &&
     aktion !== "loeschen" &&
-    aktion !== "auspacken"
+    aktion !== "auspacken" &&
+    aktion !== "oeffnen" &&
+    aktion !== "herunterladen"
   ) {
     throw new Error("Ungültige Aktion")
   }
@@ -244,7 +261,12 @@ export async function projectAction(
     id,
     aktion,
     datei:
-      datei === "zip" || datei === "bild" || datei === "video" ? datei : "pdf",
+      datei === "zip" ||
+      datei === "bild" ||
+      datei === "video" ||
+      datei === "ordner"
+        ? datei
+        : "pdf",
   })
 }
 
@@ -275,6 +297,7 @@ export async function listVocals(): Promise<unknown> {
 }
 
 export async function vocalsAction(id: unknown, aktion: unknown) {
+  if (aktion === "zeigen") await nurVorOrt()
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id))
     throw new Error("Ungültige Aufnahme")
   if (aktion !== "zeigen" && aktion !== "pfad" && aktion !== "loeschen")
@@ -320,6 +343,7 @@ export async function musicAction(
   aktion: unknown,
   extra: unknown = {}
 ) {
+  if (aktion === "zeigen") await nurVorOrt()
   if (typeof aktion !== "string" || !MUSIC_ACTIONS.has(aktion))
     throw new Error("Ungültige Aktion")
   return (await localClient()).musicAction({
@@ -394,6 +418,7 @@ export async function listTranscripts(): Promise<unknown> {
 }
 
 export async function transcriptAction(id: unknown, aktion: unknown) {
+  if (aktion === "zeigen") await nurVorOrt()
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id))
     throw new Error("Ungültiger Text")
   if (aktion !== "zeigen" && aktion !== "pfad" && aktion !== "loeschen")
@@ -425,6 +450,7 @@ export async function threeDAction(
   aktion: unknown,
   welche?: unknown
 ) {
+  if (aktion === "zeigen" || aktion === "blender") await nurVorOrt()
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id))
     throw new Error("Ungültiges Ergebnis")
   if (
@@ -477,6 +503,7 @@ export async function sendBlenderChat(
 }
 
 export async function blenderAction(aktion: unknown, projekt?: unknown) {
+  if (aktion !== "abbrechen") await nurVorOrt()
   if (
     aktion !== "starten" &&
     aktion !== "abbrechen" &&
@@ -517,6 +544,11 @@ export async function changeStorageSettings(body: unknown): Promise<unknown> {
   return (await localClient()).changeStorageSettings(record(body))
 }
 
+/** The own symbols of the areas and the models' pictures – for the sidebar, home and the tiles. */
+export async function loadStudioSymbols(): Promise<unknown> {
+  return (await localClient()).studioSymbols()
+}
+
 const STORAGE_AREAS = [
   "image",
   "video",
@@ -537,6 +569,7 @@ function storageArea(art: unknown): string {
 }
 
 export async function chooseStorageFolder(art: unknown): Promise<unknown> {
+  await nurVorOrt()
   return (await localClient()).chooseStorageFolder(storageArea(art))
 }
 
@@ -545,6 +578,7 @@ export async function setStorageDesktopLink(
   art: unknown,
   on: unknown
 ): Promise<unknown> {
+  await nurVorOrt()
   if (typeof on !== "boolean") throw new Error("Ungültiger Wert")
   return (await localClient()).setStorageDesktopLink(storageArea(art), on)
 }
@@ -596,11 +630,124 @@ export async function cancelGarment3d(id: unknown): Promise<unknown> {
 }
 
 export async function garment3dAction(id: unknown, aktion: unknown) {
+  await nurVorOrt()
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id))
     throw new Error("Ungültiges Ergebnis")
   if (aktion !== "blender" && aktion !== "zeigen")
     throw new Error("Ungültige Aktion")
   return (await localClient()).garment3dAction({ id, aktion })
+}
+
+/** Fashion-Werkstatt „Blender-Modell“: it reads files of this PC – only on site, never for a remote viewer. */
+function bodyOf(body: unknown): Record<string, unknown> {
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    throw new Error("Ungültige Angaben")
+  return body as Record<string, unknown>
+}
+
+/** The bridge's own words come back as `{ fehler }` – a thrown error would reach the browser masked. */
+async function said(work: () => Promise<unknown>): Promise<unknown> {
+  try {
+    return await work()
+  } catch (caught) {
+    return { fehler: caught instanceof Error ? caught.message : String(caught) }
+  }
+}
+
+export async function checkBlenderModel(body: unknown): Promise<unknown> {
+  return said(async () => {
+    await nurVorOrt()
+    return (await localClient()).modelCheck(bodyOf(body))
+  })
+}
+
+export async function findBlenderModel(body: unknown): Promise<unknown> {
+  return said(async () => {
+    await nurVorOrt()
+    return (await localClient()).modelFind(bodyOf(body))
+  })
+}
+
+/** The collection "Blender-Modelle" on the Desktop – every model in it; `oeffnen` shows the folder. */
+export async function listBlenderModels(oeffnen = false): Promise<unknown> {
+  return said(async () => {
+    await nurVorOrt()
+    return (await localClient()).modelLibrary({ oeffnen: oeffnen === true })
+  })
+}
+
+/** The poses (DAZ library) that fit a DAZ figure: Grundposen and Karate. */
+export async function listDazPoses(figur: unknown): Promise<unknown> {
+  return said(async () => {
+    await nurVorOrt()
+    return (await localClient()).dazPoses({
+      figur: typeof figur === "string" ? figur : "",
+    })
+  })
+}
+
+export async function chooseBlenderModelFolder(
+  start: unknown
+): Promise<unknown> {
+  return said(async () => {
+    await nurVorOrt()
+    return (await localClient()).modelChooseFolder({
+      start: typeof start === "string" ? start : "",
+    })
+  })
+}
+
+export async function startBlenderModel(body: unknown): Promise<unknown> {
+  return said(async () => {
+    await nurVorOrt()
+    return (await localClient()).modelRender(bodyOf(body))
+  })
+}
+
+export async function listRooms(): Promise<unknown> {
+  return said(async () => (await localClient()).rooms())
+}
+
+export async function loadBlenderModelStatus(id: unknown): Promise<unknown> {
+  return statusOrFault(async () => {
+    if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
+    return (await localClient()).modelStatus(id)
+  })
+}
+
+export async function cancelBlenderModel(id: unknown): Promise<unknown> {
+  if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
+  return (await localClient()).cancelModel(id)
+}
+
+/** Live-Blender (Licht-Studio): one Blender stays open while the switch is on – see the bridge. */
+export async function startLiveBlender(body: unknown): Promise<unknown> {
+  return said(async () => {
+    await nurVorOrt()
+    return (await localClient()).liveStart(bodyOf(body))
+  })
+}
+
+export async function orderLiveBlender(
+  id: unknown,
+  body: unknown
+): Promise<unknown> {
+  return said(async () => {
+    if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
+    return (await localClient()).liveBild(id, bodyOf(body))
+  })
+}
+
+export async function loadLiveBlender(id: unknown): Promise<unknown> {
+  return said(async () => {
+    if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
+    return (await localClient()).liveStatus(id)
+  })
+}
+
+export async function endLiveBlender(id: unknown): Promise<unknown> {
+  if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
+  return (await localClient()).liveEnde(id)
 }
 
 export async function loadToolPrompts(): Promise<unknown> {
@@ -629,6 +776,49 @@ export async function changeTranslationModel(model: unknown): Promise<unknown> {
   if (typeof model !== "string" || !model.trim())
     throw new Error("Ungültiges Modell")
   return (await localClient()).translation(model)
+}
+
+/** The wand in the prompt box: a better prompt from the local Gemma 4, or the bridge's reason why not. */
+export async function improvePrompt(
+  text: unknown,
+  surface: unknown,
+  /** the prompt field of a workshop block: what it is for (English) and whether it is a list – a
+      text that already fits then comes back unchanged (`unveraendert`) */
+  block?: unknown
+): Promise<{ text: string; unveraendert?: boolean } | { error: string }> {
+  if (typeof text !== "string" || !text.trim())
+    return { error: "Schreib zuerst etwas ins Feld." }
+  const zweck =
+    block && typeof block === "object" && "zweck" in block
+      ? (block as { zweck?: unknown }).zweck
+      : undefined
+  const liste =
+    !!block &&
+    typeof block === "object" &&
+    (block as { liste?: unknown }).liste === true
+  try {
+    const answer = (await (
+      await localClient()
+    ).improvePrompt({
+      text: text.slice(0, 3000),
+      art: surface === "video" ? "video" : "bild",
+      ...(typeof zweck === "string" && zweck.trim()
+        ? { zweck: zweck.slice(0, 600), liste }
+        : {}),
+    })) as { text?: unknown; unveraendert?: unknown }
+    if (typeof answer?.text !== "string" || !answer.text.trim())
+      return { error: "Gemma 4 hat keinen Text geliefert." }
+    return answer.unveraendert === true
+      ? { text: answer.text, unveraendert: true }
+      : { text: answer.text }
+  } catch (caught) {
+    return { error: caught instanceof Error ? caught.message : String(caught) }
+  }
+}
+
+/** A fresh start of the studio (the window was closed): the translation history goes. */
+export async function clearTranslationHistory(): Promise<unknown> {
+  return (await localClient()).clearTranslations()
 }
 
 export async function loadLocalSystem(): Promise<unknown> {
@@ -683,7 +873,7 @@ async function readStatusCredentials() {
   const baseUrl = process.env.HF_API_BASE_URL
   if (
     baseUrl &&
-    /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(baseUrl)
+    /^https?:\/\/(127\.0\.0\.[12]|localhost)(:\d+)?(\/|$)/.test(baseUrl)
   ) {
     const stored = await readStoredCredentials()
     return { apiKey: stored?.apiKey ?? "lokal", baseUrl }

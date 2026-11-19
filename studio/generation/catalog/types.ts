@@ -61,6 +61,8 @@ export type ModelEntry = {
   /** Image tools (remove background, upscale …) instead of a free generator; shown in the tool
       bar. `engine` names the AI model this entry runs the tool on. */
   tool?: { id: string; title: string; hint: string; engine?: string }
+  /** Kept for callers that use it by id (the Fashion-Werkstatt), but not offered in the tool bar. */
+  hidden?: boolean
 }
 
 export type ModelInfo = {

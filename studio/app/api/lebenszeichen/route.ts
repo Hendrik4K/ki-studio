@@ -1,3 +1,4 @@
+import { toAuthorizationHeader } from "@/generation/credentials"
 import { NextResponse } from "next/server"
 
 /** The open studio page says "still here" to the local bridge once a minute. Without it for
@@ -12,7 +13,7 @@ export async function POST(): Promise<NextResponse> {
       `${baseUrl.replace(/\/$/, "")}/local/lebenszeichen`,
       {
         method: "POST",
-        headers: { Authorization: "Bearer lokal" },
+        headers: { Authorization: toAuthorizationHeader("lokal") },
         cache: "no-store",
         signal: AbortSignal.timeout(3000),
       }

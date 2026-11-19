@@ -1,0 +1,12 @@
+[Unit]
+Description=GPU-Verlauf von kiste (60 Minuten, für das Anwesenheits-Applet auf Hendriks PC)
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/ki-gpu-verlauf
+Nice=19
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

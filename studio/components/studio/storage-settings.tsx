@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import {
   AudioLines,
   Box,
+  ChevronDown,
   Clapperboard,
   CodeXml,
   FolderOpen,
@@ -28,10 +29,12 @@ import {
 import { useWatermark } from "@/generation/stores/watermark"
 import { cn } from "@/lib/utils"
 import { STUDIO_SIGNATURE } from "@/lib/studio/signature"
+import { areaGlyph, useStudioSymbols } from "@/lib/studio/studio-symbole"
 
 import { AppSymbolSection } from "./app-symbol-section"
 import { RamSection, type RamInfo } from "./ram-section"
-import { IconTile, type IconTileGradient } from "./icon-tile"
+import { type IconTileGradient } from "./icon-tile"
+import { AreaSymbolButton, ModelPictures } from "./symbol-picker"
 
 /** The areas the naming applies to, as bubbles below the switch. */
 const AREAS: { key: string; title: string; icon: LucideIcon }[] = [
@@ -51,6 +54,8 @@ type Place = {
   standard: string
   eigener: boolean
   frei_gb: number | null
+  /** how big the folder is right now (GB, counted by the bridge) */
+  groesse_gb?: number
   /** a link with the folder's name on the desktop points here */
   schreibtisch?: boolean
 }
@@ -63,6 +68,8 @@ type StoredSettings = {
   umzug?: { art: string; verschoben: number; liegen_geblieben: string[] }
   ram?: RamInfo
   ram_prozent?: number
+  /** the own symbols of the areas and models (see studio-symbole) */
+  symbole?: unknown
 }
 
 /** Icon and gradient of each area – as in the sidebar. */
@@ -80,6 +87,20 @@ const PLACE_LOOK: Record<
 }
 const FALLBACK_LOOK = { icon: FolderOpen, gradient: "blue" as const }
 
+/** "540 MB", "2,4 GB", "37 GB": how big a folder is – megabytes below 1 GB (Hendrik), whole
+    gigabytes from 10 on, never a thousands separator. */
+function sizeLabel(gb: number): string {
+  if (gb <= 0) return "0 MB"
+  if (gb < 0.001) return "<1 MB"
+  if (gb < 1) return `${Math.round(gb * 1000)} MB`
+  if (gb < 10) return `${gb.toFixed(1).replace(".", ",")} GB`
+  return `${Math.round(gb)} GB`
+}
+
+/** Musik lives on the KI-Kiste only – on this PC its place is not shown (as its sidebar row,
+    Hendrik 19.11.2026). */
+const MUSIK_SICHTBAR = process.env.NEXT_PUBLIC_KI_STANDORT === "ki-kiste"
+
 /** Speichereinstellungen: how new results are named – under Ergebnisse and when downloaded. */
 export function StorageSettingsPage() {
   const [aiNames, setAiNames] = useState<boolean | null>(null)
@@ -88,12 +109,15 @@ export function StorageSettingsPage() {
   const [ram, setRam] = useState<RamInfo | undefined>()
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // the areas' own glyphs (Symbol ändern) – the naming bubbles show them too
+  const glyphs = useStudioSymbols((state) => state.bereiche)
 
   function take(value: StoredSettings) {
     setAiNames(!!value.ki_namen)
     setAreas(value.bereiche ?? {})
     if (value.speicherorte) setPlaces(value.speicherorte)
     if (value.ram) setRam(value.ram)
+    if (value.symbole) useStudioSymbols.getState().take(value.symbole)
     const moved = value.umzug
     if (moved) {
       const title =
@@ -205,6 +229,7 @@ export function StorageSettingsPage() {
             <div className="flex flex-wrap gap-2">
               {AREAS.map((area) => {
                 const on = areas[area.key] ?? true
+                const Glyph = areaGlyph(glyphs[area.key], area.icon)
                 return (
                   <button
                     key={area.key}
@@ -225,7 +250,7 @@ export function StorageSettingsPage() {
                         : "border-white/10 text-q-text-tertiary hover:text-foreground"
                     )}
                   >
-                    <area.icon className="size-4" />
+                    <Glyph className="size-4" />
                     {area.title}
                   </button>
                 )
@@ -276,11 +301,12 @@ export function StorageSettingsPage() {
               sofort für alles, was das Studio ablegt – auch für die bisherigen
               Ergebnisse: Bei Bildern, Videos und Code legt die Brücke sie dort
               neu ab und nimmt ihre alten Einträge weg, eigene Dateien im alten
-              Ordner bleiben, wo sie sind. Bei 3D, Fashion-Werkstatt, Vocals und
-              Musik zieht der ganze Ordner um; überschrieben wird dabei nichts.
+              Ordner bleiben, wo sie sind. Bei 3D, Fashion-Werkstatt
+              {MUSIK_SICHTBAR ? ", Vocals und Musik" : " und Vocals"} zieht der
+              ganze Ordner um; überschrieben wird dabei nichts.
             </p>
           </div>
-          <WatermarkSwitch />
+          <WatermarkSwitch onError={setError} />
           {notice ? (
             <p role="status" className="text-xs text-q-text-secondary">
               {notice}
@@ -291,14 +317,16 @@ export function StorageSettingsPage() {
               Lädt … (die Brücke muss laufen)
             </p>
           ) : (
-            places.map((place) => (
-              <PlaceRow
-                key={place.art}
-                place={place}
-                onChange={take}
-                onError={setError}
-              />
-            ))
+            places
+              .filter((place) => MUSIK_SICHTBAR || place.art !== "musik")
+              .map((place) => (
+                <PlaceRow
+                  key={place.art}
+                  place={place}
+                  onChange={take}
+                  onError={setError}
+                />
+              ))
           )}
           <p className="text-q-caption-sm-regular text-q-text-tertiary">
             Auf derselben Festplatte kostet das keinen Platz (zweiter Name für
@@ -316,15 +344,49 @@ export function StorageSettingsPage() {
 }
 
 /** „Modell-Wasserzeichen“: the model's name on every tile and on downloaded copies of pictures,
-    to tell the models apart – the files themselves stay untouched. */
-function WatermarkSwitch() {
+    to tell the models apart – the files themselves stay untouched. The photo icon with the wedge
+    below it opens every model's picture (Hendrik 19.11.2026): the rest of the page moves down. */
+function WatermarkSwitch({
+  onError,
+}: {
+  onError: (message: string | null) => void
+}) {
   const on = useWatermark((state) => state.on)
   const setOn = useWatermark((state) => state.setOn)
+  const [open, setOpen] = useState(false)
   return (
-    <div className="flex items-start gap-4 rounded-xl border border-white/10 bg-[#1b1b1d] px-3 py-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/5 text-[11px] font-bold text-q-text-secondary">
-        Aa
-      </span>
+    <div className="flex flex-col">
+    <div
+      className={cn(
+        "relative z-10 flex items-start gap-4 border border-white/10 bg-[#1b1b1d] px-3 py-3",
+        open
+          ? "rounded-t-xl shadow-[0_6px_10px_-6px_rgba(0,0,0,0.8)]"
+          : "rounded-xl"
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="modell-bilder"
+        aria-label={open ? "Modellbilder einklappen" : "Modellbilder zeigen"}
+        title={
+          open
+            ? "Modellbilder einklappen"
+            : "Modellbilder zeigen – jedes Modell mit seinem Bild, änderbar"
+        }
+        onClick={() => setOpen((was) => !was)}
+        className="group/bilder flex shrink-0 flex-col items-center gap-0.5 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <span className="flex size-8 items-center justify-center rounded-lg bg-white/5 text-q-text-secondary transition-colors group-hover/bilder:bg-white/10 group-hover/bilder:text-foreground">
+          <ImageIcon className="size-4" />
+        </span>
+        <ChevronDown
+          className={cn(
+            "size-3.5 text-q-text-tertiary transition-transform group-hover/bilder:text-foreground motion-reduce:transition-none",
+            open && "rotate-180"
+          )}
+        />
+      </button>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-q-body-sm-medium text-foreground">
           Modell-Wasserzeichen
@@ -353,6 +415,15 @@ function WatermarkSwitch() {
           )}
         />
       </button>
+    </div>
+      {open ? (
+        <div
+          id="modell-bilder"
+          className="-mt-3 animate-[q-drawer-down_360ms_cubic-bezier(0.2,0.7,0.2,1)] rounded-b-xl border border-t-0 border-white/12 bg-[#0c0c0e] px-3 pt-[calc(0.75rem+8px)] pb-3 shadow-[inset_0_8px_10px_-8px_rgba(0,0,0,0.9)] motion-reduce:animate-none"
+        >
+          <ModelPictures onError={onError} />
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -420,15 +491,27 @@ function PlaceRow({
       {/* the area on a lighter card: what it is, the free space, and right beside it the folder
           dialog and the way back to the standard */}
       <div className="relative z-10 flex items-center gap-3 rounded-t-xl border border-white/10 bg-[#1b1b1d] px-3 py-2.5 shadow-[0_6px_10px_-6px_rgba(0,0,0,0.8)]">
-        <IconTile
-          as={look.icon}
+        <AreaSymbolButton
+          art={place.art}
+          title={place.titel}
+          usual={look.icon}
           gradient={look.gradient}
           outline={"outline" in look ? look.outline : undefined}
-          className="size-8 rounded-lg [&>svg]:size-4"
+          onError={onError}
         />
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="text-q-body-sm-medium text-foreground">
-            {place.titel}
+          <span className="flex items-baseline gap-2">
+            <span className="text-q-body-sm-medium text-foreground">
+              {place.titel}
+            </span>
+            {place.groesse_gb != null ? (
+              <span
+                title="So viel liegt gerade in diesem Ordner"
+                className="text-xs text-q-text-secondary tabular-nums"
+              >
+                {sizeLabel(place.groesse_gb)}
+              </span>
+            ) : null}
           </span>
           <span className="truncate text-xs text-q-text-tertiary">
             {place.eigener ? "Eigener Ort" : "Standard"}
@@ -449,7 +532,7 @@ function PlaceRow({
             Standard
           </button>
         ) : null}
-        <button
+        <button data-nur-vor-ort
           type="button"
           aria-pressed={!!place.schreibtisch}
           aria-label={`${place.titel}: Auf den Schreibtisch`}
@@ -474,7 +557,7 @@ function PlaceRow({
           )}
           <span className="hidden sm:inline">Auf den Schreibtisch</span>
         </button>
-        <button
+        <button data-nur-vor-ort
           type="button"
           disabled={busy !== null}
           onClick={choose}

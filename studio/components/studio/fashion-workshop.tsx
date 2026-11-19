@@ -1,12 +1,26 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
-import type { PointerEvent as ReactPointerEvent } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+} from "react"
 import { createPortal } from "react-dom"
 import {
+  Aperture,
+  Blocks,
   Box,
   Camera,
+  Footprints,
   Check,
+  ChevronDown,
   Clapperboard,
   Cpu,
   Download,
@@ -15,19 +29,25 @@ import {
   FileText,
   FlaskConical,
   FolderOpen,
+  Info,
   Layers,
   Loader2,
   Palette,
   Pause,
+  Pencil,
+  PersonStanding,
   Play,
   Plus,
+  RefreshCw,
   Rotate3d,
   RotateCcw,
   Ruler,
   Scissors,
+  Search,
   Settings,
   Shirt,
   SkipForward,
+  Sofa,
   Sparkles,
   Trash2,
   Undo2,
@@ -35,12 +55,20 @@ import {
   Wand2,
   X,
   ZoomIn,
+  Lamp,
+  Lightbulb,
+  Focus,
+  IdCard,
+  LayoutGrid,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
 import {
+  cancelBlenderModel,
   cancelGarment3d,
   cancelPattern,
+  loadBlenderModelStatus,
+  startBlenderModel,
   garment3dAction,
   getGenerationStatuses,
   loadGarment3dReady,
@@ -51,21 +79,40 @@ import {
   startPattern,
 } from "@/generation/actions"
 import type { GenerationStatus } from "@/generation/platform"
+import { PromptFeld } from "@/components/studio/prompt-feld"
+import { promptHilfeUngeprueft } from "@/lib/studio/prompt-hilfe"
+import type { PromptHilfeKey } from "@/lib/studio/prompt-hilfe"
 import { isStatusFault, unknownToBridge } from "@/generation/status-fault"
 import { getModel } from "@/generation/catalog"
 import type { GenerationPlane, MediaItem } from "@/generation/catalog"
 import {
+  AUFLOESUNGEN,
+  BLENDER_MODELLE_ID,
   BLOCKS,
+  portsOf,
   BLOCK_ORDER,
+  RETIRED_BLOCKS,
+  FORMATE,
+  QUELLEN,
   FLOWS,
   MAIN_FLOW,
   NAEHE,
   accepts,
   fabricFromProfile,
   makesLoop,
+  kreaOfRealismus,
+  LICHT_KIS,
+  LICHT_QUALITAETEN,
+  lichtPixel,
+  LICHT_STUFEN,
+  modelHidden,
+  naeheOfTreue,
   newBlockId,
+  shotFromText,
+  shotTexts,
   patchWorkshopRun,
   runOrder,
+  sceneLines,
   useFashionFlows,
   useWorkshopRun,
   type BlockJob,
@@ -78,10 +125,13 @@ import {
   type FabricProfile,
   type Flow,
   type FlowBlock,
+  type FlowLink,
   type FlowId,
   type FolderResult,
   type Garment3dResult,
   type GarmentKind,
+  type ModelRenderResult,
+  type ModelShot,
   type Naehe,
   LICHT,
   type Licht,
@@ -92,12 +142,24 @@ import {
   type PatternResult,
   type PatternRoom,
   type PortType,
+  type Aufloesung,
+  type Format,
+  type Quelle,
 } from "@/lib/studio/fashion-flow"
+import {
+  kameraQuellenVon,
+  lichtWahlVon,
+  kreaVon,
+  realismusVon,
+  reiheVon,
+  studioTeileVon,
+} from "@/lib/studio/studio-reihen"
 import { downloadMedia } from "@/lib/studio/download-media"
 import type { RunRecord } from "@/lib/studio/history"
 import type { AssetLibraryItem, AssetSelection } from "@/lib/studio/uploads"
 import { cn } from "@/lib/utils"
 import { SystemGauges } from "@/components/studio/system-gauges"
+import { Slider } from "@/components/ui/slider"
 
 import {
   Dialog,
@@ -111,7 +173,35 @@ import type { CardAction } from "./generation-card"
 import { GenerationDetailModal } from "./generation-detail"
 import type { GenerationDetailRow } from "./generation-detail"
 import { MarchingBorder } from "./marching-border"
+import { WaveText } from "./wave-text"
 import { AssetLibraryModal } from "./asset-library"
+import { BlenderModelInput } from "./blender-model-block"
+import { RoomInput, SHOTS_START, ShotsEditor } from "./shots-block"
+import { anotherWindowAtWork, runningHere } from "@/lib/studio/werkstatt-speicher"
+import { lichtSetupKurz } from "@/lib/studio/licht-setup"
+import { LichterKacheln, LiveKopf } from "./licht-panel"
+import {
+  LightStagesEditor,
+  LICHT_PROMPT,
+  LightStagesGrid,
+  LightStagesVergleich,
+  lichtKiName,
+  naeheOfRealismus,
+} from "./licht-stufen-block"
+import {
+  GW_FLOW,
+  GW_LIVE_BAUSTEINE,
+  GwAnbindung,
+  GwBaustein,
+  GwLiveKopf,
+} from "./goldener-workflow"
+import { CharakterBlatt, CharakterFelder, aktiveFelder } from "./charakter-bausteine"
+import { STARTBILD_ZUSATZ } from "@/lib/studio/charakter-workflow"
+import { BlenderModelle } from "./blender-modelle"
+import { ReiheEditor, ReiheGrid } from "./studio-reihe-block"
+import { KameraWegEditor, ReiheSchalter } from "./kamera-weg-block"
+import { BlendeEditor, BlendeInfo } from "./blenden-leiste"
+import { KameraBogenEditor } from "./kamera-bogen-block"
 import { useDropTarget } from "./tool-stage"
 import {
   ProjectResult,
@@ -143,13 +233,113 @@ const ICONS: Record<BlockKind, LucideIcon> = {
   ansichten: Box,
   sammelordner: FolderOpen,
   veredeln: Camera,
+  szenen: Clapperboard,
+  fotoset: Rotate3d,
+  blendermodell: PersonStanding,
+  shots: Aperture,
+  lichtstufen: Lightbulb,
+  lichter: Lamp,
+  studioreihe: Focus,
+  kamerawandert: Footprints,
+  objektivwechsel: Aperture,
+  blende: Aperture,
+  kamerabogen: Camera,
+  raum: Sofa,
+  gwpose: PersonStanding,
+  gwraum: Sofa,
+  gwkamera: Camera,
+  gwposition: Footprints,
+  gwlicht: Lamp,
+  gwrender: Play,
+  chfigur: User,
+  chfelder: LayoutGrid,
+  chblatt: IdCard,
 }
 
-const WIDTH = 224
+/** how far the mouse wheel zooms the canvas out and in */
+const ZOOM_MIN = 0.3
+const ZOOM_MAX = 2
+const WIDTH = 256
+/** how much of the outermost block stays in view when the canvas is moved as far as it goes */
+const VISIBLE = 120
+/** a block held this close to the canvas' edge moves the view on – past the left or top edge,
+    the canvas grows there */
+const EDGE = 56
+/** how far the view moves per frame with the pointer right at the edge */
+const EDGE_STEP = 16
+/** whether the list of building blocks is folded away into its bubble – per browser */
+const FOLD_KEY = "ki.fashion-werkstatt.bausteine-eingeklappt"
+/** how long each step of folding takes – as long as fw-einklappen and the canvas' slide */
+const FOLD_MS = 320
+/** a block holding several pictures starts wider, so they show large enough uncut */
+const WIDE = 272
+/** how far a block with several pictures can be pulled wide */
+const MAX_WIDTH = 640
+/** The photos of a person or a garment ("Custom Bilder") sit like those of a Sammelordner: several
+    can be dropped, the first one goes on as the block's picture. */
+const FEW_PHOTOS = 9
+const holdsMany = (kind: BlockKind) =>
+  !!BLOCKS[kind].many || kind === "person" || kind === "kleidung"
+/** the Blender-Modell block carries its preview and all shot settings */
+const MODEL_WIDTH = 304
+/** the Lichtstufen block shows its four pictures side by side – and the Lichter block above it
+    its four lamps, in the same columns */
+const LIGHT_WIDTH = 640
+/** Objektiv wechselt: its bar (as wide as the Blender-Modell's) and the person big right of it */
+const OBJEKTIV_WIDTH = 424
+/** a Vergleich (Studio-Reihe) shows up to four variants in a row, Blender above KI */
+const REIHE_WIDTH = 600
+/** Goldener Workflow: its blocks hold maps, sliders and the live picture */
+const GOLD_WIDTH: Partial<Record<BlockKind, number>> = {
+  gwpose: 380,
+  gwraum: 620,
+  gwkamera: 620,
+  gwposition: 620,
+  gwlicht: 620,
+  gwrender: 900,
+}
+/** Charakter-Sheet: the close-ups in two rows of four, the sheet (2 : 1) big enough to see */
+const CHARAKTER_WIDTH: Partial<Record<BlockKind, number>> = {
+  chfelder: 440,
+  chblatt: 520,
+}
+const blockWidth = (b: { kind: BlockKind; w?: number }) =>
+  b.w ??
+  GOLD_WIDTH[b.kind] ??
+  CHARAKTER_WIDTH[b.kind] ??
+  (holdsMany(b.kind)
+    ? WIDE
+    : b.kind === "objektivwechsel"
+      ? // its bar and, right of it, the person big (Brennweiten-Studio)
+        OBJEKTIV_WIDTH
+      : b.kind === "blendermodell" ||
+        b.kind === "kamerawandert" ||
+        b.kind === "blende" ||
+        b.kind === "kamerabogen"
+      ? MODEL_WIDTH
+      : b.kind === "lichtstufen" || b.kind === "lichter"
+        ? LIGHT_WIDTH
+        : b.kind === "studioreihe"
+          ? REIHE_WIDTH
+          : WIDTH)
 const HEADER = 40
 /** where the pointer holds a building block taken from the list: on its icon in the header */
 const GRAB = { x: 24, y: 20 }
 const ROW = 28
+/** Einstell-Verbindungen (Hendrik 19.11.2026): a link that carries settings, not pictures, is
+    orange like Blender's settings – line, its output and its input. Shared with the
+    Brennweiten-Studio (its "Kamera-Weg"): add a port type here to make its links orange too. */
+const EINSTELL_ORANGE = "#e87d0d"
+const EINSTELL_TYPEN: ReadonlySet<string> = new Set([
+  "licht",
+  "kamera",
+  "objektiv",
+  "blende",
+  "bogen",
+  // Goldener Workflow: the scene from block to block
+  "szene",
+])
+
 /** centre of port row i, from the block's top edge (1px border + header + 2px gap) */
 const portY = (i: number) => 1 + HEADER + 2 + i * ROW + ROW / 2
 
@@ -184,6 +374,17 @@ type Value = string | string[] | FabricProfile
 
 function valueOf(block: FlowBlock): Value | undefined {
   if (block.off) return undefined
+  // a Blender-Modell passes on its folder – the Shots block reads the model itself (see shotsRun)
+  if (block.kind === "blendermodell")
+    return block.modell?.pruefung ? block.modell.pfad : undefined
+  // a Raum switched off gives no picture – the Shots block reads its colour itself
+  if (block.kind === "raum") return block.raumAus ? undefined : block.image
+  // a Sammelordner "Beschreiben" passes on the picture Krea 2 made from its words
+  if (block.quelle === "beschreiben") {
+    const made = block.result?.bild
+    if (!made) return undefined
+    return BLOCKS[block.kind].many ? [made] : made
+  }
   if (BLOCKS[block.kind].many)
     return block.images?.length ? block.images : undefined
   if (BLOCKS[block.kind].inputs.length === 0) return block.image
@@ -194,6 +395,13 @@ function valueOf(block: FlowBlock): Value | undefined {
 function listOf(value: Value | undefined): string[] {
   if (typeof value === "string") return [value]
   return Array.isArray(value) ? value : []
+}
+
+/** Nahaufnahmen (Charakter-Sheet): the start picture its Figur gives – the first of its pictures. */
+function charakterStart(flow: Flow, block: FlowBlock): string | undefined {
+  const link = flow.links.find((l) => l.to === block.id && l.port === "figur")
+  const from = link && flow.blocks.find((b) => b.id === link.from)
+  return from ? listOf(valueOf(from))[0] : undefined
 }
 
 /** The Steckbrief that arrived at a text input – nothing else counts as one. */
@@ -236,6 +444,126 @@ const SERIES_WORDS: Record<SeriesRole, string> = {
   raum: "Raum und Gegenstände",
 }
 
+/** What a Sammelordner "Beschreiben" shows: what it feeds in the photo series, else what its name
+    says – Gemma writes the picture for it (a room without people, a garment on its own …). */
+type DescribeRole = SeriesRole | "frei"
+
+function describeRole(flow: Flow, block: FlowBlock): DescribeRole {
+  // a single photo of a person or of a garment says itself what it shows
+  if (block.kind === "person" || block.kind === "chfigur") return "person"
+  if (block.kind === "kleidung") return "kleidung"
+  const port = flow.links.find(
+    (l) =>
+      l.from === block.id &&
+      (SERIES_ROLES as readonly string[]).includes(l.port) &&
+      flow.blocks.some(
+        (b) =>
+          b.id === l.to &&
+          (b.kind === "veredeln" || b.kind === "szenen" || b.kind === "fotoset")
+      )
+  )?.port
+  if (port) return port as SeriesRole
+  const name = (block.name ?? "").toLowerCase()
+  if (/raum|ding|ort|möbel|kulisse|set\b/.test(name)) return "raum"
+  if (/kleid|outfit|look|mode|jacke|hose|rock|shirt/.test(name))
+    return "kleidung"
+  if (/model|person|frau|mann|gesicht/.test(name)) return "person"
+  return "frei"
+}
+
+/** "Nähe zum Text" in the bridge's four steps (DESCRIBE_FREEDOM): how freely Gemma adds to the words. */
+const CLOSENESS = [
+  {
+    upTo: 0.3,
+    name: "frei",
+    hint: "Gemma malt deine Idee frei weiter aus – Stil, Material, Licht und Stimmung.",
+  },
+  {
+    upTo: 0.65,
+    name: "ergänzt",
+    hint: "Gemma behält alles, was du schreibst, und ergänzt passende Details wie Material, Licht und Blickwinkel.",
+  },
+  {
+    upTo: 0.9,
+    name: "nah",
+    hint: "Gemma verbessert nur Rechtschreibung und Unklares und ergänzt Licht und Fotoqualität.",
+  },
+  {
+    upTo: Infinity,
+    name: "wörtlich",
+    hint: "Nur deine Worte – sie werden bloß ins Englische übersetzt.",
+  },
+] as const
+const closenessOf = (value: number) =>
+  CLOSENESS.find((step) => value < step.upTo) ?? CLOSENESS[3]
+
+/** What a described picture is made from – changed, it is made anew on the next run. */
+const describedFrom = (b: FlowBlock) =>
+  [
+    b.prompt?.trim() ?? "",
+    closenessOf(b.textnaehe ?? 0.5).name,
+    b.format ?? "3D",
+    b.aufloesung ?? "1 MP",
+    // Figur (Charakter-Sheet): its Vorlagen go with the words
+    ...(b.referenzen?.length ? [b.referenzen.join(",")] : []),
+  ].join("|")
+
+/** Does the described Sammelordner have to be painted (again)? */
+const needsPainting = (b: FlowBlock) =>
+  !!b.prompt?.trim() &&
+  (!b.result?.bild || b.result.beschreibung?.aus !== describedFrom(b))
+
+/** The bridge's answer to "beschreiben": Gemma's wording in German and English, or a note why the
+    words were only translated. */
+type Described = { deutsch?: string; englisch?: string; hinweis?: string }
+
+/** width ÷ height of a picture (undefined when it does not load) */
+function ratioOf(url: string): Promise<number | undefined> {
+  return new Promise((resolve) => {
+    const image = new Image()
+    image.onload = () =>
+      resolve(
+        image.naturalHeight
+          ? image.naturalWidth / image.naturalHeight
+          : undefined
+      )
+    image.onerror = () => resolve(undefined)
+    image.src = url
+  })
+}
+
+/** Krea 2's shapes on this PC, as width ÷ height. */
+const SHAPES: [string, number][] = [
+  ["16:9", 16 / 9],
+  ["4:3", 4 / 3],
+  ["1:1", 1],
+  ["3:4", 3 / 4],
+  ["9:16", 9 / 16],
+]
+
+/** The shape of a described picture: its own choice, or "3D" – the nearest shape to the first 3D
+    view of the series it feeds (nothing cut off, no black bars); without one a room is wide, a
+    model or garment upright. */
+async function shapeOf(flow: Flow, block: FlowBlock): Promise<string> {
+  if (block.format && block.format !== "3D") return block.format
+  for (const out of flow.links.filter((l) => l.from === block.id)) {
+    const views = flow.links.find(
+      (l) => l.to === out.to && l.port === "ansichten"
+    )
+    const from = views && flow.blocks.find((b) => b.id === views.from)
+    const first = from ? listOf(valueOf(from))[0] : undefined
+    const ratio = first ? await ratioOf(first) : undefined
+    if (ratio)
+      return SHAPES.reduce((best, shape) =>
+        Math.abs(Math.log(shape[1] / ratio)) <
+        Math.abs(Math.log(best[1] / ratio))
+          ? shape
+          : best
+      )[0]
+  }
+  return describeRole(flow, block) === "raum" ? "16:9" : "3:4"
+}
+
 /** Fotoserie: a fresh random value for all its pictures. */
 const newSeed = () => Math.floor(Math.random() * 2 ** 31)
 
@@ -263,9 +591,34 @@ function photoOf(flow: Flow, blockId: string): string | undefined {
   return (found.find((b) => b.kind === "person") ?? found[0])?.image
 }
 
-function portCount(kind: BlockKind) {
-  const spec = BLOCKS[kind]
-  return Math.max(spec.inputs.length, spec.output ? 1 : 0)
+/** All photos the flow started from (the folder shows every one): those of the nearest input blocks
+    upstream, a person's first. */
+function photosOf(flow: Flow, blockId: string): string[] {
+  const seen = new Set<string>()
+  const queue = [blockId]
+  const found: FlowBlock[] = []
+  while (queue.length) {
+    const id = queue.shift()!
+    for (const link of flow.links.filter((l) => l.to === id)) {
+      if (seen.has(link.from)) continue
+      seen.add(link.from)
+      const from = flow.blocks.find((b) => b.id === link.from)
+      if (!from) continue
+      if (
+        BLOCKS[from.kind].inputs.length === 0 &&
+        !from.off &&
+        (from.images?.length || from.image)
+      )
+        found.push(from)
+      queue.push(from.id)
+    }
+  }
+  const first = found.find((b) => b.kind === "person") ?? found[0]
+  return first ? (first.images?.length ? first.images : [first.image!]) : []
+}
+
+function portCount(block: FlowBlock) {
+  return Math.max(portsOf(block).length, BLOCKS[block.kind].output ? 1 : 0)
 }
 
 function isFabric(value: unknown): value is FabricProfile {
@@ -284,6 +637,11 @@ function isPattern(value: unknown): value is PatternResult {
     typeof pattern.bild === "string" &&
     typeof pattern.a4 === "string"
   )
+}
+
+function isModelRender(value: unknown): value is ModelRenderResult {
+  const made = value as ModelRenderResult | null
+  return !!made && Array.isArray(made.bilder) && made.bilder.length > 0
 }
 
 function isGarment3d(value: unknown): value is Garment3dResult {
@@ -324,7 +682,12 @@ type Answer =
 const ESTIMATED: Partial<Record<BlockKind, number>> = { steckbrief: 120 }
 
 /** Steps whose progress the bridge measures itself (the 3D garment: frames simulated). */
-const OWN_PROGRESS: BlockKind[] = ["kleidung3d"]
+const OWN_PROGRESS: BlockKind[] = [
+  "kleidung3d",
+  "shots",
+  "lichtstufen",
+  "studioreihe",
+]
 
 /** The user chose to leave a step out: the block says why, the flow goes on without it. */
 class SkippedStep extends Error {}
@@ -371,7 +734,15 @@ const messageOf = (caught: unknown) =>
     a route, not a server action, so it holds up no other action and can be stopped meanwhile. */
 async function workshopCall(
   aktion:
-    "steckbrief" | "anprobe-text" | "mappe" | "sammelordner" | "ansichten",
+    | "steckbrief"
+    | "anprobe-text"
+    | "mappe"
+    | "sammelordner"
+    | "ansichten"
+    | "beschreiben"
+    | "vorschlag"
+    | "licht"
+    | "charakter-blatt",
   body: Record<string, unknown>
 ): Promise<unknown> {
   const response = await fetch("/api/werkstatt", {
@@ -423,23 +794,57 @@ type Linking = {
     selector stays the same between renders. */
 const EMPTY_FLOW: Flow = { blocks: [], links: [] }
 
-export function FashionWorkshop({
-  records,
-  submit,
-  cancel,
-  library,
-  upload,
-}: {
+type WorkshopProps = {
   records: RunRecord[]
-  submit: (plane: GenerationPlane) => Promise<RunRecord | null>
+  submit: (
+    plane: GenerationPlane,
+    /** the workflow it is made for – the gallery names it so */
+    werkstatt?: RunRecord["werkstatt"]
+  ) => Promise<RunRecord | null>
   cancel: (id: string) => Promise<void>
   library: AssetLibraryItem[]
   upload: (file: File) => Promise<AssetLibraryItem>
-}) {
+}
+
+/** The workflows come from the KI-Studio on this PC (see werkstatt-speicher): the canvas opens
+    once they arrived – never with the default recipes first. */
+export function FashionWorkshop(props: WorkshopProps) {
+  const golden = useFashionFlows((s) => s.active === GW_FLOW)
+  const modelle = useFashionFlows((s) => s.active === BLENDER_MODELLE_ID)
+  const loaded = useSyncExternalStore(
+    (changed) => useFashionFlows.persist.onFinishHydration(changed),
+    () => useFashionFlows.persist.hasHydrated(),
+    () => false
+  )
+  if (!loaded)
+    return (
+      <div className="flex h-full items-center justify-center gap-2 text-q-body-sm-regular text-q-text-tertiary">
+        <Loader2 className="size-4 animate-spin" />
+        Abläufe werden geladen …
+      </div>
+    )
+  // Hendrik's "Goldener Workflow": blocks on the canvas – what they share runs next to it
+  if (golden)
+    return (
+      <>
+        <Workshop {...props} />
+        <GwAnbindung records={props.records} submit={props.submit} />
+      </>
+    )
+  // „Blender-Modelle“: the persons and their Vorlagen, a page of its own
+  if (modelle)
+    return (
+      <div className="h-full min-h-0 p-4">
+        <BlenderModelle />
+      </div>
+    )
+  return <Workshop {...props} />
+}
+
+function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
   const active = useFashionFlows((s) => s.active)
   const flow = useFashionFlows((s) => s.flows[s.active] ?? EMPTY_FLOW)
   const entry = useFashionFlows((s) => s.entries.find((e) => e.id === s.active))
-  const mainTitle = useFashionFlows((s) => s.main.title)
   const { setActive, change, patchBlock, reset } = useFashionFlows()
 
   const [running, setRunning] = useState(false)
@@ -449,6 +854,10 @@ export function FashionWorkshop({
   const paused =
     pausedFlow === active || flow.blocks.some((b) => b.status === "paused")
   const [linking, setLinking] = useState<Linking | null>(null)
+  /** links just cut with the scissors: they open at the cut and fade, then go */
+  const [cuts, setCuts] = useState<
+    { id: string; d: string; x: number; y: number }[]
+  >([])
   const [fabric, setFabric] = useState<FabricProfile | null>(null)
   // finished projects (folder PDF + ZIP); "Alle Projekte" shows them in place of the canvas
   const {
@@ -476,6 +885,7 @@ export function FashionWorkshop({
   const job = useRef<string | null>(null)
   const patternJob = useRef<string | null>(null)
   const garmentJob = useRef<string | null>(null)
+  const modelJob = useRef<string | null>(null)
   // the halt of the latest render: the run keeps its stop function for the sidebar's X, and an old
   // halt would cancel with an old list of runs that does not know the jobs started since
   const haltRef = useRef<() => void>(() => undefined)
@@ -506,12 +916,148 @@ export function FashionWorkshop({
   const answers = useRef(new Map<string, (answer: Answer) => void>())
   const setDuration = useFashionFlows((s) => s.setDuration)
   const plane = useRef<HTMLDivElement>(null)
+  /** the scissors over a link: drawn in the canvas in the link's own colour, pulsing (Hendrik
+      19.11.2026) – moved by hand, no React render for every pointer move */
+  const schere = useRef<SVGGElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  // free room around the blocks, almost a whole view wide and high: the canvas moves in every
+  // direction until only the edge of the outermost block still shows
+  const pad = useRef<HTMLDivElement>(null)
+  const [margin, setMargin] = useState({ x: 0, y: 0 })
+  useEffect(() => {
+    const box = scroller.current
+    if (!box) return
+    const measure = () =>
+      setMargin((m) => {
+        const x = Math.max(0, box.clientWidth - VISIBLE)
+        const y = Math.max(0, box.clientHeight - VISIBLE)
+        return m.x === x && m.y === y ? m : { x, y }
+      })
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
+  // when the room changes (another window size), the blocks stay where they were on screen
+  const placed = useRef({ x: 0, y: 0 })
+  // the list of building blocks folded or unfolded: the canvas changes width at its left edge,
+  // the blocks stay where they are on the screen (not where they are in the canvas)
+  const keepPlace = useRef(false)
+  // while the canvas grows or shrinks at its left edge (the list folding), every step keeps place
+  const sliding = useRef(false)
+  const slid = useRef(0)
+  useLayoutEffect(() => {
+    const box = scroller.current
+    if (!box) return
+    box.scrollLeft +=
+      keepPlace.current || sliding.current ? 0 : margin.x - placed.current.x
+    box.scrollTop += margin.y - placed.current.y
+    keepPlace.current = false
+    placed.current = margin
+  }, [margin])
+  // the canvas grew to the left or top under a held block: the view moves along by the same
+  // amount in the same frame, so nothing jumps on screen
+  const grown = useRef({ x: 0, y: 0 })
+  useLayoutEffect(() => {
+    const box = scroller.current
+    const g = grown.current
+    if (!box || (!g.x && !g.y)) return
+    grown.current = { x: 0, y: 0 }
+    box.scrollLeft += g.x
+    box.scrollTop += g.y
+  })
+
+  // the mouse wheel zooms the canvas (it no longer scrolls it – moving is done by dragging): the point
+  // under the pointer stays where it is
+  const [zoom, setZoom] = useState(1)
+  const zoomRef = useRef(1)
+  const anchor = useRef<{
+    u: { x: number; y: number }
+    c: { x: number; y: number }
+  } | null>(null)
+  /** zoom to `next` around a point of the view (its distance from the view's top left corner) */
+  const zoomTo = (next: number, around?: { x: number; y: number }) => {
+    const box = scroller.current
+    if (!box) return
+    const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next))
+    if (z === zoomRef.current) return
+    const c = around ?? { x: box.clientWidth / 2, y: box.clientHeight / 2 }
+    // where that point lies on the unscaled canvas
+    anchor.current = {
+      c,
+      u: {
+        x: (box.scrollLeft + c.x - margin.x) / zoomRef.current,
+        y: (box.scrollTop + c.y - margin.y) / zoomRef.current,
+      },
+    }
+    zoomRef.current = z
+    setZoom(z)
+  }
+  useLayoutEffect(() => {
+    const box = scroller.current
+    const hold = anchor.current
+    if (!box || !hold) return
+    anchor.current = null
+    box.scrollLeft = hold.u.x * zoom + margin.x - hold.c.x
+    box.scrollTop = hold.u.y * zoom + margin.y - hold.c.y
+  }, [zoom, margin])
+  const zoomAround = useRef(zoomTo)
+  useEffect(() => {
+    zoomAround.current = zoomTo
+  })
+  useEffect(() => {
+    const box = scroller.current
+    if (!box) return
+    const onWheel = (event: WheelEvent) => {
+      // over something that scrolls itself (a list, a long text), the wheel scrolls that
+      for (
+        let el = event.target instanceof HTMLElement ? event.target : null;
+        el && el !== box;
+        el = el.parentElement
+      ) {
+        const overflow = getComputedStyle(el).overflowY
+        if (
+          (overflow === "auto" || overflow === "scroll") &&
+          el.scrollHeight > el.clientHeight + 1
+        )
+          return
+      }
+      event.preventDefault()
+      const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1
+      const rect = box.getBoundingClientRect()
+      zoomAround.current(
+        zoomRef.current * Math.exp(-event.deltaY * lines * 0.0016),
+        { x: event.clientX - rect.left, y: event.clientY - rect.top }
+      )
+    }
+    box.addEventListener("wheel", onWheel, { passive: false })
+    // Linux pastes the last selected text on a middle click – in the grid the middle
+    // button only pans, so stop the paste (mouseup) and the scroll circle (mousedown)
+    const noMiddlePaste = (event: MouseEvent) => {
+      if (event.button === 1) event.preventDefault()
+    }
+    box.addEventListener("mousedown", noMiddlePaste, true)
+    box.addEventListener("mouseup", noMiddlePaste, true)
+    box.addEventListener("auxclick", noMiddlePaste, true)
+    return () => {
+      box.removeEventListener("wheel", onWheel)
+      box.removeEventListener("mousedown", noMiddlePaste, true)
+      box.removeEventListener("mouseup", noMiddlePaste, true)
+      box.removeEventListener("auxclick", noMiddlePaste, true)
+    }
+  }, [])
 
   const point = (clientX: number, clientY: number) => {
     const rect = plane.current!.getBoundingClientRect()
-    return { x: clientX - rect.left, y: clientY - rect.top }
+    return { x: (clientX - rect.left) / zoom, y: (clientY - rect.top) / zoom }
   }
+  // another workflow opens at its top left corner, as before the free room existed
+  useLayoutEffect(() => {
+    const box = scroller.current
+    if (!box) return
+    box.scrollLeft = placed.current.x
+    box.scrollTop = placed.current.y
+  }, [active])
 
   // ---- running ----------------------------------------------------------------------
 
@@ -738,6 +1284,55 @@ export function FashionWorkshop({
     }
   }
 
+  /** One Blender-Modell job: Blender renders the shots in the bridge's GPU queue. */
+  async function modelJobRun(
+    blockId: string,
+    body: Record<string, unknown>
+  ): Promise<PatternState> {
+    let id = keptJob(blockId, "modell")
+    if (!id) {
+      if (stop.current) throw new Error("Angehalten")
+      const started = (await startBlenderModel(body)) as {
+        id?: string
+        fehler?: string
+      }
+      if (!started?.id)
+        throw new Error(started?.fehler ?? "Blender konnte nicht starten.")
+      id = started.id
+      keepJob(blockId, { art: "modell", id })
+    }
+    const jobId = id
+    modelJob.current = jobId
+    if (stop.current) haltRef.current()
+    try {
+      for (;;) {
+        await pause(1000)
+        const state = await statusOf(
+          blockId,
+          () => loadBlenderModelStatus(jobId),
+          () => cancelBlenderModel(jobId)
+        )
+        if (state.status === "canceled" || stop.current)
+          throw new Error("Angehalten")
+        if (state.status === "completed" || state.status === "failed")
+          return state
+        patchBlock(active, blockId, {
+          progress:
+            (state.schritt ?? "läuft") +
+            (state.sekunden ? ` · ${clock(state.sekunden)}` : ""),
+        })
+        const value = state.fortschritt
+        if (value !== undefined)
+          patchWorkshopRun((run) => ({
+            step: run.step && { ...run.step, progress: value },
+          }))
+      }
+    } finally {
+      modelJob.current = null
+      keepJob(blockId, undefined)
+    }
+  }
+
   function tool(
     blockId: string,
     toolId: string,
@@ -790,14 +1385,20 @@ export function FashionWorkshop({
     let requestId = keptJob(blockId, "studio")
     if (!requestId) {
       if (stop.current) throw new Error("Angehalten")
-      const record = await submit({
-        model: modelId,
-        prompt: { text: prompt },
-        media,
-        settings: { ...defaults, ...overrides },
-        translate,
-        ...(seed !== undefined ? { seed } : {}),
-      })
+      const record = await submit(
+        {
+          model: modelId,
+          prompt: { text: prompt },
+          media,
+          settings: { ...defaults, ...overrides },
+          translate,
+          ...(seed !== undefined ? { seed } : {}),
+        },
+        // the gallery names the picture after this workflow, with its icon
+        entry
+          ? { titel: entry.title, icon: entry.icon }
+          : { titel: useFashionFlows.getState().main.title, icon: "scissors" }
+      )
       if (!record)
         throw new Error("Konnte nicht starten – läuft die ComfyUI-Brücke?")
       requestId = record.requestId
@@ -814,20 +1415,16 @@ export function FashionWorkshop({
     }
   }
 
-  /** Fotoserie: one photo per 3D view, all with the same references and the same random value.
-      `made`: the photos of an interrupted run – it carries on after them. */
-  async function series(
+  /** The references of a series: one picture per Sammelordner (several pictures of one come
+      together on a sheet) and the sentence that says what each shows. `base`: the number of
+      pictures before them – the 3D view of a photo series is @Bild1, the first reference @Bild2;
+      scenes have no view, their first reference is @Bild1. */
+  async function gather(
     block: FlowBlock,
     input: Record<string, Value | undefined>,
     sources: Record<string, FlowBlock | undefined>,
-    made: string[]
-  ): Promise<FlowBlock["result"]> {
-    const views = listOf(input.ansichten)
-    if (!views.length)
-      throw new Error("Bitte zuerst die 3D-Ansichten hinzufügen.")
-    if (block.weg === "krea") return kreaSeries(block, views, sources, made)
-    // FLUX.2 Klein takes four pictures: the view and one per Sammelordner – several pictures of
-    // one Sammelordner come together on a sheet
+    base: number
+  ) {
     const references: string[] = []
     const sentences: string[] = []
     const vorlagen: SeriesLog["vorlagen"] = []
@@ -859,9 +1456,32 @@ export function FashionWorkshop({
       references.push(url)
       vorlagen.push({ rolle: SERIES_NAMES[role], url, text })
       sentences.push(
-        SERIES_TEXT[role](references.length + 1, pictures.length > 1, text)
+        SERIES_TEXT[role](references.length + base, pictures.length > 1, text)
       )
     }
+    return { references, sentences, vorlagen }
+  }
+
+  /** Fotoserie: one photo per 3D view, all with the same references and the same random value.
+      `made`: the photos of an interrupted run – it carries on after them. */
+  async function series(
+    block: FlowBlock,
+    input: Record<string, Value | undefined>,
+    sources: Record<string, FlowBlock | undefined>,
+    made: string[]
+  ): Promise<FlowBlock["result"]> {
+    const views = listOf(input.ansichten)
+    if (!views.length)
+      throw new Error("Bitte zuerst die 3D-Ansichten hinzufügen.")
+    if (block.weg === "krea") return kreaSeries(block, views, sources, made)
+    // FLUX.2 Klein takes four pictures: the view and one per Sammelordner – several pictures of
+    // one Sammelordner come together on a sheet
+    const { references, sentences, vorlagen } = await gather(
+      block,
+      input,
+      sources,
+      1
+    )
     const extra = block.prompt?.trim()
     if (extra) sentences.push(extra)
     // kept on the block: a re-run or "Fortsetzen" gives matching pictures
@@ -910,6 +1530,948 @@ export function FashionWorkshop({
         )
       )
       // shown while it works – and kept when it is stopped, "Fortsetzen" goes on from here
+      patchBlock(active, block.id, {
+        result: { bilder: [...done], bild: done[0], protokoll },
+      })
+    }
+    return { bilder: done, bild: done[0], protokoll }
+  }
+
+  /** Shots: Blender renders the model once per line (camera read from the words), each render goes
+      into its room (or before its colour). FLUX.2 Klein first makes the anchor – a photo of the whole
+      figure from the front (a shot like that is its own anchor, else an extra render) – and then every
+      other shot with the anchor as the person's reference: face, glasses and hair come from the same
+      photo in every picture, close-ups included. Detail and portrait shots keep their tight framing.
+      Krea 2 makes them more realistic if wanted. One random value for all; renders and anchor are
+      kept, a stopped run carries on after the photos it has. */
+  async function shotsRun(
+    block: FlowBlock,
+    input: Record<string, Value | undefined>,
+    sources: Record<string, FlowBlock | undefined>,
+    made: string[]
+  ): Promise<FlowBlock["result"]> {
+    const modell = sources.modell?.modell
+    if (!modell?.pruefung)
+      throw new Error("Bitte zuerst im Blender-Modell einen Ordner wählen.")
+    const texts = shotTexts({ shots: block.shots ?? SHOTS_START })
+    if (!texts.length)
+      throw new Error("Bitte zuerst mindestens einen Shot beschreiben.")
+    const shots = texts.map(shotFromText)
+    // the anchor: the first shot of the whole figure from the front at eye level – or one more render
+    const ownAnchor = shots.findIndex(
+      (s) => s.abstand === "ganz" && s.winkel === 0 && s.hoehe === "auge"
+    )
+    const anchorShot = {
+      winkel: 0,
+      hoehe: "auge" as const,
+      abstand: "ganz" as const,
+      licht: "studio" as const,
+    }
+    const room = sources.raum
+    const off = !!room?.raumAus
+    const raum = off ? undefined : listOf(input.raum)[0]
+    // without a Raum block at all: before white
+    const farbe = off ? (room?.farbe ?? "#ffffff") : "#ffffff"
+    const seed = block.seed ?? newSeed()
+    if (block.seed === undefined) patchBlock(active, block.id, { seed })
+
+    // 1. Blender: every shot (and the anchor, if it is none of them) from the same model – kept
+    //    while nothing it depends on changed
+    const aufnahmen = ownAnchor >= 0 ? shots : [...shots, anchorShot]
+    const key = JSON.stringify([
+      modell.pfad,
+      modell.blend,
+      modelHidden(modell),
+      aufnahmen,
+      raum ?? farbe,
+      ...(modell.pose ? [modell.pose] : []),
+      ...(modell.dazPose ? [modell.dazPose] : []),
+      ...(modell.farben ? [modell.farben] : []),
+    ])
+    const same = block.result?.modellKey === key
+    let renders = same ? block.result?.modell : undefined
+    if (!renders) {
+      made = []
+      patchBlock(active, block.id, { progress: "wartet auf Blender" })
+      const answer = await modelJobRun(block.id, {
+        pfad: modell.pfad,
+        blend: modell.blend ?? modell.pruefung.blend,
+        aufnahmen,
+        ausblenden: modelHidden(modell),
+        format: "4:5",
+        qualitaet: "schnell",
+        szene: { raum: raum ?? null, farbe },
+        ...(modell.pose ? { pose: modell.pose } : {}),
+        ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+        ...(modell.farben ? { farben: modell.farben } : {}),
+      })
+      if (answer.status !== "completed" || !isModelRender(answer.ergebnis))
+        throw new Error(
+          answer.fehler ?? "Blender hat keine Aufnahmen geliefert."
+        )
+      renders = answer.ergebnis
+      patchBlock(active, block.id, {
+        result: { modell: renders, modellKey: key, bilder: [] },
+      })
+    }
+    const renderOf = (i: number) => renders!.bilder[i]!.url
+    const anchorRender = renderOf(ownAnchor >= 0 ? ownAnchor : shots.length)
+
+    // 2. the references after the shot's render (@Bild1): the anchor (not for the anchor itself),
+    //    the room, other clothes – several pictures of the clothes on one sheet
+    const extra: { url: string; sentence: (n: number) => string }[] = []
+    if (raum)
+      extra.push({
+        url: raum,
+        sentence: (n) =>
+          `Der Raum sieht genau so aus wie auf @Bild${n}, die Person steht natürlich darin, mit passendem Licht und Schatten.`,
+      })
+    const clothes = listOf(input.kleidung)
+    if (clothes.length) {
+      let sheet = clothes[0]
+      if (clothes.length > 1) {
+        patchBlock(active, block.id, { progress: "legt die Kleidung zusammen" })
+        const auftrag = newAuftrag()
+        const joined = (await stoppable(
+          workshopCall("sammelordner", { urls: clothes, auftrag }),
+          auftrag
+        )) as { url?: string } | null
+        if (!joined?.url)
+          throw new Error(
+            "Die Bilder der Kleidung ließen sich nicht zusammenlegen."
+          )
+        sheet = joined.url
+      }
+      extra.push({
+        url: sheet,
+        sentence: (n) =>
+          `Statt ihrer eigenen Kleidung trägt sie genau die Kleidung von @Bild${n}: derselbe Schnitt, derselbe Stoff, dieselben Farben und Details.`,
+      })
+    }
+    const background = raum
+      ? []
+      : [
+          `Einfarbiger, nahtloser Studiohintergrund in der Farbe ${farbe}, weiches Studiolicht.`,
+        ]
+    /** what a shot's words say about its framing – a close-up must not zoom out to show the face */
+    const framing = (abstand: (typeof shots)[number]["abstand"]) =>
+      abstand === "detail"
+        ? "Eine Detailaufnahme: genau derselbe enge Bildausschnitt wie auf @Bild1 – nur Stoff, Knöpfe und Details, nicht weiter herausgezoomt, der Kopf ist nicht im Bild."
+        : abstand === "nah"
+          ? "Genau derselbe Bildausschnitt wie auf @Bild1 (Kopf und Oberkörper), nicht weiter herausgezoomt."
+          : "Derselbe Bildausschnitt und dieselbe Perspektive wie auf @Bild1."
+    const naeheFor = (abstand: (typeof shots)[number]["abstand"]) =>
+      // a portrait keeps its framing and the anchor's face: always the closest
+      abstand === "nah" ? "sehr nah" : naeheOfTreue(block.treue ?? 0.35)
+    const krea = kreaOfRealismus(block.realismus ?? 0.3)
+
+    /** one photo: FLUX.2 Klein from the render, the anchor (if given) and the other references */
+    const photo = async (
+      render: string,
+      text: string,
+      abstand: (typeof shots)[number]["abstand"],
+      anchor: string | undefined,
+      step: string
+    ) => {
+      const references = [
+        ...(anchor ? [anchor] : []),
+        ...extra.map((e) => e.url),
+      ]
+      const sentences = [
+        "Mach aus @Bild1 ein echtes Foto.",
+        anchor
+          ? "Die Person ist genau dieselbe wie auf @Bild2: dasselbe Gesicht, dieselbe Frisur, dieselbe Brille und derselbe Schmuck, dieselbe Figur, dieselbe Kleidung."
+          : "Dieselbe Person mit demselben Gesicht, derselben Frisur, derselben Figur und derselben Kleidung wie auf @Bild1.",
+        ...extra.map((e, i) => e.sentence(i + (anchor ? 3 : 2))),
+        ...background,
+        framing(abstand),
+        `Der Shot: ${text}.`,
+      ]
+      patchBlock(active, block.id, { progress: `${step} · FLUX.2 Klein` })
+      return tool(
+        block.id,
+        "veredeln",
+        render,
+        references,
+        sentences.join(" "),
+        true,
+        { naehe: naeheFor(abstand), licht: "wie 3D" },
+        seed
+      )
+    }
+    const realer = async (url: string, text: string, step: string) => {
+      if (!krea) return url
+      patchBlock(active, block.id, {
+        progress: `${step} · Krea 2 (Fotorealismus)`,
+      })
+      return generate(
+        block.id,
+        "local-krea-2",
+        { source: [{ id: url, url, role: "source", kind: "image" }] },
+        `${KREA_BASE} ${text}.`,
+        true,
+        { strength: krea },
+        seed
+      )
+    }
+
+    // 3. the anchor first – kept on the block, a re-run with the same renders needs no new one
+    let anker = same ? block.result?.anker : undefined
+    if (!anker) {
+      if (stop.current) throw new Error("Angehalten")
+      anker = await photo(
+        anchorRender,
+        ownAnchor >= 0
+          ? texts[ownAnchor]
+          : "ganze Figur von vorne, ruhig stehend",
+        "ganz",
+        undefined,
+        "Anker (ganze Figur)"
+      )
+      patchBlock(active, block.id, {
+        result: { modell: renders, modellKey: key, bilder: [], anker },
+      })
+    }
+
+    // 4. one photo per shot – the anchor shot is the anchor itself, made more realistic
+    const done = made.slice(0, shots.length)
+    for (let i = done.length; i < shots.length; i++) {
+      if (stop.current) throw new Error("Angehalten")
+      const step = `Shot ${i + 1} von ${shots.length}`
+      if (shots[i].abstand === "detail") {
+        // a detail shows no face – the anchor is not needed. FLUX.2 Klein would paint the picture anew
+        // and zoom out; Krea 2 keeps the render's tight framing and makes fabric and buttons real
+        const staerke =
+          Math.round((0.35 + 0.3 * (block.realismus ?? 0.3)) * 100) / 100
+        patchBlock(active, block.id, {
+          progress: `${step} · Krea 2 (Detail, Stärke ${staerke})`,
+        })
+        done.push(
+          await generate(
+            block.id,
+            "local-krea-2",
+            {
+              source: [
+                {
+                  id: renderOf(i),
+                  url: renderOf(i),
+                  role: "source",
+                  kind: "image",
+                },
+              ],
+            },
+            `${KREA_BASE} Fotorealistische Detailaufnahme von Stoff, Nähten und Knöpfen, echte Stoffstruktur, weiche Tiefenschärfe. ${texts[i]}.`,
+            true,
+            { strength: staerke },
+            seed
+          )
+        )
+      } else {
+        const flux =
+          i === ownAnchor
+            ? anker
+            : await photo(renderOf(i), texts[i], shots[i].abstand, anker, step)
+        done.push(await realer(flux, texts[i], step))
+      }
+      patchBlock(active, block.id, {
+        result: {
+          bilder: [...done],
+          bild: done[0],
+          modell: renders,
+          modellKey: key,
+          anker,
+        },
+      })
+    }
+    return {
+      bilder: done,
+      bild: done[0],
+      modell: renders,
+      modellKey: key,
+      anker,
+    }
+  }
+
+  /** Lichtstufen: Blender renders the figure four times from the same camera, one light more each
+      time (Führungslicht, + Aufhelllicht, + Streiflicht, + Hintergrundlicht). With "Realismus der
+      Figur" FLUX.2 Klein makes a photo of each (the render as source, all with one random value),
+      then the bridge puts the light of the stage back on it – FLUX keeps the figure best but
+      lights anew (comparison 19.11.2026). The renders are kept while the model and the framing
+      stay; a stopped run carries on. */
+  async function lightStagesRun(
+    block: FlowBlock,
+    sources: Record<string, FlowBlock | undefined>,
+    made: string[]
+  ): Promise<FlowBlock["result"]> {
+    const modell = sources.modell?.modell
+    if (!modell?.pruefung)
+      throw new Error("Bitte zuerst im Blender-Modell einen Ordner wählen.")
+    // always head and shoulders – the close-up is not needed to compare the light (Hendrik 19.11.2026)
+    const abstand = "portraet"
+    const qualitaet = LICHT_QUALITAETEN[block.lichtQualitaet ?? "normal"]
+    // an own size (gear in the Format row) takes the place of format and megapixels; an own shape
+    // that of the format – its size follows from the resolution
+    const verhaeltnis = block.lichtGroesse ? undefined : block.lichtVerhaeltnis
+    const groesse =
+      block.lichtGroesse ??
+      (verhaeltnis ? lichtPixel(verhaeltnis, block.lichtMp ?? 1) : undefined)
+    const format = groesse ? `${groesse[0]}:${groesse[1]}` : (block.lichtFormat ?? "4:5")
+    const mp = groesse
+      ? Math.round((groesse[0] * groesse[1]) / 10_000) / 100
+      : (block.lichtMp ?? 1)
+    const ki = block.lichtKi ?? "flux"
+    const shots: ModelShot[] = LICHT_STUFEN.map((stufe) => ({
+      winkel: 0,
+      hoehe: "auge",
+      abstand,
+      licht: stufe.licht,
+    }))
+    const seed = block.seed ?? newSeed()
+    if (block.seed === undefined) patchBlock(active, block.id, { seed })
+    // the Lichter block: only what differs from the standard (old runs keep their key)
+    const lichter = lichtSetupKurz(sources.licht?.lichter ?? block.lichter)
+    const key = JSON.stringify([
+      modell.pfad,
+      modell.blend,
+      modelHidden(modell),
+      shots,
+      ...(lichter ? [lichter] : []),
+      ...(modell.pose ? [modell.pose] : []),
+      ...(modell.dazPose ? [modell.dazPose] : []),
+      ...(modell.farben ? [modell.farben] : []),
+      [format, mp, qualitaet.blender],
+    ])
+    const krea = kreaOfRealismus(block.realismus ?? 0)
+    // which AI made the photos and how: photos made otherwise are not carried on
+    const kiKey = JSON.stringify([
+      ki,
+      qualitaet.schritte,
+      block.prompt ?? "",
+      ki === "flux" ? (naeheOfRealismus(block.realismus ?? 0) ?? "nah") : krea,
+    ])
+    let renders =
+      block.result?.modellKey === key ? block.result.modell : undefined
+    if (
+      !renders ||
+      block.result?.krea !== krea ||
+      (block.result?.kiKey ?? kiKey) !== kiKey
+    )
+      made = []
+    if (!renders) {
+      patchBlock(active, block.id, { progress: "wartet auf Blender" })
+      const answer = await modelJobRun(block.id, {
+        pfad: modell.pfad,
+        blend: modell.blend ?? modell.pruefung.blend,
+        aufnahmen: shots,
+        ausblenden: modelHidden(modell),
+        ...(groesse ? { groesse } : { format, mp }),
+        qualitaet: qualitaet.blender,
+        hintergrund: "grau",
+        ...(lichter ? { lichter } : {}),
+        ...(modell.pose ? { pose: modell.pose } : {}),
+        ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+        ...(modell.farben ? { farben: modell.farben } : {}),
+      })
+      if (answer.status !== "completed" || !isModelRender(answer.ergebnis))
+        throw new Error(answer.fehler ?? "Blender hat keine Bilder geliefert.")
+      renders = answer.ergebnis
+    }
+    const raw = renders.bilder.map((b) => b.url)
+    // "wie in Blender": the renders are the result
+    if (!krea)
+      return {
+        bilder: raw,
+        bild: raw[0],
+        modell: renders,
+        modellKey: key,
+        krea,
+      }
+    patchBlock(active, block.id, {
+      result: { modell: renders, modellKey: key, krea, kiKey, bilder: made },
+    })
+    const done = made.slice(0, raw.length)
+    const naehe = naeheOfRealismus(block.realismus ?? 0) ?? "nah"
+    const prompt = block.prompt?.trim() || LICHT_PROMPT
+    for (let i = done.length; i < raw.length; i++) {
+      if (stop.current) throw new Error("Angehalten")
+      const step = `Bild ${i + 1} von ${raw.length} (${LICHT_STUFEN[i].kurz.replace(/^\+ /, "")})`
+      patchBlock(active, block.id, {
+        progress: `${LICHT_KIS[ki].name} · ${step}`,
+      })
+      const foto =
+        ki === "krea"
+          ? // Krea 2 starts from the Blender picture itself: the strength comes from "Realismus"
+            await generate(
+              block.id,
+              "local-krea-2",
+              {
+                source: [
+                  { id: raw[i], url: raw[i], role: "source", kind: "image" },
+                ],
+              },
+              `${KREA_BASE} ${prompt} ${STUFEN_TEXT[i]}`,
+              true,
+              { strength: krea, aspectRatio: format, resolution: `${mp} MP` },
+              seed
+            )
+          : await tool(
+              block.id,
+              "veredeln",
+              raw[i],
+              [],
+              `${prompt} ${STUFEN_TEXT[i]}`,
+              true,
+              {
+                naehe,
+                licht: "wie 3D",
+                steps: qualitaet.schritte,
+                resolution: `${mp} MP`,
+              },
+              seed
+            )
+      if (stop.current) throw new Error("Angehalten")
+      patchBlock(active, block.id, { progress: `Licht aus Blender · ${step}` })
+      const licht = (await workshopCall("licht", {
+        ki: foto,
+        vorlage: raw[i],
+      })) as { url?: string } | null
+      done.push(licht?.url ?? foto)
+      patchBlock(active, block.id, {
+        result: {
+          modell: renders,
+          modellKey: key,
+          krea,
+          kiKey,
+          bilder: [...done],
+        },
+      })
+    }
+    return {
+      bilder: done,
+      bild: done[0],
+      modell: renders,
+      modellKey: key,
+      krea,
+      kiKey,
+    }
+  }
+
+  /** Vergleich (the professor's teaching studios, see lib/studio/studio-reihen.ts): Blender renders
+      the figure once per variant of the series (focal length, shot size, aperture, camera height);
+      with "Realismus der Figur" Krea 2 makes a photo of each, all with one random value, so only
+      the variant differs. The renders are kept while model, series and choices stay; a stopped
+      run carries on after the photos it has. */
+  async function reiheRun(
+    block: FlowBlock,
+    sources: Record<string, FlowBlock | undefined>,
+    made: string[]
+  ): Promise<FlowBlock["result"]> {
+    const modell = sources.modell?.modell
+    if (!modell?.pruefung)
+      throw new Error("Bitte zuerst im Blender-Modell einen Ordner wählen.")
+    const reihe = reiheVon(block)
+    // Brennweiten-Studio: the series whose blocks are switched on, one after the other
+    const flowNow = useFashionFlows.getState().flows[active]
+    const teile = studioTeileVon(
+      block,
+      flowNow ? kameraQuellenVon(flowNow, block) : {}
+    ).filter((t) => !t.aus)
+    if (!teile.length)
+      throw new Error(
+        reihe.titel === "Tiefenschärfe"
+          ? "Die Blende ist ausgeschaltet – bitte den Baustein „Blende“ einschalten."
+          : "Beide Reihen sind ausgeschaltet – bitte „Kamera wandert“ oder „Objektiv wechselt“ einschalten."
+      )
+    const reiheAufbau = teile.map((t) => ({
+      teil: t.teil,
+      anzahl: t.varianten.length,
+    }))
+    const varianten = teile.flatMap((t) => t.varianten)
+    const aufnahmen = varianten.map((v) => ({
+      winkel: 0,
+      hoehe: "auge",
+      abstand: "ganz",
+      licht: "studio",
+      ...v.aufnahme,
+    }))
+    const seed = block.seed ?? newSeed()
+    if (block.seed === undefined) patchBlock(active, block.id, { seed })
+    const hintergrund = reihe.hintergrund ?? "grau"
+    // Tutorial Kameraposition: the AI settings of the Lichtstufen (Qualität, Format/eigene Größe,
+    // Auflösung, FLUX 3 Klein or Krea 2 Turbo) – the other studios keep their own format and Krea 2
+    const wieLicht = reihe.kiWie === "licht"
+    // what was chosen in the block, else the series' kiVorgabe (Tiefenschärfe: Krea 2 Turbo, Fein)
+    const lichtWahl = lichtWahlVon(block)
+    const qualitaet = LICHT_QUALITAETEN[lichtWahl.lichtQualitaet]
+    // an own size in pixels, or an own ratio at the chosen resolution (lichtPixel) – as in lightStagesRun
+    const verhaeltnis =
+      wieLicht && !block.lichtGroesse ? block.lichtVerhaeltnis : undefined
+    const groesse = wieLicht
+      ? (block.lichtGroesse ??
+        (verhaeltnis ? lichtPixel(verhaeltnis, block.lichtMp ?? 1) : undefined))
+      : undefined
+    const format = groesse
+      ? `${groesse[0]}:${groesse[1]}`
+      : wieLicht
+        ? (block.lichtFormat ?? reihe.format ?? "4:5")
+        : (reihe.format ?? "4:5")
+    const mp = groesse
+      ? Math.round((groesse[0] * groesse[1]) / 10_000) / 100
+      : (block.lichtMp ?? 1)
+    const blenderQualitaet = wieLicht
+      ? qualitaet.blender
+      : (reihe.qualitaet ?? "schnell")
+    const ki = wieLicht ? lichtWahl.lichtKi : "krea"
+    const key = JSON.stringify([
+      modell.pfad,
+      modell.blend,
+      modelHidden(modell),
+      aufnahmen,
+      hintergrund,
+      format,
+      reihe.pose ?? modell.pose ?? "",
+      ...(modell.dazPose ? [modell.dazPose] : []),
+      ...(modell.farben ? [modell.farben] : []),
+      blenderQualitaet,
+      reihe.raum ?? "",
+      ...(wieLicht ? [[format, mp]] : []),
+    ])
+    const krea = kreaVon(block)
+    const naehe = naeheOfRealismus(realismusVon(block)) ?? "nah"
+    // which AI made the photos and how: photos made otherwise are not carried on
+    const kiKey = wieLicht
+      ? JSON.stringify([ki, qualitaet.schritte, ki === "flux" ? naehe : krea])
+      : undefined
+    let renders =
+      block.result?.modellKey === key ? block.result.modell : undefined
+    // photos made from other renders or with another strength are not carried on
+    if (
+      !renders ||
+      block.result?.krea !== krea ||
+      block.result?.kiKey !== kiKey
+    )
+      made = []
+    if (!renders) {
+      patchBlock(active, block.id, {
+        progress: "wartet auf Blender",
+        result: undefined,
+      })
+      const answer = await modelJobRun(block.id, {
+        pfad: modell.pfad,
+        blend: modell.blend ?? modell.pruefung.blend,
+        aufnahmen,
+        ausblenden: modelHidden(modell),
+        ...(groesse ? { groesse } : wieLicht ? { format, mp } : { format }),
+        qualitaet: blenderQualitaet,
+        hintergrund,
+        ...((reihe.pose ?? modell.pose)
+          ? { pose: reihe.pose ?? modell.pose }
+          : {}),
+        ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+        ...(modell.farben ? { farben: modell.farben } : {}),
+        // the figure stands in this room (bridge: MODELL_RAEUME) – without the file it keeps the HDR
+        ...(reihe.raum ? { raum: reihe.raum } : {}),
+      })
+      if (answer.status !== "completed" || !isModelRender(answer.ergebnis))
+        throw new Error(answer.fehler ?? "Blender hat keine Bilder geliefert.")
+      renders = answer.ergebnis
+    }
+    const raw = renders.bilder.map((b) => b.url)
+    // "wie in Blender": the renders are the result
+    if (!krea)
+      return {
+        bilder: raw,
+        bild: raw[0],
+        modell: renders,
+        modellKey: key,
+        krea,
+        reiheAufbau,
+      }
+    patchBlock(active, block.id, {
+      result: {
+        modell: renders,
+        modellKey: key,
+        krea,
+        kiKey,
+        bilder: made,
+        reiheAufbau,
+      },
+    })
+    const done = made.slice(0, raw.length)
+    for (let i = done.length; i < raw.length; i++) {
+      if (stop.current) throw new Error("Angehalten")
+      const schritt = `Bild ${i + 1} von ${raw.length} (${varianten[i]?.kurz ?? ""})`
+      const worte = [KREA_BASE, reihe.kiBasis, varianten[i]?.kiText]
+        .filter(Boolean)
+        .join(" ")
+      if (wieLicht) {
+        // as in the Lichtstufen: FLUX 3 Klein paints the photo, then the bridge puts Blender's light
+        // back on it – or Krea 2 Turbo starts from the render (at most the series' kiMax)
+        patchBlock(active, block.id, {
+          progress: `${LICHT_KIS[ki].name} · ${schritt}`,
+        })
+        const foto =
+          ki === "krea"
+            ? await generate(
+                block.id,
+                "local-krea-2",
+                {
+                  source: [
+                    { id: raw[i], url: raw[i], role: "source", kind: "image" },
+                  ],
+                },
+                worte,
+                true,
+                { strength: krea, aspectRatio: format, resolution: `${mp} MP` },
+                seed
+              )
+            : await tool(
+                block.id,
+                "veredeln",
+                raw[i],
+                [],
+                worte,
+                true,
+                {
+                  naehe,
+                  licht: "wie 3D",
+                  steps: qualitaet.schritte,
+                  resolution: `${mp} MP`,
+                },
+                seed
+              )
+        if (stop.current) throw new Error("Angehalten")
+        let fertig = foto
+        if (ki === "flux") {
+          patchBlock(active, block.id, {
+            progress: `Licht aus Blender · ${schritt}`,
+          })
+          const licht = (await workshopCall("licht", {
+            ki: foto,
+            vorlage: raw[i],
+          })) as { url?: string } | null
+          fertig = licht?.url ?? foto
+        }
+        done.push(fertig)
+        patchBlock(active, block.id, {
+          result: {
+            modell: renders,
+            modellKey: key,
+            krea,
+            kiKey,
+            bilder: [...done],
+            reiheAufbau,
+          },
+        })
+        continue
+      }
+      patchBlock(active, block.id, {
+        progress: `Krea 2 · ${schritt}`,
+      })
+      done.push(
+        await generate(
+          block.id,
+          "local-krea-2",
+          { source: [{ id: raw[i], url: raw[i], role: "source", kind: "image" }] },
+          worte,
+          true,
+          // the same frame as Blender's: 4:5 at 1.25 MP is exactly 1024 × 1280 (1 MP gave 896 × 1152,
+          // about 2 % cut off at the edges – Brennweiten-Studio, 19.11.2026)
+          {
+            strength: krea,
+            aspectRatio: format,
+            resolution: format === "4:5" ? "1.25 MP" : "1 MP",
+          },
+          seed
+        )
+      )
+      patchBlock(active, block.id, {
+        result: {
+          modell: renders,
+          modellKey: key,
+          krea,
+          bilder: [...done],
+          reiheAufbau,
+        },
+      })
+    }
+    return {
+      bilder: done,
+      bild: done[0],
+      modell: renders,
+      modellKey: key,
+      krea,
+      kiKey,
+      reiheAufbau,
+    }
+  }
+
+  /** "Person → Fotoset": FLUX.2 Klein makes a character sheet from the photos of the person – front,
+      side, back, three-quarter view and the face. With clothes, their picture comes as the second
+      reference. Several photos of one Sammelordner come together on a sheet first. */
+  async function characterSheet(
+    block: FlowBlock,
+    input: Record<string, Value | undefined>
+  ): Promise<FlowBlock["result"]> {
+    const sheetOf = async (pictures: string[]) => {
+      if (pictures.length < 2) return pictures[0]
+      patchBlock(active, block.id, {
+        progress: "legt die Bilder zusammen",
+      })
+      const auftrag = newAuftrag()
+      const sheet = (await stoppable(
+        workshopCall("sammelordner", { urls: pictures, auftrag }),
+        auftrag
+      )) as { url?: string } | null
+      if (!sheet?.url)
+        throw new Error("Die Bilder ließen sich nicht zusammenlegen.")
+      return sheet.url
+    }
+    const person = listOf(input.person)
+    if (!person.length)
+      throw new Error("Bitte zuerst Fotos der Person hinzufügen.")
+    const clothes = listOf(input.kleidung)
+    const references = [await sheetOf(person)]
+    if (clothes.length) references.push(await sheetOf(clothes))
+    const extra = block.prompt?.trim()
+    const prompt = [
+      // the sheet tool treats a second picture as another view of the character – this says what it is
+      ...(clothes.length
+        ? [
+            "Das zweite Bild zeigt nur die Kleidung, keine weitere Ansicht der Figur: die Figur trägt genau diese Kleidung – derselbe Schnitt, Stoff und dieselben Farben.",
+          ]
+        : []),
+      ...(extra ? [extra] : []),
+    ].join(" ")
+    const seed = block.seed ?? newSeed()
+    if (block.seed === undefined) patchBlock(active, block.id, { seed })
+    patchBlock(active, block.id, { progress: "FLUX.2 Klein malt das Sheet" })
+    const url = await generate(
+      block.id,
+      "local-tool-charakter",
+      {
+        reference: references.map((u): MediaItem => ({
+          id: u,
+          url: u,
+          role: "reference",
+          kind: "image",
+        })),
+      },
+      prompt,
+      true,
+      { aspectRatio: "16:9" },
+      seed
+    )
+    return { bilder: [url], bild: url }
+  }
+
+  /** Charakter-Sheet „Nahaufnahmen“: each switched-on field of the sheet as a picture of its own
+      (local-tool-charakterkachel), the Figur's photos as Vorlagen, all with one random value – a field
+      rolled with the dice has its own. Fields already made from the same start picture stay (after
+      „Anhalten“, an error or the dice); a new run of the whole flow makes them all anew. */
+  async function charakterFelder(
+    block: FlowBlock,
+    input: Record<string, Value | undefined>
+  ): Promise<FlowBlock["result"]> {
+    const bilder = listOf(input.figur).slice(0, 4)
+    if (!bilder.length)
+      throw new Error("Bitte zuerst die Figur hinzufügen – Fotos oder beschrieben.")
+    const startbild = bilder[0]
+    const seed = block.seed ?? newSeed()
+    if (block.seed === undefined) patchBlock(active, block.id, { seed })
+    const felder: Record<string, string> =
+      block.result?.startbild === startbild ? { ...block.result.felder } : {}
+    const reihe = aktiveFelder(block)
+    if (!reihe.length) throw new Error("Alle Felder sind ausgeschaltet.")
+    const fertig = () => {
+      const liste = reihe.map((f) => felder[f.id]).filter(Boolean)
+      return { felder: { ...felder }, startbild, bilder: liste, bild: liste[0] }
+    }
+    for (const [i, f] of reihe.entries()) {
+      if (felder[f.id]) continue
+      if (stop.current) throw new Error("Angehalten")
+      patchBlock(active, block.id, {
+        progress: `Feld ${i + 1} von ${reihe.length}: ${f.titel}`,
+        result: fertig(),
+      })
+      felder[f.id] = await generate(
+        block.id,
+        "local-tool-charakterkachel",
+        {
+          reference: bilder.map(
+            (url): MediaItem => ({ id: url, url, role: "reference", kind: "image" })
+          ),
+        },
+        "",
+        false,
+        {
+          kachel: f.id,
+          vorlage: block.vorlage ?? "Wie Vorlage",
+          resolution: block.aufloesung ?? "1 MP",
+        },
+        block.feldSeeds?.[f.id] ?? seed
+      )
+      patchBlock(active, block.id, { result: fertig() })
+    }
+    return fertig()
+  }
+
+  /** Charakter-Sheet: the bridge puts the close-ups on one sheet and everything into a project
+      (Ergebnisse/Workflows/Charakter-Sheet, ZIP or folder like the Werkstatt) – sheet, start picture,
+      each field and a Protokoll. */
+  async function charakterBlatt(
+    block: FlowBlock,
+    sources: Record<string, FlowBlock | undefined>
+  ): Promise<FlowBlock["result"]> {
+    const von = sources.felder
+    const felder = von?.result?.felder
+    if (!von || !felder || !Object.keys(felder).length)
+      throw new Error("Es ist noch keine Nahaufnahme fertig.")
+    const flow = useFashionFlows.getState().flows[active]
+    const figurLink = flow?.links.find((l) => l.to === von.id && l.port === "figur")
+    const figur = figurLink && flow.blocks.find((b) => b.id === figurLink.from)
+    const beschrieben =
+      figur?.quelle === "beschreiben" ? figur.result?.beschreibung?.text : undefined
+    patchBlock(active, block.id, { progress: "setzt das Blatt zusammen" })
+    const antwort = (await workshopCall("charakter-blatt", {
+      kacheln: felder,
+      startbild: von.result?.startbild ?? "",
+      titel: block.name?.trim() || entry?.title || "Charakter-Sheet",
+      ablauf: active,
+      protokoll: {
+        Vorlage: von.vorlage ?? "Wie Vorlage",
+        Auflösung: von.aufloesung ?? "1 MP",
+        Zufallswert: von.seed ?? "",
+        ...(beschrieben ? { Person: beschrieben } : {}),
+        Startbild: von.result?.startbild ?? "",
+      },
+    })) as { url?: string; projekt?: string; ablage?: string } | null
+    if (!antwort?.url)
+      throw new Error("Das Blatt ließ sich nicht zusammensetzen.")
+    return {
+      bild: antwort.url,
+      ordner: { projekt: String(antwort.projekt ?? ""), ablage: String(antwort.ablage ?? "") },
+    }
+  }
+
+  /** Photoshoot: one picture per line – FLUX.2 Klein gets the person, the clothes and the place as
+      references (a sheet each, four at most) and the scene as words; every picture the same random
+      value. The place can be changed once first ("Herbst"): that picture goes into every scene.
+      `made`: the pictures of an interrupted run – it carries on after them. */
+  async function scenesRun(
+    block: FlowBlock,
+    input: Record<string, Value | undefined>,
+    sources: Record<string, FlowBlock | undefined>,
+    made: string[]
+  ): Promise<FlowBlock["result"]> {
+    const lines = sceneLines(block.scenes)
+    // a reference pose per scene (in the order of the lines): the fourth picture of that scene
+    const poses = lines.map((_, i) => block.posen?.[i] ?? null)
+    // pose photo → its grey mannequin, made before (a pose used again needs no new one)
+    const puppets: Record<string, string> = { ...block.puppen }
+    if (!lines.length)
+      throw new Error("Bitte zuerst Szenen aufschreiben – eine pro Zeile.")
+    const { references, sentences, vorlagen } = await gather(
+      block,
+      input,
+      sources,
+      0
+    )
+    const seed = block.seed ?? newSeed()
+    if (block.seed === undefined) patchBlock(active, block.id, { seed })
+    const aspectRatio =
+      block.format && block.format !== "3D" ? block.format : "3:4"
+    const resolution = block.aufloesung ?? "1 MP"
+    const item = (url: string): MediaItem => ({
+      id: url,
+      url,
+      role: "reference",
+      kind: "image",
+    })
+    // the place, changed once: the new picture takes the old one's place in every scene
+    const place = sources.raum
+    const change =
+      place?.kind === "sammelordner" ? (place.anpassen?.trim() ?? "") : ""
+    const at = vorlagen.findIndex((v) => v.rolle === SERIES_NAMES.raum)
+    if (change && at >= 0 && made.length === 0) {
+      patchBlock(active, block.id, { progress: "ändert das Ambiente" })
+      references[at] = await generate(
+        block.id,
+        "local-flux2-klein-4b",
+        { reference: [item(references[at])] },
+        `Ändere das Bild @Bild1: ${change}. Der Ort, seine Gegenstände und die Perspektive bleiben sonst genau gleich.`,
+        true,
+        { aspectRatio, resolution },
+        seed
+      )
+      vorlagen[at] = { ...vorlagen[at], url: references[at] }
+    } else if (change && at < 0) sentences.push(`Der Ort: ${change}.`)
+    const extra = block.prompt?.trim()
+    const protokoll: SeriesLog = {
+      ansichten: [],
+      vorlagen,
+      prompt: [...sentences, "Szene: …", ...(extra ? [extra] : [])].join(" "),
+      naehe: "nah",
+      licht: "wie 3D",
+      seed,
+      weg: "szenen",
+      szenen: lines,
+      ...(poses.some(Boolean) ? { posen: poses } : {}),
+      ...(change ? { angepasst: change } : {}),
+    }
+    const done = made.slice(0, lines.length)
+    for (let i = done.length; i < lines.length; i++) {
+      if (stop.current) throw new Error("Angehalten")
+      patchBlock(active, block.id, {
+        progress: `Szene ${i + 1} von ${lines.length}`,
+      })
+      // the pose comes last: the person takes the figure's posture, nothing else of that picture.
+      // A photo as it is gives its face and clothes away (test 18.11.2026: the woman of the pose
+      // photo stood in the scene) – it goes in as a grey mannequin, made once and kept on the block
+      let pose = poses[i]
+      if (pose) {
+        const known = puppets[pose]
+        if (!known) {
+          patchBlock(active, block.id, {
+            progress: `Szene ${i + 1} von ${lines.length}: macht aus der Pose eine Puppe`,
+          })
+          puppets[pose] = await generate(
+            block.id,
+            "local-flux2-klein-4b",
+            { reference: [item(pose)] },
+            "Ersetze die Person auf @Bild1 durch eine glatte, hellgraue Gliederpuppe ohne Gesicht, ohne Haare und ohne Kleidung – in genau derselben Körperhaltung: Kopf, Oberkörper, Arme, Hände und Beine stehen genau so wie auf @Bild1. Schlichter hellgrauer Hintergrund, nichts sonst im Bild.",
+            true,
+            { aspectRatio, resolution },
+            seed
+          )
+          patchBlock(active, block.id, { puppen: { ...puppets } })
+        }
+        pose = puppets[pose]
+      }
+      const pictures = pose
+        ? [...references.slice(0, 3), pose]
+        : references.slice(0, 4)
+      const posed = pose
+        ? [
+            `Die Körperhaltung übernimmt die Person genau von der grauen Gliederpuppe auf @Bild${pictures.length}: dieselbe Haltung von Kopf, Oberkörper, Armen, Händen und Beinen. Die Puppe selbst kommt nicht ins Bild.`,
+          ]
+        : []
+      done.push(
+        await generate(
+          block.id,
+          "local-flux2-klein-4b",
+          { reference: pictures.map(item) },
+          [
+            ...sentences,
+            `Szene: ${lines[i]}.`,
+            ...posed,
+            ...(extra ? [extra] : []),
+          ].join(" "),
+          true,
+          { aspectRatio, resolution },
+          seed
+        )
+      )
       patchBlock(active, block.id, {
         result: { bilder: [...done], bild: done[0], protokoll },
       })
@@ -994,6 +2556,20 @@ export function FashionWorkshop({
     switch (block.kind) {
       case "veredeln":
         return series(block, input, sources, made)
+      case "shots":
+        return shotsRun(block, input, sources, made)
+      case "lichtstufen":
+        return lightStagesRun(block, sources, made)
+      case "studioreihe":
+        return reiheRun(block, sources, made)
+      case "szenen":
+        return scenesRun(block, input, sources, made)
+      case "fotoset":
+        return characterSheet(block, input)
+      case "chfelder":
+        return charakterFelder(block, input)
+      case "chblatt":
+        return charakterBlatt(block, sources)
       case "herausloesen":
         return {
           bild: await tool(block.id, "fashion", picture("bild"), [], "", false),
@@ -1056,7 +2632,7 @@ export function FashionWorkshop({
         // measures the graphics memory – only other programs can stand in the way
         for (;;) {
           const state = await patternJobRun(block.id, picture("bild"), {
-            masse: block.masse,
+            masse: usesOwnMeasures(block) ? block.masse : undefined,
             naht: block.naht ?? 1,
             ablauf: active,
           })
@@ -1150,6 +2726,7 @@ export function FashionWorkshop({
             schnitt: sources.schnitt?.result?.pattern,
             drei_d: sources.drei_d?.result?.kleidung3d,
             foto: photoOf(useFashionFlows.getState().flows[active], block.id),
+            fotos: photosOf(useFashionFlows.getState().flows[active], block.id),
             ablauf: active,
           }),
           auftrag
@@ -1185,13 +2762,21 @@ export function FashionWorkshop({
           throw new Error("Der Steckbrief kam unvollständig an.")
         return { text: answer }
       }
+      case "gwpose":
+      case "gwraum":
+      case "gwkamera":
+      case "gwposition":
+      case "gwlicht":
+      case "gwrender":
+        // the Goldener Workflow's blocks hold its scene; the render starts in the Render block
+        return block.result ?? {}
       default:
         throw new Error("Dieser Baustein rechnet noch nicht.")
     }
   }
 
   /** `resume`: after "Anhalten" – finished steps keep their results, the rest runs on */
-  async function run(only?: string, resume = false) {
+  async function run(only?: string, resume = false, anew = false) {
     const id = active
     const state = () => useFashionFlows.getState().flows[id]
     stop.current = false
@@ -1216,6 +2801,11 @@ export function FashionWorkshop({
     // the steps that will compute – the sidebar counts them ("1 von 3")
     const computes = (b: FlowBlock) => {
       const spec = BLOCKS[b.kind]
+      // a described Sammelordner without its picture (or with "Neu erzeugen") paints it first
+      if (b.quelle === "beschreiben")
+        return (
+          !!b.prompt?.trim() && (needsPainting(b) || (anew && b.id === only))
+        )
       return (
         spec.inputs.length > 0 &&
         spec.inputs.some(
@@ -1242,6 +2832,115 @@ export function FashionWorkshop({
       },
     })
 
+    /** Sammelordner "Beschreiben": Gemma improves the words, Krea 2 paints the picture – only when
+        there is none yet, the words or settings changed since, or "Neu erzeugen" was clicked. The
+        picture from before stays when it fails or is stopped. */
+    const paint = async (
+      block: FlowBlock,
+      patch: (p: Partial<FlowBlock>) => void
+    ) => {
+      const prompt = block.prompt?.trim() ?? ""
+      if (!prompt || !(needsPainting(block) || (anew && block.id === only))) {
+        patch({
+          status: block.result?.bild ? "done" : "idle",
+          error: undefined,
+          progress: undefined,
+        })
+        return
+      }
+      // reloaded while Krea 2 painted: its job is taken up again, Gemma is not asked twice
+      const kept = resume && block.status === "running" ? block.job : undefined
+      const maler = block.kind === "chfigur" ? "FLUX 3 Klein" : "Krea 2"
+      patch({
+        status: "running",
+        error: undefined,
+        job: kept,
+        progress: kept
+          ? `${maler} malt das Bild`
+          : "Gemma verbessert die Beschreibung",
+      })
+      patchWorkshopRun(() => ({ step: { id: `${block.id}-${Date.now()}` } }))
+      const aus = describedFrom(block)
+      try {
+        let words: Described | null = null
+        if (!kept) {
+          const auftrag = newAuftrag()
+          words = (await stoppable(
+            workshopCall("beschreiben", {
+              text: prompt,
+              rolle: describeRole(state(), block),
+              naehe: block.textnaehe ?? 0.5,
+              auftrag,
+            }),
+            auftrag
+          )) as Described | null
+          patch({ progress: `${maler} malt das Bild (etwa 1 Minute)` })
+        }
+        const english = words?.englisch?.trim()
+        // Figur (Charakter-Sheet): FLUX 3 Klein paints the whole person upright – everything the
+        // close-ups copy (hands, shoes) has to be in the picture – with the Vorlagen beside the words
+        const figur = block.kind === "chfigur"
+        const vorlagen = figur ? (block.referenzen ?? []).slice(0, 4) : []
+        const url = await generate(
+          block.id,
+          figur ? "local-flux2-klein-4b" : "local-krea-2",
+          vorlagen.length
+            ? {
+                reference: vorlagen.map(
+                  (u): MediaItem => ({ id: u, url: u, role: "reference", kind: "image" })
+                ),
+              }
+            : {},
+          figur
+            ? [
+                english || prompt,
+                vorlagen.length
+                  ? "Take the look of the person from the reference images: the same face, hair, clothes, jewellery and shoes."
+                  : "",
+                STARTBILD_ZUSATZ,
+              ]
+                .filter(Boolean)
+                .join(" ")
+            : english || prompt,
+          !english,
+          {
+            aspectRatio: figur ? "3:4" : await shapeOf(state(), block),
+            resolution: block.aufloesung ?? "1 MP",
+          },
+          newSeed()
+        )
+        patch({
+          status: "done",
+          progress: undefined,
+          result: {
+            bild: url,
+            beschreibung: {
+              text: words?.deutsch?.trim() || prompt,
+              aus,
+              ...(words?.hinweis ? { hinweis: words.hinweis } : {}),
+            },
+          },
+        })
+      } catch (caught) {
+        // stopped with "Anhalten": a pause, not an error
+        patch(
+          stop.current
+            ? {
+                status: "paused",
+                progress: undefined,
+                error: undefined,
+                job: undefined,
+              }
+            : {
+                status: "error",
+                progress: undefined,
+                error: reasonOf(caught),
+                job: undefined,
+              }
+        )
+      }
+    }
+
     const step = async (planned: FlowBlock) => {
       const current = state()
       const block = current.blocks.find((b) => b.id === planned.id)
@@ -1263,6 +2962,47 @@ export function FashionWorkshop({
       }
 
       if (spec.inputs.length === 0) {
+        // the Lichter are always ready: what is not set is the standard portrait light
+        if (block.kind === "lichter") {
+          patch({ status: "done", error: undefined })
+          return
+        }
+        // Kamera wandert / Objektiv wechselt: their points are always set (the classic four first)
+        if (
+          block.kind === "kamerawandert" ||
+          block.kind === "objektivwechsel" ||
+          block.kind === "blende" ||
+          block.kind === "kamerabogen"
+        ) {
+          patch({ status: block.off ? "off" : "done", error: undefined })
+          return
+        }
+        // the Blender-Modell and the Raum are ready when chosen – the Shots block renders
+        if (block.kind === "blendermodell" || block.kind === "raum") {
+          const ready =
+            block.kind === "blendermodell"
+              ? !!block.modell?.pruefung
+              : !!block.raumAus || !!block.image
+          const used = current.links.some((l) => l.from === block.id)
+          patch(
+            ready
+              ? { status: "done", error: undefined }
+              : used
+                ? {
+                    status: "error",
+                    error:
+                      block.kind === "blendermodell"
+                        ? "Bitte zuerst einen Ordner mit einem Blender-Modell hineinziehen oder wählen."
+                        : "Bitte einen Raum wählen – oder auf „Einfarbig“ stellen.",
+                  }
+                : { status: "idle", error: undefined }
+          )
+          return
+        }
+        if (block.quelle === "beschreiben") {
+          await paint(block, patch)
+          return
+        }
         // an empty Sammelordner is fine: the series runs without it
         const used =
           block.kind !== "sammelordner" &&
@@ -1381,7 +3121,11 @@ export function FashionWorkshop({
       // a photo series stopped (or reloaded) half way carries on after the photos it has; any
       // other run of it starts anew
       const partial =
-        block.kind === "veredeln" &&
+        (block.kind === "veredeln" ||
+          block.kind === "szenen" ||
+          block.kind === "shots" ||
+          block.kind === "lichtstufen" ||
+          block.kind === "studioreihe") &&
         (block.status === "paused" ||
           block.status === "running" ||
           block.status === "error")
@@ -1399,7 +3143,15 @@ export function FashionWorkshop({
         made += 1
       } catch (caught) {
         // the photos a series made so far stay – it carries on after them
-        const kept = block.kind === "veredeln" ? {} : { result: undefined }
+        const kept =
+          block.kind === "veredeln" ||
+          block.kind === "chfelder" ||
+          block.kind === "szenen" ||
+          block.kind === "shots" ||
+          block.kind === "lichtstufen" ||
+          block.kind === "studioreihe"
+            ? {}
+            : { result: undefined }
         // stopped with "Anhalten": a pause, not an error – "Fortsetzen" runs it again
         patch(
           stop.current
@@ -1449,18 +3201,41 @@ export function FashionWorkshop({
     const done = [...flow.blocks]
       .filter((b) => !b.off && b.status === "done")
       .sort((a, b) => a.x - b.x || a.y - b.y)
-    // the folder and the pattern make their own projects
-    if (done.some((b) => b.result?.mappe || b.result?.pattern)) return
+    // the folder, the pattern and the Charakter-Sheet make their own projects
+    if (
+      done.some((b) => b.result?.mappe || b.result?.pattern || b.result?.ordner)
+    )
+      return
     // a photo series: all its photos together (a ZIP), the first one as the cover
-    const made = done.filter((b) => b.result?.bilder?.length).at(-1)?.result
+    const maker = done.filter((b) => b.result?.bilder?.length).at(-1)
+    const made = maker?.result
     const serie = made?.bilder
     if (serie) {
       const log = made?.protokoll
       try {
         await makeProject({
           ablauf: flowId,
-          titel: `Fotoserie – ${serie.length} ${serie.length === 1 ? "Ansicht" : "Ansichten"}`,
+          titel:
+            maker?.kind === "studioreihe"
+              ? `${reiheVon(maker).titel} – ${serie.length} Bilder${made?.krea ? " (fotorealistisch)" : ""}`
+              : maker?.kind === "lichtstufen"
+              ? `Lichtstufen – ${serie.length} Bilder${made?.krea ? " (fotorealistisch)" : ""}`
+              : log?.weg === "szenen"
+                ? `Photoshoot – ${serie.length} ${serie.length === 1 ? "Szene" : "Szenen"}`
+                : `Fotoserie – ${serie.length} ${serie.length === 1 ? "Ansicht" : "Ansichten"}`,
           bilder: serie,
+          // Lichtstufen and Vergleich with AI: Blender's pictures go into the folder too
+          ...(!log && made?.krea && made.modell?.bilder.length
+            ? {
+                ansichten: made.modell.bilder.map((b) => b.url),
+                ansichten_ordner: "Blender",
+              }
+            : {}),
+          // Lichtstufen: every picture named after its light, numbered from the start – Blender and
+          // the AI photo of a stage side by side ("01 Führung + Blender", "02 Führung + Blender + KI")
+          ...(maker?.kind === "lichtstufen"
+            ? { namen: lichtstufenNamen(serie.length, !!made?.krea) }
+            : {}),
           ...(log
             ? {
                 ansichten: log.ansichten,
@@ -1472,6 +3247,9 @@ export function FashionWorkshop({
                   seed: log.seed,
                   weg: log.weg,
                   staerke: log.staerke,
+                  szenen: log.szenen,
+                  posen: log.posen,
+                  angepasst: log.angepasst,
                 },
               }
             : {}),
@@ -1523,12 +3301,25 @@ export function FashionWorkshop({
     }
     if (patternJob.current) void cancelPattern(patternJob.current)
     if (garmentJob.current) void cancelGarment3d(garmentJob.current)
+    if (modelJob.current) void cancelBlenderModel(modelJob.current)
     for (const blockId of [...answers.current.keys()])
       answer(blockId, "ueberspringen")
   }
   useEffect(() => {
     haltRef.current = halt
   })
+
+  // while a run goes on, this window says so to the bridge every 15 s – a second window (or this
+  // one reloaded) then does not run the same jobs again, even during a long Blender render
+  useEffect(() => {
+    if (!running) return
+    runningHere()
+    const timer = window.setInterval(() => runningHere(), 15_000)
+    return () => {
+      window.clearInterval(timer)
+      runningHere(true)
+    }
+  }, [running])
 
   // reloaded in the middle of a run: the bridge computes the step's job on – the run carries on
   // with it (in the flow it was in), instead of leaving it to compute unseen. Not when a run of
@@ -1545,6 +3336,9 @@ export function FashionWorkshop({
     const busy = Object.keys(flows).find((f) =>
       flows[f]!.blocks.some((b) => b.status === "running" && b.job)
     )
+    // another window (or browser) runs it right now – it is not left over from a reload here; the
+    // next time this window comes to the front it reads the workflows again and looks once more
+    if (busy && anotherWindowAtWork()) return
     if (busy && busy !== active) return setActive(busy)
     resumed.current = true
     // started after this render, not inside the effect
@@ -1612,7 +3406,10 @@ export function FashionWorkshop({
           ? {
               ...b,
               status: now.status,
-              result: now.result,
+              // a picture deleted by hand (a described Sammelordner's) comes back with it
+              result:
+                now.result ??
+                (BLOCKS[b.kind].inputs.length ? undefined : b.result),
               error: now.error,
               progress: now.progress,
               question: now.question,
@@ -1640,7 +3437,10 @@ export function FashionWorkshop({
 
   /** `at`: where it was dropped on the canvas – otherwise in view, a little apart from the last */
   const addBlock = (kind: BlockKind, at?: { x: number; y: number }) => {
-    const scroll = scroller.current
+    // the top left corner of what is in view, on the canvas
+    const box = scroller.current?.getBoundingClientRect()
+    const view =
+      box && plane.current ? point(box.left, box.top) : { x: 0, y: 0 }
     const n = flow.blocks.length
     const id = newBlockId(kind)
     edit((f) => ({
@@ -1652,10 +3452,10 @@ export function FashionWorkshop({
           kind,
           x: at
             ? Math.max(0, Math.round(at.x))
-            : (scroll?.scrollLeft ?? 0) + 40 + (n % 6) * 24,
+            : Math.max(0, Math.round(view.x)) + 40 + (n % 6) * 24,
           y: at
             ? Math.max(0, Math.round(at.y))
-            : (scroll?.scrollTop ?? 0) + 40 + (n % 6) * 24,
+            : Math.max(0, Math.round(view.y)) + 40 + (n % 6) * 24,
           status: "idle",
           ...(kind === "szene" ? { prompt: SCENE_DEFAULT } : {}),
         },
@@ -1687,6 +3487,34 @@ export function FashionWorkshop({
       ...f,
       links: f.links.filter((l) => !(l.to === to && l.port === port)),
     }))
+
+  /** the scissors: the link comes apart where it was clicked, then it is gone */
+  const zeigeSchere = (event: ReactPointerEvent, farbe: string) => {
+    const g = schere.current
+    if (!g) return
+    const at = point(event.clientX, event.clientY)
+    g.setAttribute(
+      "transform",
+      `translate(${at.x} ${at.y}) scale(${1 / zoomRef.current})`
+    )
+    g.style.color = farbe
+    g.style.display = ""
+  }
+  const versteckeSchere = () => {
+    if (schere.current) schere.current.style.display = "none"
+  }
+
+  const cutLink = (event: ReactMouseEvent, link: FlowLink, d: string) => {
+    versteckeSchere()
+    const at = point(event.clientX, event.clientY)
+    const id = `${link.id}-${Math.round(event.timeStamp)}`
+    setCuts((all) => [...all, { id, d, ...at }])
+    window.setTimeout(
+      () => setCuts((all) => all.filter((c) => c.id !== id)),
+      600
+    )
+    dropLink(link.to, link.port)
+  }
 
   /** the input port under the pointer, when it may take this link */
   const portAt = (clientX: number, clientY: number, from: Linking) => {
@@ -1792,53 +3620,115 @@ export function FashionWorkshop({
     window.addEventListener("pointerup", up)
   }
 
-  /** the pointer is over the list of building blocks */
-  const overList = (clientX: number, clientY: number) => {
-    const box = palette.current?.getBoundingClientRect()
-    return (
-      !!box &&
-      clientX >= box.left &&
-      clientX <= box.right &&
-      clientY >= box.top &&
-      clientY <= box.bottom
-    )
-  }
-
-  const dragBlock = (event: ReactPointerEvent, block: FlowBlock) => {
-    if ((event.target as HTMLElement).closest("button")) return
+  /** The right edge of a block with several pictures: dragging it makes the block wider or
+      narrower – its pictures grow with it. */
+  /** A block pulled wider or narrower at a side or a corner: from the left, its right edge stays
+      where it is; the height follows the content. */
+  const resizeBlock = (
+    event: ReactPointerEvent,
+    block: FlowBlock,
+    side: "l" | "r"
+  ) => {
+    if (event.button !== 0) return
     event.preventDefault()
-    const start = point(event.clientX, event.clientY)
-    const origin = { x: block.x, y: block.y }
-    // while a run uses the blocks, none is thrown away (like its bin, which is greyed out then)
-    const removable = !running
+    event.stopPropagation()
+    const start = point(event.clientX, event.clientY).x
+    const origin = blockWidth(block)
+    const right = block.x + origin
     let moved = false
-    let doomed = false
     const move = (e: PointerEvent) => {
-      const now = point(e.clientX, e.clientY)
       if (!moved) remember()
       moved = true
-      // in hand, the list of building blocks becomes the place to throw it away
-      doomed = removable && overList(e.clientX, e.clientY)
-      if (removable) setCarried({ id: block.id, doomed })
-      patchBlock(active, block.id, {
-        x: Math.max(0, origin.x + now.x - start.x),
-        y: Math.max(0, origin.y + now.y - start.y),
-      })
+      const dx = point(e.clientX, e.clientY).x - start
+      // from the left edge the block grows to the left: not past the canvas' left edge
+      // Beleuchtung and Lichtstufen may grow much wider: their pictures become bigger (Hendrik 19.11.2026)
+      const max =
+        block.kind === "lichter" || block.kind === "lichtstufen"
+          ? 1280
+          : MAX_WIDTH
+      const limit = side === "l" ? Math.min(max, right) : max
+      const w = Math.round(
+        Math.min(
+          limit,
+          Math.max(WIDTH, side === "l" ? origin - dx : origin + dx)
+        )
+      )
+      patchBlock(active, block.id, side === "l" ? { w, x: right - w } : { w })
     }
     const up = () => {
       window.removeEventListener("pointermove", move)
       window.removeEventListener("pointerup", up)
-      setCarried(null)
-      // let go over the list: gone. The move above already remembered the flow, so one
-      // "Rückgängig" brings the block back to where it stood.
-      if (doomed)
-        change(active, (f) => ({
-          ...f,
-          blocks: f.blocks.filter((b) => b.id !== block.id),
-          links: f.links.filter(
-            (l) => l.from !== block.id && l.to !== block.id
-          ),
-        }))
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+  }
+
+  const dragBlock = (event: ReactPointerEvent, block: FlowBlock) => {
+    if ((event.target as HTMLElement).closest("button, input")) return
+    event.preventDefault()
+    const start = point(event.clientX, event.clientY)
+    const origin = { x: block.x, y: block.y }
+    let moved = false
+    let held = { x: event.clientX, y: event.clientY }
+    let frame = 0
+    const place = () => {
+      const now = point(held.x, held.y)
+      // a growth not on screen yet: the canvas is about to move by that much
+      now.x += grown.current.x / zoomRef.current
+      now.y += grown.current.y / zoomRef.current
+      const x = origin.x + now.x - start.x
+      const y = origin.y + now.y - start.y
+      // past the left or top edge the canvas grows there: everything else in this flow moves
+      // right or down by as much (the view along with it), the block in hand stays under the
+      // pointer – one "Rückgängig" puts it all back
+      const gx = Math.max(0, -x)
+      const gy = Math.max(0, -y)
+      if (!gx && !gy) {
+        patchBlock(active, block.id, { x, y })
+        return
+      }
+      grown.current = {
+        x: grown.current.x + gx * zoomRef.current,
+        y: grown.current.y + gy * zoomRef.current,
+      }
+      change(active, (f) => ({
+        ...f,
+        blocks: f.blocks.map((b) =>
+          b.id === block.id
+            ? { ...b, x: Math.max(0, x), y: Math.max(0, y) }
+            : { ...b, x: b.x + gx, y: b.y + gy }
+        ),
+      }))
+    }
+    // held still in a strip along the canvas' edge: the view moves on (and the canvas grows
+    // at the left and top) for as long as the block is held there
+    const tick = () => {
+      frame = 0
+      const box = scroller.current
+      const edge = box?.getBoundingClientRect()
+      if (!box || !edge) return
+      const push = (inside: number) =>
+        Math.min(1, Math.max(0, (EDGE - inside) / EDGE))
+      const dx = push(edge.right - held.x) - push(held.x - edge.left)
+      const dy = push(edge.bottom - held.y) - push(held.y - edge.top)
+      if (!dx && !dy) return
+      box.scrollLeft += dx * EDGE_STEP
+      box.scrollTop += dy * EDGE_STEP
+      place()
+      frame = requestAnimationFrame(tick)
+    }
+    const move = (e: PointerEvent) => {
+      held = { x: e.clientX, y: e.clientY }
+      if (!moved) remember()
+      moved = true
+      place()
+      if (!frame) frame = requestAnimationFrame(tick)
+    }
+    const up = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
+      cancelAnimationFrame(frame)
+      frame = 0
     }
     window.addEventListener("pointermove", move)
     window.addEventListener("pointerup", up)
@@ -1896,13 +3786,80 @@ export function FashionWorkshop({
   // Pressing on the free dotted grid (not on a block or a link) and dragging moves the view;
   // where one lets go, it stays – the canvas needs no scroll bars.
   const [panning, setPanning] = useState(false)
-  // a block on the canvas in hand (the list turns into the place to throw it away) – and
   // a building block from the list in hand, on its way to the canvas
-  const palette = useRef<HTMLDivElement>(null)
-  const [carried, setCarried] = useState<{
-    id: string
-    doomed: boolean
-  } | null>(null)
+  // The list of building blocks (with the recent projects) reaches from the top to the bottom.
+  // Folded, it waits as a button at the top left beside the flow's title – remembered per browser.
+  // Folding: first the list goes up into that button (motion "ein"), then the canvas grows to
+  // the left into the free room (wide). Unfolding the other way round: the canvas first, then
+  // the list (motion "aus").
+  const [folded, setFolded] = useState(false)
+  const [motion, setMotion] = useState<"ein" | "aus" | null>(null)
+  const [wide, setWide] = useState(false)
+  const [slide, setSlide] = useState(false)
+  useEffect(() => {
+    // read right after the first paint (the server never sees this browser's storage)
+    const timer = window.setTimeout(() => {
+      try {
+        if (window.localStorage.getItem(FOLD_KEY) === "1") {
+          setFolded(true)
+          setWide(true)
+        }
+      } catch {
+        // no storage (private window): the list starts open
+      }
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [])
+  const still = () =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  /** the canvas changes width at its left edge: the blocks stay where they are on the screen */
+  const widen = (next: boolean) => {
+    sliding.current = true
+    window.clearTimeout(slid.current)
+    slid.current = window.setTimeout(() => (sliding.current = false), 700)
+    setSlide(!still())
+    setWide(next)
+  }
+  // the steps follow each other by the clock (as long as each movement takes), not by the
+  // browser's "animation over" – that one does not come while the window is hidden
+  const step = useRef(0)
+  const after = (then: () => void) => {
+    window.clearTimeout(step.current)
+    step.current = window.setTimeout(then, FOLD_MS)
+  }
+  const fold = (next: boolean) => {
+    try {
+      window.localStorage.setItem(FOLD_KEY, next ? "1" : "0")
+    } catch {
+      // no storage: folded only until the page reloads
+    }
+    if (still()) {
+      window.clearTimeout(step.current)
+      setMotion(null)
+      setFolded(next)
+      widen(next)
+      return
+    }
+    if (next) {
+      // folding: first the list goes up into its button, then the canvas takes the room
+      setMotion("ein")
+      after(() => {
+        setFolded(true)
+        setMotion(null)
+        widen(true)
+        after(() => setSlide(false))
+      })
+    } else {
+      // unfolding: first the canvas makes room, then the list comes down from its button
+      widen(false)
+      after(() => {
+        setSlide(false)
+        setFolded(false)
+        setMotion("aus")
+        after(() => setMotion(null))
+      })
+    }
+  }
   const [carrying, setCarrying] = useState<{
     kind: BlockKind
     x: number
@@ -1912,11 +3869,18 @@ export function FashionWorkshop({
   // a drag from the list ends with a click on the same entry – that one adds nothing
   const dragged = useRef(false)
   const panView = (event: ReactPointerEvent) => {
-    if (event.target !== plane.current && event.target !== scroller.current)
+    // middle button pans from anywhere (also over a block); left button only on the free grid
+    const middle = event.button === 1
+    if (
+      !middle &&
+      event.target !== plane.current &&
+      event.target !== pad.current &&
+      event.target !== scroller.current
+    )
       return
     const box = scroller.current
-    if (!box || event.button !== 0) return
-    event.preventDefault()
+    if (!box || (event.button !== 0 && !middle)) return
+    if (!middle) event.preventDefault()
     const start = { x: event.clientX, y: event.clientY }
     const origin = { left: box.scrollLeft, top: box.scrollTop }
     setPanning(true)
@@ -1936,9 +3900,12 @@ export function FashionWorkshop({
   // ---- drawing ----------------------------------------------------------------------
 
   const byId = new Map(flow.blocks.map((b) => [b.id, b]))
-  const outPoint = (b: FlowBlock) => ({ x: b.x + WIDTH, y: b.y + portY(0) })
+  const outPoint = (b: FlowBlock) => ({
+    x: b.x + blockWidth(b),
+    y: b.y + portY(0),
+  })
   const inPoint = (b: FlowBlock, port: string) => {
-    const index = BLOCKS[b.kind].inputs.findIndex((p) => p.id === port)
+    const index = portsOf(b).findIndex((p) => p.id === port)
     return { x: b.x, y: b.y + portY(Math.max(0, index)) }
   }
   const curve = (a: { x: number; y: number }, b: { x: number; y: number }) => {
@@ -1954,7 +3921,13 @@ export function FashionWorkshop({
     undefined
   )
   const resultAt = {
-    x: Math.max(0, (last?.x ?? 0) + WIDTH + 56 + (flow.resultShift?.x ?? 0)),
+    x: Math.max(
+      0,
+      (last?.x ?? 0) +
+        (last ? blockWidth(last) : WIDTH) +
+        56 +
+        (flow.resultShift?.x ?? 0)
+    ),
     y: Math.max(0, (last?.y ?? 0) + portY(0) - 30 + (flow.resultShift?.y ?? 0)),
   }
   useEffect(() => {
@@ -1967,7 +3940,7 @@ export function FashionWorkshop({
     })
   }, [result])
   const width = Math.max(
-    ...flow.blocks.map((b) => b.x + WIDTH + 160),
+    ...flow.blocks.map((b) => b.x + blockWidth(b) + 160),
     result ? resultAt.x + 300 + 40 : 0,
     900
   )
@@ -1976,90 +3949,174 @@ export function FashionWorkshop({
     result ? resultAt.y + 320 : 0,
     600
   )
+  // how far the blocks and the result really reach (their height is only known on screen):
+  // right and below, the free room ends where the outermost one still shows a little
+  const [extent, setExtent] = useState({ right: 0, bottom: 0 })
+  useLayoutEffect(() => {
+    let right = 0
+    let bottom = 0
+    for (const child of plane.current?.children ?? []) {
+      if (!(child instanceof HTMLElement)) continue
+      right = Math.max(right, child.offsetLeft + child.offsetWidth)
+      bottom = Math.max(bottom, child.offsetTop + child.offsetHeight)
+    }
+    setExtent((e) =>
+      e.right === right && e.bottom === bottom ? e : { right, bottom }
+    )
+  }, [flow.blocks, result, resultAt.x, resultAt.y])
+  const room = {
+    right: Math.max(0, extent.right * zoom + margin.x - width * zoom),
+    bottom: Math.max(0, extent.bottom * zoom + margin.y - height * zoom),
+  }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pt-4 pb-4">
-      {/* which workflow is open is chosen in the sidebar, under the Fashion-Werkstatt */}
-      <div className="flex items-baseline gap-2 whitespace-nowrap">
-        {entry ? (
-          <span className="text-q-body-sm-medium text-q-text-tertiary">
-            {mainTitle} /
-          </span>
-        ) : null}
+    <div className="relative flex min-h-0 flex-1 flex-col gap-3 px-4 pt-4 pb-4">
+      {/* the top row: the folded list's button, the flow's title and right beside it the start */}
+      <div className="flex h-10 shrink-0 items-center gap-3 whitespace-nowrap">
+        {/* which workflow is open is chosen in the sidebar, right under Home */}
+        <div className="flex w-48 shrink-0">
+          {folded ? (
+            <button
+              type="button"
+              onClick={() => fold(false)}
+              title="Bausteine wieder ausklappen"
+              aria-label="Bausteine ausklappen"
+              // as wide as the list it stands for, a little lower than the title beside it
+              className="flex h-[30px] w-full items-center justify-between gap-1.5 rounded-full border border-white/10 bg-black/40 px-3 text-[11px] leading-none font-semibold tracking-wide text-q-text-secondary uppercase backdrop-blur-md transition-colors hover:border-primary/50 hover:text-foreground"
+            >
+              <span className="flex items-center gap-1.5">
+                <Blocks className="size-3.5" />
+                Bausteine
+              </span>
+              <ChevronDown className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
         <h1
-          className="truncate text-2xl font-bold tracking-tight text-foreground"
+          className="min-w-0 truncate text-2xl font-bold tracking-tight text-foreground"
           title={
             entry ? FLOWS.find((f) => f.id === entry.preset)?.hint : undefined
           }
         >
-          {entry?.title ?? mainTitle}
+          {entry?.title ?? "Fashion-Werkstatt"}
         </h1>
-      </div>
-
-      <div className="flex min-h-0 flex-1 gap-3">
-        <div ref={palette} className="relative flex w-48 shrink-0">
-          <aside
+<div className="flex shrink-0 items-center gap-2">
+          {running ? (
+            <button
+              type="button"
+              onClick={halt}
+              className="flex w-44 items-center justify-center gap-2 rounded-full border-2 border-red-400/60 bg-black/50 px-5 py-1 text-sm font-semibold text-red-300 backdrop-blur-md hover:bg-red-500/15"
+            >
+              <Pause className="size-4 fill-current" />
+              Anhalten
+            </button>
+          ) : paused ? (
+            <>
+              {/* Hendrik 19.11.2026: „Fortsetzen“ where „Anhalten“ was, bin and pause to its right */}
+              <StartButton
+                onClick={() => void run(flow.onlyStep, true)}
+              >
+                Fortsetzen
+              </StartButton>
+              {/* one oval: throw the run away | the red pause it is in */}
+              <span className="flex items-stretch overflow-hidden rounded-full border-2 border-red-400/60 bg-black/50 backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={discard}
+                  title="Abbrechen – alles von diesem Durchlauf verwerfen und aufräumen"
+                  aria-label="Abbrechen und aufräumen"
+                  className="flex items-center px-4 py-1 text-red-300 transition-colors hover:bg-red-500 hover:text-black"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+                <span aria-hidden className="my-1.5 w-px bg-white/20" />
+                <span
+                  title="Angehalten"
+                  className="flex items-center px-4 py-1 text-red-400"
+                >
+                  <Pause className="size-4 fill-current" />
+                </span>
+              </span>
+            </>
+          ) : (
+            <StartButton
+              disabled={flow.blocks.length === 0}
+              onClick={() => void run()}
+            >
+              Ablauf starten
+            </StartButton>
+          )}
+        </div>
+        {/* Hendrik 19.11.2026: „Alle Projekte“ in the middle between the start and „Zurücksetzen“ */}
+        <div className="flex min-w-0 flex-1 justify-center">
+          <button
+            type="button"
+            aria-pressed={showProjects}
+            onClick={() => {
+              setShowProjects((open) => !open)
+              void refreshProjects()
+            }}
             className={cn(
-              "flex w-full flex-col gap-1 overflow-y-auto rounded-2xl border border-white/10 bg-white/[0.02] p-2",
-              carrying && "select-none"
+              "flex w-56 max-w-full items-center justify-center gap-1.5 rounded-full border px-4 py-1.5 text-q-body-sm-medium backdrop-blur-md transition-colors",
+              showProjects
+                ? "border-primary/60 bg-primary/10 text-foreground"
+                : "border-dashed border-white/20 bg-black/40 text-q-text-secondary hover:border-primary/50 hover:text-foreground"
             )}
           >
-            <span className="px-2 pt-1 pb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Bausteine
+            <FolderOpen className="size-4 shrink-0" />
+            <span className="truncate">
+              {showProjects ? "Alle Projekte schließen" : `Alle Projekte (${projects.length})`}
             </span>
-            {BLOCK_ORDER.map((kind) => {
-              const Icon = ICONS[kind]
-              const missing = kind === "kleidung3d" ? unavailable3d : undefined
-              return (
-                <button
-                  key={kind}
-                  type="button"
-                  disabled={running || !!missing}
-                  onPointerDown={(event) =>
-                    !running && !missing && dragFromList(event, kind)
-                  }
-                  onClick={() => {
-                    if (dragged.current) dragged.current = false
-                    else addBlock(kind)
-                  }}
-                  title={missing ?? BLOCKS[kind].hint}
-                  className="group flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-q-body-sm-regular text-foreground hover:bg-white/[0.06] disabled:opacity-50"
-                >
-                  <Icon className="size-4 shrink-0 text-q-text-secondary group-hover:text-primary" />
-                  <span className="min-w-0 flex-1 truncate">
-                    {BLOCKS[kind].title}
-                  </span>
-                  {BLOCKS[kind].soon || missing ? (
-                    <span className="text-[10px] text-q-text-tertiary">
-                      {missing ? "fehlt" : "bald"}
-                    </span>
-                  ) : (
-                    <Plus className="size-3.5 text-q-text-tertiary opacity-0 group-hover:opacity-100" />
-                  )}
-                </button>
-              )
-            })}
-            <p className="mt-auto px-2 pt-3 pb-2 text-q-caption-sm-regular text-q-text-tertiary">
-              Bausteine anklicken oder auf die Fläche ziehen – zum Löschen
-              zurück hierher ziehen. Vom Punkt rechts an einem Baustein zum
-              Punkt links am nächsten ziehen; eine Verbindung anklicken löst
-              sie.
-            </p>
-            <RecentProjects
-              projects={flowProjects}
-              total={projects.length}
-              open={showProjects}
-              onDelete={(id) => void removeProject(id)}
-              onToggleAll={() => {
-                setShowProjects((open) => !open)
-                void refreshProjects()
-              }}
-            />
-          </aside>
-          {carried ? <DropToDelete over={carried.doomed} /> : null}
+          </button>
         </div>
+        {/* Hendrik 19.11.2026: „Zurücksetzen“ in the top row, „Rückgängig“ in the canvas */}
+        {entry ? (
+          <button
+            type="button"
+            disabled={running || showProjects}
+            onClick={() => {
+              remember()
+              setPaused(null)
+              reset(active)
+            }}
+            title={
+              entry.preset
+                ? "Bausteine und Verbindungen wie am Anfang"
+                : "Fläche leeren – alle Bausteine und Verbindungen gehen"
+            }
+            aria-label="Zurücksetzen – Bausteine und Verbindungen wie am Anfang"
+            className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-black/40 px-4 py-1.5 text-q-body-sm-medium text-q-text-secondary backdrop-blur-md hover:text-foreground disabled:opacity-40"
+          >
+            <RotateCcw className="size-4" />
+            Zurücksetzen
+          </button>
+        ) : null}
+      </div>
 
+      <div
+        className={cn(
+          "flex min-h-0 flex-1",
+          // the list's width and the gap beside it – folded, the canvas takes that room
+          wide ? "ml-0" : "ml-[204px]",
+          slide &&
+            "transition-[margin-left] duration-[320ms] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
+        )}
+      >
         <div className="relative min-h-0 min-w-0 flex-1">
+          {/* bottom left: the zoom – big, without a bubble (Hendrik 19.11.2026: about half the gauge's height) */}
+          <div className="absolute bottom-3 left-3 z-20 flex items-center gap-3">
+            {showProjects ? null : (
+              <button
+                type="button"
+                onClick={() => zoomTo(1)}
+                title="Mausrad: rein- und rauszoomen – Klick: zurück auf 100 %"
+                aria-label={`Ansicht ${Math.round(zoom * 100)} Prozent – auf 100 Prozent zurücksetzen`}
+                className="px-1 text-[36px] leading-none font-black text-white/45 tabular-nums drop-shadow-[0_1px_6px_rgba(0,0,0,0.7)] transition-colors hover:text-white"
+              >
+                {Math.round(zoom * 100)} %
+              </button>
+            )}
+          </div>
           {showProjects ? (
             <ProjectsView
               projects={projects}
@@ -2072,220 +4129,268 @@ export function FashionWorkshop({
             ref={scroller}
             onPointerDown={panView}
             className={cn(
-              "relative h-full touch-none [scrollbar-width:none] overflow-auto rounded-2xl border border-white/10 bg-[radial-gradient(circle,rgba(255,255,255,0.07)_1px,transparent_1px)] [background-size:22px_22px] transition-[border-color,box-shadow] [&::-webkit-scrollbar]:hidden",
+              "relative h-full touch-none [scrollbar-width:none] overflow-auto rounded-2xl border border-white/10 bg-[radial-gradient(circle,rgba(255,255,255,0.07)_1px,transparent_1px)] [background-size:22px_22px] bg-local fw-raster transition-[border-color,box-shadow] [&::-webkit-scrollbar]:hidden",
               panning ? "cursor-grabbing select-none" : "cursor-grab",
               carrying?.over &&
                 "border-primary/60 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--primary)_40%,transparent)]"
             )}
           >
-            <div ref={plane} className="relative" style={{ width, height }}>
-              <svg
-                className="pointer-events-none absolute inset-0"
-                width={width}
-                height={height}
+            <div
+              ref={pad}
+              className="w-max"
+              style={{
+                padding: `${margin.y}px ${room.right}px ${room.bottom}px ${margin.x}px`,
+              }}
+            >
+              <div
+                ref={plane}
+                className="relative"
+                style={{
+                  width,
+                  height,
+                  transform: `scale(${zoom})`,
+                  transformOrigin: "0 0",
+                  // the scaled canvas takes the room it shows, not the one it is laid out in
+                  marginRight: width * (zoom - 1),
+                  marginBottom: height * (zoom - 1),
+                }}
               >
-                {flow.links.map((l) => {
-                  const a = byId.get(l.from)
-                  const b = byId.get(l.to)
-                  if (!a || !b) return null
-                  const d = curve(outPoint(a), inPoint(b, l.port))
-                  const flowing = b.status === "running"
-                  const held =
-                    !flowing &&
-                    valueOf(a) !== undefined &&
-                    !flow.links.some((o) => o.from === b.id)
-                  return (
-                    <g key={l.id} className="group">
-                      <path
-                        d={d}
+                <svg
+                  className="pointer-events-none absolute inset-0"
+                  width={width}
+                  height={height}
+                >
+                  {flow.links.map((l) => {
+                    const a = byId.get(l.from)
+                    const b = byId.get(l.to)
+                    if (!a || !b) return null
+                    const d = curve(outPoint(a), inPoint(b, l.port))
+                    const einstell = EINSTELL_TYPEN.has(
+                      BLOCKS[a.kind].output ?? ""
+                    )
+                    const flowing = b.status === "running"
+                    const held =
+                      !flowing &&
+                      valueOf(a) !== undefined &&
+                      !flow.links.some((o) => o.from === b.id)
+                    return (
+                      <g key={l.id} className="group">
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="transparent"
+                          strokeWidth={14}
+                          className="fw-schere"
+                          style={{ pointerEvents: running ? "none" : "stroke" }}
+                          onClick={(event) => cutLink(event, l, d)}
+                          onPointerMove={(event) =>
+                            zeigeSchere(
+                              event,
+                              einstell && a.off
+                                ? "#ffffff"
+                                : einstell
+                                  ? EINSTELL_ORANGE
+                                  : "var(--primary)"
+                            )
+                          }
+                          onPointerLeave={versteckeSchere}
+                        >
+                          <title>Verbindung durchschneiden</title>
+                        </path>
+                        <path
+                          d={d}
+                          fill="none"
+                          strokeWidth={flowing ? 3.5 : 2.5}
+                          strokeLinecap="round"
+                          strokeDasharray={held ? undefined : "0.1 10"}
+                          className={cn(
+                            "transition-[stroke] group-hover:stroke-red-400",
+                            flowing && "fw-flow"
+                          )}
+                          stroke={
+                            // a settings block switched off: its series is left out, the line grey
+                            einstell && a.off
+                              ? "rgba(255,255,255,0.18)"
+                              : flowing || held
+                              ? einstell
+                                ? EINSTELL_ORANGE
+                                : "var(--primary)"
+                              : einstell
+                                ? "rgba(232,125,13,0.55)"
+                                : "rgba(255,255,255,0.35)"
+                          }
+                        />
+                      </g>
+                    )
+                  })}
+                  {/* the scissors: their middle is the cut */}
+                  <g
+                    ref={schere}
+                    aria-hidden
+                    style={{ display: "none", pointerEvents: "none" }}
+                  >
+                    <g className="fw-schere-puls">
+                      <g
+                        transform="translate(-14 -14) scale(1.1667)"
                         fill="none"
-                        stroke="transparent"
-                        strokeWidth={14}
-                        className="cursor-pointer"
-                        style={{ pointerEvents: running ? "none" : "stroke" }}
-                        onClick={() => dropLink(l.to, l.port)}
-                      >
-                        <title>Verbindung lösen</title>
-                      </path>
-                      <path
-                        d={d}
-                        fill="none"
-                        strokeWidth={flowing ? 3.5 : 2.5}
                         strokeLinecap="round"
-                        strokeDasharray={held ? undefined : "0.1 10"}
-                        className={cn(
-                          "transition-[stroke] group-hover:stroke-red-400",
-                          flowing && "fw-flow"
-                        )}
-                        stroke={
-                          flowing || held
-                            ? "var(--primary)"
-                            : "rgba(255,255,255,0.35)"
-                        }
+                        strokeLinejoin="round"
+                      >
+                        {[
+                          { stroke: "#000", width: 4, opacity: 0.75 },
+                          { stroke: "currentColor", width: 2, opacity: 1 },
+                        ].map((s) => (
+                          <g
+                            key={s.width}
+                            stroke={s.stroke}
+                            strokeWidth={s.width}
+                            strokeOpacity={s.opacity}
+                          >
+                            <circle cx={6} cy={6} r={3} />
+                            <circle cx={6} cy={18} r={3} />
+                            <path d="M8.12 8.12 12 12M20 4 8.12 15.88M14.8 14.8 20 20" />
+                          </g>
+                        ))}
+                      </g>
+                    </g>
+                  </g>
+                  {cuts.map((c) => (
+                    <g key={c.id} className="fw-cut">
+                      <mask
+                        id={`schnitt-${c.id}`}
+                        maskUnits="userSpaceOnUse"
+                        x={0}
+                        y={0}
+                        width={width}
+                        height={height}
+                      >
+                        <rect width={width} height={height} fill="white" />
+                        <circle
+                          cx={c.x}
+                          cy={c.y}
+                          className="fw-cut-gap"
+                          fill="black"
+                        />
+                      </mask>
+                      <path
+                        d={c.d}
+                        fill="none"
+                        stroke="var(--color-red-400)"
+                        strokeWidth={2.5}
+                        strokeLinecap="round"
+                        strokeDasharray="0.1 10"
+                        mask={`url(#schnitt-${c.id})`}
                       />
                     </g>
-                  )
-                })}
-                {result && last ? (
-                  <path
-                    d={curve(outPoint(last), {
-                      x: resultAt.x,
-                      y: resultAt.y + 30,
-                    })}
-                    fill="none"
-                    stroke="var(--primary)"
-                    strokeWidth={2.5}
-                    strokeLinecap="round"
-                  />
-                ) : null}
-                {linking && byId.get(linking.from) ? (
-                  <path
-                    d={curve(outPoint(byId.get(linking.from)!), linking)}
-                    fill="none"
-                    stroke="var(--primary)"
-                    strokeWidth={2.5}
-                    strokeLinecap="round"
-                    strokeDasharray="0.1 10"
-                    className="fw-flow"
-                  />
-                ) : null}
-              </svg>
+                  ))}
+                  {result && last ? (
+                    <path
+                      d={curve(outPoint(last), {
+                        x: resultAt.x,
+                        y: resultAt.y + 30,
+                      })}
+                      fill="none"
+                      stroke="var(--primary)"
+                      strokeWidth={2.5}
+                      strokeLinecap="round"
+                    />
+                  ) : null}
+                  {linking && byId.get(linking.from) ? (
+                    <path
+                      d={curve(outPoint(byId.get(linking.from)!), linking)}
+                      fill="none"
+                      stroke={
+                        EINSTELL_TYPEN.has(linking.type)
+                          ? EINSTELL_ORANGE
+                          : "var(--primary)"
+                      }
+                      strokeWidth={2.5}
+                      strokeLinecap="round"
+                      strokeDasharray="0.1 10"
+                      className="fw-flow"
+                    />
+                  ) : null}
+                </svg>
 
-              {flow.blocks.map((block) => (
-                <BlockCard
-                  key={block.id}
-                  block={block}
-                  flow={flow}
-                  running={running}
-                  doomed={carried?.id === block.id && carried.doomed}
-                  unavailable={
-                    block.kind === "kleidung3d" ? unavailable3d : undefined
-                  }
-                  linking={linking}
-                  library={library}
-                  upload={upload}
-                  onDrag={(event) => dragBlock(event, block)}
-                  onLinkStart={(event) =>
-                    startLink(event, block.id, BLOCKS[block.kind].output!)
-                  }
-                  onRegrab={(event, port) => regrab(event, block, port)}
-                  onPatch={(patch) => {
-                    remember(true)
-                    patchBlock(active, block.id, patch)
-                  }}
-                  onRemove={() => removeBlock(block.id)}
-                  onRun={() => void run(block.id)}
-                  onFabric={setFabric}
-                  onAnswer={(choice) => answer(block.id, choice)}
-                />
-              ))}
-              {result && last ? (
-                <div
-                  ref={resultBox}
-                  onPointerDown={dragResult}
-                  title="Zum Verschieben ziehen"
-                  className="absolute cursor-grab active:cursor-grabbing"
-                  style={{ left: resultAt.x, top: resultAt.y }}
-                >
-                  <ProjectResult
-                    project={result}
-                    onDelete={(id) => void removeProject(id)}
+                {flow.blocks.map((block) => (
+                  <BlockCard
+                    key={block.id}
+                    block={block}
+                    flow={flow}
+                    running={running}
+                    unavailable={
+                      block.kind === "kleidung3d" ? unavailable3d : undefined
+                    }
+                    linking={linking}
+                    library={library}
+                    upload={upload}
+                    onDrag={(event) => dragBlock(event, block)}
+                    onResize={(event, side) => resizeBlock(event, block, side)}
+                    onLinkStart={(event) =>
+                      startLink(event, block.id, BLOCKS[block.kind].output!)
+                    }
+                    onRegrab={(event, port) => regrab(event, block, port)}
+                    onPatch={(patch) => {
+                      remember(true)
+                      patchBlock(active, block.id, patch)
+                    }}
+                    onRemove={() => removeBlock(block.id)}
+                    onRun={() => void run(block.id)}
+                    onPaint={() => void run(block.id, false, true)}
+                    onWeiter={() => {
+                      // a close-up rolled anew: it and what it feeds (the sheet) run again,
+                      // everything else keeps what it made
+                      const now = useFashionFlows.getState().flows[active]
+                      for (const l of now?.links ?? [])
+                        if (l.from === block.id)
+                          patchBlock(active, l.to, { status: "paused" })
+                      void run(undefined, true)
+                    }}
+                    onFabric={setFabric}
+                    onAnswer={(choice) => answer(block.id, choice)}
                   />
-                </div>
-              ) : null}
-              {flow.blocks.length === 0 ? (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-q-body-sm-regular text-q-text-tertiary">
-                  Links einen Baustein anklicken, um anzufangen.
-                </div>
-              ) : null}
+                ))}
+                {result && last ? (
+                  <div
+                    ref={resultBox}
+                    onPointerDown={dragResult}
+                    title="Zum Verschieben ziehen"
+                    className="absolute cursor-grab active:cursor-grabbing"
+                    style={{ left: resultAt.x, top: resultAt.y }}
+                  >
+                    <ProjectResult
+                      project={result}
+                      onDelete={(id) => void removeProject(id)}
+                    />
+                  </div>
+                ) : null}
+                {flow.blocks.length === 0 ? (
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-q-body-sm-regular text-q-text-tertiary">
+                    Links einen Baustein anklicken, um anzufangen.
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
           {showProjects ? null : (
             <>
-              {/* top right in the canvas: one step back, or everything as at the start */}
+              {/* top right in the canvas: one step back („Zurücksetzen“ is in the top row) */}
               <div className="absolute top-3 right-3 flex items-center gap-2">
+                {/* one step back – red, so it is found at once */}
                 <button
                   type="button"
                   disabled={!canUndo}
                   onClick={undo}
                   title="Rückgängig (Strg+Z) – den letzten Schritt zurücknehmen"
                   aria-label="Rückgängig"
-                  className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/40 px-3 py-1.5 text-q-body-sm-medium text-q-text-secondary backdrop-blur-md hover:text-foreground disabled:opacity-40"
+                  className="flex shrink-0 items-center gap-1.5 rounded-full border-2 border-red-500/80 bg-black/40 px-4 py-1.5 text-q-body-sm-medium font-semibold text-red-300 backdrop-blur-md transition-all hover:bg-red-500 hover:text-black hover:shadow-[0_0_16px_rgba(239,68,68,0.55)] disabled:opacity-40 disabled:hover:bg-black/40 disabled:hover:text-red-300 disabled:hover:shadow-none"
                 >
                   <Undo2 className="size-4" />
                   Rückgängig
                 </button>
-                {entry ? (
-                  <button
-                    type="button"
-                    disabled={running}
-                    onClick={() => {
-                      remember()
-                      setPaused(null)
-                      reset(active)
-                    }}
-                    title={
-                      entry.preset
-                        ? "Bausteine und Verbindungen wie am Anfang"
-                        : "Fläche leeren – alle Bausteine und Verbindungen gehen"
-                    }
-                    aria-label="Zurücksetzen – Bausteine und Verbindungen wie am Anfang"
-                    className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/40 px-3 py-1.5 text-q-body-sm-medium text-q-text-secondary backdrop-blur-md hover:text-foreground disabled:opacity-40"
-                  >
-                    <RotateCcw className="size-4" />
-                    Zurücksetzen
-                  </button>
-                ) : null}
               </div>
-              {/* bottom: the big start button in the middle of the free canvas (between its
-                  left edge and the gauges), and the graphics card's needles on the right */}
-              <div className="pointer-events-none absolute inset-x-4 bottom-4 flex items-end gap-4">
-                <div className="flex flex-1 items-center justify-center gap-3 pb-3 [&>*]:pointer-events-auto">
-                  {running ? (
-                    <button
-                      type="button"
-                      onClick={halt}
-                      className="flex items-center gap-2 rounded-full border-2 border-red-400/60 bg-black/50 px-7 py-3 text-base font-semibold text-red-300 backdrop-blur-md hover:bg-red-500/15"
-                    >
-                      <Pause className="size-5 fill-current" />
-                      Anhalten
-                    </button>
-                  ) : paused ? (
-                    <>
-                      {/* one oval: throw the run away | the red pause it is in */}
-                      <span className="flex items-stretch overflow-hidden rounded-full border-2 border-red-400/60 bg-black/50 backdrop-blur-md">
-                        <button
-                          type="button"
-                          onClick={discard}
-                          title="Abbrechen – alles von diesem Durchlauf verwerfen und aufräumen"
-                          aria-label="Abbrechen und aufräumen"
-                          className="flex items-center px-5 py-3 text-red-300 transition-colors hover:bg-red-500 hover:text-black"
-                        >
-                          <Trash2 className="size-5" />
-                        </button>
-                        <span aria-hidden className="my-2.5 w-px bg-white/20" />
-                        <span
-                          title="Angehalten"
-                          className="flex items-center px-5 py-3 text-red-400"
-                        >
-                          <Pause className="size-5 fill-current" />
-                        </span>
-                      </span>
-                      <StartButton
-                        onClick={() => void run(flow.onlyStep, true)}
-                      >
-                        Fortsetzen
-                      </StartButton>
-                    </>
-                  ) : (
-                    <StartButton
-                      disabled={flow.blocks.length === 0}
-                      onClick={() => void run()}
-                    >
-                      Ablauf starten
-                    </StartButton>
-                  )}
-                </div>
+              {/* bottom right: the graphics card's needles (the start button sits beside the title) */}
+              <div className="pointer-events-none absolute right-4 bottom-4">
                 {/* what the graphics card is doing – only the needles, no panel behind them */}
                 <div className="[&>*]:pointer-events-auto">
                   <SystemGauges />
@@ -2295,6 +4400,87 @@ export function FashionWorkshop({
           )}
         </div>
       </div>
+
+      {/* the list of building blocks, from the top to the bottom */}
+      {folded ? null : (
+        <div className="absolute top-4 bottom-4 left-4 flex w-48">
+          <aside
+            className={cn(
+              "flex w-full flex-col gap-1 rounded-2xl border border-white/10 bg-white/[0.02] p-2",
+              // folding: the list keeps its width, its bottom edge goes up until it is exactly the
+              // button beside the title
+              motion ? "self-start overflow-hidden" : "overflow-y-auto",
+              motion === "ein" && "fw-einklappen",
+              motion === "aus" && "fw-ausklappen",
+              carrying && "select-none"
+            )}
+          >
+            {/* the whole heading folds the list – word, gap and arrow */}
+            <button
+              type="button"
+              onClick={() => fold(true)}
+              title="Bausteine einklappen – sie warten oben neben dem Titel, die Fläche wird breiter"
+              aria-label="Bausteine einklappen"
+              className="group/fold -mx-0.5 flex shrink-0 items-center justify-between gap-2 rounded-lg pt-1 pr-1.5 pb-1.5 pl-2.5 text-q-text-tertiary transition-colors hover:bg-white/[0.06] hover:text-foreground"
+            >
+              <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase group-hover/fold:text-foreground">
+                Bausteine
+              </span>
+              <ChevronDown className="size-4" />
+            </button>
+            {[...BLOCK_ORDER, ...RETIRED_BLOCKS]
+              .filter(
+                (kind) =>
+                  // what the flow already has, it can always get once more
+                  flow.blocks.some((b) => b.kind === kind) ||
+                  (!RETIRED_BLOCKS.includes(kind) &&
+                    (!entry?.preset ||
+                      !BLOCKS[kind].only ||
+                      BLOCKS[kind].only.includes(entry.preset)))
+              )
+              .map((kind) => {
+                const Icon = ICONS[kind]
+                const missing =
+                  kind === "kleidung3d" ? unavailable3d : undefined
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    disabled={running || !!missing}
+                    onPointerDown={(event) =>
+                      !running && !missing && dragFromList(event, kind)
+                    }
+                    onClick={() => {
+                      if (dragged.current) dragged.current = false
+                      else addBlock(kind)
+                    }}
+                    title={missing ?? BLOCKS[kind].hint}
+                    className="group flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-q-body-sm-regular text-foreground hover:bg-white/[0.06] disabled:opacity-50"
+                  >
+                    <Icon className="size-4 shrink-0 text-q-text-secondary group-hover:text-primary" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {BLOCKS[kind].title}
+                    </span>
+                    {BLOCKS[kind].soon || missing ? (
+                      <span className="text-[10px] text-q-text-tertiary">
+                        {missing ? "fehlt" : "bald"}
+                      </span>
+                    ) : (
+                      <Plus className="size-3.5 text-q-text-tertiary opacity-0 group-hover:opacity-100" />
+                    )}
+                  </button>
+                )
+              })}
+            <div className="mt-auto pb-2" />
+            <RecentProjects
+              projects={flowProjects}
+              total={projects.length}
+              open={showProjects}
+              onDelete={(id) => void removeProject(id)}
+            />
+          </aside>
+        </div>
+        )}
 
       <FabricDialog profile={fabric} onClose={() => setFabric(null)} />
       {/* the building block in hand follows the pointer – above everything, so in <body> */}
@@ -2334,7 +4520,7 @@ function CarriedBlock({
         "pointer-events-none fixed z-[100] flex h-10 items-center gap-2 rounded-2xl border bg-card/95 pr-3 pl-2.5 shadow-2xl backdrop-blur-sm transition-[opacity,border-color]",
         over ? "border-primary/70 opacity-100" : "border-white/20 opacity-60"
       )}
-      style={{ left: x - GRAB.x, top: y - GRAB.y, width: WIDTH }}
+      style={{ left: x - GRAB.x, top: y - GRAB.y, width: blockWidth({ kind }) }}
     >
       <span className="flex size-6 items-center justify-center rounded-md bg-white/8 text-q-text-secondary">
         <Icon className="size-3.5" />
@@ -2346,45 +4532,10 @@ function CarriedBlock({
   )
 }
 
-/** While a block on the canvas is in hand, the list of building blocks is where one throws
-    it away; letting go anywhere brings the list back. */
-function DropToDelete({ over }: { over: boolean }) {
-  return (
-    <div
-      className={cn(
-        "absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed bg-background px-4 text-center transition-colors",
-        over
-          ? "border-red-400 text-red-300"
-          : "border-red-400/40 text-q-text-secondary"
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "pointer-events-none absolute inset-0 rounded-[calc(1rem-2px)] transition-colors",
-          over ? "bg-red-500/15" : "bg-red-500/[0.04]"
-        )}
-      />
-      <Trash2
-        className={cn(
-          "relative size-9 transition-transform",
-          over ? "scale-110 text-red-400" : "text-red-300/70"
-        )}
-      />
-      <span className="relative text-q-body-sm-medium">
-        Hier ablegen zum Löschen
-      </span>
-      <span className="relative text-q-caption-sm-regular text-q-text-tertiary">
-        „Rückgängig“ holt ihn zurück
-      </span>
-    </div>
-  )
-}
-
 // how many own changes "Rückgängig" can take back, per flow
 const UNDO_STEPS = 20
 
-/** "Ablauf starten" / "Fortsetzen": large, green, with a light running shimmer. */
+/** "Ablauf starten" / "Fortsetzen": green, with a light running shimmer – beside the title. */
 function StartButton({
   disabled,
   onClick,
@@ -2399,20 +4550,23 @@ function StartButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="relative flex items-center gap-2.5 overflow-hidden rounded-full bg-primary px-8 py-3 text-base font-bold text-black shadow-[0_0_26px_2px_color-mix(in_oklab,var(--primary)_40%,transparent)] transition-[filter] hover:brightness-110 disabled:opacity-50 disabled:shadow-none"
+      className="relative flex w-44 items-center justify-center gap-2.5 overflow-hidden rounded-full bg-primary px-5 py-1.5 text-sm font-bold text-black shadow-[0_0_18px_1px_color-mix(in_oklab,var(--primary)_40%,transparent)] transition-[filter] hover:brightness-110 disabled:opacity-50 disabled:shadow-none"
     >
       <span
         aria-hidden
         className="pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-[q-shimmer_3s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/50 to-transparent motion-reduce:hidden"
       />
-      <Play className="relative size-5 fill-current" />
-      <span className="relative">{children}</span>
+      <Play className="relative size-4 fill-current" />
+      <span className="relative">
+        <WaveText text={children} />
+      </span>
     </button>
   )
 }
 
 /** the block's buttons show while hovering it (or with the keyboard on them) */
-const HOVER_ONLY = "hidden group-hover/block:flex group-focus-within/block:flex"
+const HOVER_ONLY =
+  "pointer-events-none opacity-0 transition-opacity duration-500 group-hover/block:pointer-events-auto group-hover/block:opacity-100 group-focus-within/block:pointer-events-auto group-focus-within/block:opacity-100"
 
 const STATUS_LABEL: Partial<Record<FlowBlock["status"], string>> = {
   running: "läuft …",
@@ -2425,55 +4579,72 @@ const STATUS_LABEL: Partial<Record<FlowBlock["status"], string>> = {
   question: "wartet auf dich",
 }
 
+/** Lichtstufen: the AI chosen in the block takes the place of the one its text names. */
+function kiText(block: FlowBlock, text: string) {
+  return block.kind === "lichtstufen"
+    ? text.replaceAll("FLUX.2 Klein", LICHT_KIS[block.lichtKi ?? "flux"].name)
+    : text
+}
+
 function BlockCard({
   block,
   flow,
   running,
-  doomed,
   unavailable,
   linking,
   library,
   upload,
   onDrag,
+  onResize,
   onLinkStart,
   onRegrab,
   onPatch,
   onRemove,
   onRun,
+  onPaint,
+  onWeiter,
   onFabric,
   onAnswer,
 }: {
   block: FlowBlock
   flow: Flow
   running: boolean
-  /** in hand over the list of building blocks: letting go throws it away */
-  doomed?: boolean
   /** this PC lacks what the block needs: it says so instead of offering to run */
   unavailable?: string
   linking: Linking | null
   library: AssetLibraryItem[]
   upload: (file: File) => Promise<AssetLibraryItem>
   onDrag: (event: ReactPointerEvent) => void
+  /** its right edge in hand: wider or narrower (blocks with several pictures) */
+  onResize: (event: ReactPointerEvent, side: "l" | "r") => void
   onLinkStart: (event: ReactPointerEvent) => void
   onRegrab: (event: ReactPointerEvent, port: string) => void
   onPatch: (patch: Partial<FlowBlock>) => void
   onRemove: () => void
   onRun: () => void
+  /** a Sammelordner "Beschreiben": make its picture (again) */
+  onPaint: () => void
+  /** carry on after a close-up was rolled anew: that step and what it feeds run again, the rest keeps its results */
+  onWeiter: () => void
   onFabric: (profile: FabricProfile) => void
   onAnswer: (answer: Answer) => void
 }) {
   const spec = BLOCKS[block.kind]
   const Icon = ICONS[block.kind]
   const isInput = spec.inputs.length === 0
+  // a block of the Goldener Workflow shows and changes its scene – it is not run step by step
+  const gold = block.kind in GOLD_WIDTH
   const label = block.status === "done" ? undefined : STATUS_LABEL[block.status]
-  const finished = block.status === "done" && !isInput
+  const finished = block.status === "done" && !isInput && !gold
   const picture = isInput ? block.image : block.result?.bild
   const text = block.result?.text
   const pattern = block.result?.pattern
   const folder = block.result?.mappe
   const garment = block.result?.kleidung3d
+  // the (i): the long hint opens in a panel right of the block
+  const [infoOpen, setInfoOpen] = useState(false)
   const iconButton =
-    "flex size-6 shrink-0 items-center justify-center rounded-md text-q-text-secondary hover:bg-white/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+    "relative flex size-6 shrink-0 items-center justify-center rounded-md text-q-text-secondary hover:bg-white/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
 
   return (
     <div
@@ -2497,23 +4668,51 @@ function BlockCard({
           !spec.soon &&
           !block.skip &&
           "border-white/12",
-        // in hand over the list: it goes when one lets go
-        doomed && "border-red-400/80 opacity-50"
+        // an experimental block has an orange frame – the colour behind it stays
+        spec.experimental &&
+          (block.status === "idle" || block.status === "off" || block.off) &&
+          "border-orange-400/70"
       )}
-      style={{ left: block.x, top: block.y, width: WIDTH }}
+      style={{ left: block.x, top: block.y, width: blockWidth(block) }}
     >
+      {/* the four corners: a round grip about them, the cursor shows it – pulled sideways the block
+          gets wider or narrower (the height follows its content) */}
+      {(
+        [
+          ["l", "-top-3 -left-3", "cursor-nwse-resize"],
+          ["r", "-top-3 -right-3", "cursor-nesw-resize"],
+          ["l", "-bottom-3 -left-3", "cursor-nesw-resize"],
+          ["r", "-right-3 -bottom-3", "cursor-nwse-resize"],
+        ] as const
+      ).map(([side, place, cursor]) => (
+        <span
+          key={place}
+          aria-hidden
+          onPointerDown={(event) => !running && onResize(event, side)}
+          className={cn(
+            "absolute size-6 touch-none rounded-full",
+            place,
+            cursor
+          )}
+        />
+      ))}
       <div
         onPointerDown={onDrag}
-        className="flex h-10 cursor-grab items-center gap-2 border-b border-white/8 pr-1.5 pl-2.5 active:cursor-grabbing"
+        className="relative flex h-10 cursor-grab items-center gap-2 border-b border-white/8 pr-1.5 pl-2.5 active:cursor-grabbing"
       >
         <span
           className={cn(
-            "flex size-6 items-center justify-center rounded-md",
+            "size-6 items-center justify-center rounded-md",
+            // the block's own glyph is left out; only what it is doing shows (at work, done, paused) –
+            // Beleuchtung shows no lamp when done (Hendrik 19.11.2026)
+            block.status === "running" ||
+              (block.status === "done" && block.kind !== "lichter") ||
+              block.status === "paused"
+              ? "flex"
+              : "hidden",
             block.status === "running" || block.status === "done"
               ? "bg-primary text-black"
-              : block.status === "paused"
-                ? "bg-red-500/15 text-red-400"
-                : "bg-white/8 text-q-text-secondary"
+              : "bg-red-500/15 text-red-400"
           )}
         >
           {block.status === "running" ? (
@@ -2524,13 +4723,42 @@ function BlockCard({
             <Icon className="size-3.5" />
           )}
         </span>
-        <span
-          title={block.name ? `${spec.title}: ${block.name}` : undefined}
-          className="min-w-0 flex-1 truncate text-q-body-sm-medium text-foreground"
-        >
-          {block.name ?? spec.title}
-        </span>
-        {!isInput && !spec.soon && !unavailable ? (
+        {block.kind === "kamerawandert" ||
+        block.kind === "objektivwechsel" ? (
+          // Brennweiten-Studio: the series on or off, left in the header (Hendrik 19.11.2026)
+          <ReiheSchalter block={block} disabled={running} onPatch={onPatch} />
+        ) : null}
+        {block.kind === "lichter" ? (
+          // Tutorial Licht: Live-Blender left in the header, on the line of „Beleuchtung“ (Hendrik 19.11.2026)
+          <LiveKopf />
+        ) : null}
+        {GW_LIVE_BAUSTEINE.includes(block.kind) ? (
+          // Goldener Workflow: Live-Blender left in the header of Kamera, Position and Beleuchtung –
+          // only one at a time (Hendrik 19.11.2026)
+          <GwLiveKopf block={block} />
+        ) : null}
+        {block.kind === "kamerabogen" ? (
+          // Tutorial Kameraposition: everything back to the start – 3 pictures, their angles, the whole
+          // arc (Hendrik 19.11.2026)
+          <button
+            type="button"
+            disabled={running}
+            onClick={() =>
+              onPatch({
+                kameraBogen: undefined,
+                kameraGrenzen: undefined,
+                status: "idle",
+                error: undefined,
+              })
+            }
+            title="Alles zurücksetzen: 3 Aufnahmen, Startwinkel, ganzer Bogen"
+            aria-label={`${spec.title}: alles zurücksetzen`}
+            className={cn(iconButton, HOVER_ONLY)}
+          >
+            <RotateCcw className="size-3.5" />
+          </button>
+        ) : null}
+        {!isInput && !gold && !spec.soon && !unavailable ? (
           <button
             type="button"
             disabled={running}
@@ -2542,7 +4770,36 @@ function BlockCard({
             <Play className="size-3.5" />
           </button>
         ) : null}
-        {!isInput ? (
+        {block.kind === "sammelordner" ? (
+          <BlockName
+            name={block.name}
+            title={spec.title}
+            disabled={running}
+            buttonClass={cn(iconButton, HOVER_ONLY)}
+            onRename={(name) => onPatch({ name })}
+          />
+        ) : (
+          <span
+            title={block.name ? `${spec.title}: ${block.name}` : undefined}
+            className={cn(
+              TITLE_CENTER,
+              // Goldener Workflow: Live-Blender and its quality fill the left – the name moves right
+              GW_LIVE_BAUSTEINE.includes(block.kind) && "left-auto text-right"
+            )}
+          >
+            {block.name ??
+              (block.kind === "blendermodell" ? (
+                // Hendrik 19.11.2026: „Personen“ moved into the header, „Blender“ in orange
+                <>
+                  Personen-<span className="text-[#e87d0d]">Blender</span>-Modell
+                </>
+              ) : (
+                spec.title
+              ))}
+          </span>
+        )}
+        {block.kind === "sammelordner" ? null : <span className="flex-1" />}
+        {!isInput && !gold ? (
           <button
             type="button"
             disabled={running}
@@ -2568,14 +4825,37 @@ function BlockCard({
           onClick={onRemove}
           title="Baustein entfernen"
           aria-label={`${spec.title} entfernen`}
-          className={cn(iconButton, HOVER_ONLY, "hover:text-red-300")}
+          className={cn(
+            iconButton,
+            HOVER_ONLY,
+            "text-red-400 hover:bg-red-500/20 hover:text-red-300"
+          )}
         >
           <Trash2 className="size-3.5" />
         </button>
       </div>
 
       {/* ports: inputs on the left edge, the output on the right */}
-      <div style={{ height: portCount(block.kind) * ROW + 4 }} />
+      <div style={{ height: portCount(block) * ROW + 4 }} />
+      {block.kind === "lichtstufen" || block.kind === "studioreihe" ? (
+        // Vergleich: in the middle of the first port row, between "Modell" and "Bilder"
+        <div
+          className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2"
+          style={{ top: portY(0) }}
+        >
+          <LightStagesVergleich block={block} onPatch={onPatch} />
+        </div>
+      ) : null}
+      {block.kind === "blende" ? (
+        // Tiefenschärfe-Studio: the "i" on the left of the port row, across from the output – on
+        // hover the Blende above the bar opens fully (f/1)
+        <div
+          className="absolute left-3 -translate-y-1/2"
+          style={{ top: portY(0) }}
+        >
+          <BlendeInfo />
+        </div>
+      ) : null}
       {spec.experimental ? (
         <div
           title={spec.experimental}
@@ -2619,7 +4899,7 @@ function BlockCard({
           onPatch={onPatch}
         />
       ) : null}
-      {spec.inputs.map((port, i) => {
+      {portsOf(block).map((port, i) => {
         const taken = flow.links.some(
           (l) => l.to === block.id && l.port === port.id
         )
@@ -2643,7 +4923,9 @@ function BlockCard({
               className={cn(
                 "absolute -left-[7px] size-3.5 rounded-full border-2 transition-transform",
                 taken
-                  ? "cursor-grab border-primary bg-primary"
+                  ? EINSTELL_TYPEN.has(port.type)
+                    ? "cursor-grab border-[#e87d0d] bg-[#e87d0d]"
+                    : "cursor-grab border-primary bg-primary"
                   : "border-white/50 bg-card",
                 linking && fits && "scale-125 border-primary",
                 linking && !fits && "opacity-30"
@@ -2666,8 +4948,16 @@ function BlockCard({
             onPointerDown={(event) => !running && onLinkStart(event)}
             title="Zum Eingang eines anderen Bausteins ziehen"
             className={cn(
-              "absolute -right-[7px] size-3.5 cursor-crosshair rounded-full border-2 border-primary transition-transform hover:scale-125",
-              valueOf(block) !== undefined ? "bg-primary" : "bg-card"
+              "absolute -right-[7px] size-3.5 cursor-crosshair rounded-full border-2 transition-transform hover:scale-125",
+              EINSTELL_TYPEN.has(spec.output)
+                ? cn(
+                    "border-[#e87d0d]",
+                    valueOf(block) !== undefined ? "bg-[#e87d0d]" : "bg-card"
+                  )
+                : cn(
+                    "border-primary",
+                    valueOf(block) !== undefined ? "bg-primary" : "bg-card"
+                  )
             )}
             style={{ top: portY(0) - 7 }}
           />
@@ -2677,11 +4967,31 @@ function BlockCard({
           >
             {spec.output === "text"
               ? "Steckbrief"
-              : spec.output === "bilder"
+              : spec.output === "kamera"
+                ? "Kamera"
+                : spec.output === "objektiv"
+                  ? "Objektiv"
+                  : spec.output === "blende"
+                    ? "Blende"
+                  : spec.output === "szene"
+                    ? "Szene"
+                  : spec.output === "bilder"
                 ? "Bilder"
                 : "Bild"}
           </span>
         </>
+      ) : null}
+      {spec.many ? (
+        <span
+          onPointerDown={(event) => !running && onResize(event, "r")}
+          onDoubleClick={() => !running && onPatch({ w: undefined })}
+          title="Ziehen: breiter oder schmaler – Doppelklick: wieder normal breit"
+          aria-hidden
+          className="group/edge absolute -right-1.5 bottom-3 flex w-3 cursor-ew-resize touch-none justify-center"
+          style={{ top: portY(0) + 14 }}
+        >
+          <span className="h-full w-0.5 rounded-full bg-transparent transition-colors group-hover/block:bg-white/15 group-hover/edge:bg-primary" />
+        </span>
       ) : null}
 
       <div
@@ -2690,35 +5000,154 @@ function BlockCard({
           finished ? "pb-0" : "pb-2.5"
         )}
       >
-        {isInput && spec.many ? (
+        {block.kind === "sammelordner" ||
+        block.kind === "person" ||
+        block.kind === "kleidung" ||
+        block.kind === "chfigur" ? (
+          <SourceSwitch
+            value={block.quelle ?? "fotos"}
+            disabled={running}
+            onChange={(quelle) =>
+              onPatch({ quelle, status: "idle", error: undefined })
+            }
+          />
+        ) : null}
+        {gold ? (
+          <GwBaustein block={block} />
+        ) : isInput && block.quelle === "beschreiben" ? (
+          <DescribeInput
+            block={block}
+            role={describeRole(flow, block)}
+            disabled={running}
+            onPatch={onPatch}
+            onPaint={onPaint}
+            vorlagen={
+              // Figur (Charakter-Sheet): pictures that go with the words – a face, a dress, shoes …
+              block.kind === "chfigur" ? (
+                <div className="flex flex-col gap-1">
+                  <span
+                    className="text-q-caption-sm-regular text-q-text-secondary"
+                    title="Bilder, an denen sich FLUX 3 Klein orientiert – z. B. ein Gesicht, ein Kleid oder Schuhe. Leer lassen geht auch."
+                  >
+                    Referenzbilder (optional)
+                  </span>
+                  <ManyImagesInput
+                    images={block.referenzen ?? []}
+                    max={4}
+                    symbol={DROP_BY_ROLE.person}
+                    library={library}
+                    upload={upload}
+                    disabled={running}
+                    onChange={(referenzen) =>
+                      onPatch({
+                        referenzen: referenzen.length ? referenzen : undefined,
+                      })
+                    }
+                  />
+                </div>
+              ) : undefined
+            }
+          />
+        ) : isInput &&
+          (block.kind === "kamerawandert" ||
+            block.kind === "objektivwechsel") ? (
+          <KameraWegEditor
+            block={block}
+            modus={block.kind === "kamerawandert" ? "wandert" : "objektiv"}
+            disabled={running}
+            onPatch={onPatch}
+          />
+        ) : isInput && block.kind === "blende" ? (
+          <BlendeEditor block={block} disabled={running} onPatch={onPatch} />
+        ) : isInput && block.kind === "kamerabogen" ? (
+          <KameraBogenEditor
+            block={block}
+            disabled={running}
+            onPatch={onPatch}
+          />
+        ) : isInput && block.kind === "lichter" ? (
+          <LichterKacheln
+            setup={block.lichter}
+            disabled={running}
+            onChange={(lichter) => onPatch({ lichter })}
+          />
+        ) : isInput && block.kind === "blendermodell" ? (
+          <BlenderModelInput
+            block={block}
+            disabled={running}
+            onPatch={onPatch}
+            onDrag={onDrag}
+          />
+        ) : isInput && block.kind === "raum" ? (
+          <RoomInput
+            block={block}
+            disabled={running}
+            onPatch={onPatch}
+            drop={
+              <ManyImagesInput
+                images={block.image && !block.raumBeispiel ? [block.image] : []}
+                max={1}
+                symbol="ecke"
+                library={library}
+                upload={upload}
+                disabled={running}
+                onChange={(images) =>
+                  onPatch({
+                    image: images[0],
+                    raumBeispiel: undefined,
+                    status: "idle",
+                    error: undefined,
+                  })
+                }
+              />
+            }
+          />
+        ) : isInput ? (
           <ManyImagesInput
-            images={block.images ?? []}
-            max={spec.many}
+            // a block saved with one picture only shows it as the first of the list
+            images={
+              block.images ?? (spec.many || !block.image ? [] : [block.image])
+            }
+            max={spec.many ?? FEW_PHOTOS}
+            symbol={
+              block.kind === "ansichten"
+                ? "puppe"
+                : DROP_BY_ROLE[describeRole(flow, block)]
+            }
             library={library}
             upload={upload}
             disabled={running}
             onChange={(images) =>
               onPatch({
                 images,
+                // the first photo is the block's picture for everything after it
+                ...(spec.many ? {} : { image: images[0] }),
                 status: "idle",
                 error: undefined,
               })
             }
           />
-        ) : isInput ? (
-          <ImageInput
-            image={block.image}
-            library={library}
-            upload={upload}
+        ) : block.kind === "chfelder" ? (
+          <CharakterFelder
+            block={block}
             disabled={running}
-            onChange={(image) =>
+            startbild={charakterStart(flow, block)}
+            onPatch={onPatch}
+            onWuerfeln={(feld) => {
+              const felder = { ...block.result?.felder }
+              delete felder[feld]
               onPatch({
-                image,
-                status: "idle",
+                feldSeeds: { ...block.feldSeeds, [feld]: newSeed() },
+                felderAus: block.felderAus?.filter((id) => id !== feld),
+                result: block.result && { ...block.result, felder },
+                status: "paused",
                 error: undefined,
               })
-            }
+              onWeiter()
+            }}
           />
+        ) : block.kind === "chblatt" ? (
+          <CharakterBlatt block={block} disabled={running} onPatch={onPatch} />
         ) : block.off ? (
           <p className="text-q-caption-sm-regular text-q-text-tertiary">
             Ausgeschaltet – wird beim Ablauf übersprungen und gibt nichts
@@ -2735,6 +5164,47 @@ function BlockCard({
             question={{ ...block.question, platz: block.question.platz }}
             onAnswer={onAnswer}
           />
+        ) : block.kind === "studioreihe" ? (
+          // the series, Blender above KI, also while it comes – before the first run its places
+          // wait empty, so the block shows what will come (Hendrik 19.11.2026)
+          <>
+            <ReiheGrid
+              block={block}
+              teile={studioTeileVon(block, kameraQuellenVon(flow, block))}
+              working={block.status === "running"}
+            />
+            {block.status === "running" && block.progress ? (
+              <span className="text-center text-q-caption-sm-regular text-q-text-secondary">
+                {block.progress}
+              </span>
+            ) : null}
+          </>
+        ) : block.kind === "lichtstufen" &&
+          (block.status === "running" || block.result?.bilder?.length) ? (
+          // the four light stages side by side, also while they come
+          <>
+            <LightStagesGrid
+              images={block.result?.bilder ?? []}
+              renders={block.result?.modell?.bilder.map((b) => b.url)}
+              krea={
+                block.status === "running"
+                  ? kreaOfRealismus(block.realismus ?? 0)
+                  : (block.result?.krea ?? 0)
+              }
+              working={block.status === "running"}
+              vergleich={block.vergleich ?? "uebereinander"}
+              kiName={
+                block.status === "running"
+                  ? LICHT_KIS[block.lichtKi ?? "flux"].name
+                  : lichtKiName(block.result?.kiKey)
+              }
+            />
+            {block.status === "running" && block.progress ? (
+              <span className="text-center text-q-caption-sm-regular text-q-text-secondary">
+                {block.progress}
+              </span>
+            ) : null}
+          </>
         ) : block.status === "running" ? (
           <>
             {/* a photo series shows its photos as they come */}
@@ -2787,10 +5257,122 @@ function BlockCard({
             />
           </a>
         ) : text ? null : (
-          <p className="text-q-caption-sm-regular text-q-text-tertiary">
-            {unavailable ?? spec.soon ?? spec.hint}
-          </p>
+          <>
+            {block.kind === "kleidung3d" && !unavailable && !spec.soon ? (
+              // nothing to drop here: the figure only turns, without the "+"
+              <div className="relative h-28">
+                <DropSymbol kind="strich" glowing={false} />
+              </div>
+            ) : HINT_SYMBOL[block.kind] && !unavailable && !spec.soon ? (
+              <svg
+                aria-hidden
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="mx-auto size-14 text-white/35"
+              >
+                {HINT_SYMBOL[block.kind]}
+              </svg>
+            ) : null}
+            {/* a block with a short description above has its long hint behind the (i) */}
+            {spec.ki && !unavailable && !spec.soon ? null : (
+              <p className="text-q-caption-sm-regular text-q-text-tertiary">
+                {unavailable ?? spec.soon ?? spec.hint}
+              </p>
+            )}
+          </>
         )}
+
+        {spec.ki ? (
+          // what makes the result, under the illustration or the preview and centred: the model's name
+          // on one line (white, bold), the short sentence under it (grey); the (i) opens the long text
+          // under that, inside the block, and closes it again
+          // Blender (no AI): an orange bar along the block's bottom, its corners those of the block
+          // (Hendrik 19.11.2026)
+          <div
+            className={cn(
+              "flex flex-col items-center gap-1.5 text-center",
+              // Lichtstufen: the model's name on the block's bottom edge, under the settings
+              // (Hendrik 19.11.2026)
+              block.kind === "lichtstufen" && "order-last",
+              spec.ki[0] === "Blender" &&
+                cn(
+                  "-mx-2.5 mt-1 rounded-b-[calc(1rem-1px)] bg-[#e87d0d] px-3 py-2 [&_p]:text-white/85 [&_span]:text-white",
+                  !finished && "-mb-2.5"
+                )
+            )}
+          >
+            <p className="text-q-caption-sm-regular leading-snug text-q-text-tertiary">
+              <span className="flex items-center justify-center gap-1.5 font-bold text-foreground">
+                {kiText(block, spec.ki[0])}
+                <button
+                  type="button"
+                  onClick={() => setInfoOpen((open) => !open)}
+                  aria-expanded={infoOpen}
+                  aria-label={`Mehr zu „${spec.title}“`}
+                  title={
+                    infoOpen
+                      ? "Zuklappen"
+                      : "Mehr dazu – was der Baustein macht und was er nicht kann"
+                  }
+                  className={cn(
+                    "flex size-4 shrink-0 items-center justify-center rounded-full font-normal transition-colors hover:text-foreground",
+                    infoOpen ? "text-primary" : "text-q-text-tertiary"
+                  )}
+                >
+                  <Info className="size-3.5" />
+                </button>
+              </span>
+              {kiText(block, spec.ki[1])}
+              {spec.ki[2] ? (
+                // what the block cannot do, so it is seen at once
+                <>
+                  {" "}
+                  <span className="font-semibold text-red-400">
+                    {spec.ki[2]}
+                  </span>
+                </>
+              ) : null}
+            </p>
+            {infoOpen ? (
+              <div className="flex w-full flex-col gap-1.5 rounded-lg bg-white/[0.04] p-2 text-left text-q-caption-sm-regular text-q-text-secondary">
+                <p>{spec.hint}</p>
+                {promptHilfeUngeprueft(promptHilfenOf(block)) ? (
+                  // the prompt field's loop and wand are not tried out for this block yet (Hendrik 19.11.2026)
+                  <p className="font-semibold text-red-400">
+                    Prompt-Hilfe noch nicht geprüft
+                  </p>
+                ) : null}
+                {spec.experimental ? (
+                  <p className="rounded-md border border-orange-400/30 bg-orange-400/[0.06] p-1.5 text-amber-100/90">
+                    {spec.experimental}
+                  </p>
+                ) : null}
+                {spec.links?.length ? (
+                  <ul className="flex flex-col gap-0.5">
+                    {spec.links.map((link) => (
+                      <li key={link.url}>
+                        <a
+                          href={link.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          onPointerDown={(event) => event.stopPropagation()}
+                          className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
+                        >
+                          {link.label}
+                          <ExternalLink className="size-3 shrink-0" />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {pattern && !block.off && block.status !== "running" ? (
           <PatternInfo pattern={pattern} />
@@ -2828,6 +5410,19 @@ function BlockCard({
           </div>
         ) : null}
 
+        {block.kind === "shots" ? (
+          <ShotsEditor block={block} disabled={running} onPatch={onPatch} />
+        ) : null}
+        {block.kind === "studioreihe" ? (
+          <ReiheEditor block={block} disabled={running} onPatch={onPatch} />
+        ) : null}
+        {block.kind === "lichtstufen" ? (
+          <LightStagesEditor
+            block={block}
+            disabled={running}
+            onPatch={onPatch}
+          />
+        ) : null}
         {block.kind === "veredeln" ? (
           <>
             <WegRow block={block} disabled={running} onPatch={onPatch} />
@@ -2837,15 +5432,63 @@ function BlockCard({
             <LichtRow block={block} disabled={running} onPatch={onPatch} />
           </>
         ) : null}
-        {block.kind in PROMPT_FIELD ? (
-          <textarea
-            value={block.prompt ?? ""}
+        {block.kind === "szenen" ? (
+          <>
+            <PromptFeld
+              value={block.scenes}
+              onChange={(scenes) => onPatch({ scenes: scenes ?? "" })}
+              hilfe="szenen-liste"
+              label="Szenen – eine pro Zeile"
+              placeholder={
+                "Eine Szene pro Zeile, zum Beispiel:\ngeht durch den Park\nkniet im Gras\numarmt einen Baum"
+              }
+              standardLeer={false}
+              disabled={running}
+              hinweisImInfo={!!spec.ki}
+            />
+            <ScenePoses
+              lines={sceneLines(block.scenes)}
+              poses={block.posen ?? []}
+              library={library}
+              upload={upload}
+              disabled={running}
+              onChange={(posen) => onPatch({ posen })}
+            />
+            <ShapeSelects
+              block={block}
+              disabled={running}
+              onPatch={onPatch}
+              like3d={false}
+            />
+          </>
+        ) : null}
+        {block.kind === "sammelordner" &&
+        flow.links.some(
+          (l) =>
+            l.from === block.id &&
+            l.port === "raum" &&
+            flow.blocks.some((b) => b.id === l.to && b.kind === "szenen")
+        ) ? (
+          // the place of the scenes can be changed once: "Herbst", "bei Nacht" – the result goes into every scene
+          <PromptFeld
+            value={block.anpassen}
+            onChange={(anpassen) => onPatch({ anpassen })}
+            hilfe="ambiente"
+            label="Ambiente anpassen"
+            placeholder="z. B. „Herbst, die Blätter sind gelb“"
+            zeilen={3}
             disabled={running}
-            onChange={(event) => onPatch({ prompt: event.target.value })}
-            rows={2}
-            aria-label={PROMPT_FIELD[block.kind]![0]}
+          />
+        ) : null}
+        {block.kind in PROMPT_FIELD && block.quelle !== "beschreiben" ? (
+          <PromptFeld
+            value={block.prompt}
+            onChange={(prompt) => onPatch({ prompt })}
+            hilfe={block.kind as PromptHilfeKey}
+            label={PROMPT_FIELD[block.kind]![0]}
             placeholder={PROMPT_FIELD[block.kind]![1]}
-            className="[field-sizing:content] min-h-[calc(2lh+0.75rem)] w-full resize-none overflow-hidden rounded-lg border border-white/10 bg-black/20 px-2 py-1.5 text-q-caption-sm-regular text-foreground outline-none placeholder:text-q-text-tertiary focus:border-primary/60"
+            disabled={running}
+            hinweisImInfo={!!spec.ki}
           />
         ) : null}
 
@@ -2947,6 +5590,10 @@ function QuestionPanel({
 }
 
 /** "Maße: Durchschnitt · Naht 1 cm" – a click opens the measurements. */
+/** Are the block's own body measures used (the slider on "Körpermaße")? */
+const usesOwnMeasures = (block: FlowBlock) =>
+  block.eigeneMasse ?? Object.values(block.masse ?? {}).some(Boolean)
+
 function MeasuresRow({
   block,
   disabled,
@@ -2957,33 +5604,138 @@ function MeasuresRow({
   onPatch: (patch: Partial<FlowBlock>) => void
 }) {
   const [open, setOpen] = useState(false)
-  const own = MEASURES.filter((m) => block.masse?.[m.key])
+  const hasMeasures = MEASURES.some((m) => block.masse?.[m.key])
+  const ownOn = usesOwnMeasures(block)
   const naht = block.naht ?? 1
   return (
     <>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-        title="Körpermaße und Nahtzugabe für das Schnittmuster"
-        className="mx-2.5 mb-2 flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1.5 text-left text-q-caption-sm-regular text-q-text-secondary hover:bg-white/[0.05] hover:text-foreground disabled:opacity-50"
-      >
-        <Ruler className="size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">
-          {own.length ? "Eigene Maße" : "Maße: Durchschnitt"} ·{" "}
-          {naht ? `Naht ${String(naht).replace(".", ",")} cm` : "ohne Naht"}
-        </span>
-        <Settings
-          className="size-4 shrink-0 text-foreground"
-          aria-label="Einstellungen"
-        />
-      </button>
+      <div className="mx-2.5 mb-2 flex flex-col gap-1.5">
+        {/* left: the average body, right: the own measures; the gear opens where they are entered */}
+        <div className="flex items-center gap-1.5">
+          <div
+            role="radiogroup"
+            aria-label="Körper für das Schnittmuster"
+            className="relative grid min-w-0 flex-1 grid-cols-2 rounded-lg border border-white/10 bg-black/30 p-0.5"
+          >
+            <span
+              aria-hidden
+              className="absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-primary shadow-md transition-transform duration-300 ease-out motion-reduce:transition-none"
+              style={{ transform: `translateX(${ownOn ? 100 : 0}%)` }}
+            />
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!ownOn}
+              disabled={disabled}
+              title="Durchschnittskörper"
+              onClick={() => onPatch({ eigeneMasse: false })}
+              className={cn(
+                "relative flex items-center justify-center gap-1 rounded-md px-1 py-1.5 text-[11px] leading-none font-semibold whitespace-nowrap transition-colors duration-300 disabled:opacity-50",
+                ownOn
+                  ? "text-q-text-secondary hover:text-foreground"
+                  : "text-black"
+              )}
+            >
+              <Ruler className="size-3" />
+              Standard
+            </button>
+            {/* the right half: the word and, in the same bar, the gear for the settings */}
+            <div className="relative flex min-w-0">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={ownOn}
+                disabled={disabled}
+                title="Deine eigenen Körpermaße – öffnet die Eingabe"
+                onClick={() => {
+                  // the measures are asked for every time one switches to them
+                  onPatch({ eigeneMasse: true })
+                  setOpen(true)
+                }}
+                className={cn(
+                  "relative min-w-0 flex-1 rounded-md py-1.5 pr-5 pl-1 text-[11px] leading-none font-semibold whitespace-nowrap transition-colors duration-300 disabled:opacity-50",
+                  ownOn
+                    ? "text-black"
+                    : "text-q-text-secondary hover:text-foreground"
+                )}
+              >
+                Körpermaße
+              </button>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => setOpen(true)}
+                title="Körpermaße einstellen"
+                aria-label="Einstellungen: Körpermaße"
+                className={cn(
+                  "absolute top-1/2 right-1 flex size-5 -translate-y-1/2 items-center justify-center rounded transition-colors disabled:opacity-50",
+                  ownOn
+                    ? "text-black hover:bg-black/10"
+                    : "text-q-text-secondary hover:text-foreground"
+                )}
+              >
+                <Settings className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+        {/* the seam allowance is always in sight: it is added to every piece */}
+        <div className="flex flex-col gap-1">
+          <span className="text-q-caption-sm-regular text-q-text-secondary">
+            Nahtzugabe
+          </span>
+          <div
+            role="radiogroup"
+            aria-label="Nahtzugabe"
+            className="flex rounded-lg border border-white/10 bg-black/20 p-0.5"
+          >
+            {SEAMS.map((seam) => (
+              <button
+                key={seam.value}
+                type="button"
+                role="radio"
+                aria-checked={naht === seam.value}
+                disabled={disabled}
+                onClick={() =>
+                  onPatch({
+                    naht: seam.value,
+                    status: "idle",
+                    error: undefined,
+                  })
+                }
+                className={cn(
+                  "flex-1 rounded-md px-1 py-1 text-[11px] leading-none whitespace-nowrap transition-colors disabled:opacity-50",
+                  naht === seam.value
+                    ? "bg-primary font-semibold text-black"
+                    : "text-q-text-secondary hover:text-foreground"
+                )}
+              >
+                {seam.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
       <MeasuresDialog
         open={open}
         block={block}
-        onClose={() => setOpen(false)}
-        onSave={(masse, naht) => {
-          onPatch({ masse, naht, status: "idle", error: undefined })
+        onClose={() => {
+          setOpen(false)
+          // asked for the measures and entered none: back to the average body
+          if (!hasMeasures && ownOn) onPatch({ eigeneMasse: false })
+        }}
+        onStandard={() => {
+          // back to the average body: the saved measures stay, they are just not used
+          onPatch({ eigeneMasse: false, status: "idle", error: undefined })
+          setOpen(false)
+        }}
+        onSave={(masse) => {
+          onPatch({
+            masse,
+            eigeneMasse: !!masse,
+            status: "idle",
+            error: undefined,
+          })
           setOpen(false)
         }}
       />
@@ -3029,14 +5781,15 @@ function MeasuresDialog({
   block,
   onClose,
   onSave,
+  onStandard,
 }: {
   open: boolean
   block: FlowBlock
   onClose: () => void
-  onSave: (masse: BodyMeasures | undefined, naht: number) => void
+  onSave: (masse: BodyMeasures | undefined) => void
+  onStandard: () => void
 }) {
   const [values, setValues] = useState<Record<string, string>>({})
-  const [naht, setNaht] = useState(1)
   const [wasOpen, setWasOpen] = useState(false)
   if (open !== wasOpen) {
     // fill the form from the block each time it opens
@@ -3047,7 +5800,6 @@ function MeasuresDialog({
           MEASURES.map((m) => [m.key, block.masse?.[m.key]?.toString() ?? ""])
         )
       )
-      setNaht(block.naht ?? 1)
     }
   }
   const parsed = MEASURES.map((m) => {
@@ -3061,7 +5813,7 @@ function MeasuresDialog({
     const masse = Object.fromEntries(
       parsed.filter((m) => m.value !== undefined).map((m) => [m.key, m.value])
     ) as BodyMeasures
-    onSave(Object.keys(masse).length ? masse : undefined, naht)
+    onSave(Object.keys(masse).length ? masse : undefined)
   }
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -3106,43 +5858,11 @@ function MeasuresDialog({
                 </label>
               ))}
             </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-q-body-sm-medium text-foreground">
-                Nahtzugabe
-              </span>
-              <div
-                role="radiogroup"
-                aria-label="Nahtzugabe"
-                className="flex w-fit rounded-full border border-white/10 p-1"
-              >
-                {SEAMS.map((seam) => (
-                  <button
-                    key={seam.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={naht === seam.value}
-                    onClick={() => setNaht(seam.value)}
-                    className={
-                      "rounded-full px-3 py-1 text-q-body-sm-medium " +
-                      (naht === seam.value
-                        ? "bg-white/15 text-foreground"
-                        : "text-q-text-secondary hover:text-foreground")
-                    }
-                  >
-                    {seam.label}
-                  </button>
-                ))}
-              </div>
-              <span className="text-q-caption-sm-regular text-q-text-tertiary">
-                Auf den Bögen: außen durchgezogen die Schnittkante, innen
-                gestrichelt die Nahtlinie.
-              </span>
-            </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setValues({})}
-                className="rounded-full border border-white/10 px-3 py-1.5 text-q-body-sm-medium text-q-text-secondary hover:text-foreground"
+                onClick={onStandard}
+                className="rounded-full px-2 py-1.5 text-q-body-sm-medium text-red-400 hover:bg-red-500/10 hover:text-red-300"
               >
                 Zurück auf Durchschnitt
               </button>
@@ -4045,10 +6765,27 @@ const PROMPT_FIELD: Partial<
     "Was die Bilder zeigen",
     "Kurz beschreiben, z. B. „kurzer platinblonder Bob“ oder „schwarzer Nadelstreifenanzug“",
   ],
+  fotoset: [
+    "Zusätzlich",
+    "Zusätzlich, z. B. „freundlicher Blick, die Hände sichtbar“",
+  ],
+  szenen: [
+    "Für alle Bilder",
+    "Für alle Bilder, z. B. „Herbst, goldenes Abendlicht“",
+  ],
   veredeln: [
     "Für alle Bilder",
     "Für alle Bilder, z. B. „weiches Tageslicht, auf dem Tisch eine Vase mit Tulpen“",
   ],
+}
+
+/** The prompt fields of a block with an (i) – what its red "Prompt-Hilfe noch nicht geprüft" is about. */
+function promptHilfenOf(block: FlowBlock): PromptHilfeKey[] {
+  if (block.kind === "lichtstufen") return ["lichtstufen"]
+  if (block.kind === "shots") return ["shots"]
+  if (block.kind === "szenen") return ["szenen-liste", "szenen"]
+  if (block.kind === "video" || block.kind === "fotoset") return [block.kind]
+  return []
 }
 
 const NAEHE_HINT: Record<Naehe, string> = {
@@ -4063,6 +6800,33 @@ const NAEHE_HINT: Record<Naehe, string> = {
 /** Krea 2's prompt for every view (German like the user's words – the bridge translates it). */
 const KREA_BASE =
   "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und Brennweite, dieselben Formen und Farben."
+
+/** Lichtstufen: each stage's light as words for the AI – it must keep it, not light anew. The words
+    follow Blender's set-up (lichtstufe() in blender/modell_aufnahmen.py): key about 45° from the side
+    and above, fill from the other side at about 3 : 1, a strip light behind on the shadow side, a
+    spot on the dark grey wall. */
+/** Lichtstufen: the names of the files in the project – the AI photos first, then Blender's pictures
+    (the order the bridge puts them in), numbered so a stage's Blender picture and its AI photo stand
+    next to each other. Without AI only Blender's pictures. */
+const STUFEN_DATEI = ["Führung", "Aufhellen", "Streifen", "Hintergrund"]
+function lichtstufenNamen(anzahl: number, mitKi: boolean): string[] {
+  const stellen = Math.max(2, String(anzahl * 2).length)
+  const nr = (n: number) => String(n).padStart(stellen, "0")
+  const stufe = (i: number) => STUFEN_DATEI[i] ?? `Stufe ${i + 1}`
+  const stufen = Array.from({ length: anzahl }, (_, i) => i)
+  if (!mitKi) return stufen.map((i) => `${nr(i + 1)} ${stufe(i)} + Blender`)
+  return [
+    ...stufen.map((i) => `${nr(2 * i + 2)} ${stufe(i)} + Blender + KI`),
+    ...stufen.map((i) => `${nr(2 * i + 1)} ${stufe(i)} + Blender`),
+  ]
+}
+
+const STUFEN_TEXT = [
+  "Das Licht genau wie in der Vorlage: nur ein einziges Führungslicht von vorne seitlich oben, etwa 45 Grad, die andere Gesichtshälfte liegt in tiefem Schatten, kein Aufheller, dunkler Hintergrund.",
+  "Das Licht genau wie in der Vorlage: ein Führungslicht von vorne seitlich oben und ein großes, weiches Aufhelllicht von der anderen Seite, das die Schatten auf etwa ein Drittel der Helligkeit aufhellt, dunkelgrauer Hintergrund.",
+  "Das Licht genau wie in der Vorlage: Führungslicht und Aufhelllicht, dazu ein schmales Streiflicht schräg von hinten oben, das eine helle Kante an Haaren, Wange und Schulter zeichnet, dunkelgrauer Hintergrund.",
+  "Das Licht genau wie in der Vorlage: Führungslicht, Aufhelllicht und Streiflicht, dazu ein Hintergrundlicht, das auf der grauen Wand hinter Kopf und Schultern einen hellen Schein macht.",
+]
 
 /** The light as words for Krea 2 (FLUX gets the bridge's VEREDELN_LICHT); "wie 3D": keep it. */
 const LICHT_TEXT: Record<Licht, string> = {
@@ -4282,7 +7046,397 @@ function NaeheRow({
   )
 }
 
+/** A Sammelordner's own name, e.g. "Ananas": the pencil or a double click makes it editable –
+    Enter or a click elsewhere keeps it, Esc leaves it as it was, empty goes back to the title. */
+/** A block's name in the middle of its whole header (the icon left and the buttons on hover right
+    float on their own side). */
+const TITLE_CENTER =
+  "pointer-events-none absolute inset-x-10 truncate text-center text-q-body-sm-medium text-foreground [&:is(span)]:pointer-events-auto"
+
+function BlockName({
+  name,
+  title,
+  disabled,
+  buttonClass,
+  onRename,
+}: {
+  name?: string
+  title: string
+  disabled: boolean
+  buttonClass: string
+  onRename: (name: string | undefined) => void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const cancelled = useRef(false)
+  const edit = () => {
+    if (disabled) return
+    cancelled.current = false
+    setDraft(name ?? "")
+  }
+  if (draft !== null)
+    return (
+      <input
+        autoFocus
+        value={draft}
+        maxLength={40}
+        placeholder={title}
+        aria-label="Name der Sammlung"
+        onChange={(event) => setDraft(event.target.value)}
+        onFocus={(event) => event.target.select()}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") cancelled.current = true
+          if (event.key === "Enter" || event.key === "Escape")
+            event.currentTarget.blur()
+        }}
+        onBlur={() => {
+          const kept = draft.trim()
+          if (!cancelled.current && kept !== (name ?? ""))
+            onRename(kept || undefined)
+          setDraft(null)
+        }}
+        className="h-7 min-w-0 flex-1 rounded-md border border-primary/60 bg-black/30 px-1.5 text-q-body-sm-medium text-foreground outline-none"
+      />
+    )
+  return (
+    <>
+      <span
+        title={
+          name
+            ? `${title}: ${name} – Doppelklick zum Umbenennen`
+            : "Doppelklick zum Umbenennen"
+        }
+        onDoubleClick={edit}
+        className={TITLE_CENTER}
+      >
+        {name ?? title}
+      </span>
+      <span className="flex-1" />
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={edit}
+        title="Umbenennen"
+        aria-label={`${name ?? title} umbenennen`}
+        className={buttonClass}
+      >
+        <Pencil className="size-3.5" />
+      </button>
+    </>
+  )
+}
+
 /** A photo series: every photo small, a click opens it large. */
+const QUELLE_LABEL: Record<Quelle, string> = {
+  beschreiben: "Beschreiben",
+  fotos: "Custom Bilder",
+}
+const QUELLE_HINT: Record<Quelle, string> = {
+  beschreiben: "Du beschreibst es, Krea 2 macht das Bild daraus",
+  fotos: "Custom Bilder hineinziehen oder aus der Bibliothek holen",
+}
+
+/** A Sammelordner's toggle: its picture made from words, or own photos – a green thumb slides over. */
+function SourceSwitch({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: Quelle
+  disabled: boolean
+  onChange: (quelle: Quelle) => void
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Woher das Bild kommt"
+      className="relative grid grid-cols-2 rounded-lg border border-white/10 bg-black/30 p-0.5"
+    >
+      <span
+        aria-hidden
+        className="absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-primary shadow-md transition-transform duration-300 ease-out motion-reduce:transition-none"
+        style={{ transform: `translateX(${QUELLEN.indexOf(value) * 100}%)` }}
+      />
+      {QUELLEN.map((quelle) => (
+        <button
+          key={quelle}
+          type="button"
+          role="radio"
+          aria-checked={value === quelle}
+          disabled={disabled}
+          title={QUELLE_HINT[quelle]}
+          onClick={() => onChange(quelle)}
+          className={cn(
+            "relative rounded-md px-1 py-1.5 text-[11px] leading-none font-semibold whitespace-nowrap transition-colors duration-300 disabled:opacity-50",
+            value === quelle
+              ? "text-black"
+              : "text-q-text-secondary hover:text-foreground"
+          )}
+        >
+          {QUELLE_LABEL[quelle]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** What the fields of a Sammelordner "Beschreiben" say, by what it shows. */
+const DESCRIBE_WORDS: Record<
+  DescribeRole,
+  { label: string; example: string; empty: string; short: string }
+> = {
+  raum: {
+    label: "Beschreibung des Raums",
+    example:
+      "z. B. „heller Loft mit Betonboden, großen Fenstern und einem braunen Ledersessel“",
+    empty: "Beschreibe detailliert den Raum",
+    short: "Beschreibe den Raum",
+  },
+  kleidung: {
+    label: "Beschreibung der Kleidung",
+    example: "z. B. „knielanger Trenchcoat in Sand mit Gürtel“",
+    empty: "Beschreibe detailliert die Kleidung",
+    short: "Beschreibe die Kleidung",
+  },
+  person: {
+    label: "Beschreibung des Models",
+    example: "z. B. „Frau Ende zwanzig, kurzer platinblonder Bob, schlank“",
+    empty: "Beschreibe detailliert deine Person",
+    short: "Beschreibe deine Person",
+  },
+  frei: {
+    label: "Beschreibung des Bilds",
+    example: "z. B. „ein Mann im grauen Anzug vor einer Backsteinwand“",
+    empty: "Beschreibe detailliert das Bild",
+    short: "Beschreibe das Bild",
+  },
+}
+
+const FORMAT_LABEL: Record<Format, string> = {
+  "3D": "wie 3D",
+  "16:9": "16:9 quer",
+  "4:3": "4:3 quer",
+  "1:1": "1:1",
+  "3:4": "3:4 hoch",
+  "9:16": "9:16 hoch",
+}
+const AUFLOESUNG_LABEL: Record<Aufloesung, string> = {
+  "1 MP": "1 MP",
+  "2 MP": "2 MP (schärfer)",
+}
+
+/** A Sammelordner "Beschreiben": the picture (or where it will appear – nothing to drop here), the
+    words, how close the picture stays to them, its shape and size, and the button that makes it. */
+function DescribeInput({
+  block,
+  role,
+  disabled,
+  onPatch,
+  onPaint,
+  vorlagen,
+}: {
+  block: FlowBlock
+  role: DescribeRole
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+  onPaint: () => void
+  /** reference pictures that go with the words (Figur of the Charakter-Sheet) – above the words */
+  vorlagen?: ReactNode
+}) {
+  const picture = block.result?.bild
+  const said = block.result?.beschreibung
+  const words = DESCRIBE_WORDS[role]
+  const prompt = block.prompt?.trim() ?? ""
+  const closeness = closenessOf(block.textnaehe ?? 0.5)
+  const stale = !!picture && !!prompt && said?.aus !== describedFrom(block)
+  return (
+    <div className="flex flex-col gap-2">
+      {block.status === "running" ? (
+        <div className="flex h-28 flex-col items-center justify-center gap-2 rounded-lg bg-primary/5 px-2 text-center">
+          <Loader2 className="size-5 animate-spin text-primary" />
+          <span className="text-q-caption-sm-regular text-q-text-secondary">
+            {block.progress ?? "läuft …"}
+          </span>
+        </div>
+      ) : picture ? (
+        <div className="group/pic relative">
+          <a
+            href={picture}
+            target="_blank"
+            rel="noreferrer"
+            title="Groß ansehen"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- local results bypass the image proxy */}
+            <img
+              src={picture}
+              alt={words.label}
+              className="block h-auto w-full rounded-lg"
+            />
+          </a>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() =>
+              onPatch({ result: undefined, status: "idle", error: undefined })
+            }
+            title="Bild löschen"
+            aria-label="Bild löschen"
+            className="absolute right-2 bottom-2 flex size-8 items-center justify-center rounded-full bg-black/40 text-white opacity-0 backdrop-blur-md transition-opacity group-hover/pic:opacity-100 hover:bg-black/60 focus-visible:opacity-100"
+          >
+            <Trash2 className="size-4" />
+          </button>
+        </div>
+      ) : (
+        <div className="@container flex h-28 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-3 text-center">
+          <Search className="size-5 text-q-text-tertiary" />
+          {/* one line: the long wording when the block is wide enough for it, else the short one */}
+          <span className="text-sm font-bold whitespace-nowrap text-foreground/70">
+            <span className="@[15rem]:hidden">{words.short}</span>
+            <span className="hidden @[15rem]:inline">{words.empty}</span>
+          </span>
+        </div>
+      )}
+      {block.status === "running" ? null : picture && said?.hinweis ? (
+        <span className="text-q-caption-sm-regular text-amber-300/80">
+          {said.hinweis}
+        </span>
+      ) : picture && said && said.text !== prompt ? (
+        // what Gemma made of the words – the picture was painted from this
+        <p
+          title={said.text}
+          className="line-clamp-3 text-q-caption-sm-regular text-q-text-tertiary"
+        >
+          <Sparkles className="mr-1 inline size-3 align-[-2px] text-primary/70" />
+          Gemma: {said.text}
+        </p>
+      ) : null}
+      {stale && block.status !== "running" ? (
+        <span className="text-q-caption-sm-regular text-amber-300/80">
+          Beschreibung geändert – beim nächsten Start wird das Bild neu gemacht.
+        </span>
+      ) : null}
+      {vorlagen}
+      <PromptFeld
+        value={block.prompt}
+        onChange={(text) => onPatch({ prompt: text ?? "" })}
+        hilfe={`beschreiben-${role}`}
+        label={words.label}
+        placeholder={words.example}
+        standardLeer={false}
+        disabled={disabled}
+      />
+      <div className="flex flex-col" title={closeness.hint}>
+        <span className="flex items-baseline justify-between text-q-caption-sm-regular">
+          <span className="text-q-text-secondary">Nähe zum Text</span>
+          <span className="font-semibold text-primary">{closeness.name}</span>
+        </span>
+        {/* a tall control: a click near the line moves the knob there too */}
+        <Slider
+          aria-label="Nähe zum Text"
+          min={0}
+          max={1}
+          step={0.01}
+          disabled={disabled}
+          value={[block.textnaehe ?? 0.5]}
+          onValueChange={(value) =>
+            onPatch({ textnaehe: Array.isArray(value) ? value[0] : value })
+          }
+          className="cursor-pointer [&>div]:py-2.5"
+        />
+        <span className="flex justify-between text-[10px] leading-none text-q-text-tertiary">
+          <span>frei</span>
+          <span>wörtlich</span>
+        </span>
+      </div>
+      {block.kind === "chfigur" ? null : (
+        <ShapeSelects block={block} disabled={disabled} onPatch={onPatch} />
+      )}
+      <button
+        type="button"
+        disabled={disabled || !prompt}
+        onClick={onPaint}
+        title={`Gemma verbessert die Beschreibung, ${block.kind === "chfigur" ? "FLUX 3 Klein" : "Krea 2"} malt das Bild – lokal, etwa eine Minute`}
+        className="flex h-8 items-center justify-center gap-1.5 rounded-lg bg-primary text-sm font-bold text-black transition-opacity hover:opacity-90 disabled:opacity-40"
+      >
+        {picture ? (
+          <RefreshCw className="size-3.5" />
+        ) : (
+          <Sparkles className="size-3.5" />
+        )}
+        {picture ? "Neu erzeugen" : "Bild erzeugen"}
+      </button>
+    </div>
+  )
+}
+
+/** Format and size of a picture made from words (a described Sammelordner, the scenes): "wie 3D" only
+    where there are 3D views to take the shape from. */
+function ShapeSelects({
+  block,
+  disabled,
+  onPatch,
+  like3d = true,
+}: {
+  block: FlowBlock
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+  like3d?: boolean
+}) {
+  const select =
+    "w-full cursor-pointer appearance-none rounded-md border border-white/10 bg-black/30 py-1 pr-5 pl-1.5 text-[11px] text-foreground outline-none focus:border-primary/60 disabled:cursor-default disabled:opacity-50 [&>option]:bg-neutral-900"
+  return (
+    <div className="flex gap-1.5">
+      <label className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-q-caption-sm-regular text-q-text-secondary">
+          Format
+        </span>
+        <span className="relative">
+          <select
+            value={block.format ?? (like3d ? "3D" : "3:4")}
+            disabled={disabled}
+            onChange={(event) =>
+              onPatch({ format: event.target.value as Format })
+            }
+            title="„wie 3D“: dasselbe Seitenverhältnis wie die 3D-Ansichten – nichts wird abgeschnitten, keine schwarzen Balken"
+            className={select}
+          >
+            {FORMATE.filter((format) => like3d || format !== "3D").map(
+              (format) => (
+                <option key={format} value={format}>
+                  {FORMAT_LABEL[format]}
+                </option>
+              )
+            )}
+          </select>
+          <ChevronDown className="pointer-events-none absolute top-1/2 right-1.5 size-3 -translate-y-1/2 text-q-text-tertiary" />
+        </span>
+      </label>
+      <label className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-q-caption-sm-regular text-q-text-secondary">
+          Größe
+        </span>
+        <span className="relative">
+          <select
+            value={block.aufloesung ?? "1 MP"}
+            disabled={disabled}
+            onChange={(event) =>
+              onPatch({ aufloesung: event.target.value as Aufloesung })
+            }
+            title="1 Megapixel reicht als Vorlage; 2 Megapixel ist schärfer, rechnet aber länger"
+            className={select}
+          >
+            {AUFLOESUNGEN.map((size) => (
+              <option key={size} value={size}>
+                {AUFLOESUNG_LABEL[size]}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute top-1/2 right-1.5 size-3 -translate-y-1/2 text-q-text-tertiary" />
+        </span>
+      </label>
+    </div>
+  )
+}
+
 function SeriesGrid({ images, label }: { images: string[]; label: string }) {
   return (
     <div className="grid grid-cols-3 gap-1">
@@ -4306,11 +7460,117 @@ function SeriesGrid({ images, label }: { images: string[]; label: string }) {
   )
 }
 
+/** The symbol turning in the empty drop of a block with several pictures – what goes in there:
+    the dress form for 3D views, a figure for the model, a T-shirt for clothes, a room's corner for
+    the room, a stack of photos for any other Sammelordner. Line drawings like lucide's (24 × 24). */
+type DropKind = "puppe" | "model" | "shirt" | "ecke" | "fotos" | "strich"
+
+const DROP_SYMBOL: Record<DropKind, ReactNode> = {
+  puppe: (
+    <>
+      <path d="M11 2.5h2v1.8h-2z" />
+      <path d="M8.2 5.2c1.2-.6 2.4-.9 3.8-.9s2.6.3 3.8.9c.4 1.8 0 3.3-.8 4.6.9 1.4 1.3 3 1.1 4.8H7.9c-.2-1.8.2-3.4 1.1-4.8-.8-1.3-1.2-2.8-.8-4.6z" />
+      <path d="M12 14.6v5.2M8.5 20.6h7" />
+    </>
+  ),
+  // a stick figure with arms and legs, for blocks that make something (3D garment)
+  strich: (
+    <>
+      <circle cx="12" cy="4.5" r="2.3" />
+      <path d="M12 6.8v8M12 9.2 7.2 12.5M12 9.2l4.8 3.3M12 14.8 8.2 21M12 14.8l3.8 6.2" />
+    </>
+  ),
+  model: (
+    <>
+      <circle cx="12" cy="4.2" r="2.2" />
+      <path d="M12 7.6c-1.9 0-3.1.9-3.4 2.7L8 14.6h2.2l.6 6.6h2.4l.6-6.6H16l-.6-4.3C15.1 8.5 13.9 7.6 12 7.6z" />
+    </>
+  ),
+  shirt: (
+    <path d="M8.5 3.5 4 5.8 2.7 10l3.1 1.2.9-1.6v10.9h10.6V9.6l.9 1.6 3.1-1.2L20 5.8l-4.5-2.3a3.5 3.5 0 0 1-7 0z" />
+  ),
+  ecke: (
+    <>
+      <path d="M12 3v11M12 3 3 7v11l9-4M12 3l9 4v11l-9-4" />
+      <path d="M15 8.4l3.6 1.5v3.4L15 11.8z" />
+    </>
+  ),
+  fotos: (
+    <>
+      <path d="M6.5 5.5h12a2 2 0 0 1 2 2v9" />
+      <rect x="3" y="8.5" width="14" height="11" rx="1.5" />
+      <path d="M3.5 17l4-3.8 3.2 2.8 2.3-2 3.5 3.3" />
+      <circle cx="12.8" cy="11.6" r="1.1" />
+    </>
+  ),
+}
+
+/** Quiet symbols (no turning) for blocks that make something: they stand over the hint while the
+    block has not run – a fabric swatch, a pattern sheet, a hanger. Line drawings (24 × 24). */
+const HINT_SYMBOL: Partial<Record<BlockKind, ReactNode>> = {
+  // a small weave of warp and weft threads, fraying out at the right and bottom edge
+  steckbrief: (
+    <>
+      <path d="M4 4.5h12.5M4 8.5h12.5M4 12.5h12.5M4 16.5h12.5" />
+      <path d="M4.5 4v12.5M8.5 4v12.5M12.5 4v12.5M16.5 4v12.5" />
+      <path d="M16.5 8.5c1.6 0 2.6.4 3.6 1.3M16.5 12.5h3.4c.6 0 1 .4 1.2 1M16.5 4.5h2.6" />
+      <path d="M8.5 16.5c0 1.5.4 2.6 1.2 3.5M12.5 16.5v3.2c0 .6.4 1 1 1.3M4.5 16.5v2.6" />
+    </>
+  ),
+  schnittmuster: (
+    <>
+      <path d="M6.5 3h7l4 4.6V21h-11z" />
+      <path d="M13.5 3v4.6h4" />
+      <path d="M9.5 12h5M9.5 15h5M9.5 18h3" strokeDasharray="1.6 1.6" />
+    </>
+  ),
+}
+
+/** A Sammelordner's symbol by what it feeds (or what its name says). */
+const DROP_BY_ROLE: Record<DescribeRole, DropKind> = {
+  person: "model",
+  kleidung: "shirt",
+  raum: "ecke",
+  frei: "fotos",
+}
+
+/** Turns round its own axis like on a turntable – quicker and green while a file is dragged. */
+function DropSymbol({ kind, glowing }: { kind: DropKind; glowing: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-0 flex items-center justify-center [perspective:260px]"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={cn(
+          "size-[5.5rem] transition-colors duration-200 motion-reduce:animate-none",
+          glowing
+            ? "animate-[fw-spin-y_1.4s_linear_infinite] text-primary"
+            : "animate-[fw-spin-y_5s_linear_infinite] text-white/40"
+        )}
+      >
+        {DROP_SYMBOL[kind]}
+      </svg>
+    </span>
+  )
+}
+
+/** Tiles side by side in a block holding several pictures (pictures, the "+", grey free places). */
+const COLUMNS = 4
+
 /** An input block that holds several pictures (3D views, a Sammelordner): small tiles, each with
-    its own ×, and a tile to add more – several files can be dropped at once. */
+    its own ×, a tile to add more and grey ones for the room left – several files can be dropped
+    at once, several pictures picked in the library at once. */
 function ManyImagesInput({
   images,
   max,
+  symbol,
   library,
   upload,
   disabled,
@@ -4318,6 +7578,8 @@ function ManyImagesInput({
 }: {
   images: string[]
   max: number
+  /** what turns in the empty drop */
+  symbol: DropKind
   library: AssetLibraryItem[]
   upload: (file: File) => Promise<AssetLibraryItem>
   disabled: boolean
@@ -4336,13 +7598,32 @@ function ManyImagesInput({
     latest.current = [...latest.current, ...fresh].slice(0, max)
     onChange(latest.current)
   }
+  // a note that is no error: more pictures were dropped than there is room for, or files that are
+  // no pictures were left out – it stays until something is dragged again or a picture is removed
+  const [note, setNote] = useState<string | null>(null)
+  // was it a folder? (known only while the drop event is going on)
+  const fromFolder = useRef(false)
   const take = async (files: File[]) => {
     const pictures = files.filter((f) => f.type.startsWith("image/"))
+    const others = files.length - pictures.length
+    const room = Math.max(0, max - latest.current.length)
+    const parts: string[] = []
+    if (pictures.length > room)
+      parts.push(
+        room
+          ? `${pictures.length} Bilder ${fromFolder.current ? "im Ordner" : "gezogen"} – die ersten ${room}${fromFolder.current ? " (nach Name)" : ""} übernommen, ${pictures.length - room} ausgelassen`
+          : `Alle Plätze belegt – ${pictures.length} ${pictures.length === 1 ? "Bild" : "Bilder"} ausgelassen`
+      )
+    if (others)
+      parts.push(
+        `${others} ${others === 1 ? "andere Datei" : "andere Dateien"} übersprungen`
+      )
+    setNote(parts.length ? parts.join(" · ") : null)
     if (!pictures.length) return
     setBusy(true)
     setError(null)
     try {
-      for (const file of pictures.slice(0, max - latest.current.length))
+      for (const file of pictures.slice(0, room))
         add([(await upload(file)).src])
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
@@ -4354,116 +7635,342 @@ function ManyImagesInput({
     (files) => void take(files),
     (urls) => add(urls)
   )
-  const addTile = (
-    <AssetLibraryModal
-      items={library}
-      onUpload={upload}
-      accept={["image"]}
-      onSelect={(selection: AssetSelection) => add([selection.src])}
-      trigger={
-        <button
-          type="button"
-          disabled={disabled || busy}
-          aria-label="Bild hinzufügen"
-          className={cn(
-            "relative flex w-full flex-col items-center justify-center gap-1 rounded-lg text-center transition-[background-color,transform] duration-200",
-            images.length ? "aspect-square" : "h-24",
-            (over || armed) && "scale-[1.03] bg-primary/5"
-          )}
-        >
-          <MarchingBorder active={over || armed} radius={8} />
-          {busy ? (
-            <Loader2 className="size-5 animate-spin text-q-text-secondary" />
-          ) : (
-            <Plus className="size-5 text-q-text-secondary" />
-          )}
-          {images.length ? null : (
-            <>
-              <span className="text-sm font-bold text-foreground">
-                Bilder aussuchen
-              </span>
-              <span className="text-xs font-bold text-foreground/60">
-                oder mehrere hierher ziehen
-              </span>
-            </>
-          )}
-        </button>
-      }
-    />
+  const free = max - images.length
+  // while something is dragged over: what still fits, small at the bottom left of the place
+  const roomHint =
+    free <= 0
+      ? "alle Plätze belegt"
+      : images.length
+        ? `noch ${free} frei`
+        : `höchstens ${max} ${max === 1 ? "Bild" : "Bilder"}`
+  // the place for the next picture is framed (green now and then), grey ones beside it say there
+  // is room for more: empty, a row of four under the large field; with pictures, the rest of the
+  // row the "+" is in. While a file or picture is dragged, all of them glow green – it can go anywhere.
+  const greys = Math.max(
+    0,
+    Math.min(
+      free - 1,
+      images.length
+        ? (COLUMNS - ((images.length + 1) % COLUMNS)) % COLUMNS
+        : COLUMNS
+    )
   )
-  return (
-    <div {...handlers} className="flex flex-col gap-1.5">
-      {images.length ? (
-        <div className="grid grid-cols-3 gap-1.5">
-          {images.map((url, i) => (
-            <div
-              key={url}
-              className="group/thumb relative aspect-square overflow-hidden rounded-md bg-black/30"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element -- user uploads bypass the image proxy */}
-              <img
-                src={url}
-                alt={`Bild ${i + 1}`}
-                className="size-full object-cover"
-              />
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() =>
-                  onChange(latest.current.filter((other) => other !== url))
-                }
-                aria-label={`Bild ${i + 1} entfernen`}
-                className="absolute top-0.5 right-0.5 flex size-5 items-center justify-center rounded-full bg-black/70 text-white opacity-0 group-hover/thumb:opacity-100 hover:bg-black/90 focus-visible:opacity-100"
-              >
-                <X className="size-3" />
-              </button>
-            </div>
-          ))}
-          {images.length < max ? addTile : null}
-        </div>
-      ) : (
-        addTile
+  const glowing = over || armed
+  const [picking, setPicking] = useState(false)
+  // a place for a few pictures (Figur, Referenzbilder – Hendrik 19.11.2026): the first one large on
+  // top, the others share the row under it evenly – three places for four pictures, no gap
+  const featured = max >= 2 && max <= 5
+  const remove = (url: string, i: number, big: boolean) => (
+    // a rounded corner at the top right, big enough to hit at once – not a little round button
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => {
+        setNote(null)
+        onChange(latest.current.filter((other) => other !== url))
+      }}
+      aria-label={`Bild ${i + 1} entfernen`}
+      title="Bild entfernen"
+      className={cn(
+        "absolute top-0 right-0 z-10 flex items-center justify-center rounded-bl-lg bg-black/60 text-white backdrop-blur-sm transition-colors hover:bg-red-500/90 focus-visible:bg-red-500/90 focus-visible:outline-none disabled:opacity-40",
+        big ? "size-8" : "size-6"
       )}
+    >
+      <X className={big ? "size-4" : "size-3.5"} strokeWidth={2.5} />
+    </button>
+  )
+  const addTile = (
+    <button
+      type="button"
+      disabled={disabled || busy}
+      onClick={() => setPicking(true)}
+      aria-label="Bilder hinzufügen"
+      title={
+        images.length
+          ? undefined
+          : "Bilder hinzufügen – klicken oder hierher ziehen"
+      }
+      className={cn(
+        "relative flex w-full flex-col items-center justify-center gap-1 rounded-lg text-center transition-[background-color,transform] duration-200",
+        images.length
+          ? featured
+            ? "aspect-[3/4]"
+            : "aspect-square"
+          : featured
+            ? "h-32"
+            : "h-24",
+        glowing && "scale-[1.03] bg-primary/5"
+      )}
+    >
+      <MarchingBorder active={glowing} radius={8} />
       {images.length ? (
-        <span className="text-q-caption-sm-regular text-q-text-tertiary">
-          {images.length} {images.length === 1 ? "Bild" : "Bilder"} · höchstens{" "}
-          {max}
-        </span>
+        busy ? (
+          <Loader2 className="size-5 animate-spin text-q-text-secondary" />
+        ) : (
+          <Plus className="size-5 text-q-text-secondary" />
+        )
+      ) : (
+        // empty: what goes here turns behind the "+" – no words needed
+        <>
+          <DropSymbol kind={symbol} glowing={glowing} />
+          <span
+            className={cn(
+              "absolute right-2 bottom-1.5 flex size-5 items-center justify-center transition-colors duration-200",
+              glowing
+                ? "text-primary"
+                : "animate-[fw-plus-pulse_3.6s_ease-in-out_infinite] motion-reduce:animate-none"
+            )}
+          >
+            {busy ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Plus className="size-5" strokeWidth={2.5} />
+            )}
+          </span>
+        </>
+      )}
+    </button>
+  )
+  // only for the eye and the mouse – the "+" is the one place for the keyboard and screen readers
+  const greyTile = (i: number) => (
+    <button
+      key={`frei-${i}`}
+      type="button"
+      tabIndex={-1}
+      aria-hidden
+      disabled={disabled || busy}
+      onClick={() => setPicking(true)}
+      title="Platz für weitere Bilder – klicken oder hierher ziehen"
+      className={cn(
+        "relative w-full rounded-md transition-[background-color,border-color] duration-200 focus-visible:outline-none",
+        featured ? "aspect-[3/4]" : "aspect-square",
+        glowing
+          ? "bg-primary/5"
+          : "border border-dashed border-white/10 hover:border-white/25"
+      )}
+    >
+      {glowing ? <MarchingBorder active radius={6} /> : null}
+    </button>
+  )
+  const greyTiles = Array.from({ length: greys }, (_, i) => greyTile(i))
+  return (
+    <>
+      <div
+        {...handlers}
+        onDrop={(event) => {
+          fromFolder.current = Array.from(event.dataTransfer.items).some(
+            (item) => item.webkitGetAsEntry?.()?.isDirectory
+          )
+          handlers.onDrop(event)
+        }}
+        className="relative flex flex-col gap-1.5"
+      >
+        {glowing ? (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute bottom-1 left-1 z-30 rounded bg-black/70 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-primary"
+          >
+            {roomHint}
+          </span>
+        ) : null}
+        {featured ? (
+          <>
+            {images[0] ? (
+              <div className="relative overflow-hidden rounded-lg bg-black/30">
+                {/* eslint-disable-next-line @next/next/no-img-element -- user uploads bypass the image proxy */}
+                <img
+                  src={images[0]}
+                  alt="Bild 1"
+                  className="block max-h-80 w-full object-contain"
+                />
+                {remove(images[0], 0, true)}
+              </div>
+            ) : (
+              addTile
+            )}
+            <div
+              className="grid gap-1.5"
+              style={{
+                gridTemplateColumns: `repeat(${max - 1}, minmax(0, 1fr))`,
+              }}
+            >
+              {Array.from({ length: max - 1 }, (_, k) => {
+                const i = k + 1
+                const url = images[i]
+                if (url)
+                  return (
+                    <div
+                      key={url}
+                      className="relative aspect-[3/4] overflow-hidden rounded-md bg-black/30"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- user uploads bypass the image proxy */}
+                      <img
+                        src={url}
+                        alt={`Bild ${i + 1}`}
+                        className="size-full object-cover object-top"
+                      />
+                      {remove(url, i, false)}
+                    </div>
+                  )
+                // the next free place gets the "+", the ones after it stay grey
+                return images.length && i === images.length ? (
+                  <div key="plus">{addTile}</div>
+                ) : (
+                  greyTile(i)
+                )
+              })}
+            </div>
+          </>
+        ) : images.length ? (
+          // uncut, only smaller: four side by side across the block's whole width, each picture
+          // in its own proportions – a block pulled wider shows them larger
+          <div className="grid grid-cols-4 items-start gap-1.5">
+            {images.map((url, i) => (
+              <div
+                key={url}
+                className="group/thumb relative overflow-hidden rounded-md bg-black/30"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- user uploads bypass the image proxy */}
+                <img
+                  src={url}
+                  alt={`Bild ${i + 1}`}
+                  className="block h-auto w-full"
+                />
+                {remove(url, i, false)}
+              </div>
+            ))}
+            {free > 0 ? addTile : null}
+            {greyTiles}
+          </div>
+        ) : (
+          <>
+            {addTile}
+            {greys ? (
+              <div className="grid grid-cols-4 gap-1.5">{greyTiles}</div>
+            ) : null}
+          </>
+        )}
+        {images.length ? (
+          <span className="text-q-caption-sm-regular text-q-text-tertiary">
+            {images.length} {images.length === 1 ? "Bild" : "Bilder"} ·
+            höchstens {max}
+          </span>
+        ) : null}
+        {note ? (
+          <span className="text-q-caption-sm-regular text-amber-300/80">
+            {note}
+          </span>
+        ) : null}
+        {error ? (
+          <span
+            role="alert"
+            className="text-q-caption-sm-regular text-q-state-error-fg"
+          >
+            {error}
+          </span>
+        ) : null}
+      </div>
+      {/* outside the drop place: a file dropped into the library must not land here a second time */}
+      {free > 0 ? (
+        <AssetLibraryModal
+          open={picking}
+          onOpenChange={setPicking}
+          items={library}
+          onUpload={upload}
+          accept={["image"]}
+          maxSelections={free}
+          onSelectMany={(selection: AssetSelection[]) =>
+            add(selection.map((item) => item.src))
+          }
+        />
       ) : null}
-      {error ? (
-        <span
-          role="alert"
-          className="text-q-caption-sm-regular text-q-state-error-fg"
-        >
-          {error}
-        </span>
-      ) : null}
-    </div>
+    </>
   )
 }
 
-function ImageInput({
-  image,
+/** Szenen: a reference pose for each scene – a small place beside the scene's words. A picture is
+    dropped on it or picked from the library; the person of that scene takes the figure's posture. */
+function ScenePoses({
+  lines,
+  poses,
   library,
   upload,
   disabled,
   onChange,
 }: {
-  image?: string
+  lines: string[]
+  poses: (string | null)[]
   library: AssetLibraryItem[]
   upload: (file: File) => Promise<AssetLibraryItem>
   disabled: boolean
-  onChange: (image: string | undefined) => void
+  onChange: (poses: (string | null)[]) => void
+}) {
+  // the newest list – a drop on one place while another one is still uploading keeps both
+  const latest = useRef(poses)
+  useEffect(() => {
+    latest.current = poses
+  }, [poses])
+  const set = (index: number, url: string | null) => {
+    const next = Array.from(
+      { length: Math.max(latest.current.length, index + 1) },
+      (_, i) => latest.current[i] ?? null
+    )
+    next[index] = url
+    // nothing after the last pose: a flow without poses saves no list of empty places
+    while (next.length && !next[next.length - 1]) next.pop()
+    latest.current = next
+    onChange(next)
+  }
+  if (!lines.length) return null
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-q-caption-sm-medium text-q-text-secondary">
+        Referenz-Pose{" "}
+        <span className="text-q-text-tertiary">(optional, je Szene)</span>
+      </span>
+      {lines.map((line, i) => (
+        <PoseRow
+          key={i}
+          index={i}
+          line={line}
+          pose={poses[i] ?? null}
+          library={library}
+          upload={upload}
+          disabled={disabled}
+          onSet={(url) => set(i, url)}
+        />
+      ))}
+    </div>
+  )
+}
+
+function PoseRow({
+  index,
+  line,
+  pose,
+  library,
+  upload,
+  disabled,
+  onSet,
+}: {
+  index: number
+  line: string
+  pose: string | null
+  library: AssetLibraryItem[]
+  upload: (file: File) => Promise<AssetLibraryItem>
+  disabled: boolean
+  onSet: (url: string | null) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [picking, setPicking] = useState(false)
   const take = async (files: File[]) => {
-    const file = files.find((f) => f.type.startsWith("image/"))
-    if (!file) return
+    const picture = files.find((f) => f.type.startsWith("image/"))
+    if (!picture) return
     setBusy(true)
     setError(null)
     try {
-      onChange((await upload(file)).src)
+      onSet((await upload(picture)).src)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
@@ -4472,70 +7979,85 @@ function ImageInput({
   }
   const { over, armed, handlers } = useDropTarget(
     (files) => void take(files),
-    (urls) => urls[0] && onChange(urls[0])
+    (urls) => urls[0] && onSet(urls[0])
   )
-  if (image)
-    return (
-      <div className="relative">
-        {/* the whole picture, portrait or landscape: the box takes its shape (very tall ones
-            stop at 24rem and are shown whole, a little narrower) */}
-        {/* eslint-disable-next-line @next/next/no-img-element -- user uploads bypass the image proxy */}
-        <img
-          src={image}
-          alt="Eingangsbild"
-          className="mx-auto block h-auto max-h-96 w-auto max-w-full rounded-lg"
-        />
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange(undefined)}
-          aria-label="Bild entfernen"
-          className="absolute top-1 right-1 flex size-6 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
-        >
-          <X className="size-3.5" />
-        </button>
-      </div>
-    )
+  const glowing = !disabled && (over || armed)
   return (
-    <div {...handlers}>
+    <>
+      <div {...handlers} className="flex items-center gap-2">
+        <div className="group/pose relative h-12 w-9 shrink-0">
+          <button
+            type="button"
+            disabled={disabled || busy}
+            onClick={() => setPicking(true)}
+            aria-label={`Referenz-Pose für Szene ${index + 1}${pose ? " ändern" : " hinzufügen"}`}
+            title={
+              pose
+                ? "Andere Pose – klicken oder ein Bild hierher ziehen"
+                : "Pose hinzufügen – klicken oder ein Bild hierher ziehen"
+            }
+            className={cn(
+              "relative flex size-full items-center justify-center overflow-hidden rounded-md transition-[background-color,border-color] duration-200",
+              pose
+                ? "bg-black/30"
+                : glowing
+                  ? "bg-primary/5"
+                  : "border border-dashed border-white/15 text-q-text-tertiary hover:border-white/30 hover:text-q-text-secondary"
+            )}
+          >
+            {glowing ? <MarchingBorder active radius={6} /> : null}
+            {busy ? (
+              <Loader2 className="size-4 animate-spin text-q-text-secondary" />
+            ) : pose ? (
+              // eslint-disable-next-line @next/next/no-img-element -- user uploads bypass the image proxy
+              <img
+                src={pose}
+                alt={`Pose für Szene ${index + 1}`}
+                className="size-full object-cover"
+              />
+            ) : (
+              <PersonStanding
+                className={cn("size-4", glowing && "text-primary")}
+              />
+            )}
+          </button>
+          {pose ? (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onSet(null)}
+              aria-label={`Pose von Szene ${index + 1} entfernen`}
+              className="absolute right-0.5 bottom-0.5 flex size-5 items-center justify-center rounded-full bg-black/70 text-white opacity-0 group-hover/pose:opacity-100 hover:bg-black/90 hover:text-red-400 focus-visible:opacity-100"
+            >
+              <Trash2 className="size-3" />
+            </button>
+          ) : null}
+        </div>
+        <span className="min-w-0 flex-1 text-q-caption-sm-regular">
+          <span className="text-q-text-tertiary">{index + 1}. </span>
+          <span className={pose ? "text-foreground" : "text-q-text-secondary"}>
+            {line}
+          </span>
+          {error ? (
+            <span
+              role="alert"
+              className="block text-q-caption-sm-regular text-q-state-error-fg"
+            >
+              {error}
+            </span>
+          ) : null}
+        </span>
+      </div>
+      {/* outside the drop place: a file dropped into the library must not land here a second time */}
       <AssetLibraryModal
+        open={picking}
+        onOpenChange={setPicking}
         items={library}
         onUpload={upload}
         accept={["image"]}
-        onSelect={(selection: AssetSelection) => onChange(selection.src)}
-        trigger={
-          <button
-            type="button"
-            disabled={disabled}
-            className={cn(
-              "relative flex h-28 w-full flex-col items-center justify-center gap-1.5 rounded-lg text-center transition-[background-color,box-shadow,transform] duration-200",
-              (over || armed) && "scale-[1.03] bg-primary/5"
-            )}
-          >
-            <MarchingBorder active={over || armed} radius={8} />
-            {busy ? (
-              <Loader2 className="size-5 animate-spin text-q-text-secondary" />
-            ) : (
-              <Plus className="size-5 text-q-text-secondary" />
-            )}
-            <span className="text-sm font-bold text-foreground">
-              Bild aussuchen
-            </span>
-            <span className="text-xs font-bold text-foreground/60">
-              oder hierher ziehen
-            </span>
-          </button>
-        }
+        onSelect={(selection: AssetSelection) => onSet(selection.src)}
       />
-      {error ? (
-        <span
-          role="alert"
-          className="text-q-caption-sm-regular text-q-state-error-fg"
-        >
-          {error}
-        </span>
-      ) : null}
-    </div>
+    </>
   )
 }
 

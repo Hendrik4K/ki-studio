@@ -133,7 +133,7 @@ const STAGES: Record<string, Stage> = {
       result: "/beispiele/charakter-sheet.webp",
       wide: true,
       caption:
-        "Ein Blatt mit Vorder-, Seiten-, Rück- und Dreiviertelansicht plus Gesicht – ideal als Vorlage für weitere Bilder.",
+        "Ein Blatt mit Vorder-, Seiten-, Rück- und Dreiviertelansicht plus großem Gesicht – ideal als Vorlage für weitere Bilder. Unter „Stil“ auch als Turnaround (5 Ansichten) oder Modellblatt mit Köpfen. Mit Gesicht bis zum Ausschnitt, Händen und Nahaufnahmen: Workflow „Charakter-Sheet“.",
     },
   },
   fashion: {
@@ -149,7 +149,7 @@ const STAGES: Record<string, Stage> = {
       inputs: ["/beispiele/fashion-vorher.webp"],
       result: "/beispiele/fashion-sheet.webp",
       caption:
-        "Jedes Kleidungsstück einzeln, vorne und hinten, wie ein Schnittmuster – ohne die Person.",
+        "Die Kleidung der Person fotorealistisch, vorne und hinten, ohne die Person – als Vorlage, um sie einer anderen Person anzuziehen. Unter „Stil“ wählbar: unsichtbare Puppe, Flatlay, Produktblatt oder technische Zeichnung.",
     },
   },
   hochskalieren: {
@@ -666,7 +666,88 @@ const EDITABLE_PROMPTS = new Set([
   "fashion",
 ])
 
-type ToolPrompt = { standard: string; aktuell: string; eigen: boolean }
+/** A ready prompt to pick while editing (from the bridge, TOOL_PROMPT_PRESETS). */
+type PromptPreset = { name: string; text: string; bild: string }
+
+type ToolPrompt = {
+  standard: string
+  aktuell: string
+  eigen: boolean
+  /** further ready prompts besides the standard one (Charakter-Sheet, Fashion-Sheet) */
+  presets?: PromptPreset[]
+}
+
+/** Standard first (with the tool's own example result), then the bridge's presets. */
+function presetsOf(current: ToolPrompt, standardBild: string): PromptPreset[] {
+  return [
+    { name: "Standard", text: current.standard, bild: standardBild },
+    ...(current.presets ?? []),
+  ]
+}
+
+/** The preset a prompt text is, if any – otherwise it is the user's own ("Eigener Prompt"). */
+function presetFor(text: string, presets: PromptPreset[]) {
+  return presets.find((p) => p.text.trim() === text.trim())
+}
+
+/** While the pencil is open, the drop fields on the left make room for the ready prompts:
+    small previews one above the other, the one in the editor ringed in green. Changing the
+    text by hand selects none of them (own prompt); the tick saves either way. */
+function PresetColumn({
+  presets,
+  draft,
+  onPick,
+}: {
+  presets: PromptPreset[]
+  draft: string
+  onPick: (text: string) => void
+}) {
+  const active = presetFor(draft, presets)
+  return (
+    <div className="flex h-[clamp(200px,40vh,427px)] w-[clamp(180px,22vw,300px)] flex-col gap-3">
+      <span className="text-q-body-sm-medium text-q-text-secondary">
+        Vorlagen für den Prompt
+      </span>
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        {presets.map((preset) => {
+          const on = preset === active
+          return (
+            <button
+              key={preset.name}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onPick(preset.text)}
+              className={cn(
+                "group relative min-h-0 flex-1 overflow-hidden rounded-xl border-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                on ? "border-primary" : "border-white/10 hover:border-white/30"
+              )}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- static example */}
+              <img
+                src={preset.bild}
+                alt=""
+                aria-hidden
+                className={cn(
+                  "absolute inset-0 size-full object-cover transition-opacity",
+                  on ? "opacity-100" : "opacity-60 group-hover:opacity-90"
+                )}
+              />
+              <span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/85 to-transparent px-3 pt-6 pb-2 text-q-body-sm-medium text-foreground">
+                {on ? <Check className="size-4 text-primary" /> : null}
+                {preset.name}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <span className="text-q-body-sm-regular text-q-text-secondary">
+        {active
+          ? "Anklicken lädt den Prompt in den Editor, ✓ speichert ihn."
+          : "Eigener Prompt – keine Vorlage gewählt. ✓ speichert ihn."}
+      </span>
+    </div>
+  )
+}
 
 function parsePrompts(value: unknown): Record<string, ToolPrompt> {
   return value && typeof value === "object"
@@ -682,6 +763,8 @@ type PromptControls = {
   onDraftChange: (text: string) => void
   error: string | null
   own: boolean
+  /** name of the saved ready prompt, when it is one other than the standard */
+  presetName?: string
   saving: boolean
   onEdit: () => void
   onSave: () => void
@@ -770,7 +853,11 @@ function HowTo({
           {prompt?.editing ? (
             <>
               {"{prompt}"} = dein Text aus dem Eingabefeld, „image 1“, „image 2“
-              = die Bilder in den Feldern. Am besten auf Englisch.
+              = die Bilder in den Feldern
+              {prompt.draft.includes("{stil}")
+                ? ", {stil} = der unter „Stil“ gewählte Aufbau des Blatts"
+                : ""}
+              . Am besten auf Englisch.
               {prompt.error ? (
                 <span role="alert" className="block text-q-state-error-fg">
                   {prompt.error}
@@ -781,7 +868,11 @@ function HowTo({
             howto.caption
           )}
           {prompt?.own && !prompt.editing ? (
-            <span className="text-foreground"> · eigener Prompt aktiv</span>
+            <span className="text-foreground">
+              {prompt.presetName
+                ? ` · Vorlage „${prompt.presetName}“ aktiv`
+                : " · eigener Prompt aktiv"}
+            </span>
           ) : null}
         </span>
         {prompt ? (
@@ -847,6 +938,11 @@ export function ToolStage({
 
   const stage = STAGES[toolId]
   if (!stage) return null
+  const presets = current?.presets?.length
+    ? presetsOf(current, stage.howto.result)
+    : null
+  const savedPreset =
+    current && presets ? presetFor(current.aktuell, presets) : undefined
   const controls: PromptControls | undefined =
     editable && current
       ? {
@@ -855,6 +951,10 @@ export function ToolStage({
           onDraftChange: setDraft,
           error: promptError,
           own: current.eigen,
+          presetName:
+            savedPreset && savedPreset.name !== "Standard"
+              ? savedPreset.name
+              : undefined,
           saving,
           onEdit: () => {
             setDraft(current.aktuell)
@@ -892,57 +992,64 @@ export function ToolStage({
     // centred in the window, about half its height
     <div className="flex flex-col items-center gap-6 py-6">
       <div className="flex flex-wrap items-center justify-center gap-10">
-        <div className="flex items-start gap-4">
-          {stage.slots.map((slot, index) => (
-            // keyed by tool too: a new tool starts with fresh fields (no old error)
-            <div key={`${toolId}-${index}`} className="flex items-start gap-3">
-              {index > 0 && stage.joiner === "into" ? (
-                <span className="flex h-[clamp(200px,40vh,427px)] flex-col items-center justify-center gap-1.5 text-q-text-secondary">
-                  {/* nudges the way it points: from this field into the other */}
-                  <ArrowLeft
-                    strokeWidth={3.25}
-                    className="size-9 animate-[q-nudge-left_1.4s_ease-in-out_infinite] text-foreground motion-reduce:animate-none"
+        {editing && presets ? (
+          <PresetColumn presets={presets} draft={draft} onPick={setDraft} />
+        ) : (
+          <div className="flex items-start gap-4">
+            {stage.slots.map((slot, index) => (
+              // keyed by tool too: a new tool starts with fresh fields (no old error)
+              <div
+                key={`${toolId}-${index}`}
+                className="flex items-start gap-3"
+              >
+                {index > 0 && stage.joiner === "into" ? (
+                  <span className="flex h-[clamp(200px,40vh,427px)] flex-col items-center justify-center gap-1.5 text-q-text-secondary">
+                    {/* nudges the way it points: from this field into the other */}
+                    <ArrowLeft
+                      strokeWidth={3.25}
+                      className="size-9 animate-[q-nudge-left_1.4s_ease-in-out_infinite] text-foreground motion-reduce:animate-none"
+                    />
+                    <span className="text-xs">kommt hinein</span>
+                  </span>
+                ) : null}
+                {slot.many ? (
+                  <DropArea
+                    slot={slot}
+                    items={media.filter((m) => m.role === slot.role)}
+                    max={roles[slot.role] ?? 1}
+                    library={library}
+                    upload={upload}
+                    onPick={(selection) => onAdd(slot.role, selection)}
+                    onFiles={async (files) =>
+                      onAdd(slot.role, await Promise.all(files.map(upload)))
+                    }
+                    onUrls={(urls) => {
+                      const known = fromLibrary(urls)
+                      if (known.length) onAdd(slot.role, known)
+                    }}
+                    onRemove={onRemove}
                   />
-                  <span className="text-xs">kommt hinein</span>
-                </span>
-              ) : null}
-              {slot.many ? (
-                <DropArea
-                  slot={slot}
-                  items={media.filter((m) => m.role === slot.role)}
-                  max={roles[slot.role] ?? 1}
-                  library={library}
-                  upload={upload}
-                  onPick={(selection) => onAdd(slot.role, selection)}
-                  onFiles={async (files) =>
-                    onAdd(slot.role, await Promise.all(files.map(upload)))
-                  }
-                  onUrls={(urls) => {
-                    const known = fromLibrary(urls)
-                    if (known.length) onAdd(slot.role, known)
-                  }}
-                  onRemove={onRemove}
-                />
-              ) : (
-                <DropSlot
-                  slot={slot}
-                  item={itemFor(slot)}
-                  library={library}
-                  upload={upload}
-                  onPick={(selection) => onAdd(slot.role, [selection])}
-                  onFiles={async (files) =>
-                    onAdd(slot.role, await Promise.all(files.map(upload)))
-                  }
-                  onUrls={(urls) => {
-                    const known = fromLibrary(urls)
-                    if (known.length) onAdd(slot.role, known.slice(0, 1))
-                  }}
-                  onRemove={onRemove}
-                />
-              )}
-            </div>
-          ))}
-        </div>
+                ) : (
+                  <DropSlot
+                    slot={slot}
+                    item={itemFor(slot)}
+                    library={library}
+                    upload={upload}
+                    onPick={(selection) => onAdd(slot.role, [selection])}
+                    onFiles={async (files) =>
+                      onAdd(slot.role, await Promise.all(files.map(upload)))
+                    }
+                    onUrls={(urls) => {
+                      const known = fromLibrary(urls)
+                      if (known.length) onAdd(slot.role, known.slice(0, 1))
+                    }}
+                    onRemove={onRemove}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
         <HowTo howto={stage.howto} prompt={controls} />
       </div>
     </div>

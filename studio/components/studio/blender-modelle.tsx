@@ -1,0 +1,1237 @@
+"use client"
+
+/* eslint-disable @next/next/no-img-element -- local previews bypass the image proxy */
+
+import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Save,
+  Star,
+  Trash2,
+  User,
+} from "lucide-react"
+
+import {
+  checkBlenderModel,
+  chooseBlenderModelFolder,
+  listBlenderModels,
+  listDazPoses,
+  loadBlenderModelStatus,
+  startBlenderModel,
+} from "@/generation/actions"
+import type { ModelCheck } from "@/lib/studio/fashion-flow"
+import { useFashionFlows } from "@/lib/studio/fashion-flow"
+import {
+  auswahlSchluessel,
+  personAusgeblendet,
+  personEigen,
+  useBlenderVorlagen,
+  vorlageBenutzt,
+  vorlagenDatei,
+  zeigtHaut,
+} from "@/lib/studio/blender-vorlagen"
+import type { BlenderVorlage, VorlageDaz } from "@/lib/studio/blender-vorlagen"
+import {
+  GW_STANDARD,
+  gwFigurAuftrag,
+  gwStandardFarben,
+  gwTestmotiv,
+} from "@/lib/studio/goldener-workflow"
+import type { GwBibliothek } from "@/lib/studio/goldener-workflow"
+import { useEigenePosen } from "@/lib/studio/posen-namen"
+import { cn } from "@/lib/utils"
+import {
+  DazAnziehen,
+  dazBedeckung,
+  istSet,
+  ohneSets,
+} from "./blender-modelle-daz"
+import { TeileAnziehen } from "./blender-modelle-teile"
+import { NoFab } from "./no-fab"
+import {
+  PosenWahl,
+  PoseBild,
+  poseBasis,
+  isCheck,
+  isDazPosen,
+  isSammlung,
+  kurzName,
+  personVon,
+  useZurueckZu,
+} from "./blender-model-block"
+import type { DazPose, Sammlung } from "./blender-model-block"
+
+const ORANGE = "#e87d0d"
+
+/** What is being edited: a Vorlage (its id) or a new one (no id yet). */
+type Entwurf = Omit<BlenderVorlage, "id" | "zeit"> & { id?: string }
+
+const warte = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** DAZ figures dressed here are named after their character file: "daz:<.duf>" */
+const DAZ = "daz:"
+
+/** the Goldener Workflow's route: its library and its figure builder (art "vorlage") */
+const GW_API = "/api/goldener-workflow"
+async function gwRuf<T>(init?: RequestInit, frage = ""): Promise<T> {
+  const antwort = await fetch(`${GW_API}${frage}`, {
+    cache: "no-store",
+    ...init,
+  })
+  const daten = (await antwort.json().catch(() => ({}))) as T & {
+    error?: string
+  }
+  if (!antwort.ok)
+    throw new Error(daten.error ?? "Der Goldene Workflow antwortet nicht.")
+  return daten
+}
+
+/**
+ * „Blender-Modelle“ (a fixed entry under Workflows, Hendrik 19.11.2026): the persons of the Blender
+ * library and their Vorlagen. A Vorlage says what the person wears and how it stands; the
+ * Blender-Modell block of every workflow picks one and stays linked to it – „Speichern“ changes it
+ * everywhere, „Als neue Vorlage“ keeps the old one and makes a variant.
+ */
+/** no poses yet – one array, so the names are not worked out again on every render */
+const KEINE_POSEN: DazPose[] = []
+
+export function BlenderModelle() {
+  const vorlagen = useBlenderVorlagen((s) => s.vorlagen)
+  const geladen = useBlenderVorlagen((s) => s.geladen)
+  const bilder = useBlenderVorlagen((s) => s.bilder)
+  const person = useBlenderVorlagen((s) => s.person)
+  const setPerson = useBlenderVorlagen((s) => s.setPerson)
+  const [sammlung, setSammlung] = useState<Sammlung | null>(null)
+  // what Blender read, and the poses of a DAZ figure – each for the file / figure it belongs to
+  const [gelesen, setGelesen] = useState<{
+    key: string
+    check?: ModelCheck
+    fehler?: string
+  } | null>(null)
+  const [posenVon, setPosenVon] = useState<{
+    figur: string
+    posen: DazPose[]
+  } | null>(null)
+  const [posenGruppe, setPosenGruppe] = useState<string | null>(null)
+  // the pose under the mouse: shown big on the left; gone a moment after the mouse leaves
+  const [poseUnter, setPoseUnter] = useState<DazPose | null>(null)
+  const [poseLetzte, setPoseLetzte] = useState<DazPose | null>(null)
+  const [poseSichtbar, setPoseSichtbar] = useState(false)
+  const poseHover = (p: DazPose | null) => {
+    setPoseUnter(p)
+    if (p) {
+      setPoseLetzte(p)
+      setPoseSichtbar(true)
+    }
+  }
+  useEffect(() => {
+    if (poseUnter) return
+    const t = window.setTimeout(() => setPoseSichtbar(false), 160)
+    return () => clearTimeout(t)
+  }, [poseUnter])
+  const poseZeigen = { pose: poseLetzte, sichtbar: poseSichtbar }
+  // the clothes under the mouse: big over the picture on the left, soft in and out (Hendrik 19.11.2026)
+  const [kleidUnter, setKleidUnter] = useState<string | null>(null)
+  const [kleidLetzte, setKleidLetzte] = useState<string | null>(null)
+  const [kleidSichtbar, setKleidSichtbar] = useState(false)
+  const kleidHover = (bild: string | null) => {
+    setKleidUnter(bild)
+    if (bild) {
+      setKleidLetzte(bild)
+      setKleidSichtbar(true)
+    }
+  }
+  useEffect(() => {
+    if (kleidUnter) return
+    const t = window.setTimeout(() => setKleidSichtbar(false), 160)
+    return () => clearTimeout(t)
+  }, [kleidUnter])
+  // the wheel over the poses: first the page, until the pose row reaches the top – then the poses
+  const posenZeile = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const zeile = posenZeile.current
+    if (!zeile) return
+    const rad = (e: WheelEvent) => {
+      const raster = zeile.querySelector<HTMLElement>("[data-posen-raster]")
+      if (!raster || !raster.contains(e.target as Node)) return
+      let seite: HTMLElement | null = zeile.parentElement
+      while (seite && !/(auto|scroll)/.test(getComputedStyle(seite).overflowY))
+        seite = seite.parentElement
+      if (!seite) return
+      const abstand =
+        zeile.getBoundingClientRect().top - seite.getBoundingClientRect().top
+      const seiteKannRunter =
+        seite.scrollTop + seite.clientHeight < seite.scrollHeight - 1
+      if (e.deltaY > 0 && abstand > 1 && seiteKannRunter) {
+        e.preventDefault()
+        seite.scrollTop += Math.min(e.deltaY, abstand)
+      }
+    }
+    zeile.addEventListener("wheel", rad, { passive: false })
+    return () => zeile.removeEventListener("wheel", rad)
+  })
+  // the Vorlage being edited – none (or another person's): the person's standard one
+  const [bearbeitet, setEntwurf] = useState<Entwurf | null>(null)
+  const [arbeit, setArbeit] = useState<string | null>(null)
+  const [fehler, setFehler] = useState<string | null>(null)
+  const [loeschenFragen, setLoeschenFragen] = useState(false)
+  // the DAZ library of the Goldener Workflow – clothes, hair, the figures
+  const [bib, setBib] = useState<GwBibliothek | null>(null)
+  // the figure last built for the open Vorlage (its recipe) – saving needs no second build then
+  const [gebautFuer, setGebautFuer] = useState<string | null>(null)
+  // „+“: a model of one's own being read in, or why it was not
+  const [einlesen, setEinlesen] = useState<{
+    arbeit?: string
+    fehler?: string
+  } | null>(null)
+
+  useEffect(() => {
+    void useBlenderVorlagen.getState().laden()
+    listBlenderModels()
+      .then((a) => isSammlung(a) && setSammlung(a))
+      .catch(() => undefined)
+    gwRuf<GwBibliothek>()
+      .then((b) => Array.isArray(b.figuren) && setBib(b))
+      .catch(() => undefined)
+  }, [])
+
+  // every person of the library, and the DAZ figures dressed here, in the library's order
+  const personen = useMemo(() => {
+    const liste = new Map<string, { name: string; bild?: string }>()
+    for (const m of sammlung?.modelle ?? [])
+      if (!personAusgeblendet(personVon(m)))
+        liste.set(
+          personVon(m),
+          personEigen(personVon(m)) ?? {
+            name: kurzName(m.name),
+            bild: m.vorschau,
+          }
+        )
+    for (const v of vorlagen)
+      if (!liste.has(v.person) && !personAusgeblendet(v.person))
+        liste.set(
+          v.person,
+          personEigen(v.person) ?? { name: v.personName, bild: v.vorschau }
+        )
+    // every DAZ figure of the library can be dressed here
+    // (named "… (DAZ)" when a built model of the library has the same name, e.g. Eight)
+    const namen = new Set([...liste.values()].map((p) => p.name))
+    for (const f of bib?.figuren ?? [])
+      if (!liste.has(DAZ + f.id))
+        liste.set(DAZ + f.id, {
+          name: namen.has(f.name) ? `${f.name} (DAZ)` : f.name,
+          bild: f.bild ?? undefined,
+        })
+    return [...liste.entries()].map(([id, p]) => ({ id, ...p }))
+  }, [sammlung, vorlagen, bib])
+
+  const gewaehlt = personen.find((p) => p.id === person) ?? personen[0]
+  const ihre = vorlagen.filter((v) => v.person === gewaehlt?.id)
+
+  const istDaz = !!gewaehlt?.id.startsWith(DAZ)
+  // the chosen person: read by Blender (its pieces and poses) – once per person; a DAZ figure is
+  // dressed from the library instead
+  const quelle = useMemo(() => {
+    if (!gewaehlt || gewaehlt.id.startsWith(DAZ)) return null
+    const m = sammlung?.modelle.find((x) => personVon(x) === gewaehlt.id)
+    // die Professorin: her derived file, with the suit in pieces
+    if (m) return { pfad: m.ordner, blend: vorlagenDatei(gewaehlt.id, m.blend) }
+    const v = ihre[0]
+    return v ? { pfad: v.pfad, blend: v.blend } : null
+  }, [gewaehlt, sammlung, ihre])
+  const quelleKey = quelle ? `${quelle.pfad}/${quelle.blend}` : ""
+  useEffect(() => {
+    if (!quelle) return
+    let aktuell = true
+    const key = `${quelle.pfad}/${quelle.blend}`
+    checkBlenderModel(quelle)
+      .then((a) => {
+        if (aktuell)
+          setGelesen(
+            isCheck(a)
+              ? { key, check: a }
+              : { key, fehler: "Blender konnte das Modell nicht lesen." }
+          )
+      })
+      .catch(
+        () =>
+          aktuell && setGelesen({ key, fehler: "Keine Verbindung zur Brücke." })
+      )
+    return () => {
+      aktuell = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per file
+  }, [quelleKey])
+  const check = gelesen?.key === quelleKey ? (gelesen.check ?? null) : null
+  const lesefehler = gelesen?.key === quelleKey ? gelesen.fehler : undefined
+  // DAZ figures of the library are Genesis 9
+  const posenFigur = check?.daz ?? (istDaz ? "Genesis 9" : undefined)
+  useEffect(() => {
+    const figur = posenFigur
+    if (!figur) return
+    let aktuell = true
+    listDazPoses(figur)
+      .then(
+        (a) =>
+          aktuell && isDazPosen(a) && setPosenVon({ figur, posen: a.posen })
+      )
+      .catch(() => undefined)
+    return () => {
+      aktuell = false
+    }
+  }, [posenFigur])
+  // with the names given in the studio (lib/studio/posen-namen.ts) – the same as in the workflows
+  const posen = useEigenePosen(
+    posenVon && posenVon.figur === posenFigur ? posenVon.posen : KEINE_POSEN
+  )
+  const standardFarben = useMemo(() => gwStandardFarben(bib), [bib])
+  const hdVon = (figur: string) => bib?.figuren.find((f) => f.id === figur)?.hd
+  /** what a DAZ Vorlage's figure and picture are made from */
+  const bauKey = (e: Entwurf | BlenderVorlage | undefined) =>
+    e?.daz
+      ? JSON.stringify([
+          gwFigurAuftrag(e.daz, standardFarben),
+          !!e.daz.hd,
+          e.dazPose ?? "",
+        ])
+      : ""
+
+  // a Vorlage that still wears a set (Number 08 Outfit …) wears its parts in the editor – sets are
+  // gone (Hendrik 19.11.2026); „Speichern“ dresses the figure anew
+  const entwurfVon = (v: BlenderVorlage): Entwurf =>
+    v.daz && bib ? { ...v, daz: ohneSets(v.daz, bib) } : { ...v }
+  const standard = ihre.find((v) => v.standard) ?? ihre[0]
+  const entwurf =
+    bearbeitet && bearbeitet.person === gewaehlt?.id
+      ? bearbeitet
+      : standard
+        ? entwurfVon(standard)
+        : null
+
+  const gespeichert = vorlagen.find((v) => v.id === entwurf?.id)
+  const geaendert =
+    !!entwurf &&
+    (!gespeichert ||
+      JSON.stringify({ ...gespeichert, zeit: 0 }) !==
+        JSON.stringify({ ...gespeichert, ...entwurf, zeit: 0 }))
+
+  // the saved Vorlage wears a set the editor has split into its parts: say why „Speichern“ is lit
+  const aufgeteilt =
+    gespeichert?.daz && bib && entwurf?.id === gespeichert.id
+      ? gespeichert.daz.kleidung
+          .map((id) => bib.kleidung.find((k) => k.id === id))
+          .filter(
+            (e): e is NonNullable<typeof e> => !!e && istSet(e, bib.kleidung)
+          )
+          .map((e) => e.name)
+      : []
+
+  const neueVorlage = () => {
+    if (!gewaehlt || (!quelle && !istDaz)) return
+    const basis = ihre.find((v) => v.standard) ?? ihre[0]
+    const figur = gewaehlt.id.slice(DAZ.length)
+    // a figure bought with its outfit (Eight) starts dressed in all of it: Number 08 Outfit (body,
+    // zips, coat) and the Bootooth boots, Pixie hair blond – as in the Goldener Workflow
+    const motiv = bib ? gwTestmotiv(bib) : {}
+    const eigen = motiv.figur === figur
+    const daz: VorlageDaz = {
+      figur,
+      hd: !!bib?.figuren.find((f) => f.id === figur)?.hd,
+      kleidung: eigen ? (motiv.kleidung ?? []) : [],
+      kleidungFarbe: {},
+      haar: eigen ? (motiv.haar ?? []) : [],
+      haarfarbe: (eigen && motiv.haarfarbe) || GW_STANDARD.haarfarbe,
+      haarVariante: null,
+    }
+    setEntwurf({
+      ...(basis
+        ? entwurfVon(basis)
+        : {
+            person: gewaehlt.id,
+            personName: gewaehlt.name,
+            // a DAZ figure gets its file when it is built (saving does that)
+            pfad: quelle?.pfad ?? "",
+            blend: quelle?.blend ?? "",
+            ausblenden: [],
+            ...(istDaz ? { daz: bib ? ohneSets(daz, bib) : daz } : {}),
+          }),
+      id: undefined,
+      standard: false,
+      name: `Vorlage ${ihre.length + 1}`,
+    })
+  }
+
+  /** „+“ (Hendrik 19.11.2026, moved here from the block): a folder with a model of one's own –
+      linked into Bibliothek/Blender/Personen, it gets its standard Vorlage and is chosen. */
+  async function modellEinlesen() {
+    setEinlesen({ arbeit: "Ordner-Dialog ist offen …" })
+    try {
+      const wahl = (await chooseBlenderModelFolder("")) as {
+        pfad?: string
+        fehler?: string
+      }
+      if (wahl?.fehler) throw new Error(wahl.fehler)
+      if (!wahl?.pfad) {
+        setEinlesen(null)
+        return
+      }
+      setEinlesen({ arbeit: "Das Modell wird eingelesen …" })
+      const antwort = await fetch("/api/blender-vorlagen", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ aktion: "einlesen", pfad: wahl.pfad }),
+      })
+      const daten = (await antwort.json().catch(() => ({}))) as {
+        name?: string
+        error?: string
+      }
+      if (!antwort.ok || !daten.name)
+        throw new Error(daten.error ?? "Das Modell ließ sich nicht einlesen.")
+      const liste = await listBlenderModels()
+      if (!isSammlung(liste)) throw new Error("Keine Verbindung zur Brücke.")
+      setSammlung(liste)
+      const m = liste.modelle.find((x) => x.name === daten.name)
+      if (m) {
+        if (!vorlagen.some((v) => v.person === personVon(m)))
+          await useBlenderVorlagen.getState().standardAnlegen({
+            name: "Standard",
+            person: personVon(m),
+            personName: kurzName(m.name),
+            pfad: m.ordner,
+            blend: m.blend,
+            ausblenden: [],
+            ...(m.vorschau ? { vorschau: m.vorschau } : {}),
+          })
+        setPerson(personVon(m))
+        setEntwurf(null)
+      }
+      setEinlesen(null)
+    } catch (caught) {
+      setEinlesen({
+        fehler: caught instanceof Error ? caught.message : String(caught),
+      })
+    }
+  }
+
+  /** A DAZ Vorlage: the Goldener Workflow builds the dressed figure (or takes the one built before)
+      and draws it once in its photo studio – on the CPU, it lasts. Gives the Vorlage with its file
+      and picture. */
+  async function dazBauen(e: Entwurf): Promise<Entwurf> {
+    if (!e.daz) return e
+    const fehlt = dazBedeckung(e.daz.kleidung)
+    if (fehlt.length)
+      throw new Error(
+        `Die Figur braucht noch Kleidung für ${fehlt.join(" und ")} – sie ist im Studio immer angezogen.`
+      )
+    setArbeit("Die Figur wird angezogen …")
+    const { auftrag } = await gwRuf<{ auftrag: string }>({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        aktion: "render",
+        art: "vorlage",
+        auswahl: {
+          ...gwFigurAuftrag(e.daz, standardFarben),
+          ...(e.dazPose ? { pose: e.dazPose } : {}),
+          // HD: the Vorlage's file is the figure with its HD level (built once, ~2 min)
+          ...(e.daz.hd && hdVon(e.daz.figur) ? { hd: hdVon(e.daz.figur) } : {}),
+        },
+      }),
+    })
+    for (;;) {
+      await warte(1500)
+      const stand = await gwRuf<{
+        stand: string
+        text?: string
+        bild?: string
+        quelle?: string
+        figur?: string
+      }>(undefined, `?auftrag=${encodeURIComponent(auftrag)}`)
+      if (stand.stand === "fertig" && stand.figur) {
+        const teile = stand.figur.split("/")
+        const fertig = {
+          ...e,
+          pfad: teile.slice(0, -1).join("/"),
+          blend: teile.at(-1) ?? "",
+          vorschau: stand.quelle ?? stand.bild ?? e.vorschau,
+        }
+        setGebautFuer(bauKey(fertig))
+        setEntwurf(fertig)
+        return fertig
+      }
+      if (stand.stand === "fehler" || stand.stand === "abgebrochen")
+        throw new Error(stand.text || "Die Figur ist nicht entstanden.")
+      if (stand.text) setArbeit(stand.text)
+    }
+  }
+
+  /** what the picture of a (non-DAZ) Vorlage depends on – see auswahlSchluessel */
+  const schluesselVon = (e: Entwurf | BlenderVorlage) =>
+    auswahlSchluessel(e, check?.objekte ?? [])
+  function passendesBild(e: Entwurf | null): string | undefined {
+    if (!e) return undefined
+    if (e.daz) return e.vorschau
+    const k = schluesselVon(e)
+    const alt = vorlagen.find((v) => v.id === e.id)
+    const eigen =
+      e.vorschauFuer ??
+      (alt && !alt.vorschauFuer && alt.vorschau === e.vorschau
+        ? schluesselVon(alt)
+        : undefined)
+    return (e.vorschau && eigen === k ? e.vorschau : undefined) ?? bilder[k]
+  }
+
+  async function speichern(alsNeue: boolean) {
+    if (!entwurf) return
+    setArbeit("Speichert …")
+    setFehler(null)
+    try {
+      // a DAZ figure dressed anew is built first – the block needs its file
+      const k = bauKey(entwurf)
+      let fertig: Entwurf | null =
+        entwurf.daz &&
+        (!entwurf.blend || (k !== bauKey(gespeichert) && k !== gebautFuer))
+          ? await dazBauen(entwurf)
+          : entwurf
+      // every choice gets its picture: one rendered for it before, or Blender renders it now
+      if (!fertig.daz) {
+        // the picture's choice needs the model's pieces (what is always worn, what goes together)
+        if (!check)
+          throw new Error("Blender liest das Modell noch – gleich noch einmal.")
+        const da = passendesBild(fertig)
+        fertig = da
+          ? { ...fertig, vorschau: da, vorschauFuer: schluesselVon(fertig) }
+          : await vorschauRendern(fertig)
+        if (!fertig) return
+      }
+      setArbeit("Speichert …")
+      const v = await useBlenderVorlagen.getState().speichern({
+        ...fertig,
+        ...(alsNeue
+          ? {
+              id: undefined,
+              standard: false,
+              name:
+                fertig.name === gespeichert?.name
+                  ? `${fertig.name} (Variante)`
+                  : fertig.name,
+            }
+          : {}),
+      })
+      setEntwurf(entwurfVon(v))
+    } catch (caught) {
+      setFehler(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setArbeit(null)
+    }
+  }
+
+  async function loeschen() {
+    if (!entwurf?.id) return
+    setArbeit("Löscht …")
+    try {
+      await useBlenderVorlagen.getState().loeschen(entwurf.id)
+      setEntwurf(null)
+    } catch (caught) {
+      setFehler(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setArbeit(null)
+      setLoeschenFragen(false)
+    }
+  }
+
+  /** a picture of the Vorlage: Blender renders the person once, front, whole figure (the bridge's
+      queue – the graphics card only through it). Kept for the choice it shows (auswahlSchluessel):
+      going back to that choice shows it again at once. Gives the Vorlage with its picture. */
+  async function vorschauRendern(
+    e: Entwurf | null = entwurf
+  ): Promise<Entwurf | null> {
+    if (!e) return null
+    setArbeit("Blender rendert die Vorschau …")
+    setFehler(null)
+    try {
+      if (e.daz) return await dazBauen(e)
+      const fuer = schluesselVon(e)
+      const start = (await startBlenderModel({
+        pfad: e.pfad,
+        blend: e.blend,
+        aufnahmen: [
+          { winkel: 0, hoehe: "auge", abstand: "ganz", licht: "studio" },
+        ],
+        ausblenden: e.ausblenden,
+        format: "4:5",
+        mp: 1,
+        qualitaet: "schnell",
+        hintergrund: "grau",
+        ...(e.pose ? { pose: e.pose } : {}),
+        ...(e.dazPose ? { daz_pose: e.dazPose } : {}),
+        ...(e.farben ? { farben: e.farben } : {}),
+      })) as { id?: string; fehler?: string }
+      if (!start?.id)
+        throw new Error(start?.fehler ?? "Blender konnte nicht starten.")
+      for (;;) {
+        await warte(1500)
+        const stand = (await loadBlenderModelStatus(start.id)) as {
+          status?: string
+          schritt?: string
+          fehler?: string
+          ergebnis?: { bilder?: { url: string }[] }
+        }
+        if (stand.status === "completed") {
+          const url = stand.ergebnis?.bilder?.[0]?.url
+          if (!url) throw new Error("Blender hat kein Bild geliefert.")
+          void useBlenderVorlagen
+            .getState()
+            .bildMerken(fuer, url)
+            .catch(() => undefined)
+          // the picture belongs to the choice it was rendered for – changed meanwhile: only kept
+          setEntwurf((jetzt) =>
+            jetzt && schluesselVon(jetzt) === fuer
+              ? { ...jetzt, vorschau: url, vorschauFuer: fuer }
+              : jetzt
+          )
+          return { ...e, vorschau: url, vorschauFuer: fuer }
+        }
+        if (stand.status === "failed" || stand.status === "canceled")
+          throw new Error(stand.fehler ?? "Die Vorschau ist nicht entstanden.")
+        if (stand.schritt) setArbeit(`Vorschau: ${stand.schritt}`)
+      }
+    } catch (caught) {
+      setFehler(caught instanceof Error ? caught.message : String(caught))
+      return null
+    } finally {
+      setArbeit(null)
+    }
+  }
+
+  const benutzt = entwurf?.id ? vorlageBenutzt(entwurf.id) : 0
+  // the flow „Ordner öffnen“ came from (a Blender-Modell block) – a red arrow leads back to it
+  const zurueck = useZurueckZu((s) => s.von)
+  const zurueckTitel = useFashionFlows(
+    (s) => s.entries.find((e) => e.id === zurueck)?.title ?? "Ablauf"
+  )
+  // the picture that shows exactly this choice: the Vorlage's own (when it shows this choice – an old
+  // one without its choice counts while nothing was changed) or one rendered for it before
+  const passend = passendesBild(entwurf)
+  const bild = passend ?? entwurf?.vorschau ?? gewaehlt?.bild
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <header className="flex flex-col gap-0.5">
+        <div className="flex items-center gap-2.5">
+          {zurueck ? (
+            // came here through „Ordner öffnen“ in a Blender-Modell block: back to that flow
+            <button
+              type="button"
+              onClick={() => {
+                useZurueckZu.getState().setVon(null)
+                useFashionFlows.getState().setActive(zurueck)
+              }}
+              title={`Zurück zu „${zurueckTitel}“`}
+              aria-label={`Zurück zu ${zurueckTitel}`}
+              className="flex size-8 shrink-0 animate-pulse items-center justify-center rounded-full border-2 border-red-500 bg-red-500/15 text-red-400 shadow-[0_0_14px_rgba(239,68,68,0.55)] transition-colors hover:animate-none hover:bg-red-500 hover:text-black"
+            >
+              <ArrowLeft className="size-4.5" strokeWidth={2.75} />
+            </button>
+          ) : null}
+          <h1 className="text-q-headline-sm-semi-bold text-foreground">
+            Blender-Modelle
+          </h1>
+        </div>
+        <p className="text-q-caption-sm-regular text-q-text-tertiary">
+          Personen einmal anziehen und als Vorlage speichern. Der Baustein
+          „Blender-Modell“ wählt eine Vorlage und bleibt mit ihr verknüpft:
+          „Speichern“ ändert sie in allen Abläufen.
+        </p>
+      </header>
+      <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
+        {/* the persons */}
+        <aside className="flex w-56 shrink-0 flex-col gap-2 overflow-y-auto pr-1">
+          <h2 className="text-q-caption-sm-medium font-semibold text-q-text-secondary">
+            Personen
+          </h2>
+          {!sammlung && !geladen ? (
+            <Loader2 className="size-4 animate-spin text-[#e87d0d]" />
+          ) : null}
+          <div className="grid grid-cols-2 gap-1.5">
+            {personen.map((p) => {
+              const an = p.id === gewaehlt?.id
+              const anzahl = vorlagen.filter((v) => v.person === p.id).length
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={an}
+                  onClick={() => {
+                    setPerson(p.id)
+                    setEntwurf(null)
+                  }}
+                  title={
+                    anzahl
+                      ? `${anzahl} Vorlage${anzahl > 1 ? "n" : ""}`
+                      : "Noch keine Vorlage – erscheint so in keinem Baustein"
+                  }
+                  className={cn(
+                    "flex min-w-0 flex-col overflow-hidden rounded-lg border text-left transition-colors",
+                    an
+                      ? "border-[#e87d0d] bg-[#e87d0d]/15"
+                      : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60",
+                    !anzahl && "opacity-50"
+                  )}
+                >
+                  {/* the name in the picture, bottom left (Hendrik 19.11.2026) */}
+                  <span className="relative block">
+                    {p.bild ? (
+                      <img
+                        src={p.bild}
+                        alt=""
+                        className="aspect-[4/5] w-full bg-black/30 object-cover"
+                      />
+                    ) : (
+                      <span className="flex aspect-[4/5] w-full items-center justify-center bg-black/30">
+                        <User className="size-5 text-q-text-tertiary" />
+                      </span>
+                    )}
+                    <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/85 via-black/45 to-transparent px-1.5 pt-5 pb-1 text-[12px] font-semibold text-white">
+                      {p.name}
+                    </span>
+                  </span>
+                  <span className="px-1 py-1 text-[10px] text-q-text-tertiary">
+                    {anzahl
+                      ? `${anzahl} Vorlage${anzahl > 1 ? "n" : ""}`
+                      : "ohne Vorlage"}
+                  </span>
+                </button>
+              )
+            })}
+            {/* a model of one's own: bottom right, after the persons */}
+            <button
+              type="button"
+              disabled={!!einlesen?.arbeit}
+              onClick={() => void modellEinlesen()}
+              title="Ein eigenes Blender-Modell einlesen: den Ordner mit der .blend wählen – er kommt als Verknüpfung in „Blender/Personen“, nichts wird kopiert"
+              className="flex min-h-36 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/15 px-1 text-center text-[11px] text-q-text-secondary transition-colors hover:border-[#e87d0d]/60 hover:text-foreground disabled:opacity-60"
+            >
+              {einlesen?.arbeit ? (
+                <Loader2 className="size-6 animate-spin text-[#e87d0d]" />
+              ) : (
+                <Plus className="size-6" />
+              )}
+              {einlesen?.arbeit ?? "Eigenes Modell einlesen"}
+            </button>
+          </div>
+          {einlesen?.fehler ? (
+            <p className="text-[11px] leading-snug text-red-400">
+              {einlesen.fehler}
+            </p>
+          ) : null}
+          <p className="text-[10px] leading-snug text-q-text-tertiary">
+            Mit „+“ ein eigenes Modell einlesen (oder es in den Ordner
+            „Blender/Personen“ legen) – es bekommt hier seine Standard-Vorlage.
+            Eine Person ohne Vorlage erscheint in keinem Baustein.
+          </p>
+        </aside>
+
+        {gewaehlt ? (
+          <section className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+            {/* the person's Vorlagen */}
+            <div className="flex flex-col gap-1.5">
+              <h2 className="text-q-body-sm-medium font-semibold text-foreground">
+                {gewaehlt.name} · Vorlagen
+              </h2>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {ihre.map((v) => {
+                  const an = v.id === entwurf?.id
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      aria-pressed={an}
+                      onClick={() => {
+                        setEntwurf(entwurfVon(v))
+                        setLoeschenFragen(false)
+                      }}
+                      className={cn(
+                        "flex w-24 shrink-0 flex-col overflow-hidden rounded-lg border text-left transition-colors",
+                        an
+                          ? "border-[#e87d0d] bg-[#e87d0d]/15"
+                          : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
+                      )}
+                    >
+                      {/* without a picture of its own: the person's photo only while it wears everything */}
+                      {(v.vorschau ??
+                      (v.ausblenden.length ? undefined : gewaehlt.bild)) ? (
+                        <NoFab
+                          an={zeigtHaut(v)}
+                          schluessel={v.vorschau ?? gewaehlt.bild ?? v.id}
+                          klein
+                        >
+                          <img
+                            src={
+                              v.vorschau ??
+                              (v.ausblenden.length ? undefined : gewaehlt.bild)
+                            }
+                            alt=""
+                            className="aspect-[4/5] w-full bg-black/30 object-cover"
+                          />
+                        </NoFab>
+                      ) : (
+                        <span className="aspect-[4/5] w-full bg-black/30" />
+                      )}
+                      <span className="flex items-center gap-1 truncate px-1 py-0.5 text-[11px] text-foreground">
+                        {v.standard ? (
+                          <Star className="size-3 shrink-0 fill-[#e87d0d] text-[#e87d0d]" />
+                        ) : null}
+                        <span className="truncate">{v.name}</span>
+                      </span>
+                    </button>
+                  )
+                })}
+                <button
+                  type="button"
+                  onClick={neueVorlage}
+                  disabled={!quelle && !istDaz}
+                  className="flex w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-white/15 text-[11px] text-q-text-secondary hover:border-[#e87d0d]/60 hover:text-foreground disabled:opacity-50"
+                >
+                  <Plus className="size-4" />
+                  Neue Vorlage
+                </button>
+              </div>
+            </div>
+
+            {entwurf ? (
+              <div className="flex flex-wrap gap-4 rounded-2xl border border-[#e87d0d]/40 bg-card/80 p-3">
+                {/* picture and name */}
+                <div className="flex w-56 shrink-0 flex-col gap-2">
+                  {/* the person's name, big and white – the picture below starts level with the
+                      clothes strip (Hendrik 19.11.2026) */}
+                  <span
+                    title={gewaehlt.name}
+                    className="flex h-8 items-center truncate text-[24px] leading-none font-black text-white"
+                  >
+                    {gewaehlt.name}
+                  </span>
+                  <div className="relative">
+                    {bild ? (
+                      // uncovered skin (her jacket off): the penguin first – also while an older
+                      // picture of such a choice is shown
+                      <NoFab
+                        an={
+                          zeigtHaut(entwurf) ||
+                          (bild !== passend &&
+                            !!gespeichert &&
+                            zeigtHaut(gespeichert))
+                        }
+                        schluessel={bild}
+                      >
+                        <WeichesBild
+                          src={bild}
+                          gedimmt={!entwurf.daz && !passend}
+                        />
+                      </NoFab>
+                    ) : (
+                      <span className="flex aspect-[4/5] w-full items-center justify-center rounded-lg bg-black/30 text-[11px] text-q-text-tertiary">
+                        noch keine Vorschau
+                      </span>
+                    )}
+                    {kleidLetzte ? (
+                      <KleidGross bild={kleidLetzte} sichtbar={kleidSichtbar} />
+                    ) : null}
+                    {/* each choice has its own picture: none yet for this one */}
+                    {!entwurf.daz && !passend && check ? (
+                      <span className="absolute inset-x-2 top-2 rounded-md bg-black/80 px-2 py-1 text-center text-[10px] leading-snug text-[#f0c090]">
+                        Für diese Auswahl gibt es noch kein Bild – „Speichern“
+                        rendert es (oder „Vorschaubild rendern“).
+                      </span>
+                    ) : null}
+                    {/* HD body: bottom right in the picture (Hendrik 19.11.2026) */}
+                    {entwurf.daz && hdVon(entwurf.daz.figur) ? (
+                      <button
+                        type="button"
+                        aria-pressed={!!entwurf.daz.hd}
+                        onClick={() =>
+                          entwurf.daz &&
+                          setEntwurf({
+                            ...entwurf,
+                            daz: { ...entwurf.daz, hd: !entwurf.daz.hd },
+                          })
+                        }
+                        title="HD-Körper – feinste Details an Lippen, Augen und Händen (einmal ~2 Minuten rechnen, danach etwas langsamer im Bild)"
+                        className={cn(
+                          "absolute right-2 bottom-2 flex items-center gap-2 rounded-full border-2 py-1 pr-1 pl-3 backdrop-blur-md transition-colors",
+                          entwurf.daz.hd
+                            ? "border-[#e87d0d] bg-[#e87d0d]/90 shadow-[0_0_14px_rgba(232,125,13,0.55)] hover:bg-[#e87d0d]"
+                            : "border-white/20 bg-black/70 hover:border-white/40"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "text-[13px] font-extrabold tracking-wide",
+                            entwurf.daz.hd ? "text-black" : "text-white/45"
+                          )}
+                        >
+                          HD-Körper
+                        </span>
+                        <span
+                          className={cn(
+                            "flex size-6 items-center justify-center rounded-full border-2 transition-colors",
+                            entwurf.daz.hd
+                              ? "border-black/70 bg-black text-[#f0a050]"
+                              : "border-white/30 bg-transparent"
+                          )}
+                        >
+                          {entwurf.daz.hd ? (
+                            <Check className="size-4" strokeWidth={3.5} />
+                          ) : null}
+                        </span>
+                      </button>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!!arbeit}
+                    onClick={() => void vorschauRendern()}
+                    title="Blender rendert die Person so, wie die Vorlage sie anzieht – über die Warteschlange der Brücke"
+                    className="flex items-center justify-center gap-1.5 rounded-md border border-white/10 bg-black/30 py-1 text-[11px] text-foreground hover:border-[#e87d0d]/60 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={cn(
+                        "size-3.5",
+                        arbeit?.startsWith("Vorschau") && "animate-spin"
+                      )}
+                    />
+                    Vorschaubild rendern
+                  </button>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-q-caption-sm-regular text-q-text-secondary">
+                      Name
+                    </span>
+                    <input
+                      value={entwurf.name}
+                      maxLength={80}
+                      onChange={(e) =>
+                        setEntwurf({ ...entwurf, name: e.target.value })
+                      }
+                      className="rounded-md border border-white/10 bg-black/30 px-2 py-1 text-[12px] text-foreground outline-none focus:border-[#e87d0d]/70"
+                    />
+                  </label>
+                  {entwurf.id ? (
+                    <span className="text-[10px] leading-snug text-q-text-tertiary">
+                      {benutzt
+                        ? `Verknüpft mit ${benutzt} Baustein${benutzt > 1 ? "en" : ""} – „Speichern“ ändert sie alle mit.`
+                        : "Noch in keinem Baustein gewählt."}
+                    </span>
+                  ) : (
+                    <span className="text-[10px] leading-snug text-[#f0a050]">
+                      Neu – noch nicht gespeichert.
+                    </span>
+                  )}
+                  {/* save – under the name (Hendrik 19.11.2026) */}
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={!!arbeit || (!!entwurf.id && !geaendert)}
+                      onClick={() => void speichern(false)}
+                      className="flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold text-black disabled:opacity-40"
+                      style={{ background: ORANGE }}
+                    >
+                      <Save className="size-3.5" />
+                      {entwurf.id ? "Speichern" : "Vorlage anlegen"}
+                    </button>
+                    {entwurf.id ? (
+                      <button
+                        type="button"
+                        disabled={!!arbeit}
+                        onClick={() => void speichern(true)}
+                        title="Die alte Vorlage bleibt, wie sie ist – das hier wird eine neue"
+                        className="flex items-center justify-center gap-1.5 rounded-md border border-white/10 bg-black/30 px-3 py-1.5 text-[12px] text-foreground hover:border-[#e87d0d]/60 disabled:opacity-40"
+                      >
+                        <Copy className="size-3.5" />
+                        Als neue Vorlage speichern
+                      </button>
+                    ) : null}
+                    {arbeit ? (
+                      <span className="flex items-center gap-1.5 text-[11px] text-q-text-secondary">
+                        <Loader2 className="size-3.5 animate-spin text-[#e87d0d]" />
+                        {arbeit}
+                      </span>
+                    ) : null}
+                    {entwurf.id ? (
+                      <button
+                        type="button"
+                        disabled={!!arbeit}
+                        onClick={() =>
+                          loeschenFragen
+                            ? void loeschen()
+                            : setLoeschenFragen(true)
+                        }
+                        title={
+                          benutzt
+                            ? `Wird in ${benutzt} Baustein${benutzt > 1 ? "en" : ""} benutzt – die behalten ihre Einstellungen, sind dann aber nicht mehr verknüpft`
+                            : "Diese Vorlage löschen"
+                        }
+                        className={cn(
+                          "mt-1.5 flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-[12px] disabled:opacity-40",
+                          loeschenFragen
+                            ? "border-red-400 bg-red-500/20 text-red-200"
+                            : "border-white/10 text-red-300 hover:border-red-400/60"
+                        )}
+                      >
+                        <Trash2 className="size-3.5" />
+                        {loeschenFragen ? "Wirklich löschen?" : "Löschen"}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* clothes and pose */}
+                <div className="flex min-w-64 flex-1 flex-col gap-3">
+                  {istDaz && entwurf.daz ? (
+                    bib ? (
+                      <>
+                        <DazAnziehen
+                          bib={bib}
+                          wert={entwurf.daz}
+                          onChange={(daz) => setEntwurf({ ...entwurf, daz })}
+                          onHover={kleidHover}
+                        />
+                        <p className="text-[10px] leading-snug text-q-text-tertiary">
+                          Beim Speichern zieht der Goldene Workflow die Figur an
+                          (auf dem Prozessor, beim ersten Mal ein paar Minuten)
+                          und zeichnet das Vorschaubild.
+                        </p>
+                      </>
+                    ) : (
+                      <span className="flex items-center gap-2 text-q-caption-sm-regular text-q-text-secondary">
+                        <Loader2 className="size-3.5 animate-spin text-[#e87d0d]" />
+                        Die DAZ-Bibliothek wird gelesen …
+                      </span>
+                    )
+                  ) : !check ? (
+                    <span className="flex items-center gap-2 text-q-caption-sm-regular text-q-text-secondary">
+                      <Loader2 className="size-3.5 animate-spin text-[#e87d0d]" />
+                      Blender liest das Modell …
+                    </span>
+                  ) : (
+                    <>
+                      <TeileAnziehen
+                        check={check}
+                        wert={entwurf}
+                        onChange={({ ausblenden, farben }) =>
+                          setEntwurf({ ...entwurf, ausblenden, farben })
+                        }
+                      />
+                      {check.daz ? null : (
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-[10px] font-semibold tracking-wide text-[#f0a050] uppercase">
+                            Standard-Pose
+                          </span>
+                          {check.arme_locker ? (
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={entwurf.pose === "locker"}
+                              onClick={() =>
+                                setEntwurf({
+                                  ...entwurf,
+                                  pose: entwurf.pose ? undefined : "locker",
+                                })
+                              }
+                              className={cn(
+                                "flex w-fit items-center gap-2 rounded-lg border px-2 py-1 text-[11px]",
+                                entwurf.pose
+                                  ? "border-[#e87d0d]/60 bg-[#e87d0d]/10 text-foreground"
+                                  : "border-white/10 text-q-text-secondary"
+                              )}
+                            >
+                              Arme locker hängen lassen
+                              {entwurf.pose ? (
+                                <Check
+                                  className="size-3 text-[#e87d0d]"
+                                  strokeWidth={3}
+                                />
+                              ) : null}
+                            </button>
+                          ) : (
+                            <span className="text-q-caption-sm-regular text-q-text-tertiary">
+                              Dieses Modell hat keine Posen.
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {/* the standard pose: its name and a big preview on the left (Hendrik 19.11.2026) */}
+                {(istDaz && entwurf.daz && bib) || (!istDaz && check?.daz) ? (
+                  // as high as the visible area: scrolled up to the top, the poses scroll inside
+                  // (soft edges above and below) and the name and preview stay where they are
+                  <div
+                    ref={posenZeile}
+                    className="mt-3 flex h-[calc(100dvh-8rem)] min-h-[26rem] w-full gap-4 border-t border-white/8 pt-4"
+                  >
+                    <div className="flex w-56 shrink-0 flex-col gap-3">
+                      <span className="flex h-10 items-center text-[24px] leading-none font-black tracking-wide text-[#f0a050] uppercase">
+                        Standard-Pose
+                      </span>
+                      <PoseGross pose={poseZeigen} posen={posen} />
+                    </div>
+                    <div className="flex min-h-0 min-w-64 flex-1 flex-col gap-2">
+                      <PosenWahl
+                        breit
+                        posen={posen}
+                        gewaehlt={entwurf.dazPose}
+                        gruppe={
+                          posenGruppe ??
+                          posen.find((p) => p.pfad === entwurf.dazPose)
+                            ?.gruppe ??
+                          "Grundposen"
+                        }
+                        ohne={{
+                          text: istDaz ? "Grundhaltung" : "wie im Modell",
+                          onWahl: () =>
+                            setEntwurf({ ...entwurf, dazPose: undefined }),
+                        }}
+                        onGruppe={setPosenGruppe}
+                        onHover={poseHover}
+                        onWahl={(pfad) =>
+                          setEntwurf({ ...entwurf, dazPose: pfad })
+                        }
+                      />
+                    </div>
+                  </div>
+                ) : null}
+
+                {aufgeteilt.length ? (
+                  <p className="w-full rounded-lg border border-[#e87d0d]/40 bg-[#e87d0d]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#f0c090]">
+                    {aufgeteilt.map((n) => `„${n}“`).join(", ")}{" "}
+                    {aufgeteilt.length > 1 ? "sind Sets" : "ist ein Set"} – hier
+                    jetzt als Einzelteile gewählt, damit nichts doppelt getragen
+                    wird. „Speichern“ zieht die Figur einmal neu an (auf dem
+                    Prozessor, ein paar Minuten).
+                  </p>
+                ) : null}
+                {(fehler ?? lesefehler) ? (
+                  <p className="w-full text-q-caption-sm-regular text-red-400">
+                    {fehler ?? lesefehler}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-q-caption-sm-regular text-q-text-tertiary">
+                {quelle || istDaz
+                  ? "Diese Person hat keine Vorlage – „Neue Vorlage“ legt eine an."
+                  : "Diese Person ist nicht mehr in der Bibliothek."}
+              </p>
+            )}
+          </section>
+        ) : (
+          <p className="text-q-caption-sm-regular text-q-text-tertiary">
+            Noch keine Personen – Modelle in den Ordner „Blender/Personen“
+            legen.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** The Vorlage's picture: a new one fades in over the old one (no hard jump between choices); a
+    picture of another choice is dimmed. */
+function WeichesBild({ src, gedimmt }: { src: string; gedimmt: boolean }) {
+  const [alt, setAlt] = useState<{ jetzt: string; vorher: string | null }>({
+    jetzt: src,
+    vorher: null,
+  })
+  if (alt.jetzt !== src) setAlt({ jetzt: src, vorher: alt.jetzt })
+  return (
+    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-lg bg-black/30">
+      {alt.vorher ? (
+        <img
+          key={`vorher-${alt.vorher}`}
+          src={alt.vorher}
+          alt=""
+          className="absolute inset-0 size-full animate-out object-cover duration-500 fill-mode-forwards fade-out"
+        />
+      ) : null}
+      <img
+        key={src}
+        src={src}
+        alt="Vorschau der Vorlage"
+        className={cn(
+          "relative size-full animate-in object-cover transition-opacity duration-500 fade-in",
+          gedimmt && "opacity-45"
+        )}
+      />
+    </div>
+  )
+}
+
+/** The clothes under the mouse, big over the Vorlage's picture: fades in, swaps softly from one
+    piece to the next, fades out – no flicker. */
+function KleidGross({ bild, sichtbar }: { bild: string; sichtbar: boolean }) {
+  const [stand, setStand] = useState<{ jetzt: string; vorher: string | null }>({
+    jetzt: bild,
+    vorher: null,
+  })
+  if (stand.jetzt !== bild) setStand({ jetzt: bild, vorher: stand.jetzt })
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg bg-[#141414] transition-opacity duration-300"
+      style={{ opacity: sichtbar ? 1 : 0 }}
+    >
+      {stand.vorher ? (
+        <img
+          key={`vorher-${stand.vorher}`}
+          src={stand.vorher}
+          alt=""
+          className="absolute inset-0 size-full animate-out object-contain duration-300 fill-mode-forwards fade-out"
+        />
+      ) : null}
+      <img
+        key={bild}
+        src={bild}
+        alt=""
+        className="absolute inset-0 size-full animate-in object-contain duration-300 fade-in"
+      />
+    </div>
+  )
+}
+
+/** The pose under the mouse, big – fades in, swaps softly, fades out (no flicker). */
+function PoseGross({
+  pose,
+  posen,
+}: {
+  pose: { pose: DazPose | null; sichtbar: boolean }
+  posen: DazPose[]
+}) {
+  return (
+    <div
+      className="sticky top-2 flex flex-col gap-1 transition-opacity duration-300"
+      style={{ opacity: pose.sichtbar && pose.pose?.bild ? 1 : 0 }}
+      aria-hidden
+    >
+      {/* L ↔ R of a mirrored pair turns like a card (Hendrik 19.11.2026) */}
+      <div className="relative z-30 aspect-square w-full">
+        <PoseBild
+          pose={pose.pose}
+          posen={posen}
+          weich
+          flaeche="rounded-lg border border-white/10 bg-[#161616]"
+        />
+      </div>
+      <span className="truncate text-[12px] text-q-text-secondary">
+        {/* L or R is shown by the little tile (Hendrik 19.11.2026) */}
+        {pose.pose ? poseBasis(pose.pose) : null}
+      </span>
+    </div>
+  )
+}

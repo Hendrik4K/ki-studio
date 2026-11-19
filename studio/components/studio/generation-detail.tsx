@@ -112,7 +112,7 @@ async function copyText(text: string) {
 
 /** Results of this PC: the bridge reads their full details from the file. */
 function isLocalFile(url: string) {
-  return /^http:\/\/(127\.0\.0\.1|localhost):8189\/files\//.test(url)
+  return /^http:\/\/(127\.0\.0\.[12]|localhost):(8189|8199)\/files\//.test(url)
 }
 
 type InfoRow = { label: string; wert: string }
@@ -162,7 +162,7 @@ function defaultRows(
             {g.location}
           </span>
           {isLocalFile(g.src) ? (
-            <button
+            <button data-nur-vor-ort
               type="button"
               onClick={() =>
                 void showResultInFolder(g.src).catch(() => undefined)

@@ -4,12 +4,17 @@
 import { useRef, useState } from "react"
 import type { FormEvent } from "react"
 import {
+  Aperture,
+  ArrowDownUp,
   Brush,
+  Frame,
+  ZoomIn,
   Camera,
   Crown,
   Footprints,
   Gem,
   Glasses,
+  IdCard,
   Layers,
   Palette,
   Plus,
@@ -70,9 +75,16 @@ export const ENTRY_ICONS: Record<
   palette: { icon: Palette, gradient: "pink", label: "Farben" },
   brush: { icon: Brush, gradient: "purple", label: "Pinsel" },
   layers: { icon: Layers, gradient: "indigo", label: "Ebenen" },
+  // „Charakter-Sheet“: dasselbe Zeichen wie das Werkzeug in der Werkzeugleiste (TOOL_ICONS)
+  idcard: { icon: IdCard, gradient: "indigo", label: "Ausweis" },
   sun: { icon: Sun, gradient: "amber", label: "Licht" },
   sparkles: { icon: Sparkles, gradient: "green", label: "Funkeln" },
   wand: { icon: WandSparkles, gradient: "green", label: "Zauberstab" },
+  // the professor's teaching studios
+  zoom: { icon: ZoomIn, gradient: "blue", label: "Brennweite" },
+  frame: { icon: Frame, gradient: "teal", label: "Bildausschnitt" },
+  aperture: { icon: Aperture, gradient: "purple", label: "Blende" },
+  angle: { icon: ArrowDownUp, gradient: "orange", label: "Kamerahöhe" },
 }
 
 const isPicture = (icon: string) => icon.startsWith("data:image/")

@@ -1,0 +1,262 @@
+"""DAZ-Figur (Genesis 9) ohne DAZ Studio nach Blender holen und als .blend speichern.
+
+Aufruf (Prozessor, keine Grafikkarte nötig):
+  OCIO=~/ki-studio/kleidung3d/ocio/config.ocio blender --background \
+      --python ~/ki-studio/blender/daz/daz_figur.py -- rezept.json ausgabe.blend
+
+Das Rezept (JSON) nennt Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/DAZ/Inhalte:
+  figur              Charakter-Datei (.duf), z. B. „People/Genesis 9/Characters/CHT Eight 9 Feminine.duf“
+  kleidung           Liste von Kleidungs-.duf (Outfit, Schuhe …)
+  haar               Liste von Haar-.duf
+  haarfarbe          blond, hellblond, dunkelblond, braun, schwarz, rot, grau (optional)
+  material_ersatz    {Materialname: Preset-.duf} – z. B. Brauenfarbe (optional)
+  kleidung_farbe     Liste von Material-Presets (.duf) für Kleidung – jede Farbe landet auf den Teilen, die ihre
+                     Materialnamen tragen (optional; ohne: die Farbe, mit der das Stück geliefert wird)
+  gelenkkorrekturen  true/false – Genesis-9-JCMs für natürliche Gelenke, auch für Finger und Zehen, dazu die
+                     eigenen Korrekturen des Charakters (z. B. Eight: CHTCBS…/CHTMCM…) (Standard: true)
+
+Augen, Mund, Wimpern, Tränenfilm und Brauen holt das Skript selbst aus der Charakter-Datei
+(DAZ lädt sie dort per Nachladeskript, das der Importer nicht kennt).
+"""
+import json
+import os
+import sys
+
+import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from daz_gemeinsam import INHALT, aktiv, argumente, duf_laden, importer, log, pfad_in_bibliothek  # noqa: E402
+import daz_materialien  # noqa: E402
+
+SETTINGS, API, MORPHING = importer()
+GS, LS = SETTINGS.GS, SETTINGS.LS
+
+
+def importiere(pfad, aktives=None, **opt):
+    vorher = set(bpy.data.objects)
+    if aktives:
+        aktiv(aktives)
+    LS.message = ""
+    r = bpy.ops.daz.easy_import_daz(directory=os.path.dirname(pfad), files=[{"name": os.path.basename(pfad)}],
+                                    fitMeshes="MORPHED", **opt)
+    neu = [o for o in bpy.data.objects if o not in vorher]
+    log("Import", os.path.basename(pfad), r, "→", len(neu), "Objekte", ("| " + LS.message[:140]) if LS.message else "")
+    return neu
+
+
+def nachladeteile(figur_duf):
+    """Augen, Mund, Wimpern … aus dem DAZ-Nachladeskript (Character Addon Loader) der Charakter-Datei."""
+    teile, presets = [], []
+    for ex in figur_duf.get("scene", {}).get("extra", []):
+        addons = ex.get("settings", {}).get("PostLoadAddons", {}).get("value", {})
+        for eintrag in addons.values():
+            v = eintrag.get("value", {})
+            if v.get("AssetFile"):
+                teile.append(v["AssetFile"])
+            mat = v.get("Presets", {}).get("value", {}).get("Mat", {}).get("value", {}).get("PresetFile")
+            if mat:
+                presets.append(mat)
+    return teile, presets
+
+
+# Standard-Ordner von Genesis 9, die der Importer selbst lädt (JCMs, Flexionen, FACS …) – dort nicht suchen
+STANDARD_MORPHORDNER = {"base correctives", "base feminine 9", "base masculine 9", "base flexions", "base pose",
+                        "base pose details", "facs", "facs details", "facs plus", "facsexpressions", "powerpose"}
+
+
+def eigene_korrekturen(figur_duf):
+    """Eigene Korrekturformen des Charakters (Eight: CHTCBS…, CHTMCM…) – Gelenk- und Lid-Korrekturen, die DAZ
+    automatisch mitlädt. Gesucht wird in den Morph-Ordnern, die die Charakter-Datei selbst nennt; „Baked Correctives“
+    des Importers findet sie nicht (er kennt nur Namen wie body_cbs/pJCM)."""
+    from urllib.parse import unquote
+    ordner = set()
+    for m in figur_duf.get("scene", {}).get("modifiers", []):
+        url = unquote(m.get("url", "").split("#")[0])
+        if "/Morphs/" in url and os.path.basename(os.path.dirname(url)).lower() not in STANDARD_MORPHORDNER:
+            ordner.add(os.path.dirname(url))
+    funde = {}
+    for rel in sorted(ordner):
+        pfad = pfad_in_bibliothek(rel)
+        if not pfad or not os.path.isdir(pfad):
+            continue
+        dateien = sorted(f for f in os.listdir(pfad) if f.lower().endswith(".dsf") and not f.lower().startswith(
+            ("body_cbs", "basefeminine", "basemasculine", "facs")) and ("CBS" in f.upper() or "MCM" in f.upper()))
+        if dateien:
+            funde[pfad] = dateien
+    return funde
+
+
+def regler_aus_datei(figur_duf):
+    """Werte der Charakter-Regler (z. B. CTRLCHTEight = 1) aus den Modifikatoren der Charakter-Datei."""
+    werte = {}
+    for m in figur_duf.get("scene", {}).get("modifiers", []):
+        kanal = m.get("channel") or {}
+        wert = kanal.get("current_value", kanal.get("value"))
+        if isinstance(wert, (int, float)) and wert:
+            frag = m.get("url", "").split("#")[-1]
+            werte[m.get("id", frag)] = (frag, float(wert))
+    return werte
+
+
+def regler_setzen(rig, werte):
+    """Der Importer legt Regler mit DAZ-Endung an (CTRLCHTEight-0xa63e39d) und setzt den Wert unter dem
+    Kurznamen – hier wird der Wert auf die echte Eigenschaft übertragen."""
+    gesetzt = []
+    for kurz, (frag, wert) in werte.items():
+        for k in list(rig.keys()):
+            if k in (frag,) or (k.startswith(kurz + "-") and not k.endswith("(fin)")):
+                if abs(float(rig[k]) - wert) > 1e-6:
+                    rig[k] = wert
+                    gesetzt.append((k, wert))
+    return gesetzt
+
+
+def zusatzform(ob, dsf_pfad, wert):
+    """DAZ-Morph (.dsf) direkt als feste Form auf ein Kleidungsstück legen (z. B. „Legging Bootooth Fix“)."""
+    d = duf_laden(dsf_pfad)
+    mod = d["modifier_library"][0]
+    werte = mod.get("morph", {}).get("deltas", {}).get("values", [])
+    if not ob.data.shape_keys:
+        ob.shape_key_add(name="Basis", from_mix=False)
+    name = "KI " + (mod.get("channel", {}).get("label") or mod.get("id"))
+    sk = ob.shape_key_add(name=name, from_mix=False)
+    basis = ob.data.shape_keys.key_blocks[0]
+    n = len(ob.data.vertices)
+    for idx, x, y, z in werte:
+        idx = int(idx)
+        if idx < n:
+            sk.data[idx].co = basis.data[idx].co + 0.01 * __import__("mathutils").Vector((x, -z, y))
+    sk.value = wert
+    return name
+
+
+def main():
+    args = argumente()
+    rezept_pfad, ausgabe = args[0], args[1]
+    with open(rezept_pfad, encoding="utf-8") as fh:
+        rezept = json.load(fh)
+    jcms = rezept.get("gelenkkorrekturen", True)
+
+    GS.ercMethod = "ARMATURE_ALL"  # Charakterformen verschieben auch die Gelenke
+    bpy.ops.wm.read_homefile(use_empty=True)
+
+    figur_pfad = pfad_in_bibliothek(rezept["figur"])
+    figur_duf = duf_laden(figur_pfad)
+    teile, mat_presets = nachladeteile(figur_duf)
+    log("Nachladeteile:", [os.path.basename(t) for t in teile])
+
+    # ignoreFingers=False: auch die Finger- und Zehen-JCMs (Importer-Standard lässt sie weg → flache Knöchel)
+    neu = importiere(figur_pfad, useJcms=jcms, useFeminine=jcms, ignoreFingers=False)
+    rig = next(o for o in neu if o.type == "ARMATURE")
+    body = next(o for o in neu if o.type == "MESH" and o.parent == rig)
+    if jcms:  # eigene Korrekturen des Charakters, vor dem Übertragen auf die Kleidung
+        for ordner, dateien in eigene_korrekturen(figur_duf).items():
+            aktiv(rig)
+            r = bpy.ops.daz.import_custom_morphs(directory=ordner, files=[{"name": f} for f in dateien])
+            log("Eigene Korrekturen:", os.path.basename(ordner), len(dateien), r)
+    alle_formen = [k.name for k in body.data.shape_keys.key_blocks[1:]] if body.data.shape_keys else []
+
+    for rel in teile + rezept.get("kleidung", []) + rezept.get("haar", []):
+        pfad = pfad_in_bibliothek(rel)
+        if pfad:
+            importiere(pfad, rig)
+        else:
+            log("FEHLT in der Bibliothek:", rel)
+
+    andere = [o for o in bpy.data.objects if o.type == "ARMATURE" and o != rig]
+    if andere:
+        aktiv(rig, andere)
+        bpy.ops.daz.merge_rigs(useOnlySelected=True, useMergeNonConforming="ALL_RIGS")
+    log("Skelette:", [o.name for o in bpy.data.objects if o.type == "ARMATURE"])
+
+    # Formen übertragen: Gesichtsteile nur die Charakterform, Kleidung zusätzlich die Gelenkkorrekturen
+    figurform = [n for n in alle_formen if not n.startswith(("body_cbs", "pJCM", "facs_cbs")) and "CBS" not in n]
+    gesicht = [o for o in bpy.data.objects if o.type == "MESH" and any(
+        s in o.name for s in ("Eyes", "Mouth", "Eyelashes", "Tear", "Eyebrows"))]
+    rest = [o for o in bpy.data.objects if o.type == "MESH" and o != body and o not in gesicht
+            and len(o.data.polygons) > 0]
+    MORPHING.transferShapesToMeshes(bpy.context, body, gesicht, figurform, useDrivers=True, useOverwrite=False)
+    MORPHING.transferShapesToMeshes(bpy.context, body, rest, alle_formen, useDrivers=True, useOverwrite=False)
+    log("Formen übertragen:", len(figurform), "aufs Gesicht,", len(alle_formen), "auf", len(rest), "Kleidungsteile")
+
+    for z in rezept.get("zusatzformen", []):
+        ob = next((o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith(z["objekt"])), None)
+        pfad = pfad_in_bibliothek(z["datei"])
+        if ob and pfad:
+            log("Zusatzform:", ob.name, "←", zusatzform(ob, pfad, float(z.get("wert", 1))))
+        else:
+            log("Zusatzform nicht gefunden:", z)
+
+    log("Regler:", regler_setzen(rig, regler_aus_datei(figur_duf)))
+    API.update_drivers(rig)
+    for m in bpy.data.objects:
+        if m.type == "MESH" and m.data.shape_keys:
+            API.update_drivers(m)
+    bpy.context.view_layer.update()
+    aktiv(rig)
+    # Kein bpy.ops.daz.morph_armature() hier: der Import passt das Skelett schon an die Figur an. Ein zweiter
+    # Aufruf verschiebt die Gelenke doppelt (Eight: Finger 6 cm neben dem Netz, Streifen beim Biegen).
+
+    # Haar: dForce-Linien → Blender-Haarkurven, am Kopf befestigt
+    for haar in [o for o in bpy.data.objects if o.type == "MESH" and not o.data.polygons and o.data.edges]:
+        kappe = next((o for o in bpy.data.objects if o.type == "MESH" and o.parent == rig and o.data.polygons
+                      and ("Cap" in o.name or "Scalp" in o.name)), body)
+        aktiv(haar, [kappe])
+        r = bpy.ops.daz.make_hair(strandType="LINE", output="HAIR_CURVES", useHeadParent=True, keepMaterial=True)
+        log("Haar umgewandelt:", haar.name, "→", r)
+        if haar.name in bpy.data.objects:
+            bpy.data.objects.remove(haar)
+    if rezept.get("haarfarbe"):
+        hm = daz_materialien.haar_material(rezept["haarfarbe"])
+        for o in bpy.data.objects:
+            if o.type == "CURVES":
+                o.data.materials.clear()
+                o.data.materials.append(hm)
+
+    # Materialien: Presets der Nachladeteile, danach leere Materialien selbst bauen
+    for preset in mat_presets:
+        pfad = pfad_in_bibliothek(preset)
+        if not pfad:
+            continue
+        ziele = [o for o in bpy.data.objects if o.type == "MESH" and (o == body or o in gesicht)
+                 and "Eyebrows" not in o.name]
+        aktiv(body if body in ziele else ziele[0], ziele)
+        bpy.ops.daz.import_daz_materials(directory=os.path.dirname(pfad), files=[{"name": os.path.basename(pfad)}])
+    presets = [p for p in (pfad_in_bibliothek(x) for x in mat_presets) if p]
+    for teil in teile:  # die Standard-MAT-Presets der Nachladeteile als Rückfall
+        mat = pfad_in_bibliothek(teil.replace(".duf", " MAT.duf"))
+        if mat:
+            presets.append(mat)
+    ersatz = {m: pfad_in_bibliothek(p) for m, p in rezept.get("material_ersatz", {}).items() if pfad_in_bibliothek(p)}
+    daz_materialien.leere_reparieren([o for o in bpy.data.objects if o.type == "MESH"], presets, ersatz, log=log)
+
+    # Farben der Kleidung: das Preset auf die Teile, deren Materialien es nennt
+    for preset in rezept.get("kleidung_farbe", []):
+        pfad = pfad_in_bibliothek(preset)
+        if not pfad:
+            log("Farbe fehlt:", preset)
+            continue
+        namen = set(daz_materialien.preset_lesen(pfad))
+        ziele = [o for o in bpy.data.objects if o.type == "MESH" and o != body and o not in gesicht and any(
+            m and daz_materialien.grundname(m.name) in namen for m in o.data.materials)]
+        if not ziele:
+            log("Farbe passt auf kein Teil:", os.path.basename(pfad))
+            continue
+        aktiv(ziele[0], ziele)
+        r = bpy.ops.daz.import_daz_materials(directory=os.path.dirname(pfad), files=[{"name": os.path.basename(pfad)}])
+        log("Farbe", os.path.basename(pfad), "→", [o.name for o in ziele], r)
+        # Teile, bei denen der Importer einen Teil der Materialien leer lässt (z. B. Haare aus Flächen): alle
+        # Materialien des Presets einheitlich selbst bauen – sonst bleibt ein Teil (der Pony) in der alten Farbe
+        gemischt = [o for o in ziele if any(m and daz_materialien.ist_leer(m) for m in o.data.materials)]
+        daz_materialien.leere_reparieren(gemischt, [pfad], {n: pfad for n in namen} if gemischt else None, log=log)
+        daz_materialien.leere_reparieren([o for o in ziele if o not in gemischt], [pfad], log=log)
+
+    rig.name = rezept.get("name", rig.name)
+    rig["ki_studio_rezept"] = json.dumps(rezept, ensure_ascii=False)
+    rig["ki_studio_koerper"] = body.name
+    os.makedirs(os.path.dirname(os.path.abspath(ausgabe)), exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=ausgabe, compress=True)
+    log("Gespeichert:", ausgabe)
+
+
+main()

@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client"
 
+import { istFernansicht } from "@/lib/studio/use-fernansicht"
 import type {
   CSSProperties,
   FocusEventHandler,
@@ -165,6 +166,8 @@ export interface CardAction {
   icon: LucideIcon
   onSelect?: () => void
   danger?: boolean
+  /** öffnet etwas auf dem Bildschirm des Studio-PCs: in der Fernansicht auf KI-Kiste weggelassen */
+  vorOrt?: boolean
 }
 
 const GLASS =
@@ -175,12 +178,13 @@ function stop(event: MouseEvent) {
 }
 
 export function CardActions({
-  actions,
+  actions: alle,
   max = 3,
 }: {
   actions: CardAction[]
   max?: number
 }) {
+  const actions = alle.filter((action) => !(action.vorOrt && istFernansicht()))
   if (actions.length === 0) return null
   // delete stands apart: a quarter circle filling the bottom right corner – easy to hit
   const danger = actions.filter((action) => action.danger)

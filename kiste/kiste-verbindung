@@ -1,0 +1,111 @@
+#!/usr/bin/python3 -I
+"""KI-Kiste: Fernansicht des KI-Studios auf dem Labor-PC kiste – die Seite auf Hendriks PC.
+
+  kiste-verbindung status      JSON: kiste erreichbar? Dienste dort? Tunnel an? Zuschauerfenster?
+  kiste-verbindung verbinden   Studio auf kiste starten, Tunnel öffnen, Einmal-Code holen -> {"url": …}
+  kiste-verbindung trennen     Tunnel beenden
+
+Benutzt nur den eingeschränkten Schlüssel (Host „kiste-studio“ in ~/.ssh/config): Er darf auf kiste
+nichts außer „ki-studio-dienst start|status|einmal fern“ und den Tunnel zu 127.0.0.2:3100/8199.
+Aufgerufen vom Studio (studio/app/api/kiste/route.ts) – Ausgabe immer genau eine JSON-Zeile.
+"""
+import json
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+HOST = "kiste-studio"
+STUDIO = "http://127.0.0.2:3100"
+TUNNEL = "ki-kiste-tunnel.service"
+
+
+def ausgabe(daten, code=0):
+    print(json.dumps(daten, ensure_ascii=False))
+    sys.exit(code)
+
+
+def fehler(text):
+    ausgabe({"ok": False, "fehler": text}, 1)
+
+
+def dienst(*befehl, timeout=20):
+    """ki-studio-dienst auf kiste über den eingeschränkten Schlüssel."""
+    try:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", HOST, *befehl],
+                           capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None, "kiste antwortet nicht"
+    text = r.stdout.strip()
+    if r.returncode == 255:
+        return None, "kiste ist nicht erreichbar"
+    return r.returncode, text
+
+
+def tunnel_an():
+    return subprocess.run(["systemctl", "--user", "is-active", "--quiet", TUNNEL]).returncode == 0
+
+
+def studio_antwortet():
+    """Antwortet das Studio auf kiste durch den Tunnel? (ohne Cookie kommt 403 – das reicht als Lebenszeichen)"""
+    try:
+        with urllib.request.urlopen(STUDIO + "/zugang", timeout=3) as antwort:
+            return antwort.status < 500
+    except urllib.error.HTTPError as e:
+        return e.code < 500
+    except OSError:
+        return False
+
+
+def status():
+    code, text = dienst("status", timeout=10)
+    if code is None:
+        ausgabe({"ok": True, "erreichbar": False, "tunnel": tunnel_an(), "grund": text})
+    try:
+        kiste = json.loads(text)
+    except ValueError:
+        kiste = {"ok": False, "fehler": text[:200]}
+    ausgabe({"ok": True, "erreichbar": True, "tunnel": tunnel_an(), "kiste": kiste})
+
+
+def verbinden():
+    code, text = dienst("start", timeout=90)
+    if code is None:
+        fehler(text)
+    if code != 0:
+        try:
+            fehler(json.loads(text).get("fehler") or "Das Studio auf kiste startet nicht.")
+        except ValueError:
+            fehler("Das Studio auf kiste startet nicht.")
+    if not tunnel_an():
+        r = subprocess.run(["systemctl", "--user", "start", TUNNEL], capture_output=True, text=True, timeout=30)
+        if r.returncode != 0:
+            fehler("Tunnel ließ sich nicht starten: " + r.stderr.strip()[:200])
+    for _ in range(40):
+        if studio_antwortet():
+            break
+        time.sleep(0.5)
+    else:
+        fehler("Das Studio auf kiste antwortet durch den Tunnel nicht.")
+    code, text = dienst("einmal", "fern", timeout=15)
+    if code != 0 or not text.startswith("v1.fern."):
+        fehler("Kein Zugangscode von kiste: " + (text or "keine Antwort")[:200])
+    ausgabe({"ok": True, "url": f"{STUDIO}/zugang?code={text}&ziel=/"})
+
+
+def trennen():
+    subprocess.run(["systemctl", "--user", "stop", TUNNEL], capture_output=True, timeout=30)
+    ausgabe({"ok": True, "tunnel": tunnel_an()})
+
+
+if __name__ == "__main__":
+    aufruf = sys.argv[1:]
+    if aufruf == ["status"]:
+        status()
+    elif aufruf == ["verbinden"]:
+        verbinden()
+    elif aufruf == ["trennen"]:
+        trennen()
+    else:
+        fehler("Aufruf: kiste-verbindung status | verbinden | trennen")

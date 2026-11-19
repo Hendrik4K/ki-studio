@@ -1,3 +1,4 @@
+import { AUF_KISTE } from "./zugang-namen"
 const EXTENSION_BY_TYPE: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -100,7 +101,10 @@ export async function downloadMedia(
   try {
     // Fresh, not from the cache: the feed loaded the same file without CORS headers,
     // and that cached copy would make this read fail.
-    const response = await fetch(url, { cache: "no-store" })
+    const response = await fetch(url, {
+      cache: "no-store",
+      credentials: AUF_KISTE ? "include" : "same-origin",
+    })
     if (!response.ok) throw new Error(`Download failed with ${response.status}`)
 
     const fetched = await response.blob()

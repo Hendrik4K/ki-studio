@@ -36,7 +36,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   // The bridge on this PC or the lab PC (KI_STANDORT=kiste) ignores the key, so none is needed there.
   const local =
     process.env.KI_STANDORT === "kiste" ||
-    /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(
+    /^https?:\/\/(127\.0\.0\.[12]|localhost)(:\d+)?(\/|$)/.test(
       process.env.HF_API_BASE_URL ?? ""
     )
   const credentials =

@@ -1,0 +1,8 @@
+[Unit]
+Description=KI-Studio auf kiste auf den committeten Stand dieses PCs bringen (nur wenn sich etwas geändert hat)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/ki-studio/kiste/kiste-abgleich.sh --wenn-neu
+Nice=10

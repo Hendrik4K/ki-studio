@@ -229,7 +229,7 @@ function TranslatorSection({
         </div>
         <div className="flex items-center justify-end gap-2">
           {/* the translators are Ollama models: their folder is KI-Modelle/Code & Sprache */}
-          <button
+          <button data-nur-vor-ort
             type="button"
             onClick={() => void openModelsFolder("code").catch(() => undefined)}
             title="Modellordner öffnen"

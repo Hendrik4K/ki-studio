@@ -1,0 +1,20 @@
+{
+  "name": "Eight",
+  "figur": "People/Genesis 9/Characters/CHT Eight 9 Feminine.duf",
+  "kleidung": [
+    "People/Genesis 9/Clothing/Chrryt/Number 08 Outfit/CHT Number 08 Outfit.duf",
+    "People/Genesis 9/Clothing/Klayman/Bootooth/KLY Bootooth 08 Footwear.duf"
+  ],
+  "haar": [
+    "People/Genesis 9/Hair/Daz Originals/Base Hair/G9 Base dForce Pixie Hair.duf"
+  ],
+  "haarfarbe": "blond",
+  "material_ersatz": {
+    "Eyebrows_Primary": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Blond.duf",
+    "Eyebrows_Secondary": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Blond.duf"
+  },
+  "zusatzformen": [
+    {"objekt": "CHT Number 08 Body", "datei": "data/Chrryt/Number 08 Outfit/CHT Number 08 Body/Morphs/Chrryt/Number 08 Outfit/CHTBodyBootFix.dsf", "wert": 1}
+  ],
+  "gelenkkorrekturen": true
+}

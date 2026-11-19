@@ -10,6 +10,7 @@
 !/MODELLE.md
 !/IDEEN.md
 !/comfy-bruecke.py
+!/code-werkstatt.py
 !/bildtest.py
 !/modelltest.py
 !/videotest.py
@@ -32,6 +33,7 @@
 !/musik/
 !/vocals/
 !/labor-kiste/
+!/kiste/
 !/studio/
 !/docs/
 !/forschung/
@@ -107,3 +109,10 @@ core.*
 /vocals/stimmen.json
 # persönliches Foto
 /studio/public/profilbild.jpg
+
+# Modelltraining: eigene Skripte ja; musubi-tuner (Fremdprojekt), Umgebung, Tokenizer und umgerechnete VAE nicht
+!/modelltraining/
+/modelltraining/venv/
+/modelltraining/musubi-tuner/
+/modelltraining/hf/
+/modelltraining/modelle/

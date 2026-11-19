@@ -86,11 +86,6 @@
           "target": "~/generation/catalog/models/local-images.ts"
         },
         {
-          "path": "local-sdxl.ts",
-          "type": "registry:file",
-          "target": "~/generation/catalog/models/local-sdxl.ts"
-        },
-        {
           "path": "local-wan.ts",
           "type": "registry:file",
           "target": "~/generation/catalog/models/local-wan.ts"
@@ -517,29 +512,6 @@
           "path": "local-images.ts",
           "type": "registry:file",
           "target": "~/generation/catalog/models/local-images.ts"
-        }
-      ]
-    },
-    {
-      "name": "local-sdxl",
-      "type": "registry:item",
-      "title": "SDXL (lokal)",
-      "description": "SDXL (lokal) image model for Higgsfield app templates. Requires a template item (studio).",
-      "categories": [
-        "model",
-        "image"
-      ],
-      "meta": {
-        "ids": [
-          "local-sdxl"
-        ],
-        "surface": "image"
-      },
-      "files": [
-        {
-          "path": "local-sdxl.ts",
-          "type": "registry:file",
-          "target": "~/generation/catalog/models/local-sdxl.ts"
         }
       ]
     },

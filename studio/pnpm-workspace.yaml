@@ -4,3 +4,10 @@ allowBuilds:
   sharp: true
   unrs-resolver: true
   msw: false
+
+# rrweb (Live-Spiegel für das Zuschauerfenster auf kiste): ganze Familie auf eine geprüfte Fassung festgelegt
+overrides:
+  rrdom: 2.2.0
+  rrweb-snapshot: 2.2.0
+  "@rrweb/types": 2.2.0
+  "@rrweb/utils": 2.2.0

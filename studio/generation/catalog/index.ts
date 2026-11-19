@@ -12,8 +12,57 @@ const OWN_MODELS =
 
 /** The studio on the lab PC "kiste" itself only offers what runs there: the "(Labor)" models.
     While the lab PC is paused (NEXT_PUBLIC_LABOR_PAUSIERT=1) this PC hides them instead. */
+/** KI-Kiste (Hendriks eigenes Konto auf dem Labor-PC, NEXT_PUBLIC_KI_STANDORT=ki-kiste): nur Modelle, deren Dateien
+    dort liegen. Die großen „(Labor)“-Modelle rechnen dort lokal; kleine von hier, die dort fehlen, bleiben weg. */
+const KISTE_OHNE = new Set([
+  "local-z-image-turbo",
+  "local-krea-2",
+  "local-qwen-image-2.1",
+  "local-wan-2.2-5b",
+  "local-tool-startend",
+  "local-tool-bewegung",
+  "local-tool-video-person",
+  "local-tool-video-hintergrund",
+  "local-gpt-oss",
+  "local-devstral-small-2",
+  "local-qwen3.6-coding",
+])
+const KISTE_LABOR = new Set(["labor-wan-2.2-14b", "labor-flux2-dev"])
+
+function aufKiste(models: ModelEntry[]): ModelEntry[] {
+  return models.flatMap((model): ModelEntry[] => {
+    if (model.info?.runsOn === "labor") {
+      if (!KISTE_LABOR.has(model.id)) return []
+      return [
+        {
+          ...model,
+          label: model.label.replace("(Labor)", "(KI-Kiste)"),
+          info: { ...model.info, runsOn: "local" },
+        },
+      ]
+    }
+    if (KISTE_OHNE.has(model.id)) return []
+    // Qwen-Image-Edit 2511 (Bearbeiten-Werkzeuge): hier zu groß, auf kiste da – über den Labor-Weg der Brücke
+    const original = model.toPlatform
+    if (model.id.endsWith("~qwen-edit") && original)
+      return [
+        {
+          ...model,
+          info: model.info && { ...model.info, unavailable: undefined },
+          toPlatform: (plane) => {
+            const request = original(plane)
+            return { ...request, path: request.path.replace(/^local\/tool\//, "labor/tool/") }
+          },
+        },
+      ]
+    return [model]
+  })
+}
+
 export const MODELS: ModelEntry[] =
-  process.env.NEXT_PUBLIC_KI_STANDORT === "kiste"
+  process.env.NEXT_PUBLIC_KI_STANDORT === "ki-kiste"
+    ? aufKiste(OWN_MODELS)
+    : process.env.NEXT_PUBLIC_KI_STANDORT === "kiste"
     ? OWN_MODELS.filter((m) => m.info?.runsOn === "labor")
     : process.env.NEXT_PUBLIC_LABOR_PAUSIERT === "1"
       ? OWN_MODELS.filter((m) => m.info?.runsOn !== "labor")

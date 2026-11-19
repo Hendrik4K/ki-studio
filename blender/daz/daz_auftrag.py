@@ -1,0 +1,238 @@
+"""Ein Auftrag des „Goldenen Workflows“: Auswahl aus dem Studio → Figur (einmal bauen) → Bild aus Blender.
+
+Reines Python; startet Blender als eigenen Prozess (Prozessor, höchstens 8 Threads):
+  python3 ~/ki-studio/blender/daz/daz_auftrag.py auftrag.json stand.json
+
+auftrag.json (vom Studio geschrieben):
+  art          "vorschau" (grob, wenige Sekunden), "render" oder "vorlage" (Figur bauen + kleines Bild der ganzen
+               Figur im Fotostudio, 512 px, für die Blender-Vorlagen des Licht-Studios; rechnet mit 4 Threads,
+               damit es neben einer Vorschau laufen darf)
+  figur        Charakter-.duf (relativ zur DAZ-Bibliothek), kleidung [..], haar [..], haarfarbe
+  kleidung_farbe  [Material-Presets] – die gewählten Farben der Kleidung
+  hd           HD-.dsf der Figur (aus daz_bibliothek.py) – nur beim Render, die Vorschau bleibt schnell
+  pose         Posen-.duf oder leer
+  raum         Pfad der vorbereiteten Raum-.blend – leer: Fotostudio mit Hohlkehle
+  ort [x, y], drehung, hoehe                    Figur
+  kamera {ort [x, y, z], blick, neigung, brennweite, blende}   blick leer: Kamera schaut auf die Figur; blende: Schärfentiefe
+  draht        nur Vorschau: Drahtgitter statt Farben
+  augenkontakt, farben, qualitaet 0…1, format "16:9"
+  licht {vorlage, haupt, tag, lampen, einzeln {Objekt: Faktor}}
+  ausgabe      Ziel-.png
+
+stand.json wird laufend überschrieben: {"stand": "figur"|"render"|"fertig"|"fehler", "text", "bild", "figur", "sekunden"}
+(figur = Pfad der gebauten Figur-.blend, beim Render mit HD die HD-Datei)
+"""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+INHALT = os.path.expanduser("~/ki-studio/Bibliothek/DAZ/Inhalte")
+BLENDER = os.path.expanduser("~/ki-studio/Bibliothek/DAZ/Blender")
+OCIO = os.path.expanduser("~/ki-studio/kleidung3d/ocio/config.ocio")
+BRAUEN = "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color %s.duf"
+BRAUEN_FARBE = {"blond": "Blond", "hellblond": "Blond", "dunkelblond": "Brown", "braun": "Brown", "schwarz": "Black",
+                "rot": "Red", "grau": "Grey"}
+BOOT_FIX = "data/Chrryt/Number 08 Outfit/CHT Number 08 Body/Morphs/Chrryt/Number 08 Outfit/CHTBodyBootFix.dsf"
+KERN = ("figur", "kleidung", "haar", "haarfarbe", "kleidung_farbe")  # was eine gebaute Figur ausmacht
+START = time.time()
+
+
+def stand(datei, **werte):
+    werte["sekunden"] = round(time.time() - START, 1)
+    with open(datei + ".neu", "w", encoding="utf-8") as fh:
+        json.dump(werte, fh, ensure_ascii=False)
+    os.replace(datei + ".neu", datei)
+
+
+THREADS = "8"
+
+
+def blender(argumente, protokoll):
+    umgebung = dict(os.environ, OCIO=OCIO)
+    argumente = [THREADS if a == "8" and i and argumente[i - 1] == "--threads" else a for i, a in enumerate(argumente)]
+    with open(protokoll, "w", encoding="utf-8") as fh:
+        return subprocess.run(["blender", "--background", *argumente], stdout=fh, stderr=subprocess.STDOUT,
+                              env=umgebung, check=False).returncode
+
+
+# Hausregel „geschmackvoll“ (19.11.2026): eine Figur trägt immer Kleidung für Oberkörper UND Hüfte – ein Body, Kleid oder
+# Outfit deckt beides, sonst ein Oberteil und ein Unterteil. Unterwäsche zählt nicht, Schuhe, Handschuhe und Gürtel auch
+# nicht (nur Stiefel wären sonst „angezogen“). Nach dem Dateinamen; die gleiche Regel steht im Studio
+# (dazBedeckung in components/studio/blender-modelle-daz.tsx).
+import re  # noqa: E402
+
+DAZ_UNTERWAESCHE = re.compile(r"underwear|lingerie|bikini|panty|panties|briefs|thong|(^|[^a-z])bra([^a-z]|$)")
+DAZ_GANZ = re.compile(r"(^|[^a-z])(body|bodysuit|outfit|dress|kleid|jumpsuit|overall|catsuit)([^a-z]|$)")
+DAZ_OBEN = re.compile(r"(^|[^a-z])(shirt|top|coat|jacket|blouse|sweater|pullover|hoodie|vest|blazer)([^a-z]|$)")
+DAZ_UNTEN = re.compile(r"(^|[^a-z])(shorts|bottom|skirt|pants|trousers|jeans|leggings)([^a-z]|$)")
+
+
+def bedeckung_fehlt(kleidung):
+    """Was der Figur fehlt: [] oder ["Oberkörper"], ["Hüfte"], beides."""
+    oben = unten = False
+    for rel in kleidung:
+        pfad = str(rel).lower()
+        if DAZ_UNTERWAESCHE.search(pfad):
+            continue
+        name = os.path.basename(pfad)
+        if DAZ_GANZ.search(name):
+            oben = unten = True
+        oben = oben or bool(DAZ_OBEN.search(name))
+        unten = unten or bool(DAZ_UNTEN.search(name))
+    return [t for t, da in (("Oberkörper", oben), ("Hüfte", unten)) if not da]
+
+
+def letzte_zeilen(protokoll, n=6):
+    try:
+        with open(protokoll, encoding="utf-8", errors="replace") as fh:
+            zeilen = [z.strip() for z in fh if z.strip() and not z.startswith("Fra:")]
+    except OSError:
+        return ""
+    return " | ".join(zeilen[-n:])[-600:]
+
+
+def rezept_von(auftrag):
+    """Das Rezept für daz_figur.py – mit den Kniffen, die bekannte Kombinationen brauchen."""
+    kleidung = list(auftrag.get("kleidung") or [])
+    rezept = {"name": os.path.basename(auftrag["figur"])[:-4], "figur": auftrag["figur"], "kleidung": kleidung,
+              "haar": list(auftrag.get("haar") or []), "gelenkkorrekturen": True}
+    if auftrag.get("kleidung_farbe"):
+        rezept["kleidung_farbe"] = sorted(auftrag["kleidung_farbe"])
+    farbe = auftrag.get("haarfarbe")
+    if farbe and rezept["haar"]:
+        rezept["haarfarbe"] = farbe
+        brauen = BRAUEN % BRAUEN_FARBE.get(farbe, "Brown")
+        if os.path.isfile(os.path.join(INHALT, brauen)):
+            rezept["material_ersatz"] = {"Eyebrows_Primary": brauen, "Eyebrows_Secondary": brauen}
+    hose = any("Number 08 Body" in k or "Number 08 Outfit" in k for k in kleidung)
+    if hose and any("Bootooth" in k for k in kleidung) and os.path.isfile(os.path.join(INHALT, BOOT_FIX)):
+        rezept["zusatzformen"] = [{"objekt": "CHT Number 08 Body", "datei": BOOT_FIX, "wert": 1}]  # Hose in die Stiefel
+    return rezept
+
+
+def figur_datei(auftrag, stand_datei, protokoll):
+    rezept = rezept_von(auftrag)
+    # schon gebaute Figuren: jede .blend hat ihr Rezept daneben – gleiche Auswahl, gleiche Datei
+    kern = json.dumps({k: rezept.get(k) for k in KERN}, sort_keys=True)
+    for datei in sorted(os.listdir(BLENDER)):
+        if datei.endswith(".rezept.json") and os.path.isfile(os.path.join(BLENDER, datei[:-12] + ".blend")):
+            with open(os.path.join(BLENDER, datei), encoding="utf-8") as fh:
+                alt = json.load(fh)
+            if json.dumps({k: alt.get(k) for k in KERN}, sort_keys=True) == kern:
+                return os.path.join(BLENDER, datei[:-12] + ".blend")
+    name = "gw-" + "".join(c for c in rezept["name"] if c.isalnum())[:24] + "-" + hashlib.sha1(kern.encode()).hexdigest()[:8]
+    ziel = os.path.join(BLENDER, name + ".blend")
+    rezept_pfad = os.path.join(BLENDER, name + ".rezept.json")
+    stand(stand_datei, stand="figur", text="Die Figur wird einmalig für Blender gebaut – das dauert ein paar Minuten.")
+    with open(rezept_pfad, "w", encoding="utf-8") as fh:
+        json.dump(rezept, fh, ensure_ascii=False, indent=1)
+    code = blender(["--threads", "8", "--python", os.path.join(HIER, "daz_figur.py"), "--", rezept_pfad, ziel], protokoll)
+    if code != 0 or not os.path.isfile(ziel):
+        os.remove(rezept_pfad)
+        raise RuntimeError("Die Figur ließ sich nicht bauen: " + letzte_zeilen(protokoll))
+    return ziel
+
+
+def hd_datei(figur, dsf, stand_datei, protokoll):
+    """Die Figur mit HD-Feinform (Multires) – einmal gerechnet, dann neben der Figur aufgehoben."""
+    if not os.path.isfile(os.path.join(INHALT, dsf)) or not dsf.endswith(".dsf") or ".." in dsf:
+        raise RuntimeError("Die HD-Datei dieser Figur fehlt in der Bibliothek.")
+    ziel = figur[:-6] + "-HD.blend"
+    if os.path.isfile(ziel) and os.path.getmtime(ziel) >= os.path.getmtime(figur):
+        return ziel
+    stand(stand_datei, stand="figur", text="Die HD-Feinform wird einmalig gerechnet – etwa 2 Minuten.")
+    code = blender([figur, "--threads", "8", "--python", os.path.join(HIER, "daz_hd.py"), "--", ziel, "hd=" + dsf,
+                    "stufe=4"], protokoll)
+    if code != 0 or not os.path.isfile(ziel):
+        raise RuntimeError("Die HD-Feinform ließ sich nicht rechnen: " + letzte_zeilen(protokoll))
+    return ziel
+
+
+def main():
+    auftrag_datei, stand_datei = sys.argv[1], sys.argv[2]
+    protokoll = os.path.splitext(stand_datei)[0] + ".log"
+    with open(auftrag_datei, encoding="utf-8") as fh:
+        a = json.load(fh)
+    try:
+        if not a.get("figur"):
+            raise RuntimeError("Bitte zuerst eine Person wählen.")
+        if not a.get("kleidung"):
+            raise RuntimeError("Bitte Kleidung wählen – die Figur ist im Studio immer angezogen.")
+        fehlt = bedeckung_fehlt(a["kleidung"])
+        if fehlt:
+            raise RuntimeError(f"Die Figur braucht noch Kleidung für {' und '.join(fehlt)} – im Studio ist sie immer "
+                               "angezogen (Unterwäsche, Schuhe und Handschuhe zählen nicht).")
+        global THREADS
+        vorlage = a.get("art") == "vorlage"
+        if vorlage:
+            THREADS = "4"
+        figur = figur_datei(a, stand_datei, protokoll)
+        vorschau = a.get("art") == "vorschau"
+        if vorlage:  # ganze Figur im Fotostudio, ohne Raum und Kamera; HD: die Datei der Vorlage ist die HD-Figur
+            datei = hd_datei(figur, a["hd"], stand_datei, protokoll) if a.get("hd") else figur
+            stand(stand_datei, stand="render", text="Blender zeichnet das Vorlagenbild …", figur=datei)
+            opt = ["aufloesung=512x640", "samples=32", "ausschnitt=ganz"] + (["pose=" + a["pose"]] if a.get("pose") else [])
+            os.makedirs(os.path.dirname(a["ausgabe"]), exist_ok=True)
+            code = blender([figur, "--threads", "8", "--python", os.path.join(HIER, "daz_render.py"), "--",
+                            a["ausgabe"], *opt], protokoll)
+            if code != 0 or not os.path.isfile(a["ausgabe"]):
+                raise RuntimeError("Blender hat kein Bild geliefert: " + letzte_zeilen(protokoll))
+            stand(stand_datei, stand="fertig", text="Fertig.", bild=a["ausgabe"], figur=datei)
+            return
+        if a.get("hd") and not vorschau:
+            figur = hd_datei(figur, a["hd"], stand_datei, protokoll)
+        q = max(0.0, min(1.0, float(a.get("qualitaet", 0.5))))
+        b, h = (int(x) for x in str(a.get("format", "16:9")).split(":"))
+        # die Vorschau: Größe und Samples aus dem Qualitätsregler am Live-Blender-Schalter (Standard 640 px, 8)
+        v_lang = max(160, min(1280, int(a.get("vorschau_lang") or 640)))
+        v_samples = max(1, min(128, int(a.get("vorschau_samples") or 8)))
+        lang = v_lang if vorschau else (1280, 1600, 1920)[min(2, int(q * 3))]
+        breite, hoehe = (lang, round(lang * h / b / 2) * 2) if b >= h else (round(lang * b / h / 2) * 2, lang)
+        opt = ["aufloesung=%dx%d" % (breite, hoehe), "samples=%d" % (v_samples if vorschau else round(24 + q * 104))]
+        if a.get("pose"):
+            opt.append("pose=" + a["pose"])
+        if a.get("augenkontakt"):
+            opt.append("augenkontakt=1")
+        if vorschau:
+            opt += ["vorschau=1", "farben=%d" % (1 if a.get("farben", True) else 0)]
+            if a.get("draht"):
+                opt.append("draht=1")
+        if (a.get("kamera") or {}).get("blende"):
+            opt.append("blende=%.1f" % float(a["kamera"]["blende"]))
+        raum = a.get("raum")
+        if raum:
+            ort = a.get("ort") or [0, 0]
+            kam = a.get("kamera") or {}
+            opt += ["figur=" + figur, "ort=%.3f,%.3f" % (ort[0], ort[1]), "drehung=%.1f" % float(a.get("drehung", 0)),
+                    "hoehe=%.3f" % float(a.get("hoehe", 0))]
+            if kam.get("ort"):
+                opt += ["kamera_ort=%.3f,%.3f,%.3f" % tuple(kam["ort"]), "brennweite=%.1f" % float(kam.get("brennweite", 28))]
+                if kam.get("blick") is not None:
+                    opt += ["kamera_blick=%.1f" % float(kam["blick"]), "kamera_neigung=%.1f" % float(kam.get("neigung", 0))]
+            licht = a.get("licht") or {}
+            opt += ["lichtvorlage=" + str(licht.get("vorlage", "tag")), "licht=%.0f" % float(licht.get("haupt", 160)),
+                    "tageslicht=%.2f" % float(licht.get("tag", 1)), "lampen=%.2f" % float(licht.get("lampen", 1))]
+            einzeln = {k: v for k, v in (licht.get("einzeln") or {}).items() if float(v) != 1}
+            if einzeln:
+                opt.append("lampe=" + "|".join("%s:%.2f" % (k, float(v)) for k, v in einzeln.items()))
+            start_datei = raum
+        else:
+            start_datei = figur
+        stand(stand_datei, stand="render", text="Blender zeichnet die Vorschau …" if vorschau else "Blender rendert das Bild …")
+        os.makedirs(os.path.dirname(a["ausgabe"]), exist_ok=True)
+        code = blender([start_datei, "--threads", "8", "--python", os.path.join(HIER, "daz_render.py"), "--",
+                        a["ausgabe"], *opt], protokoll)
+        if code != 0 or not os.path.isfile(a["ausgabe"]):
+            raise RuntimeError("Blender hat kein Bild geliefert: " + letzte_zeilen(protokoll))
+        stand(stand_datei, stand="fertig", text="Fertig.", bild=a["ausgabe"], figur=figur)
+    except Exception as fehler:  # noqa: BLE001 – der Grund geht ans Studio
+        stand(stand_datei, stand="fehler", text=str(fehler))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

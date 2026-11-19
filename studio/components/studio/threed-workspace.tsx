@@ -849,6 +849,7 @@ function ResultDetail({
       label: "Im Ordner zeigen",
       icon: FolderOpen,
       onSelect: onFolder,
+      vorOrt: true,
     },
     {
       id: "reuse",
@@ -871,6 +872,7 @@ function ResultDetail({
       label: "In Blender öffnen",
       icon: Box,
       onSelect: onBlender,
+      vorOrt: true,
     },
     {
       id: "delete",
@@ -1219,7 +1221,7 @@ function ResultRow({
                 UV aufräumen
               </button>
             )}
-            <button
+            <button data-nur-vor-ort
               type="button"
               onClick={onBlender}
               title="Im offenen Blender laden – oder Blender damit starten"
@@ -1240,7 +1242,7 @@ function ResultRow({
                   <Download className="size-4" />
                 </IconButton>
               ) : null}
-              <IconButton label="Im Ordner zeigen" onClick={onFolder}>
+              <IconButton label="Im Ordner zeigen" onClick={onFolder} vorOrt>
                 <FolderOpen className="size-4" />
               </IconButton>
               <IconButton label="In den Papierkorb" onClick={onRemove} danger>
@@ -1388,10 +1390,13 @@ function IconButton({
   label,
   onClick,
   danger,
+  vorOrt,
   children,
 }: {
   label: string
   onClick: () => void
+  /** öffnet etwas auf dem Bildschirm des Studio-PCs: in der Fernansicht auf KI-Kiste ausgeblendet */
+  vorOrt?: boolean
   /** delete: a red bin, on hover a red button with a black bin – like in Bild and Video */
   danger?: boolean
   children: ReactNode
@@ -1402,6 +1407,7 @@ function IconButton({
       onClick={onClick}
       title={label}
       aria-label={label}
+      data-nur-vor-ort={vorOrt ? "" : undefined}
       className={cn(
         "flex size-8 items-center justify-center rounded-full",
         danger
@@ -1695,7 +1701,7 @@ function SceneProject({ projekt }: { projekt: { id: string; name: string } }) {
                 </span>
               </div>
               {state?.verbunden && !state.offen ? (
-                <button
+                <button data-nur-vor-ort
                   type="button"
                   disabled={opening || working}
                   onClick={open}
@@ -1722,6 +1728,7 @@ function SceneProject({ projekt }: { projekt: { id: string; name: string } }) {
                 {scene.ablage ? (
                   <IconButton
                     label="Die .blend im Ordner zeigen"
+                    vorOrt
                     onClick={() => action("zeigen")}
                   >
                     <FolderOpen className="size-4" />
@@ -1994,7 +2001,7 @@ function ConnectGuide({
           {forProject && state.szene ? " – mit der Szene dieses Projekts" : ""}.
           Danach wird der Punkt unten grün.
         </span>
-        <button
+        <button data-nur-vor-ort
           type="button"
           onClick={() => onAction("starten")}
           className="mt-1 self-start rounded-full bg-primary px-4 py-2 text-sm font-semibold text-black hover:brightness-110"
@@ -2022,7 +2029,7 @@ function ConnectGuide({
           <li>
             Die Datei <code className="text-foreground">{state.addon}</code>{" "}
             wählen{" "}
-            <button
+            <button data-nur-vor-ort
               type="button"
               onClick={() => onAction("addon")}
               className="ml-1 inline-flex items-center gap-1 rounded-full border border-white/15 px-2 py-0.5 text-xs text-foreground hover:bg-white/10"

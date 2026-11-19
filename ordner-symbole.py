@@ -52,12 +52,12 @@ FARBEN = {
 # Ordner unter Ergebnisse (bzw. der eigene Speicherort) → Bereich
 UNTERORDNER = {
     "KI-Bilder": "image", "KI-Videos": "video", "KI-Code": "code", "KI-3D": "3d", "KI-Vocals": "vocals",
-    "KI-Musik": "musik", "KI-Schneider-Mappen": "fashion", "KI-Arbeitsmaterial": "material",
+    "KI-Musik": "musik", "KI-Schneider-Mappen": "fashion", "Workflows": "fashion", "KI-Arbeitsmaterial": "material",
     "KI-Workflows": "workflows", "KI-Vergleiche": "vergleiche", "Praktikum": "praktikum",
 }
 # einstellbar (Speichereinstellungen) – Schlüssel wie PLACE_KINDS in der Brücke
 EIGENE = {"image": "KI-Bilder", "video": "KI-Videos", "code": "KI-Code", "3d": "KI-3D",
-          "fashion": "KI-Schneider-Mappen", "vocals": "KI-Vocals", "musik": "KI-Musik"}
+          "fashion": "Workflows", "vocals": "KI-Vocals", "musik": "KI-Musik"}
 
 
 def hex_(rgb):

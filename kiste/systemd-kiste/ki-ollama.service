@@ -1,0 +1,17 @@
+[Unit]
+Description=KI-Studio Ollama (127.0.0.2:11435)
+PartOf=ki-studio.target
+
+[Service]
+Type=simple
+Environment=OLLAMA_HOST=127.0.0.2:11435 OLLAMA_MODELS=%h/.ollama/models HIP_VISIBLE_DEVICES=0
+# Grafikspeicher schnell wieder frei: ein Modell gleichzeitig, nach 5 min ohne Anfrage entladen
+Environment=OLLAMA_KEEP_ALIVE=5m OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_NUM_PARALLEL=1
+ExecStart=%h/.local/opt/ollama/bin/ollama serve
+MemoryMax=40G
+Nice=5
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=ki-studio.target

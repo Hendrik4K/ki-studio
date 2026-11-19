@@ -47,6 +47,8 @@ export function parseCredentialInput(data: unknown): { apiKey: string } {
 }
 
 export function toAuthorizationHeader(apiKey: string): string {
+  // KI-Kiste: die Brücke dort nimmt nur den Zugangsschlüssel an (studio/lib/studio/zugang.ts)
+  if (apiKey === "lokal" && process.env.KI_ZUGANG) return `Key ${process.env.KI_ZUGANG}`
   return `Key ${requireApiKey(apiKey)}`
 }
 

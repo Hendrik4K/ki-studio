@@ -22,10 +22,12 @@ export function runToGalleryItems(run: RunRecord): GalleryItem[] {
     prompt: run.prompt,
     alt: run.prompt || run.modelLabel,
     modelLabel: run.modelLabel,
+    modelId: run.modelId,
     settings: run.settings,
     groupId: "all",
     groupLabel: "",
     ...(tool ? { tool } : {}),
+    ...(run.werkstatt ? { werkstatt: run.werkstatt } : {}),
   }
   if (run.status !== "completed") {
     return [
@@ -56,6 +58,7 @@ export function runToLibraryItems(run: RunRecord): AssetLibraryItem[] {
   if (run.status !== "completed" || kind === "code") return []
   const tool = runTool(run.modelId)
   const group =
+    run.werkstatt?.titel ||
     (tool && MODELS.find((m) => m.tool?.id === tool)?.tool?.title) ||
     (kind === "video" ? "Video erzeugen" : "Bild erzeugen")
   return run.urls.map((url) => ({
