@@ -93,6 +93,29 @@ Schritt 1 bis 4 sind gebaut. Es fehlen noch der Neustart der Brücke durch den H
 - Studio: Rendern über die Sitzung. Ein Punkt am Schalter zeigt grün „bereit“ und orange „startet“. Ohne neue Brücke weicht es auf den alten Weg aus (ein Blender pro Bild).
 - Die Figur ohne HD hat andere Haare als die HD-Figur. Darum bleibt Live bei der Figur aus dem Ablauf.
 
+## Messung mit der offenen Sitzung (19.11.2026, 22:48–23:15, Grafikkarte, PC stark ausgelastet)
+
+DAZ-Figur Eight HD, Gesicht, über die Warteschlange. Zum Vergleich vorher: 28 s pro Änderung.
+
+| Fassung | erstes Bild | Lampe 1° drehen | Clay | Stufe wechseln |
+|---|---|---|---|---|
+| Cycles, Persistent Data | 22–33 s | – | 10,6 s | 14–24 s |
+| EEVEE, Lampen wiederverwendet | 23 s | 7,1 s | 3,8 s | 6,9 s |
+| **EEVEE + Multires-Stufe 2** (320 px) | 9,6 s | **1,6 s** (im Studio etwa 2 s) | – | – |
+
+Was das zeigt:
+- **Cycles bringt hier nichts.** Mit der HD-Figur und durchsichtigen Haaren ist es langsamer als EEVEE.
+- **Die Bremse war das Detail des Körpers.** Der Körper hat einen Multires-Regler, der beim Rendern auf Stufe 4 steht: aus 25.000 werden 6,4 Millionen Punkte. Für Live reicht Stufe 2 (0,4 Millionen). Nur „Fein“ rendert mit allen Stufen, und die echten Lichtstufen bleiben unverändert.
+- **Ansicht wechseln (Textur ↔ Clay) kostet extra**, weil die Materialien neu übersetzt werden.
+
+Danach eingestellt:
+- Live rendert mit EEVEE, nur „Fein“ mit Cycles.
+- Samples pro Stufe: 10, 12, 16, 24 (vorher 6 bis 16, das war körnig).
+- Leerlauf 5 Minuten statt 60 s: Wer das Bild ansieht und überlegt, soll danach nicht wieder 25 s auf den Start warten. Wartet ein anderer Auftrag, gibt die Sitzung die Karte sofort frei.
+
+Noch nicht gemessen:
+- 640 px mit 16 Samples. Die Sitzung wurde jedes Mal beendet, weil andere Chats die Seite neu geladen haben.
+
 ## Was danach noch schneller ginge (später)
 
 - **Helligkeit ganz ohne Rendern:**

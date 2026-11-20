@@ -1014,7 +1014,9 @@ def daz_pose_setzen(rel):
         melden("[modell] DAZ-Pose übersprungen: keine DAZ-Figur in der Datei")
         return False
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "daz"))
-    from daz_gemeinsam import aktiv, importer, pfad_in_bibliothek
+    from daz_gemeinsam import aktiv, importer, pfad_in_bibliothek, pose_spiegeln, pose_teilen
+    # „…duf#gespiegelt“: die rechte Seite einer Pose ohne eigene Spiegel-Datei (Hendrik 19.11.2026)
+    rel, gespiegelt = pose_teilen(rel)
     pfad = pfad_in_bibliothek(rel)
     if not pfad or not os.path.isfile(pfad):
         melden(f"[modell] DAZ-Pose nicht gefunden: {rel}")
@@ -1025,7 +1027,10 @@ def daz_pose_setzen(rel):
     aktiv(rig)
     bpy.ops.daz.import_pose(directory=os.path.dirname(pfad), files=[{"name": os.path.basename(pfad)}])
     bpy.context.view_layer.update()
-    melden(f"[modell] DAZ-Pose: {os.path.basename(pfad)}")
+    if gespiegelt:
+        pose_spiegeln(rig)
+        bpy.context.view_layer.update()
+    melden(f"[modell] DAZ-Pose: {os.path.basename(pfad)}{' (gespiegelt)' if gespiegelt else ''}")
     return True
 
 
@@ -1249,6 +1254,10 @@ def live_sitzung(auftrag):
         kopf = kopf_rahmen(unten, oben, ausblenden)
         if kopf:
             u_auf, o_auf = kopf
+    # DAZ-HD: der Körper hat einen Multires-Regler auf Stufe 4 (25 000 → 6,4 Mio. Punkte, gemessen 19.11.) – für
+    # Live reicht Stufe 2 (0,4 Mio.), nur „Fein“ rendert mit allen Stufen
+    multires = [(m, m.render_levels) for o in szene.objects if o.type == "MESH"
+                for m in o.modifiers if m.type == "MULTIRES"]
     kamera, seiten = None, None
     global LIVE_WIEDER
     LIVE_WIEDER = True
@@ -1273,6 +1282,10 @@ def live_sitzung(auftrag):
             # gemessen 19.11. (Warteschlange, DAZ-HD): Cycles 16–24 s je Bild, EEVEE 7 s – Live rendert mit EEVEE
             # (Lampen, Wand und Welt bleiben dieselben), nur „Fein“ (ab 32 Samples) mit Cycles
             engine = "CYCLES" if samples >= 32 else "BLENDER_EEVEE"
+            for mod, voll in multires:
+                stufe_ = voll if samples >= 32 else min(voll, 2)
+                if mod.render_levels != stufe_:
+                    mod.render_levels = stufe_
             szene.cycles.samples = samples
             szene.eevee.taa_render_samples = samples
             LICHT_PLAN.clear()

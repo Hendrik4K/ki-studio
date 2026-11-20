@@ -3,6 +3,7 @@ import {
   ausschnittVon,
   KAMERA_ARTEN,
   meterText,
+  M_PRO_MM,
   meterVon,
   mmVon,
   perspektiveVon,
@@ -54,6 +55,30 @@ export function brennweitenVarianten(
         rahmen: [0.72, 1.01],
         brennweite: mm,
         ...(wandert ? {} : { kamera_fest: STANDORT_MM }),
+        licht: "raum",
+      },
+      kiText: `Aufgenommen mit ${mm} mm Brennweite aus ${meterText(m)} Abstand.`,
+    }
+  })
+}
+
+/** Chained (Hendrik 20.11.2026): one picture per camera point – its own distance and its own focal
+    length, a simple camera move. The camera stands where kamera_fest (mm) would put it for the
+    portrait frame: metres / M_PRO_MM. */
+export function kombiVarianten(
+  abstaende: number[],
+  brennweiten: number[]
+): ReiheVariante[] {
+  return abstaende.map((m, i) => {
+    const mm = Math.round(brennweiten[i] ?? m / M_PRO_MM)
+    return {
+      kurz: `${meterText(m)} · ${mm} mm`,
+      name: `Kamera ${meterText(m)} vor der Person, ${mm} mm (${artVon(mm)}): ${ausschnittVon(mm, m)}`,
+      aufnahme: {
+        winkel: 0,
+        rahmen: [0.72, 1.01],
+        brennweite: mm,
+        kamera_fest: Math.round((m / M_PRO_MM) * 10) / 10,
         licht: "raum",
       },
       kiText: `Aufgenommen mit ${mm} mm Brennweite aus ${meterText(m)} Abstand.`,

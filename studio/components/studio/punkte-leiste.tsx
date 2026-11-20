@@ -199,6 +199,9 @@ export function PunkteLeiste({
   unten,
   kopf,
   seite,
+  ohneWelle,
+  farben,
+  onWahl,
 }: {
   art: LeistenArt
   punkte: number[]
@@ -216,6 +219,13 @@ export function PunkteLeiste({
   kopf?: ReactNode
   /** a picture of its own right of everything, as high as it (Objektiv wechselt: the person) */
   seite?: (stand: LeistenStand) => ReactNode
+  /** no wave running through the points by itself – the drawing stays still until a point is
+      touched (Kamera wandert / Objektiv wechselt, Hendrik 20.11.2026) */
+  ohneWelle?: boolean
+  /** one colour per point instead of art.farbe (Brennweiten-Studio chained, Hendrik 20.11.2026) */
+  farben?: string[]
+  /** a point was taken (pressed, moved, set with the keys) – it becomes the chosen one */
+  onWahl?: (index: number) => void
 }) {
   const [zieht, setZieht] = useState<{
     index: number
@@ -237,7 +247,10 @@ export function PunkteLeiste({
   const ordnung = punkte
     .map((_, i) => i)
     .sort((a, b) => anteil(art, punkte[a]) - anteil(art, punkte[b]))
-  const welleSchritt = useWelle(anzahl, drin || zieht !== null || !!disabled)
+  const welleSchritt = useWelle(
+    anzahl,
+    drin || zieht !== null || !!disabled || !!ohneWelle
+  )
   const welle = welleSchritt === null ? null : (ordnung[welleSchritt] ?? null)
   // the point that shows its symbol and what it does: the moved one, else the one under the mouse
   const aktiv =
@@ -355,6 +368,7 @@ export function PunkteLeiste({
             const neu = [...gespeichert]
             neu[naechster] = begrenzt(neu, naechster, wertBei(art, teil))
             setZieht({ index: naechster, punkte: neu, maus: teil })
+            onWahl?.(naechster)
           }}
           onPointerMove={(event) => {
             if (!zieht) return
@@ -404,6 +418,7 @@ export function PunkteLeiste({
           <div key={anzahl} className="contents">
             {punkte.map((p, i) => {
               const leuchtet = aktiv === i || welle === i || blitz
+              const farbe = farben?.[i] ?? art.farbe ?? PUNKT_BLAU
               return (
                 <button
                   key={i}
@@ -420,8 +435,10 @@ export function PunkteLeiste({
                   onFocus={() => setZeigt(i)}
                   onBlur={() => setZeigt((z) => (z === i ? null : z))}
                   onKeyDown={(event) => {
-                    if (taste(event.key, event.shiftKey, i))
+                    if (taste(event.key, event.shiftKey, i)) {
                       event.preventDefault()
+                      onWahl?.(i)
+                    }
                   }}
                   className={cn(
                     // filled; slowly in, slowly out: lighting up and growing under the mouse
@@ -448,7 +465,7 @@ export function PunkteLeiste({
               className="pointer-events-none absolute top-1/2 z-20 ml-4 -translate-y-1/2 rounded-md bg-zinc-950/80 px-1.5 text-[22px] leading-none font-bold whitespace-nowrap text-white tabular-nums shadow"
               style={{
                 left: `${zieht.maus * 100}%`,
-                textShadow: `0 0 8px ${mitAlpha(farbe, 0.9)}`,
+                textShadow: `0 0 8px ${mitAlpha(farben?.[zieht.index] ?? farbe, 0.9)}`,
                 // near the right end the value moves to the left of the mouse
                 transform:
                   zieht.maus > 0.7
@@ -488,15 +505,22 @@ export function PunkteLeiste({
                 "pointer-events-none opacity-0"
             )}
           >
-            <AnzahlLeiste
-              text={art.anzahlText ?? "Aufnahmen"}
-              anzahl={anzahl}
-              min={art.anzahlMin}
-              max={art.anzahlMax}
-              farbe={farbe}
-              disabled={disabled}
-              onChange={neueAnzahl}
-            />
+            {art.anzahlMin === art.anzahlMax ? (
+              // a fixed number of points (one chained focal length): instead of the count what it is for
+              <p className="flex h-full items-center justify-center text-center text-[11px] leading-snug text-q-text-secondary">
+                {art.anzahlText}
+              </p>
+            ) : (
+              <AnzahlLeiste
+                text={art.anzahlText ?? "Aufnahmen"}
+                anzahl={anzahl}
+                min={art.anzahlMin}
+                max={art.anzahlMax}
+                farbe={farbe}
+                disabled={disabled}
+                onChange={neueAnzahl}
+              />
+            )}
           </div>
           {art.erklaerung ? (
             <p
@@ -538,7 +562,7 @@ export function PunkteLeiste({
  * arrows (one less, one more). A click on the number selects it: one digit typed is taken at once
  * (kept inside min … max); Escape or clicking away leaves it as it was.
  */
-export function AnzahlLeiste({
+function AnzahlLeiste({
   text,
   anzahl,
   min,

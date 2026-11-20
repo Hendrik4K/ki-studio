@@ -149,6 +149,23 @@ export async function GET(request: Request): Promise<Response> {
       },
     })
   }
+  // the faces (Kleidungs-Shooting, 20.11.2026): only what the choice shows – the FACS recipe stays here
+  if (frage.get("mimik")) {
+    try {
+      const roh = JSON.parse(
+        await fs.readFile(path.join(SKRIPTE, "mimik.json"), "utf8")
+      ) as { ausdruecke?: Record<string, unknown>[] }
+      const mimik = (roh.ausdruecke ?? []).map((a) => ({
+        id: String(a.id ?? ""),
+        name: String(a.name ?? a.id ?? ""),
+        gruppe: String(a.gruppe ?? ""),
+        text: String(a.text ?? ""),
+      }))
+      return NextResponse.json({ mimik }, { headers: { "Cache-Control": "no-store" } })
+    } catch {
+      return NextResponse.json({ mimik: [] }, { headers: { "Cache-Control": "no-store" } })
+    }
+  }
   const id = frage.get("auftrag")
   if (id) {
     const auftrag = auftraege.get(id)

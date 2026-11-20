@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
+  Aperture,
   Camera,
   Check,
+  Crosshair,
   Eye,
   FolderOpen,
   Image as ImageIcon,
@@ -87,7 +89,8 @@ type Stand = {
   sekunden?: number
 }
 
-type Vorschau = { bild?: string; text?: string; laeuft: boolean }
+/** the live picture – `seit`: when Blender began drawing it (for the progress circle) */
+type Vorschau = { bild?: string; text?: string; laeuft: boolean; seit?: number }
 
 /** What the blocks share and what is not kept: the library, the live picture, a render running. */
 type GwLauf = Props & {
@@ -96,6 +99,8 @@ type GwLauf = Props & {
   vorschau: Vorschau
   /** the slider being dragged right now (its number grows in the live picture) */
   ziehen: string | null
+  /** how long a preview took last time, per quality step (ms) – the progress circle fills in that time */
+  dauer: Record<number, number>
   lauft: { text: string } | null
   gross: string | null
   ordnerOffen: boolean
@@ -109,6 +114,7 @@ const useGwLauf = create<GwLauf>()((set) => ({
   fehler: "",
   vorschau: { laeuft: false },
   ziehen: null,
+  dauer: {},
   lauft: null,
   gross: null,
   ordnerOffen: false,
@@ -167,14 +173,23 @@ function gwModellBlock(flow: { blocks: FlowBlock[]; links: { from: string; to: s
 
 /** The Vorlage of that Blender-Modell block – with the block's pose: since 19.11.2026 the pose is
     chosen in the block itself (its own or the Vorlage's standard one), no Pose block any more. */
-function useGwVorlage(): BlenderVorlage | undefined {
+/** The Vorlage as the Goldener Workflow uses it: with the block's pose and its facial expression. */
+type GwVorlage = BlenderVorlage & {
+  /** a face from blender/daz/mimik.json (its id) – empty: the figure's own face */
+  mimik?: string
+}
+
+function useGwVorlage(): GwVorlage | undefined {
   const vorlageId = useFashionFlows((s) => gwModellBlock(s.flows[GW_FLOW])?.modell?.vorlage)
   const blockPose = useFashionFlows((s) => gwModellBlock(s.flows[GW_FLOW])?.modell?.dazPose)
+  // the facial expression is chosen in the Blender-Modell block too (Ki-studio 2, 20.11.2026)
+  const mimik = useFashionFlows((s) => gwModellBlock(s.flows[GW_FLOW])?.modell?.mimik)
   const v = useBlenderVorlagen((s) => s.vorlagen.find((v) => v.id === vorlageId))
-  return useMemo(
-    () => (v && blockPose && blockPose !== v.dazPose ? { ...v, dazPose: blockPose } : v),
-    [v, blockPose]
-  )
+  return useMemo(() => {
+    if (!v) return v
+    const mitPose = blockPose && blockPose !== v.dazPose ? { ...v, dazPose: blockPose } : v
+    return mimik ? { ...mitPose, mimik } : mitPose
+  }, [v, blockPose, mimik])
 }
 
 /** What the scripts need: the Vorlage's figure (DAZ figure, clothes, hair), the pose of the
@@ -182,7 +197,7 @@ function useGwVorlage(): BlenderVorlage | undefined {
     start values of the light. HD only for the render, the preview stays quick. */
 function auftragVon(
   a: GwAuswahl,
-  v: BlenderVorlage,
+  v: GwVorlage,
   bib: GwBibliothek,
   art: "vorschau" | "render"
 ) {
@@ -192,6 +207,7 @@ function auftragVon(
     ...gwFigurAuftrag(v.daz!, gwStandardFarben(bib)),
     hd: art === "render" && v.daz?.hd && hd ? hd : "",
     pose: v.dazPose ?? null,
+    mimik: v.mimik ?? "",
     raum: raum?.bereit && a.zimmer ? raum.blend : "",
     ort: [a.ort.x, a.ort.y],
     drehung: a.drehung,
@@ -229,12 +245,14 @@ function fehltNoch(v: BlenderVorlage | undefined): string | null {
 }
 
 /** A rough picture from Blender – a newer one makes an older one give up. */
-async function zeichne(v: BlenderVorlage | undefined) {
+async function zeichne(v: GwVorlage | undefined) {
   const { bib, setze } = useGwLauf.getState()
   if (!bib || !v || fehltNoch(v) || lauf.rendert) return
   const meiner = ++lauf.vorschau
   const vorher = useGwLauf.getState().vorschau
-  setze({ vorschau: { ...vorher, laeuft: true, text: "Blender startet …" } })
+  const stufe = gwStufe(useLiveVorschau.getState().zuletzt[GW_FLOW]?.qualitaet)
+  const seit = Date.now()
+  setze({ vorschau: { ...vorher, laeuft: true, text: "Blender startet …", seit } })
   const weiter = (teil: Partial<Vorschau>) =>
     setze({ vorschau: { ...useGwLauf.getState().vorschau, ...teil } })
   try {
@@ -248,7 +266,11 @@ async function zeichne(v: BlenderVorlage | undefined) {
       if (meiner !== lauf.vorschau) return
       const s = (await fetch(`${API}?auftrag=${auftrag}`).then((r) => r.json())) as Stand
       if (meiner !== lauf.vorschau) return
-      if (s.stand === "fertig" && s.bild) return setze({ vorschau: { bild: s.bild, laeuft: false } })
+      if (s.stand === "fertig" && s.bild)
+        return setze({
+          vorschau: { bild: s.bild, laeuft: false },
+          dauer: { ...useGwLauf.getState().dauer, [stufe]: Date.now() - seit },
+        })
       if (s.stand === "fehler" || s.stand === "abgebrochen") return weiter({ laeuft: false, text: s.text })
       weiter({ text: s.text })
     }
@@ -276,7 +298,7 @@ export function GwAnbindung({ records, submit }: Props) {
   }, [])
   const a = useGoldenerWorkflow((s) => s.auswahl)
   const kern = JSON.stringify([
-    v?.daz, v?.dazPose, a.raum, a.zimmer, a.kamera, a.ort, a.drehung, a.hoehe, a.augenkontakt,
+    v?.daz, v?.dazPose, v?.mimik, a.raum, a.zimmer, a.kamera, a.ort, a.drehung, a.hoehe, a.augenkontakt,
     a.ansicht, a.lichtAn, a.licht, stufe,
   ])
   useEffect(() => {
@@ -416,12 +438,27 @@ function GwRaumWahl({ bib }: { bib: GwBibliothek }) {
   return (
     <div className="flex flex-col gap-2">
       <Kacheln liste={bib.raeume} gewaehlt={a.raum ? [a.raum] : []}
-        waehle={(id) => aendern(a.raum === id ? { raum: null, zimmer: null } : { raum: id, zimmer: null })} />
+        waehle={(id) => {
+          // a room with only one part (the Professor's Salon) needs no choosing: it is chosen at once
+          const einziges = bib.raeume.find((r) => r.id === id)?.zimmer
+          aendern(a.raum === id ? { raum: null, zimmer: null }
+            : einziges?.length === 1 ? { raum: id, ...gwZimmerStart(einziges[0]) } : { raum: id, zimmer: null })
+        }} />
       {!raum ? <p className="text-xs text-white/45">Ohne Raum steht die Figur im Fotostudio.</p> : null}
       {raum && !raum.bereit ? (
         <p className="text-xs text-amber-300/80">Dieser Raum ist noch nicht für Blender vorbereitet.</p>
       ) : null}
-      {raum?.zimmer?.length ? (
+      {raum?.zimmer?.length === 1 && zimmer ? (
+        // one room without parts (Hendrik 20.11.2026: what does not fit is left out): only its picture
+        <div className="flex flex-col gap-1.5">
+          {zimmer.bild ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={zimmer.bild} alt={zimmer.name} onClick={() => setze({ gross: zimmer.bild! })}
+              className="aspect-video w-full max-w-md cursor-zoom-in rounded-xl border border-emerald-400/50 object-cover" />
+          ) : null}
+          <p className="text-xs text-white/45">Ein Raum ohne Zimmer – Kamera, Position und Licht gehen wie gewohnt.</p>
+        </div>
+      ) : raum?.zimmer?.length ? (
         <Zeile titel="Zimmer">
           <div className="flex flex-wrap items-start gap-3">
             <div className="flex max-w-44 flex-col gap-1">
@@ -449,31 +486,19 @@ function GwKamera({ bib, block }: { bib: GwBibliothek; block: FlowBlock }) {
   const aendern = useGoldenerWorkflow((s) => s.aendern)
   if (!raum || !zimmer) return ohneZimmer
   const [w, h] = karteGroesse(zimmer)
-  // the plan from above on the left, the live picture just as big beside it – the settings under
-  // both, over the whole width (Hendrik 19.11.2026)
+  // two halves (Hendrik 19.11.2026): left the room from above with what aims the camera, right the
+  // camera's live picture with what it shows (focal length, height) – each under its picture
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-start gap-3">
-        <Karte raum={raum} zimmer={zimmer} a={a} zieh="kamera" setze={(x, y) => aendern({ kamera: { ...a.kamera, x, y } })} />
-        <GwLive block={block} breite={w} hoehe={h} zahlen={{
-          oben: { zieh: "brennweite", text: `${Math.round(a.kamera.brennweite)} mm` },
-          unten: { zieh: "kamerahoehe", titel: "Höhe", text: `${zahl(a.kamera.z, 2)} m` },
-        }} />
-      </div>
-      <p className="text-xs text-white/45">Den goldenen Punkt ziehen: Dort steht die Kamera. Der grüne Punkt ist die Person.</p>
-      <SchaerfeText a={a} />
-      <div className="grid grid-cols-2 gap-x-5 gap-y-2">
-        <Regler titel="Brennweite" wert={a.kamera.brennweite} min={16} max={105} schritt={1} einheit=" mm" zieh="brennweite"
-          setze={(brennweite) => aendern({ kamera: { ...a.kamera, brennweite } })} />
-        <Regler titel="Höhe" wert={a.kamera.z} min={0.2} max={2.4} schritt={0.05} einheit=" m" zieh="kamerahoehe"
-          setze={(z) => aendern({ kamera: { ...a.kamera, z } })} />
-        <Schalter an={a.kamera.aufPerson} onClick={() => aendern({ kamera: { ...a.kamera, aufPerson: !a.kamera.aufPerson } })}>
-          Kamera schaut zur Person
-        </Schalter>
-        <Schalter an={a.kamera.blende !== null}
-          onClick={() => aendern({ kamera: { ...a.kamera, blende: a.kamera.blende === null ? 2.8 : null } })}>
-          Schärfentiefe wie ein Foto
-        </Schalter>
+    <div className="grid grid-cols-2 justify-items-center gap-x-3">
+      <div className="flex flex-col items-center gap-2" style={{ width: Math.max(w, KARTE) }}>
+        <MitZuruecksetzen titel="Kamera auf Standard"
+          onClick={() => aendern({ kamera: { ...GW_STANDARD.kamera, ...gwZimmerStart(zimmer).kamera } })}>
+          <Karte raum={raum} zimmer={zimmer} a={a} zieh="kamera" setze={(x, y) => aendern({ kamera: { ...a.kamera, x, y } })} />
+        </MitZuruecksetzen>
+        <p className="text-center text-xs text-white/45">Den orangen Punkt ziehen: Dort steht die Kamera. Der türkise Punkt ist die Person.</p>
+        <GrossSchalter an={a.kamera.aufPerson} icon={Crosshair} titel="Kamera schaut zur Person"
+          text={a.kamera.aufPerson ? "Zielt von selbst auf die Person." : "Frei: Drehen und Neigen von Hand."}
+          onClick={() => aendern({ kamera: { ...a.kamera, aufPerson: !a.kamera.aufPerson } })} />
         {a.kamera.aufPerson ? null : (
           <>
             <Regler titel="Drehen" wert={a.kamera.blick} min={-180} max={180} schritt={1} einheit="°"
@@ -482,12 +507,25 @@ function GwKamera({ bib, block }: { bib: GwBibliothek; block: FlowBlock }) {
               setze={(neigung) => aendern({ kamera: { ...a.kamera, neigung } })} />
           </>
         )}
+        <GrossSchalter an={a.kamera.blende !== null} icon={Aperture} titel="Schärfentiefe wie ein Foto"
+          text={a.kamera.blende !== null ? "Augen scharf, davor und dahinter weich." : "Aus: alles ist scharf."}
+          onClick={() => aendern({ kamera: { ...a.kamera, blende: a.kamera.blende === null ? 2.8 : null } })} />
         {a.kamera.blende !== null ? (
-          <BlendeRegler wert={a.kamera.blende} setze={(blende) => aendern({ kamera: { ...a.kamera, blende } })} />
+          <>
+            <BlendeRegler wert={a.kamera.blende} setze={(blende) => aendern({ kamera: { ...a.kamera, blende } })} />
+            <SchaerfeText a={a} />
+          </>
         ) : null}
-        <Knopf className="justify-self-start" onClick={() => aendern({ kamera: { ...GW_STANDARD.kamera, ...gwZimmerStart(zimmer).kamera } })}>
-          <RotateCcw className="size-3.5" /> Kamera auf Standard
-        </Knopf>
+      </div>
+      <div className="flex flex-col items-center gap-2" style={{ width: Math.max(w, KARTE) }}>
+        <GwLive block={block} breite={w} hoehe={h} zahlen={{
+          oben: { zieh: "brennweite", text: `${Math.round(a.kamera.brennweite)} mm` },
+          unten: { zieh: "kamerahoehe", titel: "Höhe", text: `${zahl(a.kamera.z, 2)} m` },
+        }} />
+        <Regler titel="Brennweite" wert={a.kamera.brennweite} min={16} max={105} schritt={1} einheit=" mm" zieh="brennweite"
+          setze={(brennweite) => aendern({ kamera: { ...a.kamera, brennweite } })} />
+        <Regler titel="Höhe" wert={a.kamera.z} min={0.2} max={2.4} schritt={0.05} einheit=" m" zieh="kamerahoehe"
+          setze={(z) => aendern({ kamera: { ...a.kamera, z } })} />
       </div>
     </div>
   )
@@ -782,11 +820,77 @@ function Schalter({ an, children, onClick }: { an: boolean; children: React.Reac
   )
 }
 
-function Regler({ titel, wert, min, max, schritt, einheit, prozent, setze, zieh }: {
+/** Whose control it is (Hendrik 20.11.2026): orange belongs to the camera – like its dot –,
+    turquoise to the person – like hers. One sees at once what a slider moves. */
+type Ton = "kamera" | "person"
+const TUERKIS = "#34d399"
+const TOENE: Record<Ton, { farbe: string; glanz: string; karte: string; zeichen: string; titel: string; schalter: string; knopf: string }> = {
+  kamera: {
+    farbe: ORANGE,
+    glanz: "rgba(232,125,13,0.9)",
+    karte: "border-[#e87d0d]/60 bg-[#e87d0d]/10",
+    zeichen: "bg-[#e87d0d] text-black",
+    titel: "text-[#f0a050]",
+    schalter: "border-[#e87d0d] bg-[#e87d0d] shadow-[0_0_12px_rgba(232,125,13,0.5)]",
+    knopf: "border-[#e87d0d]/40 text-[#f0a050] hover:border-[#e87d0d] hover:text-[#f0a050]",
+  },
+  person: {
+    farbe: TUERKIS,
+    glanz: "rgba(52,211,153,0.9)",
+    karte: "border-[#34d399]/60 bg-[#34d399]/10",
+    zeichen: "bg-[#34d399] text-black",
+    titel: "text-[#6ee7b7]",
+    schalter: "border-[#34d399] bg-[#34d399] shadow-[0_0_12px_rgba(52,211,153,0.5)]",
+    knopf: "border-[#34d399]/40 text-[#6ee7b7] hover:border-[#34d399] hover:text-[#6ee7b7]",
+  },
+}
+
+/** A switch that does much (Hendrik 19.11.2026): a card with its sign, name and what it does now,
+    the switch on the right – in its owner's colour while on (see Ton). */
+function GrossSchalter({ an, titel, text, icon: Icon, onClick, ton = "kamera" }: {
+  an: boolean; titel: string; text: string; icon: React.ComponentType<{ className?: string }>; onClick: () => void
+  ton?: Ton
+}) {
+  const t = TOENE[ton]
+  return (
+    <button type="button" role="switch" aria-checked={an} onClick={onClick}
+      className={cn("flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors",
+        an ? t.karte : "border-white/10 bg-white/[0.02] hover:border-white/25")}>
+      <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+        an ? t.zeichen : "bg-white/[0.06] text-white/55")}>
+        <Icon className="size-4" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={cn("text-[13px] leading-tight font-semibold transition-colors", an ? t.titel : "text-white/80")}>{titel}</span>
+        <span className="text-[11px] leading-snug text-white/45">{text}</span>
+      </span>
+      <span aria-hidden className={cn("relative h-6 w-11 shrink-0 rounded-full border transition-colors",
+        an ? t.schalter : "border-white/20 bg-white/[0.06]")}>
+        <span className={cn("absolute top-0.5 size-[18px] rounded-full bg-white shadow transition-[left]", an ? "left-[22px]" : "left-0.5")} />
+      </span>
+    </button>
+  )
+}
+
+/** A plan with its „back to the start“ button in the top middle – only while the mouse is over it. */
+function MitZuruecksetzen({ titel, onClick, children }: { titel: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <div className="group/plan relative">
+      {children}
+      <button type="button" onClick={onClick} title={titel}
+        className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/15 bg-black/75 px-2.5 py-1 text-xs whitespace-nowrap text-white/85 opacity-0 transition-opacity duration-200 group-hover/plan:opacity-100 hover:text-white focus-visible:opacity-100">
+        <RotateCcw className="size-3.5" /> {titel}
+      </button>
+    </div>
+  )
+}
+
+function Regler({ titel, wert, min, max, schritt, einheit, prozent, setze, zieh, ton = "kamera" }: {
   titel: string; wert: number; min: number; max: number; schritt: number
   einheit?: string; prozent?: boolean; setze: (n: number) => void
   /** its name while dragged – the live picture makes its number big (see LiveZahl) */
   zieh?: string
+  ton?: Ton
 }) {
   const greife = zieh
     ? () => {
@@ -795,7 +899,7 @@ function Regler({ titel, wert, min, max, schritt, einheit, prozent, setze, zieh 
       }
     : undefined
   return (
-    <label className="flex flex-col gap-0.5 text-xs text-white/60">
+    <label className="flex w-full flex-col gap-0.5 text-xs text-white/60">
       <span className="flex justify-between">
         {titel}
         <span className="text-white/85 tabular-nums">
@@ -803,7 +907,7 @@ function Regler({ titel, wert, min, max, schritt, einheit, prozent, setze, zieh 
         </span>
       </span>
       <input type="range" min={min} max={max} step={schritt} value={wert}
-        onChange={(e) => setze(Number(e.target.value))} onPointerDown={greife} className="h-1" style={{ accentColor: ORANGE }} />
+        onChange={(e) => setze(Number(e.target.value))} onPointerDown={greife} className="h-1" style={{ accentColor: TOENE[ton].farbe }} />
     </label>
   )
 }
@@ -904,29 +1008,35 @@ const ANSICHTEN: { id: GwAuswahl["ansicht"]; titel: string; bild: React.ReactNod
 /** What a block's sliders set, big and orange in the live picture (Hendrik 19.11.2026): `zieh` is
     the slider's name – while it is dragged its number grows and glows. */
 type LiveZahl = { zieh: string; titel?: string; text: string }
-type LiveZahlen = { oben?: LiveZahl; unten?: LiveZahl }
+type LiveZahlen = { oben?: LiveZahl; unten?: LiveZahl; ton?: Ton }
 
 /** German numbers: a comma, a fixed number of places. */
 const zahl = (n: number, stellen: number) => n.toFixed(stellen).replace(".", ",")
 
 function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, zeichne, bereit, gross, breite = 320, hoehe = 180, zahlen }: {
-  vorschau: { bild?: string; text?: string; laeuft: boolean }; an: boolean; anderer: boolean
+  vorschau: Vorschau; an: boolean; anderer: boolean
   ansicht: GwAuswahl["ansicht"]; setAnsicht: (a: GwAuswahl["ansicht"]) => void; zeichne: () => void; bereit: boolean
   gross: (s: string) => void; breite?: number; hoehe?: number; zahlen?: LiveZahlen
 }) {
   const ziehen = useGwLauf((s) => s.ziehen)
+  const stufe = useGwStufe()
+  const dauer = useGwLauf((s) => s.dauer[stufe] ?? 8000)
+  const ton = TOENE[zahlen?.ton ?? "kamera"]
   const schatten = (aktiv: boolean) =>
-    aktiv ? "0 0 16px rgba(232,125,13,0.9), 0 1px 3px rgba(0,0,0,0.9)" : "0 1px 3px rgba(0,0,0,0.9)"
+    aktiv ? `0 0 16px ${ton.glanz}, 0 1px 3px rgba(0,0,0,0.9)` : "0 1px 3px rgba(0,0,0,0.9)"
   const oben = zahlen?.oben, unten = zahlen?.unten
+  // Hendrik 19.11.2026: no label – the switch in the header says it's live. Top left Blender's
+  // shading circles, top middle „draw again“ (both only while the mouse is over the picture), top
+  // right the big number; while Blender draws, a grey circle in the middle fills with orange.
   return (
     <div className="flex shrink-0 flex-col gap-1.5" style={{ width: breite }}>
-      <div className="relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/50" style={{ height: hoehe }}>
+      <div className="group relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/50" style={{ height: hoehe }}>
         {vorschau.bild ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={vorschau.bild} alt="Vorschau aus Blender" onClick={() => gross(vorschau.bild!)}
-            className={cn("h-full w-full cursor-zoom-in object-contain transition-opacity", (vorschau.laeuft || !an) && "opacity-50")} />
+            className={cn("h-full w-full cursor-zoom-in object-contain transition-opacity duration-300", (vorschau.laeuft || !an) && "opacity-50")} />
         ) : null}
-        {!vorschau.bild || !an ? (
+        {(!vorschau.bild || !an) && !vorschau.laeuft ? (
           <span className={cn("pointer-events-none absolute inset-x-6 text-center text-xs", vorschau.bild ? "rounded bg-black/70 px-2 py-1 text-white/75" : "text-white/40")}>
             {!bereit
               ? "Für die Vorschau fehlt noch die Figur (Baustein „Blender-Modell“)."
@@ -937,30 +1047,27 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, zeichne, bereit,
                   : "Live aus – oben im Kopf „Live-Blender“ einschalten."}
           </span>
         ) : null}
-        {vorschau.laeuft ? (
-          <span className="absolute bottom-1.5 left-1.5 flex max-w-[34%] items-center gap-1.5 truncate rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white/85">
-            <Loader2 className="size-3 shrink-0 animate-spin" /> {vorschau.text}
-          </span>
-        ) : null}
-        <span className={cn("absolute top-1.5 left-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors", an ? "text-black" : "bg-black/70 text-white/50")}
-          style={an ? { background: ORANGE } : undefined}>
-          Live · Blender
-        </span>
-        {/* top right: how Blender shows it – like the shading circles in Blender's viewport */}
-        <div className="absolute top-1.5 right-1.5 flex gap-1 rounded-full bg-black/60 p-0.5">
+        <Fortschritt laeuft={vorschau.laeuft} seit={vorschau.seit} dauer={dauer} text={vorschau.text} />
+        {/* top left: how Blender shows it – like the shading circles in Blender's viewport */}
+        <div className="absolute top-1.5 left-1.5 flex gap-1 rounded-full bg-black/60 p-0.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100">
           {ANSICHTEN.map((x) => (
             <button key={x.id} type="button" title={x.titel} aria-pressed={ansicht === x.id} onClick={() => setAnsicht(x.id)}
-              className={cn("flex size-5 items-center justify-center rounded-full transition-colors",
+              className={cn("flex size-7 items-center justify-center rounded-full transition-colors",
                 ansicht === x.id ? "bg-[#e87d0d]/30 text-white ring-1 ring-[#e87d0d]" : "text-white/55 hover:text-white")}>
-              <svg viewBox="0 0 20 20" className="size-4">{x.bild}</svg>
+              <svg viewBox="0 0 20 20" className="size-6">{x.bild}</svg>
             </button>
           ))}
         </div>
-        {/* under the circles: the block's big number (focal length, turn) */}
+        {/* top middle: draw it again now */}
+        <button type="button" onClick={zeichne} disabled={!bereit || vorschau.laeuft} title="Jetzt neu zeichnen"
+          className="absolute top-1.5 left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full bg-black/60 text-white/80 opacity-0 transition-opacity duration-200 group-hover:opacity-100 hover:text-white focus-visible:opacity-100 disabled:group-hover:opacity-40">
+          <RotateCw className="size-4" />
+        </button>
+        {/* top right: the block's big number (focal length, turn) */}
         {oben ? (
-          <span className={cn("pointer-events-none absolute top-9 right-2.5 origin-top-right text-2xl font-bold tabular-nums transition-transform duration-300 ease-out",
+          <span className={cn("pointer-events-none absolute top-1.5 right-2.5 origin-top-right text-2xl leading-8 font-bold tabular-nums transition-transform duration-300 ease-out",
             ziehen === oben.zieh && "scale-[1.4]")}
-            style={{ color: ORANGE, textShadow: schatten(ziehen === oben.zieh) }}>
+            style={{ color: ton.farbe, textShadow: schatten(ziehen === oben.zieh) }}>
             {oben.text}
           </span>
         ) : null}
@@ -971,18 +1078,47 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, zeichne, bereit,
             <span className="text-sm font-semibold text-white/85" style={{ textShadow: schatten(false) }}>:</span>
             <span className={cn("origin-left justify-self-start text-xl font-bold tabular-nums transition-transform duration-300 ease-out",
               ziehen === unten.zieh && "scale-[1.4]")}
-              style={{ color: ORANGE, textShadow: schatten(ziehen === unten.zieh) }}>
+              style={{ color: ton.farbe, textShadow: schatten(ziehen === unten.zieh) }}>
               {unten.text}
             </span>
           </span>
         ) : null}
-        {/* bottom right: draw it again now */}
-        <button type="button" onClick={zeichne} disabled={!bereit || vorschau.laeuft} title="Jetzt neu zeichnen"
-          className="absolute right-1.5 bottom-1.5 flex size-6 items-center justify-center rounded-full bg-black/70 text-white/75 transition-colors hover:text-white disabled:opacity-40">
-          <RotateCw className={cn("size-3.5", vorschau.laeuft && "animate-spin")} />
-        </button>
       </div>
       {!vorschau.laeuft && vorschau.text && vorschau.text !== "Fertig." ? <p className="text-[11px] text-amber-200/80">{vorschau.text}</p> : null}
+    </div>
+  )
+}
+
+/** While Blender draws: a grey circle that fills with orange, smoothly, once round (Hendrik
+    19.11.2026). It fills in the time the last picture of this quality took – 90 % by then, after
+    that ever slower, so it never stands still and is never full before the picture is there. When
+    the picture comes it closes and fades. */
+function Fortschritt({ laeuft, seit, dauer, text }: { laeuft: boolean; seit?: number; dauer: number; text?: string }) {
+  const [p, setP] = useState(0)
+  useEffect(() => {
+    if (!laeuft) return
+    let raf = 0
+    const tick = () => {
+      const t = (Date.now() - (seit ?? Date.now())) / dauer
+      setP(t < 1 ? 0.9 * (1 - (1 - t) * (1 - t)) : 0.9 + 0.09 * (1 - Math.exp(-(t - 1) * 1.5)))
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [laeuft, seit, dauer])
+  const wert = laeuft ? p : 1
+  const R = 20, U = 2 * Math.PI * R
+  return (
+    <div title={laeuft ? text : undefined} aria-hidden={!laeuft}
+      className={cn("pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 transition-opacity",
+        laeuft ? "opacity-100 duration-200" : "opacity-0 delay-200 duration-500")}>
+      <svg viewBox="0 0 52 52" className="size-14 -rotate-90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
+        <circle cx="26" cy="26" r={R + 4} fill="rgba(0,0,0,0.45)" />
+        <circle cx="26" cy="26" r={R} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="4" />
+        <circle cx="26" cy="26" r={R} fill="none" stroke={ORANGE} strokeWidth="4" strokeLinecap="round"
+          strokeDasharray={U} strokeDashoffset={U * (1 - wert)}
+          style={{ transition: laeuft ? "none" : "stroke-dashoffset 250ms ease-out" }} />
+      </svg>
     </div>
   )
 }
@@ -1054,7 +1190,16 @@ function Karte({ raum, zimmer, a, zieh, setze }: {
     const w = (grad * Math.PI) / 180
     return `${px(a.kamera.x) + Math.sin(w) * len},${py(a.kamera.y) - Math.cos(w) * len}`
   }
-  const nase = ((a.drehung) * Math.PI) / 180
+  const kamera = zieh === "kamera"
+  // the person's field of view: 14° to each side, about 1.6 m long (at least 44 px) – a soft
+  // finder that fades out towards its open end (Hendrik 20.11.2026)
+  const nase = (a.drehung * Math.PI) / 180
+  const nasenLaenge = Math.max(44, 1.6 * s)
+  const nasenFeld = (seite: number) => {
+    const w = nase + (seite * 14 * Math.PI) / 180
+    return `${px(a.ort.x) + Math.sin(w) * nasenLaenge},${py(a.ort.y) + Math.cos(w) * nasenLaenge}`
+  }
+  const sucher = `gw-sucher-${zieh}`
   const zone = schaerfe(a)
   const clip = `gw-sicht-${zieh}`
   // a circle round the camera as a path (for the blurred area: everything outside the sharp ring)
@@ -1067,8 +1212,18 @@ function Karte({ raum, zimmer, a, zieh, setze }: {
         <rect key={m.name} x={px(m.umriss[0][0])} y={py(m.umriss[1][1])} width={(m.umriss[1][0] - m.umriss[0][0]) * s} height={(m.umriss[1][1] - m.umriss[0][1]) * s}
           fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.16)" strokeWidth={0.6}><title>{m.name.replace("zen4", "")}</title></rect>
       ))}
-      <polygon points={`${px(a.kamera.x)},${py(a.kamera.y)} ${strahl(blick - halb, 400)} ${strahl(blick + halb, 400)}`} fill="rgba(214,168,75,0.10)" stroke="rgba(214,168,75,0.35)" strokeWidth={0.8} />
-      {zone ? (
+      <defs>
+        <radialGradient id={sucher} gradientUnits="userSpaceOnUse" cx={px(a.ort.x)} cy={py(a.ort.y)} r={nasenLaenge}>
+          <stop offset="0" stopColor={TUERKIS} stopOpacity={kamera ? 0.4 : 0.6} />
+          <stop offset="0.45" stopColor={TUERKIS} stopOpacity={kamera ? 0.22 : 0.32} />
+          <stop offset="1" stopColor={TUERKIS} stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      {/* what the camera sees – orange like its dot where the camera is set, grey in the background
+          where the person is placed (Hendrik 20.11.2026) */}
+      <polygon points={`${px(a.kamera.x)},${py(a.kamera.y)} ${strahl(blick - halb, 400)} ${strahl(blick + halb, 400)}`}
+        fill={kamera ? "rgba(232,125,13,0.10)" : "rgba(255,255,255,0.04)"} stroke={kamera ? "rgba(232,125,13,0.4)" : "rgba(255,255,255,0.14)"} strokeWidth={0.8} />
+      {zone && kamera ? (
         // depth of field: red where it is blurred – before and behind the sharp band – and a red line where it is sharpest
         <g clipPath={`url(#${clip})`}>
           <clipPath id={clip}>
@@ -1082,9 +1237,13 @@ function Karte({ raum, zimmer, a, zieh, setze }: {
           <circle cx={px(a.kamera.x)} cy={py(a.kamera.y)} r={zone.boden.s * s} fill="none" stroke="#ef4444" strokeWidth={1.6} />
         </g>
       ) : null}
-      <line x1={px(a.ort.x)} y1={py(a.ort.y)} x2={px(a.ort.x) + Math.sin(nase) * 16} y2={py(a.ort.y) + Math.cos(nase) * 16} stroke="#34d399" strokeWidth={2} />
-      <circle cx={px(a.ort.x)} cy={py(a.ort.y)} r={zieh === "person" ? 8 : 6} fill="#34d399" stroke="#000" />
-      <circle cx={px(a.kamera.x)} cy={py(a.kamera.y)} r={zieh === "kamera" ? 8 : 6} fill={GOLD} stroke="#000" />
+      {/* where the person looks: a narrow field, strong at her and fading out softly at its open
+          end, without hard edges – easy to aim */}
+      <path d={`M ${px(a.ort.x)} ${py(a.ort.y)} L ${nasenFeld(-1)} A ${nasenLaenge} ${nasenLaenge} 0 0 0 ${nasenFeld(1)} Z`}
+        fill={`url(#${sucher})`} />
+      <circle cx={px(a.ort.x)} cy={py(a.ort.y)} r={kamera ? 6 : 9} fill={TUERKIS} stroke="#000" />
+      {/* the camera: big where it is set, a small dot where the person is placed – always orange */}
+      <circle cx={px(a.kamera.x)} cy={py(a.kamera.y)} r={kamera ? 10 : 5} fill={ORANGE} stroke="#000" strokeWidth={kamera ? 1.5 : 1} />
     </svg>
   )
 }
@@ -1095,7 +1254,7 @@ const BLENDEN = [1.4, 2, 2.8, 4, 5.6, 8, 11, 16, 22]
 function BlendeRegler({ wert, setze }: { wert: number; setze: (n: number) => void }) {
   const i = Math.max(0, BLENDEN.findIndex((b) => b >= wert - 0.01))
   return (
-    <label className="flex flex-col gap-0.5 text-xs text-white/60">
+    <label className="flex w-full flex-col gap-0.5 text-xs text-white/60">
       <span className="flex justify-between">
         Blende <span className="text-white/85 tabular-nums">f/{BLENDEN[i]}</span>
       </span>
@@ -1127,7 +1286,7 @@ function SchaerfeText({ a }: { a: GwAuswahl }) {
   if (!z) return null
   const m = (n: number) => `${n.toFixed(1).replace(".", ",")} m`
   return (
-    <p className="max-w-72 text-xs text-red-300/90">
+    <p className="text-center text-xs text-red-300/90">
       Scharf auf die Augen ({m(z.s)}) – scharf wirkt es von {m(z.nah)} bis {z.fern === Infinity ? "zum Horizont" : m(z.fern)}.
       Rot auf der Karte: unscharf.
     </p>
@@ -1164,114 +1323,40 @@ function lampenVon(raum: GwRaum, zimmer: GwZimmer | undefined, a: GwAuswahl) {
     .sort((x, y) => Number(y.imBild) - Number(x.imBild) || Number(y.hier) - Number(x.hier))
 }
 
-/** Position: the room from above or as a trapezoid (the look into the room from the camera's
-    side), the live picture just as big beside it, the settings under both over the whole width
-    (Hendrik 19.11.2026). The person always stands on the floor – only where, how turned and how high. */
+/** Position: the room from above, like the Kamera's plan – the camera small and orange, what it
+    sees grey in the background (Hendrik 20.11.2026, no more slanted room) –, the live picture just
+    as big beside it. The person always stands on the floor – only where, how turned and how high. */
 function PositionTeil({ raum, zimmer, a, aendern, block }: {
   raum: GwRaum; zimmer: GwZimmer; a: GwAuswahl; aendern: (t: Partial<GwAuswahl>) => void; block: FlowBlock
 }) {
-  const [ansicht, setAnsicht] = useState<"trapez" | "oben">("trapez")
-  const [w, h] = ansicht === "oben" ? karteGroesse(zimmer) : [TRAPEZ_B, TRAPEZ_H]
+  const [w, h] = karteGroesse(zimmer)
+  // like the Kamera: two halves – left the room with where the person stands, right the live
+  // picture with how she is turned and lifted (Hendrik 19.11.2026)
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex gap-1">
-        <Chip an={ansicht === "trapez"} onClick={() => setAnsicht("trapez")}>Blick in den Raum</Chip>
-        <Chip an={ansicht === "oben"} onClick={() => setAnsicht("oben")}>Von oben</Chip>
-      </div>
-      <div className="flex items-start gap-3">
-        {ansicht === "oben" ? (
+    <div className="grid grid-cols-2 justify-items-center gap-x-3">
+      <div className="flex flex-col items-center gap-2" style={{ width: Math.max(w, KARTE) }}>
+        <MitZuruecksetzen titel="Position auf Standard"
+          onClick={() => aendern({ ...gwZimmerStart(zimmer), kamera: a.kamera, augenkontakt: false })}>
           <Karte raum={raum} zimmer={zimmer} a={a} zieh="person" setze={(x, y) => aendern({ ort: { x, y } })} />
-        ) : (
-          <Trapez raum={raum} zimmer={zimmer} a={a} setze={(x, y) => aendern({ ort: { x, y } })} />
-        )}
+        </MitZuruecksetzen>
+        <p className="text-center text-xs text-white/45">Den türkisen Punkt ziehen: Dort steht oder sitzt die Person – immer auf dem Boden. Der türkise Fächer zeigt, wohin sie schaut, der orange Punkt ist die Kamera.</p>
+        <GrossSchalter ton="person" an={a.augenkontakt} icon={Eye} titel="Augenkontakt"
+          text={a.augenkontakt ? "Sie schaut in die Kamera." : "Sie schaut geradeaus."}
+          onClick={() => aendern({ augenkontakt: !a.augenkontakt })} />
+      </div>
+      <div className="flex flex-col items-center gap-2" style={{ width: Math.max(w, KARTE) }}>
         <GwLive block={block} breite={w} hoehe={h} zahlen={{
           oben: { zieh: "drehung", text: `${Math.round(a.drehung)}°` },
           unten: { zieh: "anheben", titel: "Anheben", text: `${zahl(a.hoehe, 2)} m` },
+          ton: "person",
         }} />
-      </div>
-      <p className="text-xs text-white/45">Den grünen Punkt ziehen: Dort steht oder sitzt die Person – immer auf dem Boden.</p>
-      <div className="grid grid-cols-2 gap-x-5 gap-y-2">
-        <Regler titel="Drehen" wert={a.drehung} min={0} max={360} schritt={5} einheit="°" zieh="drehung" setze={(drehung) => aendern({ drehung })} />
-        <Regler titel="Anheben (z. B. aufs Bett)" wert={a.hoehe} min={0} max={1.5} schritt={0.01} einheit=" m" zieh="anheben" setze={(hoehe) => aendern({ hoehe })} />
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Knopf onClick={() => aendern({ drehung: Math.round(((Math.atan2(a.kamera.x - a.ort.x, -(a.kamera.y - a.ort.y)) * 180) / Math.PI + 360) % 360) })}>
+        <Regler ton="person" titel="Drehen" wert={a.drehung} min={0} max={360} schritt={5} einheit="°" zieh="drehung" setze={(drehung) => aendern({ drehung })} />
+        <Regler ton="person" titel="Anheben (z. B. aufs Bett)" wert={a.hoehe} min={0} max={1.5} schritt={0.01} einheit=" m" zieh="anheben" setze={(hoehe) => aendern({ hoehe })} />
+        <Knopf className={cn("self-center", TOENE.person.knopf)} onClick={() => aendern({ drehung: Math.round(((Math.atan2(a.kamera.x - a.ort.x, -(a.kamera.y - a.ort.y)) * 180) / Math.PI + 360) % 360) })}>
           <Camera className="size-3.5" /> Zur Kamera drehen
-        </Knopf>
-        <button type="button" onClick={() => aendern({ augenkontakt: !a.augenkontakt })}
-          className={cn("flex items-center justify-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors",
-            a.augenkontakt ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200" : "border-white/15 bg-white/[0.03] text-white/70")}>
-          <Eye className="size-3.5" /> Augenkontakt {a.augenkontakt ? "an" : "aus"}
-        </button>
-        <Knopf onClick={() => aendern({ ...gwZimmerStart(zimmer), kamera: a.kamera, augenkontakt: false })}>
-          <RotateCcw className="size-3.5" /> Position auf Standard
         </Knopf>
       </div>
     </div>
-  )
-}
-
-/** the trapezoid's size – the live picture beside it is just as big */
-const TRAPEZ_B = 288, TRAPEZ_H = 180
-
-/** The floor as a trapezoid: the wall next to the camera is the wide edge in front. */
-function Trapez({ raum, zimmer, a, setze }: { raum: GwRaum; zimmer: GwZimmer; a: GwAuswahl; setze: (x: number, y: number) => void }) {
-  const W = TRAPEZ_B, H = TRAPEZ_H, K = 1.3
-  const [x0, x1] = zimmer.x, [y0, y1] = zimmer.y
-  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2
-  const dx = (a.kamera.x - mx) / (x1 - x0), dy = (a.kamera.y - my) / (y1 - y0)
-  const seite = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "west" : "ost") : dy < 0 ? "sued" : "nord"
-  // room → (u across, v into the depth), both 0…1
-  const uv = (x: number, y: number): [number, number] =>
-    seite === "sued" ? [(x - x0) / (x1 - x0), (y - y0) / (y1 - y0)]
-    : seite === "nord" ? [(x1 - x) / (x1 - x0), (y1 - y) / (y1 - y0)]
-    : seite === "west" ? [(y1 - y) / (y1 - y0), (x - x0) / (x1 - x0)]
-    : [(y - y0) / (y1 - y0), (x1 - x) / (x1 - x0)]
-  const xy = (u: number, v: number): [number, number] =>
-    seite === "sued" ? [x0 + u * (x1 - x0), y0 + v * (y1 - y0)]
-    : seite === "nord" ? [x1 - u * (x1 - x0), y1 - v * (y1 - y0)]
-    : seite === "west" ? [x0 + v * (x1 - x0), y1 - u * (y1 - y0)]
-    : [x1 - v * (x1 - x0), y0 + u * (y1 - y0)]
-  const schirm = (u: number, v: number): [number, number] => {
-    const t = (v * (1 + K)) / (1 + K * v)
-    return [W / 2 + ((u - 0.5) * W) / (1 + K * v), H - 8 - t * (H - 16)]
-  }
-  const p = (x: number, y: number) => schirm(...uv(x, y))
-  const svg = useRef<SVGSVGElement>(null)
-  const bewege = (e: React.PointerEvent) => {
-    if (!(e.buttons & 1)) return
-    const r = svg.current!.getBoundingClientRect()
-    const t = klemme((H - 8 - (e.clientY - r.top)) / (H - 16), 0, 1)
-    const v = t / (1 + K - K * t)
-    const u = klemme(((e.clientX - r.left - W / 2) * (1 + K * v)) / W + 0.5, 0, 1)
-    const [x, y] = xy(u, v)
-    setze(runde(klemme(x, x0 + 0.15, x1 - 0.15)), runde(klemme(y, y0 + 0.15, y1 - 0.15)))
-  }
-  const ecken = [schirm(0, 0), schirm(1, 0), schirm(1, 1), schirm(0, 1)]
-  const [fx, fy] = p(a.ort.x, a.ort.y)
-  const [, tiefe] = uv(a.ort.x, a.ort.y)
-  const gr = 1 / (1 + K * tiefe)
-  const nase = (a.drehung * Math.PI) / 180
-  const [nx, ny] = p(a.ort.x + Math.sin(nase) * 0.5, a.ort.y - Math.cos(nase) * 0.5)
-  return (
-    <svg ref={svg} width={W} height={H} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); bewege(e) }} onPointerMove={bewege}
-      className="touch-none cursor-crosshair rounded-xl border border-white/15 bg-black/40 select-none">
-      <polygon points={ecken.map((e) => e.join(",")).join(" ")} fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.3)" />
-      {[0.25, 0.5, 0.75].map((g) => (
-        <g key={g} stroke="rgba(255,255,255,0.08)">
-          <line x1={schirm(0, g)[0]} y1={schirm(0, g)[1]} x2={schirm(1, g)[0]} y2={schirm(1, g)[1]} />
-          <line x1={schirm(g, 0)[0]} y1={schirm(g, 0)[1]} x2={schirm(g, 1)[0]} y2={schirm(g, 1)[1]} />
-        </g>
-      ))}
-      {moebelVon(raum, zimmer).map((m) => {
-        const [[ax, ay], [bx, by]] = m.umriss
-        return <polygon key={m.name} points={[p(ax, ay), p(bx, ay), p(bx, by), p(ax, by)].map((e) => e.join(",")).join(" ")}
-          fill="rgba(255,255,255,0.07)" stroke="rgba(255,255,255,0.18)" strokeWidth={0.6}><title>{m.name.replace("zen4", "")}</title></polygon>
-      })}
-      <line x1={fx} y1={fy} x2={nx} y2={ny} stroke="#34d399" strokeWidth={2} />
-      <ellipse cx={fx} cy={fy} rx={11 * gr + 3} ry={5 * gr + 2} fill="#34d399" stroke="#000" />
-      <text x={W / 2} y={H - 1} textAnchor="middle" fontSize={9} fill="rgba(214,168,75,0.8)">Kamera-Seite</text>
-    </svg>
   )
 }
 

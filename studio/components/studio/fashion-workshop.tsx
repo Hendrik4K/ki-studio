@@ -154,6 +154,12 @@ import {
   reiheVon,
   studioTeileVon,
 } from "@/lib/studio/studio-reihen"
+import {
+  kettenFolgen,
+  kettenLinie,
+  kettenPort,
+  kettenStandVon,
+} from "@/lib/studio/kamera-kette"
 import { downloadMedia } from "@/lib/studio/download-media"
 import type { RunRecord } from "@/lib/studio/history"
 import type { AssetLibraryItem, AssetSelection } from "@/lib/studio/uploads"
@@ -199,7 +205,13 @@ import { CharakterBlatt, CharakterFelder, aktiveFelder } from "./charakter-baust
 import { STARTBILD_ZUSATZ } from "@/lib/studio/charakter-workflow"
 import { BlenderModelle } from "./blender-modelle"
 import { ReiheEditor, ReiheGrid } from "./studio-reihe-block"
-import { KameraWegEditor, ReiheSchalter } from "./kamera-weg-block"
+import { portLagenMessen, usePortLagen } from "@/lib/studio/port-lagen"
+import type { PortLagen } from "@/lib/studio/port-lagen"
+import {
+  KameraKetten,
+  KameraWegEditor,
+  ReiheSchalter,
+} from "./kamera-weg-block"
 import { BlendeEditor, BlendeInfo } from "./blenden-leiste"
 import { KameraBogenEditor } from "./kamera-bogen-block"
 import { useDropTarget } from "./tool-stage"
@@ -342,6 +354,21 @@ const EINSTELL_TYPEN: ReadonlySet<string> = new Set([
 
 /** centre of port row i, from the block's top edge (1px border + header + 2px gap) */
 const portY = (i: number) => 1 + HEADER + 2 + i * ROW + ROW / 2
+/** Blocks whose ports sit beside their content (Hendrik 19.11.2026): the Vergleich (each input in the
+    middle of its row of pictures) and the Kameraposition (its output beside „Aufnahmen“) – they mark
+    the places (data-port-anker) and measure them, see lib/studio/port-lagen.ts. */
+const SEITLICH: ReadonlySet<BlockKind> = new Set(["studioreihe", "kamerabogen"])
+/** the measured places, when the block has them – otherwise its ports stay in their rows */
+const seitlichVon = (kind: BlockKind, lagen: PortLagen | undefined) =>
+  SEITLICH.has(kind) && !!lagen && Object.keys(lagen).length > 0
+    ? lagen
+    : undefined
+/** where input i sits, from the block's top edge */
+const inLage = (lagen: PortLagen | undefined, id: string, i: number) =>
+  !lagen ? portY(i) : (lagen[id] ?? (lagen.modell ?? portY(0)) + i * ROW)
+/** where the output sits */
+const ausLage = (lagen: PortLagen | undefined) =>
+  lagen?.["@aus"] ?? lagen?.modell ?? portY(0)
 
 const TRY_ON =
   "The person from image 1 puts on the garment from image 2. Reproduce it faithfully – same cut, " +
@@ -3899,14 +3926,19 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
 
   // ---- drawing ----------------------------------------------------------------------
 
+  // ports measured beside their content (the Vergleich, the Kameraposition)
+  const portLagen = usePortLagen((s) => s.lagen)
   const byId = new Map(flow.blocks.map((b) => [b.id, b]))
   const outPoint = (b: FlowBlock) => ({
     x: b.x + blockWidth(b),
-    y: b.y + portY(0),
+    y: b.y + ausLage(seitlichVon(b.kind, portLagen[b.id])),
   })
   const inPoint = (b: FlowBlock, port: string) => {
     const index = portsOf(b).findIndex((p) => p.id === port)
-    return { x: b.x, y: b.y + portY(Math.max(0, index)) }
+    return {
+      x: b.x,
+      y: b.y + inLage(seitlichVon(b.kind, portLagen[b.id]), port, Math.max(0, index)),
+    }
   }
   const curve = (a: { x: number; y: number }, b: { x: number; y: number }) => {
     const dx = Math.max(50, Math.abs(b.x - a.x) / 2)
@@ -4164,6 +4196,9 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                     const a = byId.get(l.from)
                     const b = byId.get(l.to)
                     if (!a || !b) return null
+                    // Brennweiten-Studio chained: Objektiv → Vergleich is gone, both blink on the switch
+                    const kette = kettenLinie(flow, l)
+                    if (kette.versteckt) return null
                     const d = curve(outPoint(a), inPoint(b, l.port))
                     const einstell = EINSTELL_TYPEN.has(
                       BLOCKS[a.kind].output ?? ""
@@ -4174,7 +4209,18 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                       valueOf(a) !== undefined &&
                       !flow.links.some((o) => o.from === b.id)
                     return (
-                      <g key={l.id} className="group">
+                      <g
+                        key={l.id}
+                        className="group"
+                        style={
+                          kette.animation
+                            ? {
+                                animation: kette.animation,
+                                pointerEvents: "none",
+                              }
+                            : undefined
+                        }
+                      >
                         <path
                           d={d}
                           fill="none"
@@ -4333,6 +4379,9 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                     onPatch={(patch) => {
                       remember(true)
                       patchBlock(active, block.id, patch)
+                      // Brennweiten-Studio chained: the partner's points move along
+                      for (const [id, folge] of kettenFolgen(flow, block, patch))
+                        patchBlock(active, id, folge)
                     }}
                     onRemove={() => removeBlock(block.id)}
                     onRun={() => void run(block.id)}
@@ -4350,6 +4399,16 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                     onAnswer={(choice) => answer(block.id, choice)}
                   />
                 ))}
+                <KameraKetten
+                  flow={flow}
+                  punktVon={outPoint}
+                  disabled={running}
+                  onPatch={(patches) => {
+                    remember()
+                    for (const [id, patch] of patches)
+                      patchBlock(active, id, patch)
+                  }}
+                />
                 {result && last ? (
                   <div
                     ref={resultBox}
@@ -4645,9 +4704,30 @@ function BlockCard({
   const [infoOpen, setInfoOpen] = useState(false)
   const iconButton =
     "relative flex size-6 shrink-0 items-center justify-center rounded-md text-q-text-secondary hover:bg-white/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+  // the ports beside the content (Vergleich, Kameraposition): measured after every drawing and when
+  // a picture changes its size – the lines read the same places (see lib/studio/port-lagen.ts)
+  const rahmen = useRef<HTMLDivElement>(null)
+  const setzeLagen = usePortLagen((s) => s.setzen)
+  const lagen = seitlichVon(
+    block.kind,
+    usePortLagen((s) => s.lagen[block.id])
+  )
+  useLayoutEffect(() => {
+    const root = rahmen.current
+    if (!root || !SEITLICH.has(block.kind)) return
+    const messen = () => setzeLagen(block.id, portLagenMessen(root))
+    messen()
+    const beobachter = new ResizeObserver(messen)
+    beobachter.observe(root)
+    root
+      .querySelectorAll("[data-port-anker]")
+      .forEach((anker) => beobachter.observe(anker))
+    return () => beobachter.disconnect()
+  })
 
   return (
     <div
+      ref={rahmen}
       className={cn(
         "group/block absolute flex flex-col rounded-2xl border bg-card/95 shadow-xl backdrop-blur-sm transition-[border-color,opacity]",
         block.status === "running" && "fw-glow border-primary",
@@ -4758,6 +4838,12 @@ function BlockCard({
             <RotateCcw className="size-3.5" />
           </button>
         ) : null}
+        {block.kind === "studioreihe" && lagen ? (
+          // the Vergleich with its inputs beside the pictures: no port row – how to compare sits up here
+          <span onPointerDown={(event) => event.stopPropagation()}>
+            <LightStagesVergleich block={block} onPatch={onPatch} />
+          </span>
+        ) : null}
         {!isInput && !gold && !spec.soon && !unavailable ? (
           <button
             type="button"
@@ -4836,8 +4922,9 @@ function BlockCard({
       </div>
 
       {/* ports: inputs on the left edge, the output on the right */}
-      <div style={{ height: portCount(block) * ROW + 4 }} />
-      {block.kind === "lichtstufen" || block.kind === "studioreihe" ? (
+      <div style={{ height: lagen ? 6 : portCount(block) * ROW + 4 }} />
+      {block.kind === "lichtstufen" ||
+      (block.kind === "studioreihe" && !lagen) ? (
         // Vergleich: in the middle of the first port row, between "Modell" and "Bilder"
         <div
           className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2"
@@ -4900,6 +4987,9 @@ function BlockCard({
         />
       ) : null}
       {portsOf(block).map((port, i) => {
+        // Brennweiten-Studio chained: one input carries both series, the other goes
+        const kette = kettenPort(flow, block, port.id)
+        if (kette?.versteckt) return null
         const taken = flow.links.some(
           (l) => l.to === block.id && l.port === port.id
         )
@@ -4930,15 +5020,29 @@ function BlockCard({
                 linking && fits && "scale-125 border-primary",
                 linking && !fits && "opacity-30"
               )}
-              style={{ top: portY(i) - 7 }}
+              style={{ top: inLage(lagen, port.id, i) - 7 }}
             />
-            <span
-              className="pointer-events-none absolute left-3 text-q-caption-sm-regular text-q-text-secondary"
-              style={{ top: portY(i) - 8 }}
-            >
-              {port.label}
-              {port.type === "text" ? " (Text)" : ""}
-            </span>
+            {!lagen ? (
+              <span
+                className="pointer-events-none absolute left-3 text-q-caption-sm-regular text-q-text-secondary"
+                style={{ top: portY(i) - 8 }}
+              >
+                {kette?.label ?? port.label}
+                {port.type === "text" ? " (Text)" : ""}
+              </span>
+            ) : port.id !== "modell" ? (
+              // beside its row of pictures: the name written upwards, the dot and it in the middle
+              <span
+                className="pointer-events-none absolute left-[9px] text-[12px] leading-none font-semibold whitespace-nowrap text-q-text-secondary"
+                style={{
+                  top: inLage(lagen, port.id, i),
+                  writingMode: "vertical-rl",
+                  transform: "translateY(-50%) rotate(180deg)",
+                }}
+              >
+                {kette?.label ?? port.label}
+              </span>
+            ) : null}
           </div>
         )
       })}
@@ -4959,10 +5063,14 @@ function BlockCard({
                     valueOf(block) !== undefined ? "bg-primary" : "bg-card"
                   )
             )}
-            style={{ top: portY(0) - 7 }}
+            style={{ top: ausLage(lagen) - 7 }}
           />
           <span
-            className="pointer-events-none absolute right-3 text-q-caption-sm-regular text-q-text-secondary"
+            className={cn(
+              "pointer-events-none absolute right-3 text-q-caption-sm-regular text-q-text-secondary",
+              // beside the content the dot says it alone (title) – the names of the pictures need the room
+              lagen && "hidden"
+            )}
             style={{ top: portY(0) - 8 }}
           >
             {spec.output === "text"
@@ -5056,6 +5164,7 @@ function BlockCard({
             modus={block.kind === "kamerawandert" ? "wandert" : "objektiv"}
             disabled={running}
             onPatch={onPatch}
+            kette={kettenStandVon(flow, block)}
           />
         ) : isInput && block.kind === "blende" ? (
           <BlendeEditor block={block} disabled={running} onPatch={onPatch} />
@@ -5172,6 +5281,10 @@ function BlockCard({
               block={block}
               teile={studioTeileVon(block, kameraQuellenVon(flow, block))}
               working={block.status === "running"}
+              // the inputs beside the pictures: the only series takes the first settings input
+              einPort={
+                portsOf(block).find((p) => p.id !== "modell")?.id ?? ""
+              }
             />
             {block.status === "running" && block.progress ? (
               <span className="text-center text-q-caption-sm-regular text-q-text-secondary">
@@ -5286,7 +5399,15 @@ function BlockCard({
           </>
         )}
 
-        {spec.ki ? (
+        {spec.ki &&
+        // Hendrik 19.11.2026: with „Custom Bilder“ nothing is painted – no AI under the block
+        !(
+          (block.kind === "sammelordner" ||
+            block.kind === "person" ||
+            block.kind === "kleidung" ||
+            block.kind === "chfigur") &&
+          (block.quelle ?? "fotos") === "fotos"
+        ) ? (
           // what makes the result, under the illustration or the preview and centred: the model's name
           // on one line (white, bold), the short sentence under it (grey); the (i) opens the long text
           // under that, inside the block, and closes it again

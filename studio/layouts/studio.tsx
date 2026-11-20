@@ -753,11 +753,56 @@ export interface StudioTemplateProps {
   headline?: string
 }
 
+/** the page open in this tab, kept over a reload (Hendrik 20.11.2026) */
+const SEITE_KEY = "ki.studio-seite"
+const SEITEN = new Set([
+  "home",
+  "all",
+  "fashion",
+  "workspace",
+  "project",
+  "translation",
+  "training",
+  "music",
+  "storage",
+  "vocals",
+  "claude-konsole",
+])
+
 export function StudioTemplate({
   title = "Studio",
   headline = "Aus Ideen werden Bilder, Videos und 3D",
 }: StudioTemplateProps) {
   const [view, setView] = useState<StudioView>({ kind: "home" })
+  // Hendrik 20.11.2026: a reload (F5, Strg+F5) stays on the page being looked at – kept per tab
+  // (sessionStorage), so a new tab still starts at Home
+  const seiteGeladen = useRef(false)
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      try {
+        const roh = window.sessionStorage.getItem(SEITE_KEY)
+        const alt = roh ? (JSON.parse(roh) as unknown) : null
+        if (
+          alt &&
+          typeof alt === "object" &&
+          SEITEN.has(String((alt as { kind?: unknown }).kind))
+        )
+          setView(alt as StudioView)
+      } catch {
+        // nothing kept or unreadable: Home as usual
+      }
+      seiteGeladen.current = true
+    }, 0)
+    return () => window.clearTimeout(t)
+  }, [])
+  useEffect(() => {
+    if (!seiteGeladen.current) return
+    try {
+      window.sessionStorage.setItem(SEITE_KEY, JSON.stringify(view))
+    } catch {
+      // storage blocked: a reload starts at Home
+    }
+  }, [view])
 
   const [collapsed, setCollapsed] = useState(false)
   // Each category keeps its own text in the prompt box: Bild erzeugen, every tool, Video …

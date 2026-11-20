@@ -808,6 +808,8 @@ export type ModelChoice = {
   pose?: "locker"
   /** DAZ figures: a pose (.duf) from the DAZ library, its path under Bibliothek/DAZ/Inhalte */
   dazPose?: string
+  /** DAZ figures: a face from blender/daz/mimik.json (its id) – used by the Goldener Workflow */
+  mimik?: string
   /** the Vorlage from „Blender-Modelle“ it is linked to (lib/studio/blender-vorlagen.ts) */
   vorlage?: string
   /** which folder/file `pruefung` was read from ("<pfad>/<blend>") – a Vorlage that changed them reads anew */
@@ -1279,6 +1281,12 @@ export type FlowBlock = {
   reiheWahl?: Record<string, string>
   /** Kamera wandert (metres from the person) / Objektiv wechselt (mm): the points on the bar */
   kameraPunkte?: number[]
+  /** Vergleich (Brennweiten-Studio): its two camera series chained – the same focal lengths in both,
+      a point moved in one moves its partner (see kamera-kette.ts) */
+  kameraKette?: boolean
+  /** Kamera wandert, chained: which of its points is chosen – the Objektiv block sets that one's
+      focal length (see kamera-kette.ts) */
+  kettenWahl?: number
   /** Blende (Tiefenschärfe-Studio): the f-number of each picture, null = without depth of field */
   blenden?: (number | null)[]
   /** Kameraposition (Tutorial Kameraposition): the camera's tilt on the arc around the eyes for each of

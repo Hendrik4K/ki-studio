@@ -27,11 +27,7 @@ import {
 } from "@/lib/studio/reihen/position"
 import { cn } from "@/lib/utils"
 
-import {
-  AnzahlLeiste,
-  EINSTELL_ORANGE as ORANGE,
-  mitAlpha,
-} from "./punkte-leiste"
+import { EINSTELL_ORANGE as ORANGE, mitAlpha } from "./punkte-leiste"
 
 /**
  * Baustein „Kameraposition“ (Tutorial Kameraposition, Hendrik 19.11.2026): oben der Schalter
@@ -97,12 +93,8 @@ export function KameraBogenEditor({
   }
   return (
     <div className="flex flex-col gap-1.5">
-      <AnzahlLeiste
-        text="Aufnahmen"
+      <AufnahmenZeile
         anzahl={gespeichert.length}
-        min={BOGEN_ANZAHL.min}
-        max={BOGEN_ANZAHL.max}
-        farbe={ORANGE}
         disabled={disabled}
         onChange={(n) =>
           onPatch({
@@ -139,6 +131,59 @@ export function KameraBogenEditor({
           })
         }
       />
+    </div>
+  )
+}
+
+/**
+ * Oben im Baustein: „Aufnahmen ‹ 3 ›“ – die Zahl genau in der Mitte des Bausteins, die Pfeile gleich
+ * weit links und rechts davon. Rechts daneben, auf derselben Höhe, sitzt der Ausgang „Bild“ (data-port-anker
+ * „@aus“, siehe lib/studio/port-lagen.ts); der Hintergrund endet vorher, damit er Platz hat.
+ */
+function AufnahmenZeile({
+  anzahl,
+  disabled,
+  onChange,
+}: {
+  anzahl: number
+  disabled: boolean
+  onChange: (n: number) => void
+}) {
+  const pfeil =
+    "flex size-7 items-center justify-center rounded-full text-q-text-secondary transition-colors hover:bg-white/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+  return (
+    <div data-port-anker="@aus" className="relative h-9">
+      <div className="absolute inset-y-0 right-4 left-0 rounded-full border border-white/12 bg-black/25" />
+      <span className="absolute top-1/2 left-3 -translate-y-1/2 text-q-caption-sm-regular text-q-text-secondary">
+        Aufnahmen
+      </span>
+      <div className="absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1">
+        <button
+          type="button"
+          aria-label="Eine Aufnahme weniger"
+          disabled={disabled || anzahl <= BOGEN_ANZAHL.min}
+          onClick={() => onChange(anzahl - 1)}
+          className={pfeil}
+        >
+          <ChevronLeft className="size-4" />
+        </button>
+        <span
+          aria-live="polite"
+          aria-label={`${anzahl} Aufnahmen`}
+          className="w-6 text-center text-[15px] font-bold text-foreground tabular-nums"
+        >
+          {anzahl}
+        </span>
+        <button
+          type="button"
+          aria-label="Eine Aufnahme mehr"
+          disabled={disabled || anzahl >= BOGEN_ANZAHL.max}
+          onClick={() => onChange(anzahl + 1)}
+          className={pfeil}
+        >
+          <ChevronRight className="size-4" />
+        </button>
+      </div>
     </div>
   )
 }

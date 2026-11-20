@@ -61,9 +61,96 @@ export type DazPose = {
   name: string
   pfad: string
   bild?: string
+  /** the right side of a pose without its own mirrored file (all Grundposen): Blender mirrors it
+      („…duf#gespiegelt“), its picture is the left one, shown mirrored (Hendrik 19.11.2026) */
+  spiegeln?: boolean
   /** own names (lib/studio/posen-namen.ts): where the pose's name is kept, and the file's name */
   schluessel?: string
   urname?: string
+}
+
+/** A face for DAZ figures (blender/daz/mimik.json, Kleidung-Shooting 20.11.2026). */
+export type DazMimik = {
+  id: string
+  name: string
+  gruppe: string
+  text: string
+}
+
+/** The faces, read once for every block (they change only with mimik.json). */
+const useMimikListe = create<{ liste: DazMimik[]; geladen: boolean }>()(() => ({
+  liste: [],
+  geladen: false,
+}))
+
+function mimikLaden() {
+  if (useMimikListe.getState().geladen) return
+  useMimikListe.setState({ geladen: true })
+  fetch("/api/goldener-workflow?mimik=1")
+    .then((r) => r.json())
+    .then((d: { mimik?: DazMimik[] }) =>
+      useMimikListe.setState({ liste: Array.isArray(d.mimik) ? d.mimik : [] })
+    )
+    .catch(() => useMimikListe.setState({ geladen: false }))
+}
+
+/** The face of a DAZ figure: chips by group, "Ohne" keeps the figure's own face. */
+export function MimikWahl({
+  gewaehlt,
+  disabled,
+  onWahl,
+}: {
+  gewaehlt?: string
+  disabled?: boolean
+  onWahl: (id: string | undefined) => void
+}) {
+  const liste = useMimikListe((s) => s.liste)
+  useEffect(mimikLaden, [])
+  if (!liste.length) return null
+  const gruppen = [...new Set(liste.map((m) => m.gruppe))]
+  const chip = (an: boolean) =>
+    cn(
+      "rounded-md border px-1.5 py-0.5 text-[10px] leading-tight transition-colors disabled:opacity-50",
+      an
+        ? "border-[#e87d0d] bg-[#e87d0d]/20 text-foreground"
+        : "border-white/10 text-q-text-secondary hover:border-[#e87d0d]/60 hover:text-foreground"
+    )
+  return (
+    <section className="flex flex-col gap-1.5">
+      <span className="flex items-center justify-between px-0.5 text-[10px] font-semibold tracking-wide text-[#f0a050] uppercase">
+        Gesichtsausdruck
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onWahl(undefined)}
+          className={chip(!gewaehlt)}
+        >
+          Ohne
+        </button>
+      </span>
+      {gruppen.map((g) => (
+        <div key={g} className="flex flex-col gap-0.5">
+          <span className="px-0.5 text-[9px] text-q-text-tertiary">{g}</span>
+          <div className="flex flex-wrap gap-1">
+            {liste
+              .filter((m) => m.gruppe === g)
+              .map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={disabled}
+                  title={m.text}
+                  onClick={() => onWahl(m.id === gewaehlt ? undefined : m.id)}
+                  className={chip(m.id === gewaehlt)}
+                >
+                  {m.name}
+                </button>
+              ))}
+          </div>
+        </div>
+      ))}
+    </section>
+  )
 }
 
 export function isDazPosen(value: unknown): value is { posen: DazPose[] } {
@@ -436,7 +523,10 @@ export function PoseBild({
         <img
           src={p.bild}
           alt=""
-          className="absolute inset-0 size-full object-cover"
+          className={cn(
+            "absolute inset-0 size-full object-cover",
+            p.spiegeln && "-scale-x-100"
+          )}
         />
       ) : (
         leer
@@ -541,7 +631,10 @@ function PoseKachel({
           <img
             src={gezeigt.bild}
             alt=""
-            className="absolute inset-0 size-full object-cover"
+            className={cn(
+              "absolute inset-0 size-full object-cover",
+              gezeigt.spiegeln && "-scale-x-100"
+            )}
           />
         ) : null}
         {r ? (
@@ -750,14 +843,21 @@ export function PosenWahl({
   )
 }
 
-/** The Pose block's big picture: the pose under the mouse, else the chosen one, else the figure's own
-    stance. */
-function PoseGross({
+/** The big picture of a pose with its name and pencil above it – the pose under the mouse, else the
+    chosen one, else the figure's own stance. Shared by every Blender menu (Hendrik 19.11.2026: one
+    state everywhere): use this one instead of building another. `groesse` sets the picture's box
+    (default 286 px, as high as two rows of `PosenWahl quer`). */
+export function PoseGross({
   pose,
   posen,
+  groesse = "size-[286px]",
+  leer = "wie im Modell",
 }: {
   pose: DazPose | null
   posen: DazPose[]
+  groesse?: string
+  /** the name shown without a pose */
+  leer?: string
 }) {
   return (
     <>
@@ -765,11 +865,11 @@ function PoseGross({
           sits beside the two full rows */}
       <div className="flex h-[32px] items-end justify-center">
         {/* the name and a pencil to rename it – L or R is shown by the little tile */}
-        <PoseName pose={pose} leer="wie im Modell" />
+        <PoseName pose={pose} leer={leer} />
       </div>
       {/* exactly as high as the two rows of poses in full view, beside them; no clipping – a turning
           card lies over the poses */}
-      <div aria-hidden className="relative z-30 size-[286px] shrink-0">
+      <div aria-hidden className={cn("relative z-30 shrink-0", groesse)}>
         <PoseBild
           pose={pose}
           posen={posen}
@@ -1604,7 +1704,7 @@ export function BlenderModelInput({
               set({
                 poseEigen: !!choice.vorlage,
                 ...(!next
-                  ? { pose: undefined, dazPose: undefined }
+                  ? { pose: undefined, dazPose: undefined, mimik: undefined }
                   : check.daz
                     ? { dazPose: aktuell?.dazPose ?? standardPose(posen) }
                     : { pose: "locker" }),
@@ -1773,6 +1873,11 @@ export function BlenderModelInput({
                         }
                       />
                       {vorlagePose}
+                      <MimikWahl
+                        gewaehlt={choice.mimik}
+                        disabled={disabled}
+                        onWahl={(mimik) => set({ mimik })}
+                      />
                     </div>
                     <PosenWahl
                       quer

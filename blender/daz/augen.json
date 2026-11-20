@@ -1,0 +1,117 @@
+{
+ "_info": "Augenfarben (Genesis-9-Iris) für DAZ-Figuren. id → daz_render.py augen=<id> bzw. Auftrag-Feld \"augen\"; leer = Augen der Figur. bild = rundes Vorschaubild (192 px, aus der Iris-Textur geschnitten, liegt in Bibliothek/DAZ/Vorschau/augen – nicht im Git, DAZ-Lizenz).",
+ "augen": [
+  {
+   "id": "01",
+   "name": "Braun",
+   "gruppe": "Braun",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-01.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_01.duf"
+  },
+  {
+   "id": "02",
+   "name": "Haselnuss",
+   "gruppe": "Braun",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-02.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_02.duf"
+  },
+  {
+   "id": "03",
+   "name": "Salbeigrün",
+   "gruppe": "Grün",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-03.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_03.duf"
+  },
+  {
+   "id": "04",
+   "name": "Schokolade",
+   "gruppe": "Braun",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-04.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_04.duf"
+  },
+  {
+   "id": "05",
+   "name": "Dunkelbraun",
+   "gruppe": "Braun",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-05.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_05.duf"
+  },
+  {
+   "id": "06",
+   "name": "Lupine (Effekt)",
+   "gruppe": "Effekt",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-06.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_06.duf"
+  },
+  {
+   "id": "07",
+   "name": "Grau",
+   "gruppe": "Grau",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-07.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_07.duf"
+  },
+  {
+   "id": "08",
+   "name": "Flechtengrün",
+   "gruppe": "Grün",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-08.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_08.duf"
+  },
+  {
+   "id": "09",
+   "name": "Waldgrün",
+   "gruppe": "Grün",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-09.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_09.duf"
+  },
+  {
+   "id": "10",
+   "name": "Blau",
+   "gruppe": "Blau",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-10.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_10.duf"
+  },
+  {
+   "id": "11",
+   "name": "Alien (Effekt)",
+   "gruppe": "Effekt",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-11.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_11.duf"
+  },
+  {
+   "id": "12",
+   "name": "Blaugrün",
+   "gruppe": "Blau",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-12.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_12.duf"
+  },
+  {
+   "id": "13",
+   "name": "Jeansblau",
+   "gruppe": "Blau",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-13.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_13.duf"
+  },
+  {
+   "id": "14",
+   "name": "Grau gesprenkelt",
+   "gruppe": "Grau",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-14.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_14.duf"
+  },
+  {
+   "id": "15",
+   "name": "Grün-Braun",
+   "gruppe": "Grün",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-15.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_15.duf"
+  },
+  {
+   "id": "16",
+   "name": "Bernstein",
+   "gruppe": "Braun",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/augen/iris-16.jpg",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Presets/Genesis9_Eyes_Iris_16.duf"
+  }
+ ]
+}

@@ -45,6 +45,10 @@ import type {
   LichtWerte,
 } from "@/lib/studio/licht-setup"
 import { naechsterName, useLichtPresets } from "@/lib/studio/licht-presets"
+import {
+  useLiveAn as useLiveVorschauAn,
+  useLiveVorschau,
+} from "@/lib/studio/live-vorschau"
 import type { EigenesPreset } from "@/lib/studio/licht-presets"
 import { create } from "zustand"
 import { cn } from "@/lib/utils"
@@ -1356,7 +1360,9 @@ function LichtKachel({
             onPointerDownCapture={() => setAnsicht(zeigt)}
             onFocusCapture={() => setAnsicht(zeigt)}
           >
-            <span className="flex items-baseline justify-between gap-1 text-[11px] leading-tight text-[var(--farbe)]">
+            {/* bigger (Hendrik 20.11.2026) without moving the sliders: the line keeps its 13.75 px, the
+                taller text grows upward into the free room over it */}
+            <span className="flex h-[13.75px] items-end justify-between gap-1 text-[14px] leading-tight text-[var(--farbe)]">
               <span className="truncate opacity-80">{label}</span>
               <span
                 className={cn(
@@ -1404,10 +1410,10 @@ function LichtKachel({
     Professorin. The time goes into the figure, not the pixels: 640 px (the green dot) is sharp and no
     slower. Only „Fein“ (Cycles) costs clearly more. */
 const LIVE_QUALITAET = [
-  { kurz: "320 px", groesse: [320, 256], qualitaet: "schnell", samples: 6 },
-  { kurz: "480 px", groesse: [480, 384], qualitaet: "schnell", samples: 8 },
-  { kurz: "640 px", groesse: [640, 512], qualitaet: "schnell", samples: 12 },
-  { kurz: "960 px", groesse: [960, 768], qualitaet: "schnell", samples: 16 },
+  { kurz: "320 px", groesse: [320, 256], qualitaet: "schnell", samples: 10 },
+  { kurz: "480 px", groesse: [480, 384], qualitaet: "schnell", samples: 12 },
+  { kurz: "640 px", groesse: [640, 512], qualitaet: "schnell", samples: 16 },
+  { kurz: "960 px", groesse: [960, 768], qualitaet: "schnell", samples: 24 },
   { kurz: "Fein", groesse: [960, 768], qualitaet: "fein", samples: 48 },
 ] as const
 const LIVE_EMPFOHLEN = 2
@@ -1437,12 +1443,16 @@ const LIVE_ANSICHTEN: { wert: LiveAnsicht; label: string; info: string }[] = [
   },
 ]
 
-function QualitaetsRegler({
+export function QualitaetsRegler({
   wert,
   onWert,
+  stand,
 }: {
   wert: number
   onWert: (wert: number) => void
+  /** the open Blender: „Qual.“ glows green when ready, pulses orange while starting (Hendrik
+      19.11.2026: the word glows instead of a dot beside it) */
+  stand?: "startet" | "bereit" | null
 }) {
   const n = LIVE_QUALITAET.length
   // the slider's thumb (12 px) stays inside the track: its middle runs from 6 px to the width − 6 px
@@ -1450,9 +1460,27 @@ function QualitaetsRegler({
   return (
     <div
       className="flex items-center gap-2"
-      title="Qualität der Live-Ansicht: links klein, rechts groß, ganz rechts „Fein“ (Cycles, langsamer). Der grüne Punkt: scharf und genauso schnell – die Zeit steckt in der Figur, nicht in den Pixeln."
+      title="Qualität der Live-Ansicht: links klein, rechts groß, ganz rechts „Fein“ (Cycles, langsamer). Der grüne Bereich in der Leiste: scharf und genauso schnell – die Zeit steckt in der Figur, nicht in den Pixeln. „Qual.“ leuchtet grün, wenn Blender offen und bereit ist."
     >
-      <span className="text-[12px] font-bold text-q-text-secondary">Qual.</span>
+      <span
+        aria-label={
+          stand === "bereit"
+            ? "Qualität – Blender bereit"
+            : stand === "startet"
+              ? "Qualität – Blender startet"
+              : undefined
+        }
+        className={cn(
+          "text-[12px] font-bold transition-[color,text-shadow] duration-300",
+          stand === "bereit"
+            ? "text-emerald-300 [text-shadow:0_0_8px_rgba(52,211,153,0.9)]"
+            : stand === "startet"
+              ? "animate-pulse text-[#f0a050]"
+              : "text-q-text-secondary"
+        )}
+      >
+        Qual.
+      </span>
       <div className="relative w-40">
         <Slider
           aria-label="Qualität der Live-Ansicht"
@@ -1461,18 +1489,24 @@ function QualitaetsRegler({
           step={1}
           value={[wert]}
           onValueChange={(next) => onWert(Array.isArray(next) ? next[0] : next)}
-          className="cursor-pointer [&_[data-slot=slider-range]]:bg-[#e87d0d] [&_[data-slot=slider-thumb]]:border-[#e87d0d] [&_[data-slot=slider-track]]:bg-white/15 [&>div]:py-3"
+          className="cursor-pointer [&_[data-slot=slider-range]]:bg-[#e87d0d] [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:border-[#e87d0d] [&_[data-slot=slider-track]]:bg-white/15 [&>div]:py-3"
         />
-        <button
-          type="button"
-          onClick={() => onWert(LIVE_EMPFOHLEN)}
-          title={`Empfohlen: ${LIVE_QUALITAET[LIVE_EMPFOHLEN].kurz} – am schnellsten zum Arbeiten`}
-          aria-label="Empfohlene Qualität wählen"
-          className="absolute bottom-0 size-2 -translate-x-1/2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)] transition-transform hover:scale-150"
-          style={{ left: lage(LIVE_EMPFOHLEN) }}
+        {/* the recommended range lies in the track itself: a green glowing piece around its stop */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 z-[5] h-1.5 -translate-y-1/2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]"
+          style={{
+            left: lage(LIVE_EMPFOHLEN - 0.4),
+            width: `calc((100% - 12px) * ${0.8 / (n - 1)})`,
+          }}
         />
       </div>
-      <span className="w-12 text-[12px] font-bold text-foreground tabular-nums">
+      <span
+        className={cn(
+          "w-12 text-[12px] font-bold tabular-nums transition-colors",
+          wert === LIVE_EMPFOHLEN ? "text-emerald-300" : "text-foreground"
+        )}
+      >
         {LIVE_QUALITAET[wert].kurz}
       </span>
     </div>
@@ -1830,7 +1864,9 @@ function LiveFenster({ rolle, live }: { rolle: LichtRolle; live: LiveKachel }) {
         </span>
       ) : null}
       {/* under the mouse: how to look at the figure */}
-      <div className="absolute inset-x-0 bottom-0 flex justify-center gap-0.5 bg-gradient-to-t from-black/80 to-transparent px-1 pt-4 pb-1 opacity-0 transition-opacity duration-200 group-hover/live:opacity-100 focus-within:opacity-100">
+      {/* over the whole width, big (Hendrik 19.11.2026); only under the mouse – or for the keyboard
+          (a clicked button keeping the focus does not hold it open) */}
+      <div className="absolute inset-x-0 bottom-0 flex gap-1 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-1.5 pt-8 pb-1.5 opacity-0 transition-opacity duration-200 group-hover/live:opacity-100 has-[:focus-visible]:opacity-100">
         {LIVE_ANSICHTEN.map((a) => (
           <button
             key={a.wert}
@@ -1839,10 +1875,10 @@ function LiveFenster({ rolle, live }: { rolle: LichtRolle; live: LiveKachel }) {
             aria-pressed={live.ansicht === a.wert}
             onClick={() => live.onAnsicht(a.wert)}
             className={cn(
-              "rounded px-1.5 py-0.5 text-[10px] font-bold transition-colors",
+              "flex-auto rounded-md px-1.5 py-1.5 text-[13px] font-bold whitespace-nowrap transition-colors",
               live.ansicht === a.wert
                 ? "bg-[#e87d0d] text-black"
-                : "text-white/80 hover:bg-white/15 hover:text-white"
+                : "bg-black/40 text-white/85 hover:bg-white/15 hover:text-white"
             )}
           >
             {a.label}
@@ -1853,20 +1889,42 @@ function LiveFenster({ rolle, live }: { rolle: LichtRolle; live: LiveKachel }) {
   )
 }
 
-/** Live-Blender on or off – shared by the block's header (the switch) and the tiles (the windows).
-    Not kept: a new page starts with it off. */
+/** The open Blender (starting, ready – null: none) and the tile worked in last – shared by the block's
+    header (the switch) and the tiles (the windows). Not kept: a new page starts without. */
 const useLiveAn = create<{
-  an: boolean
-  setAn: (an: boolean) => void
-  /** the open Blender: starting, ready – null: none */
   stand: "startet" | "bereit" | null
   setStand: (stand: "startet" | "bereit" | null) => void
+  aktiv: LichtRolle
+  setAktiv: (aktiv: LichtRolle) => void
 }>()((set) => ({
-  an: false,
-  setAn: (an) => set({ an }),
   stand: null,
   setStand: (stand) => set({ stand }),
+  aktiv: "fuehrung",
+  setAktiv: (aktiv) => set({ aktiv }),
 }))
+
+/** On or off: only ONE live preview in the whole studio (lib/studio/live-vorschau.ts, shared with the
+    Goldener Workflow) – switching this one on switches any other off. The workflow open and its
+    Beleuchtung block name it. */
+function useLichterLive() {
+  const flow = useFashionFlows((s) => s.active)
+  const block = useFashionFlows(
+    (s) => s.flows[s.active]?.blocks.find((b) => b.kind === "lichter")?.id ?? ""
+  )
+  const an = useLiveVorschauAn(flow, block)
+  const setAn = (wert: boolean) =>
+    wert
+      ? useLiveVorschau.getState().einschalten(flow, block)
+      : useLiveVorschau.getState().ausschalten(flow)
+  // the view of last time (Textur, Clay …) – kept per workflow
+  const gemerkt = useLiveVorschau((s) => s.zuletzt[flow]?.ansicht)
+  const ansicht: LiveAnsicht = LIVE_ANSICHTEN.some((a) => a.wert === gemerkt)
+    ? (gemerkt as LiveAnsicht)
+    : "textur"
+  const setAnsicht = (wert: LiveAnsicht) =>
+    useLiveVorschau.getState().merke(flow, { ansicht: wert })
+  return { flow, an, setAn, ansicht, setAnsicht }
+}
 
 /** The quality chosen for Live-Blender (kept with the presets), or the recommended one. */
 function useLiveQualitaet() {
@@ -1878,8 +1936,7 @@ function useLiveQualitaet() {
 
 /** Live-Blender in the Beleuchtung block's header, on the left (Hendrik 19.11.2026). */
 export function LiveKopf() {
-  const an = useLiveAn((s) => s.an)
-  const setAn = useLiveAn((s) => s.setAn)
+  const { an, setAn } = useLichterLive()
   const qualitaet = useLiveQualitaet()
   return (
     // the header moves the block: the switch and the slider only switch and slide
@@ -1900,18 +1957,23 @@ export function LiveKopf() {
 }
 
 /** Live-Blender on and off (left in the block's header), beside it the quality while it is on. */
-function LiveSchalter({
+export function LiveSchalter({
   an,
   qualitaet,
   onAn,
   onQualitaet,
+  stand: eigenerStand,
 }: {
   an: boolean
   qualitaet: number
   onAn: (an: boolean) => void
   onQualitaet: (wert: number) => void
+  /** „Qual.“ glows: Blender starting or ready (others, e.g. the Goldener Workflow, give
+      their own; without: the Licht-Studio's session) */
+  stand?: "startet" | "bereit" | null
 }) {
-  const stand = useLiveAn((s) => s.stand)
+  const sitzungsStand = useLiveAn((s) => s.stand)
+  const stand = eigenerStand === undefined ? sitzungsStand : eigenerStand
   return (
     <div className="flex items-center gap-x-4">
       <button
@@ -1946,25 +2008,6 @@ function LiveSchalter({
         >
           Live-Blender
         </span>
-        {/* the open Blender: green ready, orange starting */}
-        {an && stand ? (
-          <span
-            aria-label={
-              stand === "bereit" ? "Blender bereit" : "Blender startet"
-            }
-            title={
-              stand === "bereit"
-                ? "Blender ist offen – Änderungen kommen in Sekunden"
-                : "Blender startet (öffnet die Figur) …"
-            }
-            className={cn(
-              "size-2.5 rounded-full",
-              stand === "bereit"
-                ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]"
-                : "animate-pulse bg-[#f0a050]"
-            )}
-          />
-        ) : null}
       </button>
       <div
         className={cn(
@@ -1973,7 +2016,11 @@ function LiveSchalter({
         )}
         aria-hidden={!an}
       >
-        <QualitaetsRegler wert={qualitaet} onWert={onQualitaet} />
+        <QualitaetsRegler
+          wert={qualitaet}
+          onWert={onQualitaet}
+          stand={an ? stand : null}
+        />
       </div>
     </div>
   )
@@ -1999,12 +2046,12 @@ export function LichterKacheln({
   const setBasis = (wahl: Wahl | null) =>
     useLichtPresets.getState().aendern({ wahl })
   const qualitaet = useLiveQualitaet()
-  const live = useLiveAn((s) => s.an)
-  // leaving the flow switches Live-Blender off, as before
-  useEffect(() => () => useLiveAn.getState().setAn(false), [])
-  const [ansicht, setAnsicht] = useState<LiveAnsicht>("textur")
+  const { flow, an: live, ansicht, setAnsicht } = useLichterLive()
+  // leaving the workflow switches its Live-Blender off (the settings stay kept)
+  useEffect(() => () => useLiveVorschau.getState().ausschalten(flow), [flow])
   // the tile worked in last: Live-Blender shows its stage
-  const [aktiv, setAktiv] = useState<LichtRolle>("fuehrung")
+  const aktiv = useLiveAn((s) => s.aktiv)
+  const setAktiv = useLiveAn((s) => s.setAktiv)
   const liveVon = useLiveBlender({
     an: live,
     setup,

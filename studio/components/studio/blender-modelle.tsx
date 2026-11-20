@@ -55,8 +55,7 @@ import { TeileAnziehen } from "./blender-modelle-teile"
 import { NoFab } from "./no-fab"
 import {
   PosenWahl,
-  PoseBild,
-  poseBasis,
+  PoseGross,
   isCheck,
   isDazPosen,
   isSammlung,
@@ -67,6 +66,9 @@ import {
 import type { DazPose, Sammlung } from "./blender-model-block"
 
 const ORANGE = "#e87d0d"
+
+/** the unsaved draft of the Vorlage being edited, kept over a reload */
+const ENTWURF_KEY = "ki.blender-vorlage-entwurf"
 
 /** What is being edited: a Vorlage (its id) or a new one (no id yet). */
 type Entwurf = Omit<BlenderVorlage, "id" | "zeit"> & { id?: string }
@@ -177,6 +179,40 @@ export function BlenderModelle() {
   })
   // the Vorlage being edited – none (or another person's): the person's standard one
   const [bearbeitet, setEntwurf] = useState<Entwurf | null>(null)
+  // Hendrik 19.11.2026: an unsaved draft survives a reload (a new build, a restart) – kept in this
+  // browser until it is saved, thrown away or another person is chosen
+  const wiederhergestellt = useRef(false)
+  useEffect(() => {
+    if (!wiederhergestellt.current) return
+    try {
+      if (bearbeitet)
+        window.localStorage.setItem(ENTWURF_KEY, JSON.stringify(bearbeitet))
+      else window.localStorage.removeItem(ENTWURF_KEY)
+    } catch {
+      // storage full or blocked: the draft only lives on this page
+    }
+  }, [bearbeitet])
+  useEffect(() => {
+    // after the first paint: the page starts as usual, then the kept draft comes back
+    const t = window.setTimeout(() => {
+      try {
+        const roh = window.localStorage.getItem(ENTWURF_KEY)
+        const alt = roh ? (JSON.parse(roh) as unknown) : null
+        if (
+          alt &&
+          typeof alt === "object" &&
+          typeof (alt as Entwurf).person === "string"
+        ) {
+          setEntwurf(alt as Entwurf)
+          setPerson((alt as Entwurf).person)
+        }
+      } catch {
+        // nothing kept, or unreadable: start as usual
+      }
+      wiederhergestellt.current = true
+    }, 0)
+    return () => window.clearTimeout(t)
+  }, [setPerson])
   const [arbeit, setArbeit] = useState<string | null>(null)
   const [fehler, setFehler] = useState<string | null>(null)
   const [loeschenFragen, setLoeschenFragen] = useState(false)
@@ -1080,7 +1116,23 @@ export function BlenderModelle() {
                       <span className="flex h-10 items-center text-[24px] leading-none font-black tracking-wide text-[#f0a050] uppercase">
                         Standard-Pose
                       </span>
-                      <PoseGross pose={poseZeigen} posen={posen} />
+                      {/* the shared pose card of blender-model-block (name with pencil above) – fades
+                          like before while no pose is shown */}
+                      <div
+                        className="sticky top-2 flex flex-col transition-opacity duration-300"
+                        style={{
+                          opacity:
+                            poseZeigen.sichtbar && poseZeigen.pose?.bild
+                              ? 1
+                              : 0,
+                        }}
+                      >
+                        <PoseGross
+                          pose={poseZeigen.pose}
+                          posen={posen}
+                          groesse="aspect-square w-full"
+                        />
+                      </div>
                     </div>
                     <div className="flex min-h-0 min-w-64 flex-1 flex-col gap-2">
                       <PosenWahl
@@ -1201,37 +1253,6 @@ function KleidGross({ bild, sichtbar }: { bild: string; sichtbar: boolean }) {
         alt=""
         className="absolute inset-0 size-full animate-in object-contain duration-300 fade-in"
       />
-    </div>
-  )
-}
-
-/** The pose under the mouse, big – fades in, swaps softly, fades out (no flicker). */
-function PoseGross({
-  pose,
-  posen,
-}: {
-  pose: { pose: DazPose | null; sichtbar: boolean }
-  posen: DazPose[]
-}) {
-  return (
-    <div
-      className="sticky top-2 flex flex-col gap-1 transition-opacity duration-300"
-      style={{ opacity: pose.sichtbar && pose.pose?.bild ? 1 : 0 }}
-      aria-hidden
-    >
-      {/* L ↔ R of a mirrored pair turns like a card (Hendrik 19.11.2026) */}
-      <div className="relative z-30 aspect-square w-full">
-        <PoseBild
-          pose={pose.pose}
-          posen={posen}
-          weich
-          flaeche="rounded-lg border border-white/10 bg-[#161616]"
-        />
-      </div>
-      <span className="truncate text-[12px] text-q-text-secondary">
-        {/* L or R is shown by the little tile (Hendrik 19.11.2026) */}
-        {pose.pose ? poseBasis(pose.pose) : null}
-      </span>
     </div>
   )
 }

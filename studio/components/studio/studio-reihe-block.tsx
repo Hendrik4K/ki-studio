@@ -199,6 +199,7 @@ function Picture({
   schild,
   blender,
   working,
+  anker,
 }: {
   url?: string
   alt: string
@@ -209,9 +210,12 @@ function Picture({
   /** Blender's picture: orange behind it (as in the Licht-Studio) */
   blender?: boolean
   working?: boolean
+  /** an input sits beside this picture's row (data-port-anker, see lib/studio/port-lagen.ts) */
+  anker?: string
 }) {
   return (
     <div
+      data-port-anker={anker}
       className={cn(
         "group/bild relative rounded-md p-0.5",
         blender ? "bg-orange-500/85" : "bg-transparent"
@@ -266,16 +270,25 @@ function startVon(
  * right below it, so before and after stand under each other. The Brennweiten-Studio shows its two
  * series one under the other, each under its name; one switched off stays grey. Empty places wait
  * (a spinner while it works).
+ *
+ * `einPort`: the inputs sit beside the pictures instead of in rows of their own (Hendrik 19.11.2026 –
+ * the block gets flatter). „Modell“ by the names of the first row, each series' input in the middle
+ * of its Blender row (the upper picture); the input of the only series
+ * is `einPort`. The names of the series move to the inputs (written upwards beside them, drawn by
+ * the block) – here only a strip on the left stays free for them.
  */
 export function ReiheGrid({
   block,
   teile,
   working,
+  einPort,
 }: {
   block: FlowBlock
   teile: ReiheTeil[]
   working?: boolean
+  einPort?: string
 }) {
+  const seitlich = einPort !== undefined
   const reihe = reiheVon(block)
   const wieLicht = reihe.kiWie === "licht"
   // with the Licht-Studio's settings the block's own format (or own size) counts
@@ -307,9 +320,16 @@ export function ReiheGrid({
       ? `${LICHT_KIS.krea.name} · ${krea}`
       : `${LICHT_KIS.flux.name} + Licht aus Blender`
   return (
-    <div className="flex flex-col gap-3">
-      {teile.map((teil) => {
+    <div className={cn("flex flex-col gap-3", seitlich && "pl-3.5")}>
+      {teile.map((teil, t) => {
         const start = startVon(block, teile, teil)
+        const port = !seitlich
+          ? undefined
+          : teil.teil === "reihe"
+            ? einPort || undefined
+            : (teil.port ?? teil.teil)
+        // the input in the middle of the series' upper picture (Blender), on its left (Hendrik 19.11.2026)
+        const zeilenAnker = port
         const spalten =
           vergleich === "nebeneinander"
             ? Math.min(teil.varianten.length, 2)
@@ -319,10 +339,13 @@ export function ReiheGrid({
             key={teil.teil}
             className={cn(
               "flex flex-col gap-1.5 transition-opacity",
-              teil.aus && "opacity-35 grayscale"
+              teil.aus && "opacity-35 grayscale",
+              // Brennweiten-Studio: unchained, Objektiv's series folds out again (Hendrik 20.11.2026)
+              teil.teil === "objektiv" &&
+                "animate-in duration-700 fade-in slide-in-from-top-4"
             )}
           >
-            {teil.titel ? (
+            {teil.titel && !seitlich ? (
               <header className="flex items-baseline gap-2">
                 <span className="text-[12px] font-bold text-foreground">
                   {teil.titel}
@@ -348,6 +371,9 @@ export function ReiheGrid({
                     className="flex min-w-0 flex-col gap-1"
                   >
                     <figcaption
+                      data-port-anker={
+                        seitlich && t === 0 && i === 0 ? "modell" : undefined
+                      }
                       className="truncate text-center text-[12px] leading-tight font-semibold text-foreground"
                       title={v.name}
                     >
@@ -356,14 +382,17 @@ export function ReiheGrid({
                     {(() => {
                       const render = n < 0 ? undefined : renders[n]
                       const foto = n < 0 ? undefined : bilder[n]
+                      const anker = i === 0 ? zeilenAnker : undefined
                       if (vergleich === "schieber" && render && foto)
                         return (
-                          <Schieber
-                            vorher={render}
-                            nachher={foto}
-                            alt={`${reihe.titel} ${i + 1}: ${v.name}`}
-                            kiName={kiName}
-                          />
+                          <div data-port-anker={anker}>
+                            <Schieber
+                              vorher={render}
+                              nachher={foto}
+                              alt={`${reihe.titel} ${i + 1}: ${v.name}`}
+                              kiName={kiName}
+                            />
+                          </div>
                         )
                       const blender = (
                         <Picture
@@ -374,6 +403,7 @@ export function ReiheGrid({
                           schild="Blender"
                           blender
                           working={working && !teil.aus}
+                          anker={vergleich === "schieber" ? undefined : anker}
                         />
                       )
                       if (!krea) return blender
@@ -385,6 +415,7 @@ export function ReiheGrid({
                           aspect={aspect}
                           schild={kiName}
                           working={working && !teil.aus}
+                          anker={vergleich === "schieber" ? anker : undefined}
                         />
                       )
                       if (vergleich === "schieber") return ki

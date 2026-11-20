@@ -103,3 +103,50 @@ def cycles_einrichten(scene, samples=64, gpu=False):
     except TypeError:
         log("AgX fehlt – Blender ohne lesbare OCIO-Konfiguration gestartet (OCIO=… setzen)")
     return scene.cycles.device
+
+
+# --- gespiegelte Posen (Hendrik 19.11.2026): jede Pose auch als rechte Seite, auch ohne eigene Spiegel-Datei
+SPIEGEL_ZUSATZ = "#gespiegelt"
+
+
+def pose_teilen(rel):
+    """„…/Pose.duf#gespiegelt“ → („…/Pose.duf“, True): die rechte Seite einer Pose, die keine eigene Spiegel-Datei
+    hat (alle Grundposen). Sonst (rel, False)."""
+    if isinstance(rel, str) and rel.endswith(SPIEGEL_ZUSATZ):
+        return rel[: -len(SPIEGEL_ZUSATZ)], True
+    return rel, False
+
+
+def _spiegel_partner(name, namen):
+    """l_thigh ↔ r_thigh (Genesis 9), lThighBend ↔ rThighBend (Genesis 8); Knochen der Mitte bleiben."""
+    if name[:2] in ("l_", "r_"):
+        neu = ("r_" if name[0] == "l" else "l_") + name[2:]
+        return neu if neu in namen else name
+    if len(name) > 1 and name[0] in "lr" and name[1].isupper():
+        neu = ("r" if name[0] == "l" else "l") + name[1:]
+        return neu if neu in namen else name
+    return name
+
+
+def pose_spiegeln(rig):
+    """Spiegelt die Pose der Figur links ↔ rechts: Jeder Knochen bekommt die gespiegelte Bewegung seines Partners
+    (Knochen der Mitte ihre eigene). Gerechnet im Raum des Skeletts, darum egal, wie die Achsen der einzelnen
+    Knochen liegen – nur die Grundhaltung muss symmetrisch sein (bei DAZ-Figuren ist sie das)."""
+    from mathutils import Matrix
+    S = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))  # Spiegel an der Mitte der Figur (x = 0 im Skelett)
+    knochen = rig.pose.bones
+    namen = {k.name for k in knochen}
+    jetzt = {k.name: k.matrix.copy() for k in knochen}
+    ruhe = {k.name: k.bone.matrix_local.copy() for k in knochen}
+    # wo jeder Knochen hin soll: die Bewegung des Partners (jetzt · ruhe⁻¹), gespiegelt, auf die eigene Ruhelage
+    ziel = {}
+    for k in knochen:
+        q = _spiegel_partner(k.name, namen)
+        ziel[k.name] = S @ jetzt[q] @ ruhe[q].inverted() @ S @ ruhe[k.name]
+    # daraus die eigene Drehung/Verschiebung jedes Knochens gegenüber seinem Eltern-Knochen
+    for k in knochen:
+        if k.parent:
+            p = k.parent.name
+            k.matrix_basis = (ruhe[p].inverted() @ ruhe[k.name]).inverted() @ ziel[p].inverted() @ ziel[k.name]
+        else:
+            k.matrix_basis = ruhe[k.name].inverted() @ ziel[k.name]

@@ -1,0 +1,23 @@
+{
+  "name": "Der Salon (Professor)",
+  "fremd": "Blender/Personen/Professor – FemaleBase/Step03.blend",
+  "muster": "^AI33_004_",
+  "draussen": "^AI33_004_environment$",
+  "drehung": -11.49,
+  "zimmer": "Salon",
+  "gruppen": {
+    "chair": "Sessel", "table": "Tisch", "lamp": "Lampe", "fireplace": "Kamin", "plants": "Pflanze",
+    "statue": "Statue", "books": "Bücher", "decoration": "Deko", "gadget": "Deko", "courtain": "Vorhang",
+    "window": "Fenster", "chandelier": "Leuchter"
+  },
+  "lampen": [
+    {"name": "Kronleuchter", "art": "lampe", "bei": "^AI33_004_chandelier_001_(2[5-9]|30)$", "energie": 6,
+     "radius": 0.02, "farbe": [1.0, 0.74, 0.45]},
+    {"name": "Schreibtischlampe", "art": "lampe", "bei": "^AI33_004_lamp_001_18$", "energie": 18, "radius": 0.06,
+     "farbe": [1.0, 0.8, 0.55]},
+    {"name": "Kaminfeuer", "art": "lampe", "ort": [3.9, -0.33, 0.3], "energie": 15, "radius": 0.18,
+     "farbe": [1.0, 0.45, 0.15]},
+    {"name": "Fensterlicht", "art": "fenster", "ort": [1.008, 2.3, 1.9], "ziel": [1.4, -0.8, 1.0], "energie": 300,
+     "flaeche": 1.8, "farbe": [0.95, 0.97, 1.0]}
+  ]
+}

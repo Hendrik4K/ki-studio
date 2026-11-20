@@ -333,41 +333,46 @@ export function Kachel({
         ) : null}
       </button>
       {onAusblenden ? (
-        // over the picture only (the name below stays free): ⅔ „Auswählen“, ⅓ the eye – touching
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[4/5] flex-col overflow-hidden rounded-t-lg opacity-0 transition-opacity group-hover/kachel:opacity-100">
-          {offen ? (
-            <span className="flex flex-[2] items-center justify-center bg-red-500/30 text-[13px] font-semibold text-red-100">
-              Schließen
-            </span>
-          ) : (
-            <span className="flex flex-[2] items-center justify-center bg-[#e87d0d]/25 text-[13px] font-semibold text-white">
-              Auswählen
-            </span>
-          )}
-          {/* the bottom third: open – „Ausziehen“ beside the eye; otherwise only the eye */}
-          <div className="flex flex-1">
-            {offen && onAusziehen ? (
+        <>
+          {/* over the picture: „Auswählen“ – open: „Schließen“ */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[4/5] overflow-hidden rounded-t-lg opacity-0 transition-opacity group-hover/kachel:opacity-100">
+            {offen ? (
+              <span className="flex flex-1 items-center justify-center bg-red-500/30 text-[13px] font-semibold text-red-100">
+                Schließen
+              </span>
+            ) : (
+              <span className="flex flex-1 items-center justify-center bg-[#e87d0d]/25 text-[13px] font-semibold text-white">
+                Auswählen
+              </span>
+            )}
+          </div>
+          {/* Hendrik 19.11.2026: a bar that slides up from the tile's bottom edge, flush with its
+              round corners – left „Ausziehen“ (only when worn), right „Ausblenden“ */}
+          <div className="pointer-events-none absolute inset-x-px bottom-px h-11 overflow-hidden rounded-b-[7px]">
+            <div className="flex size-full translate-y-full bg-black/80 transition-transform duration-300 ease-out group-focus-within/kachel:translate-y-0 group-hover/kachel:translate-y-0">
+              {an && onAusziehen ? (
+                <button
+                  type="button"
+                  onClick={onAusziehen}
+                  title="Ausziehen – die Figur trägt es nicht mehr"
+                  aria-label="Ausziehen"
+                  className="pointer-events-auto flex flex-1 items-center justify-center border-r border-white/15 text-red-200 transition-colors hover:bg-red-600 hover:text-black"
+                >
+                  <ShirtAus className="size-6" />
+                </button>
+              ) : null}
               <button
                 type="button"
-                onClick={onAusziehen}
-                title="Ausziehen – die Figur trägt es nicht mehr"
-                className="pointer-events-auto flex flex-1 flex-col items-center justify-center gap-0.5 border-r border-white/15 bg-red-950/80 text-[11px] font-medium text-red-100 transition-colors hover:bg-red-600 hover:text-black"
+                onClick={onAusblenden}
+                title="Ausblenden – „Alles aufdecken“ holt es zurück"
+                aria-label="Ausblenden"
+                className="pointer-events-auto flex flex-1 items-center justify-center text-white transition-colors hover:bg-white/15"
               >
-                <Shirt className="size-5" />
-                Ausziehen
+                <EyeOff className="size-6" />
               </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={onAusblenden}
-              title="Ausblenden – „Alles aufdecken“ holt es zurück"
-              className="pointer-events-auto flex flex-1 flex-col items-center justify-center gap-0.5 bg-black/70 text-[11px] font-medium text-white transition-colors hover:bg-black/85"
-            >
-              <EyeOff className={offen && onAusziehen ? "size-5" : "size-6"} />
-              Ausblenden
-            </button>
+            </div>
           </div>
-        </div>
+        </>
       ) : null}
       {laufend ? (
         <svg
@@ -465,60 +470,80 @@ export function Leiste({
   )
 }
 
+/** „Ausziehen“: the shirt crossed out, like the eye of „Ausblenden“ (Hendrik 19.11.2026, Vorschlag B) */
+function ShirtAus({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z" />
+      <line x1="2" x2="22" y1="2" y2="22" />
+    </svg>
+  )
+}
+
 /** „Keine Haare“ as a sign: a head with hair, crossed out like a road sign (Hendrik 19.11.2026) */
 function KeineHaareSchild() {
+  // Hendrik 19.11.2026 (K5): a comb with a handle and loose curls, crossed out in red – in the
+  // line style of „Ausziehen“ and „Ausblenden“
   return (
-    <svg viewBox="0 0 64 64" className="size-20" aria-label="Keine Haare">
-      {/* a head with long hair */}
-      <path
-        d="M32 15c-9 0-14 7-14 15 0 6-2 11-4 15h36c-2-4-4-9-4-15 0-8-5-15-14-15Z"
-        fill="#8a8a8a"
-      />
-      <ellipse cx="32" cy="31" rx="8.5" ry="10" fill="#cfcfcf" />
-      <path d="M23.5 29c2-6 8-9 15-7-3 1-8 3-15 7Z" fill="#8a8a8a" />
-      {/* the road sign: red ring, red bar */}
-      <circle
-        cx="32"
-        cy="32"
-        r="27"
-        fill="none"
-        stroke="#e5383b"
-        strokeWidth="6"
-      />
-      <path
-        d="M13 13 51 51"
-        stroke="#e5383b"
-        strokeWidth="6"
-        strokeLinecap="round"
-      />
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-20 text-[#cfcfcf]"
+      aria-label="Keine Haare"
+    >
+      <g transform="rotate(-42 12 11)">
+        <path d="M2.5 9.2h7.2v2.4H2.5a1.2 1.2 0 0 1 0-2.4Z" />
+        <path d="M9.7 8.4h10.6a1 1 0 0 1 1 1v1.4H9.7Z" />
+        <path d="M11 10.8v3.6M13.1 10.8v3.6M15.2 10.8v3.6M17.3 10.8v3.6M19.4 10.8v3.6" />
+      </g>
+      <g opacity="0.65">
+        <path d="M14.2 14.6c2.6-.4 3.6 1.6 2.6 3.1-1 1.6-3.2 1.2-3.4-.4" />
+        <path d="M17.6 18.6c1.6.2 2.2 1.6 1.4 2.6" />
+        <path d="M11.8 17.4c-1.4 1.2-1 3 .6 3.6" />
+      </g>
+      <line x1="3" y1="3" x2="21" y2="21" stroke="#e5383b" strokeWidth="2" />
     </svg>
   )
 }
 
 /** „Alles aufdecken“: a big light grey eye, the count in its middle */
 function AufdeckenAuge({ zahl }: { zahl: number }) {
+  // the eye of „Ausblenden“ (lucide) without its slash – the count in the pupil (Hendrik 19.11.2026)
   return (
     <svg
-      viewBox="0 0 80 48"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
       className="w-24 transition-transform duration-300 group-hover/auge:scale-105"
       aria-hidden
     >
-      <path
-        d="M4 24C16 7 64 7 76 24 64 41 16 41 4 24Z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="4"
-        strokeLinejoin="round"
-      />
-      <circle cx="40" cy="24" r="13" fill="currentColor" />
+      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+      <circle cx="12" cy="12" r="4.4" />
       <text
-        x="40"
-        y="24"
+        x="12"
+        y="12.2"
         textAnchor="middle"
         dominantBaseline="central"
-        fontSize={zahl > 99 ? 10 : 14}
+        fontSize={zahl > 99 ? 3.2 : 4.4}
         fontWeight="800"
-        fill="#1b1b1b"
+        fill="currentColor"
+        stroke="none"
       >
         {zahl}
       </text>
@@ -1026,7 +1051,7 @@ export function DazAnziehen({
               verstecke([])
             }}
             title="Alle ausgeblendeten Teile wieder zeigen"
-            className="group/auge flex w-32 shrink-0 animate-in flex-col overflow-hidden rounded-lg border border-white/10 bg-white/[0.05] text-left text-[#bdbdbd] transition-all duration-300 fade-in hover:border-white/30 hover:bg-white/[0.09] hover:text-[#e6e6e6]"
+            className="group/auge flex w-32 shrink-0 animate-in flex-col overflow-hidden rounded-lg border border-dashed border-white/25 bg-white/[0.02] text-left text-[#bdbdbd] transition-all duration-300 fade-in hover:border-white/45 hover:bg-white/[0.06] hover:text-[#e6e6e6]"
           >
             <span className="flex aspect-[4/5] w-full items-center justify-center">
               <AufdeckenAuge zahl={zahlVersteckt} />

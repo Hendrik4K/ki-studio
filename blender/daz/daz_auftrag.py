@@ -11,6 +11,9 @@ auftrag.json (vom Studio geschrieben):
   kleidung_farbe  [Material-Presets] – die gewählten Farben der Kleidung
   hd           HD-.dsf der Figur (aus daz_bibliothek.py) – nur beim Render, die Vorschau bleibt schnell
   pose         Posen-.duf oder leer
+  mimik        Gesichtsausdruck aus blender/daz/mimik.json (id, z. B. "smize") oder leer
+  augen        Augenfarbe, id aus blender/daz/augen.json ("01"–"16") oder leer (wie die Figur)
+  naegel       Nagellack als "#rrggbb" oder leer (natürlich)
   raum         Pfad der vorbereiteten Raum-.blend – leer: Fotostudio mit Hohlkehle
   ort [x, y], drehung, hoehe                    Figur
   kamera {ort [x, y, z], blick, neigung, brennweite, blende}   blick leer: Kamera schaut auf die Figur; blende: Schärfentiefe
@@ -39,6 +42,27 @@ BRAUEN_FARBE = {"blond": "Blond", "hellblond": "Blond", "dunkelblond": "Brown", 
 BOOT_FIX = "data/Chrryt/Number 08 Outfit/CHT Number 08 Body/Morphs/Chrryt/Number 08 Outfit/CHTBodyBootFix.dsf"
 KERN = ("figur", "kleidung", "haar", "haarfarbe", "kleidung_farbe")  # was eine gebaute Figur ausmacht
 START = time.time()
+
+
+def fremdraum_rezept(raum):
+    """Das Rezept eines Raums aus einer fremden .blend (rezepte/*.json mit „fremd“, z. B. der Salon des Professors) –
+    None für vorbereitete DAZ-Räume. Der fremde Raum wird nie geöffnet oder gespeichert, nur angehängt."""
+    try:
+        echt = os.path.realpath(raum)
+    except OSError:
+        return None
+    ordner = os.path.join(HIER, "rezepte")
+    for datei in sorted(os.listdir(ordner)) if os.path.isdir(ordner) else []:
+        if not datei.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(ordner, datei), encoding="utf-8") as fh:
+                fremd = json.load(fh).get("fremd")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if fremd and os.path.realpath(os.path.join(os.path.expanduser("~/ki-studio/Bibliothek"), fremd)) == echt:
+            return os.path.join(ordner, datei)
+    return None
 
 
 def stand(datei, **werte):
@@ -175,7 +199,10 @@ def main():
         if vorlage:  # ganze Figur im Fotostudio, ohne Raum und Kamera; HD: die Datei der Vorlage ist die HD-Figur
             datei = hd_datei(figur, a["hd"], stand_datei, protokoll) if a.get("hd") else figur
             stand(stand_datei, stand="render", text="Blender zeichnet das Vorlagenbild …", figur=datei)
-            opt = ["aufloesung=512x640", "samples=32", "ausschnitt=ganz"] + (["pose=" + a["pose"]] if a.get("pose") else [])
+            opt = ["aufloesung=512x640", "samples=32", "ausschnitt=ganz"] + (["pose=" + a["pose"]] if a.get("pose") else []) \
+                + (["mimik=" + str(a["mimik"])] if a.get("mimik") else []) \
+                + (["augen=" + str(a["augen"])] if a.get("augen") else []) \
+                + (["naegel=" + str(a["naegel"])] if a.get("naegel") else [])
             os.makedirs(os.path.dirname(a["ausgabe"]), exist_ok=True)
             code = blender([figur, "--threads", "8", "--python", os.path.join(HIER, "daz_render.py"), "--",
                             a["ausgabe"], *opt], protokoll)
@@ -195,6 +222,12 @@ def main():
         opt = ["aufloesung=%dx%d" % (breite, hoehe), "samples=%d" % (v_samples if vorschau else round(24 + q * 104))]
         if a.get("pose"):
             opt.append("pose=" + a["pose"])
+        if a.get("mimik"):
+            opt.append("mimik=" + str(a["mimik"]))
+        if a.get("augen"):
+            opt.append("augen=" + str(a["augen"]))
+        if a.get("naegel"):
+            opt.append("naegel=" + str(a["naegel"]))
         if a.get("augenkontakt"):
             opt.append("augenkontakt=1")
         if vorschau:
@@ -207,8 +240,10 @@ def main():
         if raum:
             ort = a.get("ort") or [0, 0]
             kam = a.get("kamera") or {}
-            opt += ["figur=" + figur, "ort=%.3f,%.3f" % (ort[0], ort[1]), "drehung=%.1f" % float(a.get("drehung", 0)),
-                    "hoehe=%.3f" % float(a.get("hoehe", 0))]
+            fremd = fremdraum_rezept(raum)
+            # ein fremder Raum (Salon des Professors) kommt zur Figur dazu – sonst die Figur in den Raum
+            opt += ["fremdraum=" + fremd if fremd else "figur=" + figur, "ort=%.3f,%.3f" % (ort[0], ort[1]),
+                    "drehung=%.1f" % float(a.get("drehung", 0)), "hoehe=%.3f" % float(a.get("hoehe", 0))]
             if kam.get("ort"):
                 opt += ["kamera_ort=%.3f,%.3f,%.3f" % tuple(kam["ort"]), "brennweite=%.1f" % float(kam.get("brennweite", 28))]
                 if kam.get("blick") is not None:
@@ -219,7 +254,7 @@ def main():
             einzeln = {k: v for k, v in (licht.get("einzeln") or {}).items() if float(v) != 1}
             if einzeln:
                 opt.append("lampe=" + "|".join("%s:%.2f" % (k, float(v)) for k, v in einzeln.items()))
-            start_datei = raum
+            start_datei = figur if fremd else raum
         else:
             start_datei = figur
         stand(stand_datei, stand="render", text="Blender zeichnet die Vorschau …" if vorschau else "Blender rendert das Bild …")

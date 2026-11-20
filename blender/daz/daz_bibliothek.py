@@ -231,6 +231,40 @@ def lesen(wurzel):
     return funde
 
 
+def fremde_raeume():
+    """Räume aus fremden .blend-Dateien (rezepte/*.json mit „fremd“, z. B. der Salon des Professors) – hinter den
+    DAZ-Räumen. Bereit ist einer, sobald daz_fremdraum.py seine Karte geschrieben hat (Hendrik, 20.11.2026)."""
+    rezepte = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rezepte")
+    raeume = []
+    for datei in sorted(os.listdir(rezepte)) if os.path.isdir(rezepte) else []:
+        if not datei.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(rezepte, datei), encoding="utf-8") as fh:
+                r = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not r.get("fremd"):
+            continue
+        blend = os.path.join(os.path.expanduser("~/ki-studio/Bibliothek"), r["fremd"])
+        if not os.path.isfile(blend):
+            continue  # die Datei des Professors fehlt – dann gibt es den Raum nicht
+        kurz = "".join(t[:1].upper() + t[1:] for t in re.split(r"[^A-Za-z0-9]+", datei[:-5]) if t)
+        karte = os.path.join(BLENDER, kurz + ".json")
+        daten = {}
+        if os.path.isfile(karte):
+            with open(karte, encoding="utf-8") as fh:
+                daten = json.load(fh)
+        zimmer = daten.get("zimmer", [])
+        for z in zimmer:
+            z["bild"] = z.get("bild") if z.get("bild") and os.path.isfile(z["bild"]) else None
+        raeume.append({"id": "fremd/" + datei, "name": r.get("name") or datei[:-5], "ordner": "",
+                       "bild": next((z["bild"] for z in zimmer if z.get("bild")), None), "fremd": True,
+                       **({"bereit": True, "blend": blend, "zimmer": zimmer, "lampen": daten.get("lampen", []),
+                           "kameras": [], "moebel": daten.get("moebel", [])} if zimmer else {"bereit": False})})
+    return raeume
+
+
 def main():
     ausgabe = sys.argv[1]
     ordner = sys.argv[2:] or [STANDARD]
@@ -239,6 +273,7 @@ def main():
         if os.path.isdir(os.path.expanduser(o)):
             for k, v in lesen(o).items():
                 alles[k] += v
+    alles["raeume"] += fremde_raeume()
     alles["ordner"] = [os.path.abspath(os.path.expanduser(o)) for o in ordner]
     with open(ausgabe, "w", encoding="utf-8") as fh:
         json.dump(alles, fh, ensure_ascii=False)

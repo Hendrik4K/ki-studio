@@ -12,6 +12,9 @@ Raum-Modus (Blender öffnet die Raum-.blend, figur=<Figur.blend> kommt dazu) –
   licht=<Watt> tageslicht=<Faktor> lichtvorlage=tag|abend|nacht|studio
   lampen=<Faktor> lampe=<Objekt>:<Faktor>|…          leuchtende Teile des Raums heller, dunkler oder aus (0)
   vorschau=1 [farben=0] [draht=1]                    schnelle, grobe Vorschau (Live-Link), auf Wunsch einfarbig oder als Drahtgitter
+  mimik=<id>                                         Gesichtsausdruck aus mimik.json (smize, strahlend, …)
+  augen=<01–16>                                      Augenfarbe (Genesis-9-Iris, siehe augen.json); leer = wie die Figur
+  naegel=#rrggbb                                     Nagellack auf Finger- und Fußnägeln; leer = natürlich
   blende=<f-Zahl>                                    Schärfentiefe wie ein Foto: scharf auf die Augen, davor und dahinter unscharf
 
 GPU nur über die Warteschlange der Brücke (dann mit gpu=1) – nie direkt nebenher.
@@ -33,8 +36,12 @@ OPT = dict(a.split("=", 1) for a in args[1:] if "=" in a)
 scene = bpy.context.scene
 
 # Raum-Modus: Blender öffnet die Raumdatei, die Figur wird aus ihrer .blend dazugeholt
-RAUM = bool(OPT.get("figur"))
-if RAUM:
+# – oder (fremdraum=<rezept.json>, z. B. der Salon des Professors) Blender öffnet die Figur und hängt den Raum an
+RAUM = bool(OPT.get("figur") or OPT.get("fremdraum"))
+if OPT.get("fremdraum"):
+    from daz_fremdraum import laden as fremdraum_laden
+    fremdraum_laden(OPT["fremdraum"], scene, log)
+elif RAUM:
     with bpy.data.libraries.load(os.path.expanduser(OPT["figur"]), link=False) as (quelle, ziel_daten):
         ziel_daten.objects = list(quelle.objects)
     for ob in ziel_daten.objects:
@@ -47,9 +54,16 @@ body = scene.objects.get(rig.get("ki_studio_koerper", "")) or max(
 
 # Pose
 if OPT.get("pose"):
-    p = pfad_in_bibliothek(OPT["pose"])
+    # „…duf#gespiegelt“: die rechte Seite einer Pose ohne eigene Spiegel-Datei (Hendrik 19.11.2026)
+    from daz_gemeinsam import pose_spiegeln, pose_teilen
+    pose_rel, pose_gespiegelt = pose_teilen(OPT["pose"])
+    p = pfad_in_bibliothek(pose_rel)
     aktiv(rig)
     log("Pose", os.path.basename(p), bpy.ops.daz.import_pose(directory=os.path.dirname(p), files=[{"name": os.path.basename(p)}]))
+    if pose_gespiegelt:
+        bpy.context.view_layer.update()
+        pose_spiegeln(rig)
+        log("Pose gespiegelt")
 bpy.context.view_layer.update()
 
 
@@ -288,10 +302,21 @@ else:
     # damit eine Nachttischlampe nicht die andere mitschaltet
     einzeln = dict(t.rsplit(":", 1) for t in OPT.get("lampe", "").split("|") if ":" in t)
     alle = max(0.0, min(10.0, float(OPT.get("lampen", 1)))) * lampen_mal
+    # das Bild hinter dem Fenster (fremder Raum) und sein Fensterlicht gehen mit dem Tageslicht – im Quadrat, sonst
+    # bliebe der Salon auch nachts taghell (das Bild umschließt den ganzen Raum und leuchtet stark)
+    draussen = (tag * himmel_st) ** 2
     for ob in scene.objects:
+        # Lichter, die ein fremder Raum mitbringt (daz_fremdraum.py): Lampen mit „Lampen“, Fensterlicht mit dem Tag
+        if ob.type == "LIGHT" and ob.get("ki_lampe"):
+            eigen = max(0.0, min(10.0, float(einzeln.get(ob["ki_lampe"], 1))))
+            ob.data.energy = float(ob["ki_energie"]) * eigen * (draussen if ob.get("ki_art") == "fenster" else alle)
+            continue
         if ob.type != "MESH" or ob.parent == rig:
             continue
-        mal = alle * max(0.0, min(10.0, float(einzeln[ob.name]))) if ob.name in einzeln else alle
+        if ob.get("ki_draussen"):
+            mal = draussen
+        else:
+            mal = alle * max(0.0, min(10.0, float(einzeln[ob.name]))) if ob.name in einzeln else alle
         if mal == 1.0:
             continue
         for slot in ob.material_slots:
@@ -333,6 +358,82 @@ else:
     c.target, c.track_axis, c.up_axis = blick, "TRACK_NEGATIVE_Z", "UP_Y"
 cd.clip_start = 0.05
 scene.camera = kam
+
+IRIS = "Runtime/Textures/DAZ/Characters/Genesis9/Base/Eyes/Split/Genesis9_Eyes_Iris_%s%s.png"
+if OPT.get("augen"):  # Augenfarbe: Iris-Bild der Genesis-9-Augen tauschen (01–16, siehe augen.json)
+    nr = "%02d" % int(OPT["augen"])
+    getauscht = 0
+    for ob in scene.objects:
+        if ob.type != "MESH" or ob.parent != rig or "Eyes" not in ob.name:
+            continue
+        for slot in ob.material_slots:
+            m = slot.material
+            if not (m and m.use_nodes):
+                continue
+            for n in m.node_tree.nodes:
+                if n.type != "TEX_IMAGE" or not n.image or "_Eyes_Iris_" not in n.image.filepath:
+                    continue
+                neu_pfad = pfad_in_bibliothek(IRIS % (nr, "_NM" if "_NM" in n.image.filepath else ""))
+                if neu_pfad:
+                    farbraum = n.image.colorspace_settings.name
+                    n.image = bpy.data.images.load(neu_pfad, check_existing=True)
+                    n.image.colorspace_settings.name = farbraum
+                    getauscht += 1
+    log("Augenfarbe Iris %s:" % nr, getauscht, "Bilder getauscht")
+
+NAGEL_HEX = OPT.get("naegel", "").lstrip("#")
+if NAGEL_HEX and (len(NAGEL_HEX) != 6 or any(c not in "0123456789abcdefABCDEF" for c in NAGEL_HEX)):
+    log("Nagellack ungültig (erwartet #rrggbb):", OPT["naegel"])
+    NAGEL_HEX = ""
+if NAGEL_HEX:  # Nagellack: Farbe "#rrggbb" + Glanz auf die Finger- und Fußnägel
+    hexwert = NAGEL_HEX
+    lack = [((int(hexwert[i:i + 2], 16) / 255) ** 2.2) for i in (0, 2, 4)]  # sRGB → linear
+    for slot in body.material_slots:
+        m = slot.material
+        if not (m and m.use_nodes and "nail" in m.name.lower()):
+            continue
+        slot.material = m = m.copy()
+        for bsdf in [n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"]:
+            eingang = bsdf.inputs["Base Color"]
+            if eingang.is_linked:  # Nagel-Textur bleibt leicht sichtbar (Rand, Mond)
+                mix = m.node_tree.nodes.new("ShaderNodeMix")
+                mix.data_type = "RGBA"
+                mix.inputs["Factor"].default_value = 0.88
+                m.node_tree.links.new(eingang.links[0].from_socket, mix.inputs[6])
+                mix.inputs[7].default_value = (*lack, 1)
+                m.node_tree.links.new(mix.outputs[2], eingang)
+            else:
+                eingang.default_value = (*lack, 1)
+            for name, wert in (("Roughness", 0.12), ("Coat Weight", 0.8), ("Coat Roughness", 0.05)):
+                if name in bsdf.inputs and not bsdf.inputs[name].is_linked:
+                    bsdf.inputs[name].default_value = wert
+            if "Subsurface Weight" in bsdf.inputs and not bsdf.inputs["Subsurface Weight"].is_linked:
+                bsdf.inputs["Subsurface Weight"].default_value = 0.0
+        log("Nagellack", "#" + hexwert, "auf", m.name)
+
+if OPT.get("mimik"):  # Gesichtsausdruck aus mimik.json (DAZ-FACS-Regler), z. B. mimik=smize
+    import importlib
+    import json
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mimik.json"), encoding="utf-8") as fh:
+        rezept = next((a["rezept"] for a in json.load(fh)["ausdruecke"] if a["id"] == OPT["mimik"]), None)
+    if rezept is None:
+        log("Mimik unbekannt:", OPT["mimik"])
+    elif rezept:
+        aktiv(body)
+        log("FACS:", bpy.ops.daz.import_facs())
+        # Brauen, Wimpern und Tränenfilm sind eigene Netze: die Gesichtsformen mitnehmen, sonst bleiben sie stehen
+        formen = [k.name for k in body.data.shape_keys.key_blocks if k.name.startswith("facs")]
+        ziele = [o for o in scene.objects if o.type == "MESH" and o != body and o.data.polygons and o.parent == rig
+                 and any(t in o.name for t in ("Eyebrows", "Eyelashes", "Tear"))]
+        importlib.import_module("bl_ext.user_default.import_daz.morphing").transferShapesToMeshes(
+            bpy.context, body, ziele, formen, useDrivers=True, useOverwrite=False)
+        for regler, wert in rezept.items():
+            if regler in rig.keys():
+                rig[regler] = float(wert)
+            else:
+                log("Mimik: Regler fehlt", regler)
+        bpy.context.view_layer.update()
+        log("Mimik:", OPT["mimik"])
 
 if OPT.get("augenkontakt") == "1":  # Augen schauen in die Kamera
     for name in ("l_eye", "r_eye"):

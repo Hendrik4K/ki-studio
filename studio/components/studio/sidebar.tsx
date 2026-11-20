@@ -770,7 +770,17 @@ export function StudioSidebar({
               />
             ) : null}
             {machine.id === "local" ? (
-              // Hendrik 19.11.2026: out of the workflows, under Vocals – one page with every own
+              <Row
+                collapsed={collapsed}
+                selected={view.kind === "translation"}
+                onClick={() => onViewChange({ kind: "translation" })}
+                start={<IconTile as={Languages} gradient="green" />}
+                title="Übersetzung"
+                ariaLabel="Übersetzung – Prompts ins Englische"
+              />
+            ) : null}
+            {machine.id === "local" ? (
+              // Hendrik 19.11.2026: out of the workflows, under Übersetzung – one page with every own
               // model, how long it trained and how good it is
               <Row
                 collapsed={collapsed}
@@ -779,16 +789,6 @@ export function StudioSidebar({
                 start={<IconTile as={BrainCircuit} gradient="indigo" />}
                 title="Eigene Modelle"
                 ariaLabel="Eigene Modelle – Charaktere als LoRA trainieren"
-              />
-            ) : null}
-            {machine.id === "local" ? (
-              <Row
-                collapsed={collapsed}
-                selected={view.kind === "translation"}
-                onClick={() => onViewChange({ kind: "translation" })}
-                start={<IconTile as={Languages} gradient="green" />}
-                title="Übersetzung"
-                ariaLabel="Übersetzung – Prompts ins Englische"
               />
             ) : null}
             {machine.id === "local" ? (

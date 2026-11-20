@@ -34,3 +34,12 @@ the component here, backward compatible.
 Design invariants: dark only; lime `bg-primary` is reserved for the generation
 CTA and active states; ordinary actions use `ghost`/`outline` buttons; icons
 are `lucide-react`; every visible control works end to end.
+
+## Blender menus (KI-Studio, 19.11.2026)
+
+Every place that picks a figure or a DAZ pose uses the same building blocks from
+`blender-model-block.tsx`, so all flows show one state — never copy or rebuild them:
+`BlenderModelInput` (the Blender-Modell block with figure, Vorlage and pose),
+`PosenReiter` (pose groups as tabs), `PosenWahl` (the pose tiles; `quer` on the canvas,
+`breit` in the library), `PoseGross` (the big pose card with its name and pencil, size via
+`groesse`), `PoseBild` and `PoseName` (`pose-name.tsx`). Change them there; every flow gets it.

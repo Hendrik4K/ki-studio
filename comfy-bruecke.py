@@ -10135,7 +10135,16 @@ def daz_posen(data):
                                                 "filename": os.path.basename(ziel)})
                     break
             posen.append(eintrag)
-    return {"posen": posen}
+    # jede Pose auch als rechte Seite (Hendrik 19.11.2026): wo keine eigene Spiegel-Datei da ist (alle Grundposen),
+    # spiegelt Blender sie beim Laden (pose_spiegeln in blender/daz/daz_gemeinsam.py); das Bild zeigt das Studio
+    # gespiegelt („spiegeln“)
+    da = {(p["gruppe"], p["name"]) for p in posen}
+    alle = []
+    for p in posen:
+        alle.append(p)
+        if not p["name"].endswith(" gespiegelt") and (p["gruppe"], p["name"] + " gespiegelt") not in da:
+            alle.append({**p, "name": p["name"] + " gespiegelt", "pfad": p["pfad"] + DAZ_POSE_GESPIEGELT, "spiegeln": True})
+    return {"posen": alle}
 
 
 def daz_pose_name(name):
@@ -10148,8 +10157,13 @@ def daz_pose_name(name):
     return "00 Grundhaltung" if re.match(r"^Z MIXMA 00 Zero", name) else name
 
 
+DAZ_POSE_GESPIEGELT = "#gespiegelt"  # hinter dem Pfad: Blender spiegelt die Pose (pose_teilen in daz_gemeinsam.py)
+
+
 def daz_pose_erlaubt(rel):
-    """Nur eine .duf aus den angebotenen Posen-Ordnern (kein Pfad irgendwohin)."""
+    """Nur eine .duf aus den angebotenen Posen-Ordnern (kein Pfad irgendwohin) – auch mit „#gespiegelt“ dahinter."""
+    if isinstance(rel, str) and rel.endswith(DAZ_POSE_GESPIEGELT):
+        rel = rel[: -len(DAZ_POSE_GESPIEGELT)]
     if not isinstance(rel, str) or not rel.lower().endswith(".duf") or ".." in rel:
         return False
     ordner, datei = rel.rsplit("/", 1)
@@ -10506,9 +10520,9 @@ def cancel_modell(request_id):
 # --- Live-Blender (Licht-Studio, Hendrik 19.11.2026, docs/live-blender-plan.md) ---------------------------
 # Solange der Schalter im Studio an ist, bleibt EIN Blender mit der Figur offen (modell_aufnahmen.py „live“, Cycles
 # mit Persistent Data) – jede Änderung schickt nur die Lampen, Blender rendert ein Bild. Die Sitzung ist ein
-# Auftrag der Warteschlange und gibt die Karte frei: sobald ein anderer Auftrag wartet, nach LIVE_LEERLAUF
-# Sekunden ohne Änderung oder wenn das Studio sie beendet. Danach startet das Studio bei Bedarf eine neue.
-LIVE_LEERLAUF = 60
+# Auftrag der Warteschlange und gibt die Karte frei: sobald ein anderer Auftrag wartet (sofort), nach
+# LIVE_LEERLAUF Sekunden ohne Änderung oder wenn das Studio sie beendet. Danach startet das Studio bei Bedarf eine neue.
+LIVE_LEERLAUF = 300  # 60 s waren zu kurz: wer das Bild ansieht und überlegt, wartete danach wieder auf den Start
 LIVE_ANSICHTEN = ("textur", "clay", "mesh", "flach")
 live_sitzungen = {}
 

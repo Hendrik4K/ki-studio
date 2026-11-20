@@ -24,6 +24,20 @@ export const STANDORT_M = STANDORT_MM * M_PRO_MM
 export const ANZAHL_MIN = 2
 export const ANZAHL_MAX = 6
 
+/** Chained (Hendrik 20.11.2026): one colour per picture – its camera point, its focal length and what
+    belongs to it shine in it. Red, green, yellow, pink, turquoise, lime: none of them the purple of
+    Kamera wandert, the blue of Objektiv wechselt or the orange of the links. */
+export const KETTEN_FARBEN = [
+  "#f43f5e",
+  "#22c55e",
+  "#facc15",
+  "#f472b6",
+  "#2dd4bf",
+  "#a3e635",
+]
+/** the one series a chained pair makes, in the Vergleich */
+export const KOMBI_TITEL = "Kamera wandert + Brennweite"
+
 export type KameraArt = {
   titel: string
   /** what stays and what changes – the small line under the title */
@@ -44,7 +58,8 @@ export const KAMERA_ARTEN: Record<KameraModus, KameraArt> = {
   wandert: {
     titel: "Kamera wandert",
     untertitel: "Kopf bleibt gleich groß",
-    leiste: "Abstand zur Person",
+    // short and big: it gives the bar its meaning (Hendrik 20.11.2026)
+    leiste: "Abstand",
     einheit: "m",
     min: 0.3,
     max: 3.2,
@@ -134,9 +149,10 @@ export function perspektiveVon(m: number): string {
   return "das Gesicht wirkt flacher und breiter, ein großes Stück Fenster rückt nah an den Kopf"
 }
 
-/** Objektiv wechselt: what fits into the picture from 2 m (its height: 36 mm sensor, upright) */
-export function ausschnittVon(mm: number): string {
-  const hoehe = (STANDORT_M * 36) / mm
+/** Objektiv wechselt: what fits into the picture from 2 m – or from m metres (chained) – its height:
+    36 mm sensor, upright */
+export function ausschnittVon(mm: number, m: number = STANDORT_M): string {
+  const hoehe = (m * 36) / mm
   if (hoehe > 2.4) return "Totale – die ganze Person im Raum"
   if (hoehe > 1.3) return "Halbtotale – bis zu den Knien"
   if (hoehe > 0.8) return "Halbnah – der Oberkörper"

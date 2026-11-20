@@ -8,9 +8,14 @@ import type {
   ModelHeight,
   ModelLight,
 } from "./fashion-flow"
-import { KAMERA_ARTEN, punkteVon } from "./kamera-weg"
+import { kombiBrennweiten } from "./kamera-kette"
+import { KAMERA_ARTEN, KOMBI_TITEL, punkteVon } from "./kamera-weg"
 import type { KameraModus } from "./kamera-weg"
-import { BRENNWEITE, brennweitenVarianten } from "./reihen/brennweite"
+import {
+  BRENNWEITE,
+  brennweitenVarianten,
+  kombiVarianten,
+} from "./reihen/brennweite"
 import { EINSTELLUNG } from "./reihen/einstellung"
 import { bogenVon, POSITION, variantenAusBogen } from "./reihen/position"
 import {
@@ -199,6 +204,8 @@ export function realismusVon(
 export type ReiheTeil = {
   /** "reihe" for a studio's only series, otherwise the Vergleich's input ("wandert", "objektiv") */
   teil: string
+  /** the Vergleich's input it stands beside, when not `teil` (chained: „wandert“) */
+  port?: string
   titel?: string
   untertitel?: string
   /** its block is switched off: shown grey, not rendered */
@@ -228,7 +235,7 @@ export function kameraQuellenVon(
 /** The series of a Vergleich, in their order. A Brennweiten-Studio without its two blocks shows
     the classic four (Kamera wandert). */
 export function studioTeileVon(
-  block: Pick<FlowBlock, "reihe" | "reiheWahl">,
+  block: Pick<FlowBlock, "reihe" | "reiheWahl" | "kameraKette">,
   quellen: Quellen = {}
 ): ReiheTeil[] {
   const reihe = reiheVon(block)
@@ -253,6 +260,23 @@ export function studioTeileVon(
   const verbunden = KAMERA_PORTS.filter((p) => quellen[p])
   if (reihe !== BRENNWEITE || !verbunden.length)
     return [{ teil: "reihe", aus: false, varianten: variantenVon(block) }]
+  // Brennweiten-Studio chained (Hendrik 20.11.2026): one series, each distance with its own focal length
+  if (block.kameraKette && quellen.wandert && quellen.objektiv) {
+    const abstaende = punkteVon("wandert", quellen.wandert.kameraPunkte)
+    return [
+      {
+        teil: "kombi",
+        port: "wandert",
+        titel: KOMBI_TITEL,
+        untertitel: "jeder Abstand mit eigener Brennweite",
+        aus: !!quellen.wandert.off,
+        varianten: kombiVarianten(
+          abstaende,
+          kombiBrennweiten(abstaende, quellen.objektiv.kameraPunkte)
+        ),
+      },
+    ]
+  }
   return verbunden.map((modus) => {
     const quelle = quellen[modus]!
     return {

@@ -29,7 +29,14 @@ PY = os.path.join(HIER, "venv", "bin", "python")
 SKRIPT = os.path.join(HIER, "training.py")
 BILDENDUNGEN = (".jpg", ".jpeg", ".png", ".webp")
 MAX_FOTOS = 60
-BASIS = "FLUX.2 Klein Base 4B"  # trainiert wird auf dem unverkürzten Modell, gerechnet dann mit FLUX.2 Klein 4B
+BASIS = "FLUX.2 Klein Base 4B"
+# Seit 19.11.2026 ist „FLUX.2 Klein“ im Studio in Wahrheit FLUX 3 Klein (andere Architektur), und das destillierte
+# FLUX.2 Klein 4B ist gelöscht. musubi-tuner kann FLUX 3 noch nicht trainieren. Deshalb rechnen Charaktere und
+# Probebilder mit genau dem Modell, auf dem trainiert wird: FLUX.2 Klein Base 4B (unverkürzt: mehr Schritte, echte
+# Führung/CFG – langsamer als das destillierte, aber das LoRA passt exakt).
+BASIS_DATEI = "flux-2-klein-base-4b.safetensors"
+BASIS_SCHRITTE = 28
+BASIS_CFG = 4.0
 # diese Einstellungen übernimmt „Als Vorlage für ein neues Training“
 VORLAGE_FELDER = ("gesamt", "abschnitt", "aufloesung", "rang", "lernrate", "seed", "klasse")
 # Grafikspeicher, der vor einem Abschnitt frei sein muss (gemessen 18.11.2026; musubi_lauf.py begrenzt PyTorch auf
@@ -334,7 +341,7 @@ def auto_eintraege():
     try:
         return [{"id": f"auto-charakter-{c['id']}", "datei": c["lora"], "name": c["name"],
                  "familie": "flux2-klein-charakter", "art": "image", "status": "bereit", "charakter": c["id"],
-                 "trigger": c["trigger"], "bild": c["bild"], "parameter": "3,9 Mrd. + eigenes LoRA", "vram_gb": 9,
+                 "trigger": c["trigger"], "bild": c["bild"], "parameter": "FLUX.2 Klein Base 4B + eigenes LoRA", "vram_gb": 10,
                  "erkannt": time.strftime("%d.%m.%Y", time.localtime(os.path.getmtime(
                      os.path.join(lora_ordner(), c["lora"]))))}
                 for c in charaktere()]
@@ -794,8 +801,28 @@ def proben_einreihen(tid, schritt):
         b.enqueue_render("local/flux2-klein-4b", body, probe_bauen)
 
 
+def klein2_workflow(body):
+    """Bildablauf auf FLUX.2 Klein Base 4B (siehe BASIS_DATEI). Die Studio-Einstellungen gehören zu FLUX 3 Klein
+    (16 Schritte, CFG 1) – für das Base-Modell gelten mindestens BASIS_SCHRITTE Schritte und CFG um 4."""
+    body = dict(body)
+    try:
+        schritte = int(float(body.get("steps") or 0))
+    except (TypeError, ValueError):
+        schritte = 0
+    try:
+        cfg = float(body.get("cfg") or 0)
+    except (TypeError, ValueError):
+        cfg = 0.0
+    body["steps"] = max(schritte, BASIS_SCHRITTE)
+    body["cfg"] = cfg if 2.0 <= cfg <= 8.0 else BASIS_CFG
+    workflow = b.flux2_klein_workflow(body, model_file=BASIS_DATEI)
+    # mit echter Führung braucht das Negativ einen leeren Text statt „Null“ (so die BFL-Vorlage für die Base-Modelle)
+    workflow["neg"] = {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["clip", 0]}}
+    return workflow
+
+
 def probe_bauen(body):
-    workflow = b.flux2_klein_workflow(body)
+    workflow = klein2_workflow(body)
     workflow = lora_einhaengen(workflow, body["_training_lora"], 1.0)
     workflow["save"]["inputs"]["filename_prefix"] = body["_training_prefix"]
     return workflow
@@ -821,6 +848,8 @@ def charakter_einhaengen(workflow, body):
     eintrag = next((c for c in charaktere() if c["id"] == tid), None)
     if not eintrag:
         raise ValueError("Diesen Charakter gibt es nicht (mehr) – im Modelltraining einen Zwischenstand wählen.")
+    # Das LoRA ist auf FLUX.2 Klein Base 4B trainiert: der fertige FLUX-3-Ablauf wird durch den passenden ersetzt
+    workflow = klein2_workflow(body)
     try:
         staerke = min(1.5, max(0.2, float(body.get("charakter_staerke") or 1.0)))
     except (TypeError, ValueError):

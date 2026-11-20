@@ -32,7 +32,8 @@ import { cn } from "@/lib/utils"
  * Schritten und Güte, darunter das Training selbst. Eigene Charaktere als LoRA für FLUX.2 Klein. Fotos einer Person ablegen, von Gemma 4
  * beschreiben lassen, trainieren. Die Brücke trainiert in Abschnitten von 250 Schritten in ihrer Warteschlange,
  * speichert nach jedem Abschnitt einen Zwischenstand mit vier Probebildern und macht nach einem Abbruch dort weiter.
- * Den besten Zwischenstand wählt man selbst – er ist dann bei FLUX.2 Klein als „Charakter“ wählbar.
+ * Den besten Zwischenstand wählt man selbst – er steht dann als eigenes Modell „Name · FLUX.2 Klein“ in der Liste
+ * (gerechnet auf FLUX.2 Klein Base 4B, siehe klein2_workflow in bruecke_training.py).
  */
 
 type Phase =
@@ -364,8 +365,8 @@ export function ModelTraining() {
                   Zwischenstand mit vier Probebildern.
                 </li>
                 <li>
-                  Den besten Zwischenstand wählen – dann gibt es den Charakter
-                  bei FLUX.2 Klein unter „Charakter“.
+                  Den besten Zwischenstand wählen – dann steht der Charakter in
+                  der Modellliste als „Name · FLUX.2 Klein“.
                 </li>
               </ol>
             </section>
@@ -642,8 +643,8 @@ function TrainingDetail({
                 </span>
                 {detail.gewaehlt === stage.schritt ? (
                   <span className="flex items-center gap-1.5 text-q-caption-sm-medium">
-                    <Check className="size-4" /> gewählt – bei FLUX.2 Klein als
-                    Charakter verfügbar
+                    <Check className="size-4" /> gewählt – in der Modellliste
+                    als „{detail.name} · FLUX.2 Klein“
                   </span>
                 ) : (
                   <Button

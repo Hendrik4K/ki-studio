@@ -44,6 +44,8 @@ export type GwZimmer = {
 }
 export type GwRaum = GwEintrag & {
   bereit: boolean
+  /** from someone else's .blend (the Professor's Salon, blender/daz/daz_fremdraum.py): one part, lights added */
+  fremd?: boolean
   blend?: string
   zimmer?: GwZimmer[]
   lampen?: string[]
@@ -301,7 +303,9 @@ export function gwTestmotiv(bib: GwBibliothek): Partial<GwAuswahl> {
   // by file name: "Number 08 Outfit" is also the folder of its parts
   const finde = (liste: GwEintrag[], datei: string) =>
     liste.find((e) => e.id.endsWith(`/${datei}.duf`))?.id
-  const raum = bib.raeume.find((r) => r.bereit)
+  const raum =
+    bib.raeume.find((r) => r.bereit && r.zimmer?.some((z) => z.name === "Schlafzimmer")) ??
+    bib.raeume.find((r) => r.bereit)
   const zimmer = raum?.zimmer?.find((z) => z.name === "Schlafzimmer") ?? raum?.zimmer?.[0]
   return {
     figur: finde(bib.figuren, "CHT Eight 9 Feminine") ?? bib.figuren[0]?.id ?? null,
