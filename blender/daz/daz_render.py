@@ -27,7 +27,8 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from daz_gemeinsam import aktiv, argumente, cycles_einrichten, importer, log, pfad_in_bibliothek  # noqa: E402
+from daz_gemeinsam import (aktiv, argumente, augen_setzen, cycles_einrichten, importer, log, naegel_hex,  # noqa: E402
+                           naegel_setzen, pfad_in_bibliothek)
 
 importer()
 args = argumente()
@@ -96,7 +97,9 @@ if RAUM:  # Boden unter dem Standort per Strahl nach unten suchen – die Figur 
     log("Standort (%.2f, %.2f), Boden %.3f m" % (x, y, boden))
 
 meshes = [o for o in scene.objects if o.type == "MESH" and o.visible_get() and o.parent == rig]
-zmin = min(min(p.z for p in ausgewertet(o)) for o in meshes)
+_punkte = [ausgewertet(o) for o in meshes]
+zmin = min(min(p.z for p in pts) for pts in _punkte)
+figur_hoehe = max(max(p.z for p in pts) for pts in _punkte) - zmin  # für den Ganzkörper-Ausschnitt (große Figuren)
 rig.location.z += boden - zmin  # Sohle auf den Boden
 rig.location.z += max(0.0, min(3.0, float(OPT.get("hoehe", 0))))  # z. B. auf dem Bett: nie unter den Boden
 bpy.context.view_layer.update()
@@ -346,6 +349,15 @@ if OPT.get("ausschnitt") == "nah":
     scene.collection.objects.link(blick)
     blick.location = kopf + Vector((0, 0, 0.02))
     cd.lens, abst, hoch = 105, 1.25, kopf.z + 0.04
+elif not RAUM and (rig.get("ki_formen") or rig.get("ki_skala")):
+    # Ganzkörper: Figuren mit eingebackener Größe/Proportion (Aussehen, 20.11.2026) passen noch ganz ins Bild;
+    # alle anderen behalten den gewohnten Ausschnitt
+    _b, _h = (int(x) for x in OPT.get("aufloesung", "1080x1350").split("x"))
+    _halb = math.atan(18 / cd.lens) if _h >= _b else math.atan(18 * _h / _b / cd.lens)
+    _noetig = 1.03 * (boden + figur_hoehe + 0.05 - ziel.location.z) / math.tan(_halb)
+    if _noetig > abst:
+        abst = _noetig
+        log("Ganzkörper: Kamera weiter weg (%.2f m) für %.2f m Figur" % (abst, figur_hoehe))
 kam.location = (blick.location.x - abst * math.sin(wink), blick.location.y - abst * math.cos(wink), hoch)
 if OPT.get("kamera_ort"):  # Kamera frei setzen (Raum-Modus)
     kam.location = Vector([float(v) for v in OPT["kamera_ort"].split(",")])
@@ -359,57 +371,14 @@ else:
 cd.clip_start = 0.05
 scene.camera = kam
 
-IRIS = "Runtime/Textures/DAZ/Characters/Genesis9/Base/Eyes/Split/Genesis9_Eyes_Iris_%s%s.png"
-if OPT.get("augen"):  # Augenfarbe: Iris-Bild der Genesis-9-Augen tauschen (01–16, siehe augen.json)
-    nr = "%02d" % int(OPT["augen"])
-    getauscht = 0
-    for ob in scene.objects:
-        if ob.type != "MESH" or ob.parent != rig or "Eyes" not in ob.name:
-            continue
-        for slot in ob.material_slots:
-            m = slot.material
-            if not (m and m.use_nodes):
-                continue
-            for n in m.node_tree.nodes:
-                if n.type != "TEX_IMAGE" or not n.image or "_Eyes_Iris_" not in n.image.filepath:
-                    continue
-                neu_pfad = pfad_in_bibliothek(IRIS % (nr, "_NM" if "_NM" in n.image.filepath else ""))
-                if neu_pfad:
-                    farbraum = n.image.colorspace_settings.name
-                    n.image = bpy.data.images.load(neu_pfad, check_existing=True)
-                    n.image.colorspace_settings.name = farbraum
-                    getauscht += 1
-    log("Augenfarbe Iris %s:" % nr, getauscht, "Bilder getauscht")
-
-NAGEL_HEX = OPT.get("naegel", "").lstrip("#")
-if NAGEL_HEX and (len(NAGEL_HEX) != 6 or any(c not in "0123456789abcdefABCDEF" for c in NAGEL_HEX)):
-    log("Nagellack ungültig (erwartet #rrggbb):", OPT["naegel"])
-    NAGEL_HEX = ""
-if NAGEL_HEX:  # Nagellack: Farbe "#rrggbb" + Glanz auf die Finger- und Fußnägel
-    hexwert = NAGEL_HEX
-    lack = [((int(hexwert[i:i + 2], 16) / 255) ** 2.2) for i in (0, 2, 4)]  # sRGB → linear
-    for slot in body.material_slots:
-        m = slot.material
-        if not (m and m.use_nodes and "nail" in m.name.lower()):
-            continue
-        slot.material = m = m.copy()
-        for bsdf in [n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"]:
-            eingang = bsdf.inputs["Base Color"]
-            if eingang.is_linked:  # Nagel-Textur bleibt leicht sichtbar (Rand, Mond)
-                mix = m.node_tree.nodes.new("ShaderNodeMix")
-                mix.data_type = "RGBA"
-                mix.inputs["Factor"].default_value = 0.88
-                m.node_tree.links.new(eingang.links[0].from_socket, mix.inputs[6])
-                mix.inputs[7].default_value = (*lack, 1)
-                m.node_tree.links.new(mix.outputs[2], eingang)
-            else:
-                eingang.default_value = (*lack, 1)
-            for name, wert in (("Roughness", 0.12), ("Coat Weight", 0.8), ("Coat Roughness", 0.05)):
-                if name in bsdf.inputs and not bsdf.inputs[name].is_linked:
-                    bsdf.inputs[name].default_value = wert
-            if "Subsurface Weight" in bsdf.inputs and not bsdf.inputs["Subsurface Weight"].is_linked:
-                bsdf.inputs["Subsurface Weight"].default_value = 0.0
-        log("Nagellack", "#" + hexwert, "auf", m.name)
+# Augenfarbe und Nagellack (in der Figur schon eingebacken? dann nichts tun – siehe daz_figur.py)
+if OPT.get("augen") and rig.get("ki_augen") != "%02d" % int(OPT["augen"]):
+    log("Augenfarbe Iris", OPT["augen"], ":", augen_setzen(rig, OPT["augen"]), "Bilder getauscht")
+if OPT.get("naegel"):
+    if not naegel_hex(OPT["naegel"]):
+        log("Nagellack ungültig (erwartet #rrggbb):", OPT["naegel"])
+    elif rig.get("ki_naegel") != naegel_hex(OPT["naegel"]):
+        log("Nagellack", OPT["naegel"], "auf", naegel_setzen(rig, body, OPT["naegel"]))
 
 if OPT.get("mimik"):  # Gesichtsausdruck aus mimik.json (DAZ-FACS-Regler), z. B. mimik=smize
     import importlib

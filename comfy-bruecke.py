@@ -10160,6 +10160,17 @@ def daz_pose_name(name):
 DAZ_POSE_GESPIEGELT = "#gespiegelt"  # hinter dem Pfad: Blender spiegelt die Pose (pose_teilen in daz_gemeinsam.py)
 
 
+def daz_mimik_erlaubt(mid):
+    """Nur ein Gesichtsausdruck, den es in blender/daz/mimik.json gibt (Hendrik 20.11.2026)."""
+    if not isinstance(mid, str) or not mid or len(mid) > 64:
+        return False
+    try:
+        with open(os.path.join(STUDIO_DIR, "blender", "daz", "mimik.json"), encoding="utf-8") as fh:
+            return any(a.get("id") == mid for a in json.load(fh).get("ausdruecke", []))
+    except (OSError, ValueError):
+        return False
+
+
 def daz_pose_erlaubt(rel):
     """Nur eine .duf aus den angebotenen Posen-Ordnern (kein Pfad irgendwohin) – auch mit „#gespiegelt“ dahinter."""
     if isinstance(rel, str) and rel.endswith(DAZ_POSE_GESPIEGELT):
@@ -10347,6 +10358,8 @@ def enqueue_modell(data):
                **({"pose": "locker"} if data.get("pose") == "locker" else {}),  # Positions-Studio: Arme anlegen
                # DAZ-Figuren: eine Pose aus der DAZ-Bibliothek – nur Pfade, die daz_posen() auch anbietet
                **({"daz_pose": data["daz_pose"]} if daz_pose_erlaubt(data.get("daz_pose")) else {}),
+               # DAZ-Figuren: ein Gesichtsausdruck aus blender/daz/mimik.json (mimik_setzen)
+               **({"mimik": data["mimik"]} if daz_mimik_erlaubt(data.get("mimik")) else {}),
                # Live-Blender im Licht-Studio: grau wie Ton, Drahtgitter oder nur die Farben (ansicht_setzen)
                **({"ansicht": data["ansicht"]} if data.get("ansicht") in ("clay", "mesh", "flach") else {})}
     lichter = lichter_lesen(data.get("lichter"))
@@ -10540,7 +10553,8 @@ def live_starten(data):
              "ausblenden": [m for n in (data.get("ausblenden") or []) if isinstance(n, str)
                             for m in ersatz_aus.get(n, [n])][:200],
              **({"pose": "locker"} if data.get("pose") == "locker" else {}),
-             **({"daz_pose": data["daz_pose"]} if daz_pose_erlaubt(data.get("daz_pose")) else {})}
+             **({"daz_pose": data["daz_pose"]} if daz_pose_erlaubt(data.get("daz_pose")) else {}),
+             **({"mimik": data["mimik"]} if daz_mimik_erlaubt(data.get("mimik")) else {})}
     farben = data.get("farben")
     if isinstance(farben, dict):
         farben = {str(k)[:200]: str(v).lower() for k, v in list(farben.items())[:50]

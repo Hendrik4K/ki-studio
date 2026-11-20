@@ -186,6 +186,14 @@ import { RoomInput, SHOTS_START, ShotsEditor } from "./shots-block"
 import { anotherWindowAtWork, runningHere } from "@/lib/studio/werkstatt-speicher"
 import { lichtSetupKurz } from "@/lib/studio/licht-setup"
 import { LichterKacheln, LiveKopf } from "./licht-panel"
+import { dazFsk18 } from "./blender-modelle-daz"
+import {
+  Fsk18Bereich,
+  Fsk18Ergebnis,
+  Fsk18Sticker,
+  useFsk18Zu,
+} from "./fsk18"
+import { useBlenderVorlagen } from "@/lib/studio/blender-vorlagen"
 import {
   LightStagesEditor,
   LICHT_PROMPT,
@@ -1630,6 +1638,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         szene: { raum: raum ?? null, farbe },
         ...(modell.pose ? { pose: modell.pose } : {}),
         ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+        ...(modell.mimik ? { mimik: modell.mimik } : {}),
         ...(modell.farben ? { farben: modell.farben } : {}),
       })
       if (answer.status !== "completed" || !isModelRender(answer.ergebnis))
@@ -1897,6 +1906,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         ...(lichter ? { lichter } : {}),
         ...(modell.pose ? { pose: modell.pose } : {}),
         ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+        ...(modell.mimik ? { mimik: modell.mimik } : {}),
         ...(modell.farben ? { farben: modell.farben } : {}),
       })
       if (answer.status !== "completed" || !isModelRender(answer.ergebnis))
@@ -2095,6 +2105,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           ? { pose: reihe.pose ?? modell.pose }
           : {}),
         ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+        ...(modell.mimik ? { mimik: modell.mimik } : {}),
         ...(modell.farben ? { farben: modell.farben } : {}),
         // the figure stands in this room (bridge: MODELL_RAEUME) – without the file it keeps the HDR
         ...(reihe.raum ? { raum: reihe.raum } : {}),
@@ -3928,6 +3939,13 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
 
   // ports measured beside their content (the Vergleich, the Kameraposition)
   const portLagen = usePortLagen((s) => s.lagen)
+  // FSK 18 (20.11.2026): a figure without clothes for the upper body or the hips in this flow – all
+  // its result pictures are covered while the protection is on (components/studio/fsk18.tsx)
+  const vorlagenListe = useBlenderVorlagen((s) => s.vorlagen)
+  const flowFsk18 = flow.blocks.some((b) => {
+    const id = b.modell?.vorlage
+    return !!id && dazFsk18(vorlagenListe.find((v) => v.id === id)?.daz)
+  })
   const byId = new Map(flow.blocks.map((b) => [b.id, b]))
   const outPoint = (b: FlowBlock) => ({
     x: b.x + blockWidth(b),
@@ -4358,6 +4376,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                   ) : null}
                 </svg>
 
+                <Fsk18Bereich.Provider value={flowFsk18}>
                 {flow.blocks.map((block) => (
                   <BlockCard
                     key={block.id}
@@ -4399,6 +4418,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                     onAnswer={(choice) => answer(block.id, choice)}
                   />
                 ))}
+                </Fsk18Bereich.Provider>
                 <KameraKetten
                   flow={flow}
                   punktVon={outPoint}
@@ -4688,6 +4708,8 @@ function BlockCard({
   onFabric: (profile: FabricProfile) => void
   onAnswer: (answer: Answer) => void
 }) {
+  // FSK 18: a flow with a figure without clothes – its results are covered
+  const fsk18Zu = useFsk18Zu()
   const spec = BLOCKS[block.kind]
   const Icon = ICONS[block.kind]
   const isInput = spec.inputs.length === 0
@@ -5361,13 +5383,16 @@ function BlockCard({
             target="_blank"
             rel="noreferrer"
             title={folder ? "Mappe öffnen (PDF)" : "Groß ansehen"}
+            onClick={fsk18Zu ? (e) => e.preventDefault() : undefined}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element -- local results bypass the image proxy */}
-            <img
-              src={picture}
-              alt={`Ergebnis: ${spec.title}`}
-              className="block max-h-48 w-full rounded-lg object-cover"
-            />
+            <Fsk18Ergebnis>
+              {/* eslint-disable-next-line @next/next/no-img-element -- local results bypass the image proxy */}
+              <img
+                src={picture}
+                alt={`Ergebnis: ${spec.title}`}
+                className="block max-h-48 w-full rounded-lg object-cover"
+              />
+            </Fsk18Ergebnis>
           </a>
         ) : text ? null : (
           <>
@@ -6533,6 +6558,8 @@ function Turntable({
   onOpen: () => void
   label: string
 }) {
+  // FSK 18: a flow with a figure without clothes – its results are covered
+  const fsk18Zu = useFsk18Zu()
   const [index, setIndex] = useState(0)
   const [held, setHeld] = useState(false)
   const drag = useRef<{ x: number; from: number; moved: boolean } | null>(null)
@@ -6595,6 +6622,7 @@ function Turntable({
       onBlur={() => setHeld(false)}
       className="relative aspect-[4/5] w-full cursor-ew-resize touch-none overflow-hidden rounded-lg bg-black/30 outline-none select-none focus-visible:ring-2 focus-visible:ring-primary"
     >
+      {fsk18Zu ? <Fsk18Sticker /> : null}
       {frames.map((src, i) => (
         // eslint-disable-next-line @next/next/no-img-element -- local results bypass the image proxy
         <img
@@ -6604,6 +6632,7 @@ function Turntable({
           draggable={false}
           className={cn(
             "absolute inset-0 size-full object-cover",
+            fsk18Zu && "blur-xl brightness-75 saturate-50",
             i === index ? "opacity-100" : "opacity-0"
           )}
         />
@@ -7363,6 +7392,8 @@ function DescribeInput({
   /** reference pictures that go with the words (Figur of the Charakter-Sheet) – above the words */
   vorlagen?: ReactNode
 }) {
+  // FSK 18: a flow with a figure without clothes – its results are covered
+  const fsk18Zu = useFsk18Zu()
   const picture = block.result?.bild
   const said = block.result?.beschreibung
   const words = DESCRIBE_WORDS[role]
@@ -7385,13 +7416,16 @@ function DescribeInput({
             target="_blank"
             rel="noreferrer"
             title="Groß ansehen"
+            onClick={fsk18Zu ? (e) => e.preventDefault() : undefined}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element -- local results bypass the image proxy */}
-            <img
-              src={picture}
-              alt={words.label}
-              className="block h-auto w-full rounded-lg"
-            />
+            <Fsk18Ergebnis>
+              {/* eslint-disable-next-line @next/next/no-img-element -- local results bypass the image proxy */}
+              <img
+                src={picture}
+                alt={words.label}
+                className="block h-auto w-full rounded-lg"
+              />
+            </Fsk18Ergebnis>
           </a>
           <button
             type="button"
@@ -7559,6 +7593,8 @@ function ShapeSelects({
 }
 
 function SeriesGrid({ images, label }: { images: string[]; label: string }) {
+  // FSK 18: a flow with a figure without clothes – its results are covered
+  const fsk18Zu = useFsk18Zu()
   return (
     <div className="grid grid-cols-3 gap-1">
       {images.map((url, i) => (
@@ -7568,13 +7604,16 @@ function SeriesGrid({ images, label }: { images: string[]; label: string }) {
           target="_blank"
           rel="noreferrer"
           title={`Ansicht ${i + 1} groß ansehen`}
+          onClick={fsk18Zu ? (e) => e.preventDefault() : undefined}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element -- local results bypass the image proxy */}
-          <img
-            src={url}
-            alt={`${label}: Ansicht ${i + 1}`}
-            className="block aspect-[3/4] w-full rounded-md bg-black/30 object-cover"
-          />
+          <Fsk18Ergebnis klein>
+            {/* eslint-disable-next-line @next/next/no-img-element -- local results bypass the image proxy */}
+            <img
+              src={url}
+              alt={`${label}: Ansicht ${i + 1}`}
+              className="block aspect-[3/4] w-full rounded-md bg-black/30 object-cover"
+            />
+          </Fsk18Ergebnis>
         </a>
       ))}
     </div>

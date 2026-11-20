@@ -53,6 +53,7 @@ import type { EigenesPreset } from "@/lib/studio/licht-presets"
 import { create } from "zustand"
 import { cn } from "@/lib/utils"
 import { Slider } from "@/components/ui/slider"
+import { Fsk18Sticker, useFsk18Zu } from "./fsk18"
 
 /**
  * Baustein „Lichter“ (Tutorial Licht): the four lamps of the portrait set, one tile each – in
@@ -1591,6 +1592,7 @@ function useLiveBlender({
           ...(lichter ? { lichter } : {}),
           ...(modell.pose ? { pose: modell.pose } : {}),
           ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+          ...(modell.mimik ? { mimik: modell.mimik } : {}),
           ...(modell.farben ? { farben: modell.farben } : {}),
         }
       : null
@@ -1612,6 +1614,7 @@ function useLiveBlender({
           ausblenden: modelHidden(modell),
           ...(modell.pose ? { pose: modell.pose } : {}),
           ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+          ...(modell.mimik ? { mimik: modell.mimik } : {}),
           ...(modell.farben ? { farben: modell.farben } : {}),
         }
       : null
@@ -1826,6 +1829,10 @@ function useLiveBlender({
 /** The live window of a tile: as big as the plan under it. Under the mouse the ways to look at the
     figure (Textur, Clay, Mesh, Ohne Licht). */
 function LiveFenster({ rolle, live }: { rolle: LichtRolle; live: LiveKachel }) {
+  // FSK 18 (Hendrik 20.11.2026): a figure without clothes for the upper body or hips – while the
+  // protection is on, the live picture is blurred under the sticker (the picture fills its own box, so
+  // the sticker lies over it instead of wrapping it)
+  const fsk18Zu = useFsk18Zu()
   return (
     <div className="group/live relative mb-2 aspect-[5/4] overflow-hidden rounded border border-[#e87d0d]/40 bg-black/50">
       {live.bild ? (
@@ -1834,11 +1841,13 @@ function LiveFenster({ rolle, live }: { rolle: LichtRolle; live: LiveKachel }) {
           src={live.bild}
           alt={`Live: ${LICHT_NAME[rolle]}`}
           className={cn(
-            "absolute inset-0 size-full object-cover transition-opacity duration-300",
-            !live.aktuell && "opacity-55"
+            "absolute inset-0 size-full object-cover transition-[opacity,filter] duration-300",
+            !live.aktuell && "opacity-55",
+            fsk18Zu && "blur-xl brightness-75 saturate-50"
           )}
         />
       ) : null}
+      {live.bild && fsk18Zu ? <Fsk18Sticker /> : null}
       {!live.modell ? (
         <p className="absolute inset-0 flex items-center justify-center p-3 text-center text-[11px] font-semibold text-q-text-tertiary">
           Für die Live-Ansicht ein Blender-Modell mit den Lichtstufen verbinden.

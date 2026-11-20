@@ -24,6 +24,20 @@ export type VorlageDaz = {
   haar: string[]
   haarfarbe: string
   haarVariante: string | null
+  /** eye colour: id from blender/daz/augen.json ("01"…"16"), none = the figure's own eyes */
+  augen?: string
+  /** nail polish "#rrggbb", none = natural nails */
+  naegel?: string
+  /** the looks of blender/daz/aussehen.json (Hendrik 20.11.2026) – baked into the figure when it is
+      built; none = as before: eyebrow colour (else the hair's), lip colour, make-up set, eyeliner */
+  brauen?: string
+  lippen?: string
+  makeup?: string
+  lidstrich?: string
+  /** head blends of other Genesis 9 figures, id → 0…1 */
+  kopf?: Record<string, number>
+  /** height (−1…1) and proportions (0…1), id → value */
+  koerper?: Record<string, number>
 }
 
 export type BlenderVorlage = {

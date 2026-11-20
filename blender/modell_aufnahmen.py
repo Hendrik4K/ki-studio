@@ -1034,6 +1034,56 @@ def daz_pose_setzen(rel):
     return True
 
 
+def mimik_setzen(mid):
+    """Ein Gesichtsausdruck aus blender/daz/mimik.json (Hendrik 20.11.2026, wie mimik=<id> in daz_render.py): die
+    FACS-Regler der DAZ-Figur laden, ihre Formen auf Brauen, Wimpern und Tränenfilm übertragen (eigene Netze, sonst
+    bleiben sie stehen) und die Regler des Rezepts setzen. Ohne DAZ-Figur, ohne bekannte id oder bei „neutral“
+    (leeres Rezept) bleibt das Gesicht, wie es ist."""
+    if not isinstance(mid, str) or not mid:
+        return False
+    rig, _ = daz_figur()
+    if rig is None:
+        melden("[modell] Mimik übersprungen: keine DAZ-Figur in der Datei")
+        return False
+    ordner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "daz")
+    with open(os.path.join(ordner, "mimik.json"), encoding="utf-8") as fh:
+        rezept = next((a.get("rezept") for a in json.load(fh)["ausdruecke"] if a.get("id") == mid), None)
+    if rezept is None:
+        melden(f"[modell] Mimik unbekannt: {mid}")
+        return False
+    if not rezept:
+        return False
+    kinder = [o for o in szene.objects if o.type == "MESH" and o.parent == rig and o.data.polygons]
+    body = szene.objects.get(rig.get("ki_studio_koerper", "")) or max(kinder, key=lambda o: len(o.data.vertices),
+                                                                       default=None)
+    if body is None:
+        melden("[modell] Mimik übersprungen: kein Körper an der DAZ-Figur")
+        return False
+    sys.path.insert(0, ordner)
+    import importlib
+    from daz_gemeinsam import aktiv, importer
+    importer()
+    if bpy.context.object and bpy.context.object.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    aktiv(body)
+    bpy.ops.daz.import_facs()
+    formen = [k.name for k in body.data.shape_keys.key_blocks if k.name.startswith("facs")] \
+        if body.data.shape_keys else []
+    ziele = [o for o in kinder if o != body and any(t in o.name for t in ("Eyebrows", "Eyelashes", "Tear"))]
+    if formen and ziele:
+        importlib.import_module("bl_ext.user_default.import_daz.morphing").transferShapesToMeshes(
+            bpy.context, body, ziele, formen, useDrivers=True, useOverwrite=False)
+    fehlen = []
+    for regler, wert in rezept.items():
+        if regler in rig.keys():
+            rig[regler] = float(wert)
+        else:
+            fehlen.append(regler)
+    bpy.context.view_layer.update()
+    melden(f"[modell] Mimik: {mid}" + (f" (Regler fehlen: {', '.join(fehlen)})" if fehlen else ""))
+    return True
+
+
 def ansicht_setzen(ansicht):
     """Live-Blender im Licht-Studio (Hendrik 19.11.2026): wie die Figur aussieht – "clay" grau wie Ton (das Licht
     der Lampen gut zu sehen), "mesh" ihr Drahtgitter, "flach" nur die Farben ohne Licht (Workbench, sehr schnell);
@@ -1102,6 +1152,7 @@ def aufnahmen_rendern(auftrag):
         unten, oben, vorne = figur_rahmen(ausblenden)
     if auftrag.get("daz_pose") and daz_pose_setzen(auftrag["daz_pose"]):  # DAZ-Figuren: Pose, neu vermessen
         unten, oben, vorne = figur_rahmen(ausblenden)
+    mimik_setzen(auftrag.get("mimik"))  # DAZ-Figuren: Gesichtsausdruck (mimik.json)
     raum = None
     if auftrag.get("raum"):  # Professor-Studios: Raum anhängen, Figur in echter Größe an den Stellplatz
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1241,6 +1292,7 @@ def live_sitzung(auftrag):
         unten, oben, vorne = figur_rahmen(ausblenden)
     if auftrag.get("daz_pose") and daz_pose_setzen(auftrag["daz_pose"]):
         unten, oben, vorne = figur_rahmen(ausblenden)
+    mimik_setzen(auftrag.get("mimik"))  # DAZ-Figuren: Gesichtsausdruck (mimik.json)
     aufloesung = [int(x) for x in (auftrag.get("aufloesung") or [640, 512])][:2]
     geraet = render_einrichten(aufloesung, "fein", auftrag.get("gpu", True))  # Cycles (Karte oder Prozessor)
     szene.render.use_persistent_data = True

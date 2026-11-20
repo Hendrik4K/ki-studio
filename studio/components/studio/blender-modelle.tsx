@@ -3,6 +3,9 @@
 /* eslint-disable @next/next/no-img-element -- local previews bypass the image proxy */
 
 import { useEffect, useMemo, useRef, useState } from "react"
+import type { PointerEvent as ReactPointerEvent } from "react"
+import { create } from "zustand"
+import { persist } from "zustand/middleware"
 import {
   ArrowLeft,
   Check,
@@ -48,10 +51,12 @@ import { cn } from "@/lib/utils"
 import {
   DazAnziehen,
   dazBedeckung,
+  dazFsk18,
   istSet,
   ohneSets,
 } from "./blender-modelle-daz"
 import { TeileAnziehen } from "./blender-modelle-teile"
+import { Fsk18, useFsk18Fest } from "./fsk18"
 import { NoFab } from "./no-fab"
 import {
   PosenWahl,
@@ -102,7 +107,19 @@ async function gwRuf<T>(init?: RequestInit, frage = ""): Promise<T> {
 /** no poses yet – one array, so the names are not worked out again on every render */
 const KEINE_POSEN: DazPose[] = []
 
+/** Hendrik's own order of the persons (Kleiderschrank, 20.11.2026) – kept in this browser. */
+const usePersonenReihenfolge = create<{
+  ids: string[]
+  setIds: (ids: string[]) => void
+}>()(
+  persist((set) => ({ ids: [], setIds: (ids) => set({ ids }) }), {
+    name: "ki.personen-reihenfolge",
+  })
+)
+
 export function BlenderModelle() {
+  // FSK-18-Schutz fixed (kiste, the Professor's copy): DAZ figures stay always dressed
+  const schutzFest = useFsk18Fest()
   const vorlagen = useBlenderVorlagen((s) => s.vorlagen)
   const geladen = useBlenderVorlagen((s) => s.geladen)
   const bilder = useBlenderVorlagen((s) => s.bilder)
@@ -265,6 +282,83 @@ export function BlenderModelle() {
         })
     return [...liste.entries()].map(([id, p]) => ({ id, ...p }))
   }, [sammlung, vorlagen, bib])
+
+  // the persons in Hendrik's own order (held and swapped, see halten)
+  const reihenfolge = usePersonenReihenfolge((s) => s.ids)
+  const personenSortiert = useMemo(() => {
+    const platz = new Map(reihenfolge.map((id, i) => [id, i]))
+    return personen
+      .map((p, i) => ({ p, i }))
+      .sort(
+        (a, b) =>
+          (platz.get(a.p.id) ?? 1e6 + a.i) - (platz.get(b.p.id) ?? 1e6 + b.i)
+      )
+      .map(({ p }) => p)
+  }, [personen, reihenfolge])
+
+  // holding a person lifts it (~0.3 s); carried onto another and let go, the two swap places
+  const [zug, setZug] = useState<{
+    id: string
+    gehoben: boolean
+    x: number
+    y: number
+    dx: number
+    dy: number
+    ziel: string | null
+  } | null>(null)
+  const haltenUhr = useRef(0)
+  const getragen = useRef(false)
+  function halten(e: ReactPointerEvent<HTMLButtonElement>, id: string) {
+    if (e.button !== 0) return
+    const x = e.clientX
+    const y = e.clientY
+    setZug({ id, gehoben: false, x, y, dx: 0, dy: 0, ziel: null })
+    window.clearTimeout(haltenUhr.current)
+    haltenUhr.current = window.setTimeout(
+      () => setZug((z) => (z && z.id === id ? { ...z, gehoben: true } : z)),
+      300
+    )
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  function ziehen(e: ReactPointerEvent<HTMLButtonElement>) {
+    if (!zug) return
+    const dx = e.clientX - zug.x
+    const dy = e.clientY - zug.y
+    if (!zug.gehoben) {
+      // moved before it lifted: no carrying (a click or a scroll)
+      if (Math.hypot(dx, dy) > 8) {
+        window.clearTimeout(haltenUhr.current)
+        setZug(null)
+      }
+      return
+    }
+    const unter = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .map((el) => el.closest<HTMLElement>("[data-person]"))
+      .find((el) => el && el.dataset.person !== zug.id)
+    setZug({ ...zug, dx, dy, ziel: unter?.dataset.person ?? null })
+  }
+  function loslassen() {
+    window.clearTimeout(haltenUhr.current)
+    if (zug?.gehoben) {
+      getragen.current = true
+      if (zug.ziel) {
+        const ids = personenSortiert.map((p) => p.id)
+        const a = ids.indexOf(zug.id)
+        const b = ids.indexOf(zug.ziel)
+        if (a >= 0 && b >= 0) {
+          ;[ids[a], ids[b]] = [ids[b], ids[a]]
+          usePersonenReihenfolge.getState().setIds(ids)
+        }
+      }
+    }
+    setZug(null)
+  }
+  function abbrechen() {
+    window.clearTimeout(haltenUhr.current)
+    setZug(null)
+  }
+  useEffect(() => () => window.clearTimeout(haltenUhr.current), [])
 
   const gewaehlt = personen.find((p) => p.id === person) ?? personen[0]
   const ihre = vorlagen.filter((v) => v.person === gewaehlt?.id)
@@ -461,7 +555,7 @@ export function BlenderModelle() {
   async function dazBauen(e: Entwurf): Promise<Entwurf> {
     if (!e.daz) return e
     const fehlt = dazBedeckung(e.daz.kleidung)
-    if (fehlt.length)
+    if (fehlt.length && schutzFest)
       throw new Error(
         `Die Figur braucht noch Kleidung für ${fehlt.join(" und ")} – sie ist im Studio immer angezogen.`
       )
@@ -675,8 +769,8 @@ export function BlenderModelle() {
               <ArrowLeft className="size-4.5" strokeWidth={2.75} />
             </button>
           ) : null}
-          <h1 className="text-q-headline-sm-semi-bold text-foreground">
-            Blender-Modelle
+          <h1 className="text-[28px] leading-tight font-black text-foreground">
+            Blender-Modelle Kleiderschrank
           </h1>
         </div>
         <p className="text-q-caption-sm-regular text-q-text-tertiary">
@@ -688,36 +782,65 @@ export function BlenderModelle() {
       <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
         {/* the persons */}
         <aside className="flex w-56 shrink-0 flex-col gap-2 overflow-y-auto pr-1">
-          <h2 className="text-q-caption-sm-medium font-semibold text-q-text-secondary">
+          <h2 className="text-[20px] leading-tight font-black text-white">
             Personen
           </h2>
+          <p className="-mt-1 text-[10px] leading-snug text-q-text-tertiary">
+            Gedrückt halten hebt eine Person an – auf eine andere gezogen und
+            losgelassen tauschen die beiden ihren Platz.
+          </p>
           {!sammlung && !geladen ? (
             <Loader2 className="size-4 animate-spin text-[#e87d0d]" />
           ) : null}
           <div className="grid grid-cols-2 gap-1.5">
-            {personen.map((p) => {
+            {personenSortiert.map((p) => {
               const an = p.id === gewaehlt?.id
               const anzahl = vorlagen.filter((v) => v.person === p.id).length
+              const gehoben = zug?.id === p.id && zug.gehoben
               return (
                 <button
                   key={p.id}
                   type="button"
+                  data-person={p.id}
                   aria-pressed={an}
+                  onPointerDown={(e) => halten(e, p.id)}
+                  onPointerMove={ziehen}
+                  onPointerUp={loslassen}
+                  onPointerCancel={abbrechen}
+                  onContextMenu={(e) => zug && e.preventDefault()}
                   onClick={() => {
+                    // a tile just carried and let go is not chosen by that
+                    if (getragen.current) {
+                      getragen.current = false
+                      return
+                    }
                     setPerson(p.id)
                     setEntwurf(null)
                   }}
+                  style={
+                    gehoben
+                      ? {
+                          transform: `translate(${zug.dx}px, ${zug.dy - 10}px) scale(1.08)`,
+                        }
+                      : undefined
+                  }
                   title={
                     anzahl
                       ? `${anzahl} Vorlage${anzahl > 1 ? "n" : ""}`
                       : "Noch keine Vorlage – erscheint so in keinem Baustein"
                   }
                   className={cn(
-                    "flex min-w-0 flex-col overflow-hidden rounded-lg border text-left transition-colors",
+                    "flex min-w-0 touch-none flex-col overflow-hidden rounded-lg border text-left transition-[colors,transform,box-shadow] select-none",
                     an
                       ? "border-[#e87d0d] bg-[#e87d0d]/15"
                       : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60",
-                    !anzahl && "opacity-50"
+                    !anzahl && !gehoben && "opacity-50",
+                    // lifted: it hovers over the others, follows the pointer (Hendrik 20.11.2026)
+                    gehoben &&
+                      "relative z-20 cursor-grabbing border-[#e87d0d] shadow-[0_18px_40px_rgba(0,0,0,0.7)] transition-none",
+                    zug?.gehoben &&
+                      zug.ziel === p.id &&
+                      "scale-95 ring-2 ring-[#e87d0d] ring-offset-2 ring-offset-black"
                   )}
                 >
                   {/* the name in the picture, bottom left (Hendrik 19.11.2026) */}
@@ -802,20 +925,24 @@ export function BlenderModelle() {
                       {/* without a picture of its own: the person's photo only while it wears everything */}
                       {(v.vorschau ??
                       (v.ausblenden.length ? undefined : gewaehlt.bild)) ? (
-                        <NoFab
-                          an={zeigtHaut(v)}
-                          schluessel={v.vorschau ?? gewaehlt.bild ?? v.id}
-                          klein
-                        >
-                          <img
-                            src={
-                              v.vorschau ??
-                              (v.ausblenden.length ? undefined : gewaehlt.bild)
-                            }
-                            alt=""
-                            className="aspect-[4/5] w-full bg-black/30 object-cover"
-                          />
-                        </NoFab>
+                        <Fsk18 an={dazFsk18(v.daz)} klein>
+                          <NoFab
+                            an={zeigtHaut(v)}
+                            schluessel={v.vorschau ?? gewaehlt.bild ?? v.id}
+                            klein
+                          >
+                            <img
+                              src={
+                                v.vorschau ??
+                                (v.ausblenden.length
+                                  ? undefined
+                                  : gewaehlt.bild)
+                              }
+                              alt=""
+                              className="aspect-[4/5] w-full bg-black/30 object-cover"
+                            />
+                          </NoFab>
+                        </Fsk18>
                       ) : (
                         <span className="aspect-[4/5] w-full bg-black/30" />
                       )}
@@ -856,20 +983,27 @@ export function BlenderModelle() {
                     {bild ? (
                       // uncovered skin (her jacket off): the penguin first – also while an older
                       // picture of such a choice is shown
-                      <NoFab
+                      <Fsk18
                         an={
-                          zeigtHaut(entwurf) ||
-                          (bild !== passend &&
-                            !!gespeichert &&
-                            zeigtHaut(gespeichert))
+                          dazFsk18(entwurf.daz) ||
+                          (!!gespeichert && dazFsk18(gespeichert.daz))
                         }
-                        schluessel={bild}
                       >
-                        <WeichesBild
-                          src={bild}
-                          gedimmt={!entwurf.daz && !passend}
-                        />
-                      </NoFab>
+                        <NoFab
+                          an={
+                            zeigtHaut(entwurf) ||
+                            (bild !== passend &&
+                              !!gespeichert &&
+                              zeigtHaut(gespeichert))
+                          }
+                          schluessel={bild}
+                        >
+                          <WeichesBild
+                            src={bild}
+                            gedimmt={!entwurf.daz && !passend}
+                          />
+                        </NoFab>
+                      </Fsk18>
                     ) : (
                       <span className="flex aspect-[4/5] w-full items-center justify-center rounded-lg bg-black/30 text-[11px] text-q-text-tertiary">
                         noch keine Vorschau

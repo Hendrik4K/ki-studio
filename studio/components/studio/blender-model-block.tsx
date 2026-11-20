@@ -8,6 +8,7 @@ import {
   Link,
   Loader2,
   PersonStanding,
+  Smile,
   RefreshCw,
   SlidersHorizontal,
   Unlink,
@@ -41,6 +42,8 @@ import {
 import type { BlenderVorlage } from "@/lib/studio/blender-vorlagen"
 import { useEigenePosen } from "@/lib/studio/posen-namen"
 import { cn } from "@/lib/utils"
+import { dazFsk18 } from "./blender-modelle-daz"
+import { Fsk18 } from "./fsk18"
 import { NoFab } from "./no-fab"
 import { PoseName } from "./pose-name"
 
@@ -69,6 +72,9 @@ export type DazPose = {
   urname?: string
 }
 
+/** The little blocks beside the Blender-Modell block. */
+type Seitenblock = "imbild" | "pose" | "mimik"
+
 /** A face for DAZ figures (blender/daz/mimik.json, Kleidung-Shooting 20.11.2026). */
 export type DazMimik = {
   id: string
@@ -94,7 +100,15 @@ function mimikLaden() {
     .catch(() => useMimikListe.setState({ geladen: false }))
 }
 
-/** The face of a DAZ figure: chips by group, "Ohne" keeps the figure's own face. */
+/** The faces once loaded (for the line's info: the chosen one's name). */
+export function useMimikName(id?: string): string | undefined {
+  const liste = useMimikListe((s) => s.liste)
+  useEffect(mimikLaden, [])
+  return id ? (liste.find((m) => m.id === id)?.name ?? id) : undefined
+}
+
+/** The face of a DAZ figure: chips by group (its own switch "Gesichtsausdruck" in the block, under
+    "Pose" – Hendrik 20.11.2026; switched off, the figure keeps its own face). */
 export function MimikWahl({
   gewaehlt,
   disabled,
@@ -102,35 +116,25 @@ export function MimikWahl({
 }: {
   gewaehlt?: string
   disabled?: boolean
-  onWahl: (id: string | undefined) => void
+  onWahl: (id: string) => void
 }) {
   const liste = useMimikListe((s) => s.liste)
   useEffect(mimikLaden, [])
-  if (!liste.length) return null
-  const gruppen = [...new Set(liste.map((m) => m.gruppe))]
-  const chip = (an: boolean) =>
-    cn(
-      "rounded-md border px-1.5 py-0.5 text-[10px] leading-tight transition-colors disabled:opacity-50",
-      an
-        ? "border-[#e87d0d] bg-[#e87d0d]/20 text-foreground"
-        : "border-white/10 text-q-text-secondary hover:border-[#e87d0d]/60 hover:text-foreground"
-    )
-  return (
-    <section className="flex flex-col gap-1.5">
-      <span className="flex items-center justify-between px-0.5 text-[10px] font-semibold tracking-wide text-[#f0a050] uppercase">
-        Gesichtsausdruck
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => onWahl(undefined)}
-          className={chip(!gewaehlt)}
-        >
-          Ohne
-        </button>
+  if (!liste.length)
+    return (
+      <span className="px-0.5 text-[11px] text-q-text-tertiary">
+        Die Ausdrücke werden geladen …
       </span>
+    )
+  const gruppen = [...new Set(liste.map((m) => m.gruppe))]
+  const gewaehlterText = liste.find((m) => m.id === gewaehlt)?.text
+  return (
+    <>
       {gruppen.map((g) => (
-        <div key={g} className="flex flex-col gap-0.5">
-          <span className="px-0.5 text-[9px] text-q-text-tertiary">{g}</span>
+        <section key={g} className="flex flex-col gap-1">
+          <span className="px-0.5 text-[10px] font-semibold tracking-wide text-[#f0a050] uppercase">
+            {g}
+          </span>
           <div className="flex flex-wrap gap-1">
             {liste
               .filter((m) => m.gruppe === g)
@@ -140,16 +144,26 @@ export function MimikWahl({
                   type="button"
                   disabled={disabled}
                   title={m.text}
-                  onClick={() => onWahl(m.id === gewaehlt ? undefined : m.id)}
-                  className={chip(m.id === gewaehlt)}
+                  onClick={() => onWahl(m.id)}
+                  className={cn(
+                    "rounded-md border px-2 py-1 text-[11px] leading-tight transition-colors disabled:opacity-50",
+                    m.id === gewaehlt
+                      ? "border-[#e87d0d] bg-[#e87d0d]/20 text-foreground"
+                      : "border-white/10 text-q-text-secondary hover:border-[#e87d0d]/60 hover:text-foreground"
+                  )}
                 >
                   {m.name}
                 </button>
               ))}
           </div>
-        </div>
+        </section>
       ))}
-    </section>
+      {gewaehlterText ? (
+        <span className="px-0.5 text-[10px] leading-tight text-q-text-tertiary">
+          {gewaehlterText}
+        </span>
+      ) : null}
+    </>
   )
 }
 
@@ -364,7 +378,7 @@ function Verbindungen({
       const k = karte.getBoundingClientRect()
       const massstab = k.width / karte.offsetWidth || 1
       const teile: string[] = []
-      for (const id of ["imbild", "pose"]) {
+      for (const id of ["imbild", "pose", "mimik"]) {
         const zeile = root.querySelector(`[data-anker="${id}"]`)
         const knoten = root.querySelector(`[data-knoten="${id}"]`)
         if (!zeile || !knoten) continue
@@ -1119,15 +1133,17 @@ function VorlagenLeiste({
             )}
           >
             {bild ? (
-              <NoFab an={zeigtHaut(v)} schluessel={bild} klein>
-                {/* eslint-disable-next-line @next/next/no-img-element -- the Vorlage's own picture */}
-                <img
-                  src={bild}
-                  alt=""
-                  draggable={false}
-                  className="aspect-[4/5] w-full bg-black/30 object-cover"
-                />
-              </NoFab>
+              <Fsk18 an={dazFsk18(v.daz)} klein>
+                <NoFab an={zeigtHaut(v)} schluessel={bild} klein>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- the Vorlage's own picture */}
+                  <img
+                    src={bild}
+                    alt=""
+                    draggable={false}
+                    className="aspect-[4/5] w-full bg-black/30 object-cover"
+                  />
+                </NoFab>
+              </Fsk18>
             ) : (
               <span className="aspect-[4/5] w-full bg-black/30" />
             )}
@@ -1187,6 +1203,8 @@ export function BlenderModelInput({
   // with the names given in the studio (the files stay as they are)
   const posen = useEigenePosen(posenRoh)
   const [posenGruppe, setPosenGruppe] = useState<string | null>(null)
+  // the chosen face's name, for the line in the block
+  const mimikName = useMimikName(choice?.mimik)
   // the pose under the mouse, shown big in the Pose block – kept a moment after the mouse leaves a
   // tile, so moving across the gaps between tiles does not flicker back to the chosen one
   const [poseUnter, setPoseUnter] = useState<DazPose | null>(null)
@@ -1280,7 +1298,7 @@ export function BlenderModelInput({
   // where a little block on the left was moved to – only the layout: the renders stay as they are.
   // Unlinked (chain), it remembers where the block stood: moving the block then leaves it in place.
   const frei = choice?.knotenFrei
-  const versatzVon = (id: "imbild" | "pose"): [number, number] | undefined => {
+  const versatzVon = (id: Seitenblock): [number, number] | undefined => {
     const v = choice?.knoten?.[id]
     const anker = frei?.[id]
     if (!anker) return v
@@ -1289,7 +1307,7 @@ export function BlenderModelInput({
       (v?.[1] ?? 0) + anker[1] - block.y,
     ]
   }
-  const verschieben = (id: "imbild" | "pose", versatz: [number, number]) =>
+  const verschieben = (id: Seitenblock, versatz: [number, number]) =>
     choice &&
     onPatch({
       modell: {
@@ -1302,7 +1320,7 @@ export function BlenderModelInput({
     })
   /** the chain: unlinked, the little block stays where it is on the canvas; linked again, it moves
       along from where it stands now */
-  const kette = (id: "imbild" | "pose") => {
+  const kette = (id: Seitenblock) => {
     if (!choice) return
     const rest = { ...frei }
     delete rest[id]
@@ -1609,6 +1627,7 @@ export function BlenderModelInput({
     .filter((group) => group.objekte.length)
   const aus = new Set<ModelGroup>(choice.aus ?? [])
   const poseAn = !!(choice.pose || choice.dazPose)
+  const mimikAn = !!check.daz && !!choice.mimik
   const posenGruppeJetzt =
     posenGruppe ??
     posen.find((p) => p.pfad === choice.dazPose)?.gruppe ??
@@ -1704,17 +1723,35 @@ export function BlenderModelInput({
               set({
                 poseEigen: !!choice.vorlage,
                 ...(!next
-                  ? { pose: undefined, dazPose: undefined, mimik: undefined }
+                  ? { pose: undefined, dazPose: undefined }
                   : check.daz
                     ? { dazPose: aktuell?.dazPose ?? standardPose(posen) }
                     : { pose: "locker" }),
               })
             }
           />
+          {check.daz ? (
+            <Zeile
+              anker="mimik"
+              icon={Smile}
+              label="Gesichtsausdruck"
+              info={mimikName}
+              an={mimikAn}
+              disabled={disabled}
+              title={
+                mimikAn
+                  ? "Gesichtsausdruck ausschalten – die Figur behält ihr eigenes Gesicht"
+                  : "Gesichtsausdruck einschalten – links daneben auswählen"
+              }
+              onChange={(next) =>
+                set({ mimik: next ? (choice.mimik ?? "neutral") : undefined })
+              }
+            />
+          ) : null}
         </div>
       ) : null}
 
-      {offen.length || poseAn ? (
+      {offen.length || poseAn || mimikAn ? (
         // the choices beside the block, on its left: a little block of their own each – "Im Bild" and
         // "Pose" – joined to it by a solid orange line (Blender's colour). "Im Bild" grows downwards with
         // every group switched on.
@@ -1873,11 +1910,6 @@ export function BlenderModelInput({
                         }
                       />
                       {vorlagePose}
-                      <MimikWahl
-                        gewaehlt={choice.mimik}
-                        disabled={disabled}
-                        onWahl={(mimik) => set({ mimik })}
-                      />
                     </div>
                     <PosenWahl
                       quer
@@ -1908,6 +1940,25 @@ export function BlenderModelInput({
                     </span>
                   </>
                 )}
+              </Knoten>
+            ) : null}
+            {mimikAn ? (
+              <Knoten
+                id="mimik"
+                titel="Gesichtsausdruck"
+                versatz={versatzVon("mimik")}
+                onVersatz={(v) => verschieben("mimik", v)}
+                kette={{
+                  verbunden: !frei?.mimik,
+                  onWechsel: () => kette("mimik"),
+                  onStarr: onDrag,
+                }}
+              >
+                <MimikWahl
+                  gewaehlt={choice.mimik}
+                  disabled={disabled}
+                  onWahl={(mimik) => set({ mimik })}
+                />
               </Knoten>
             ) : null}
           </div>

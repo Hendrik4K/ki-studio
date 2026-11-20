@@ -223,6 +223,14 @@ function pruefen(roh: Record<string, unknown>, alt?: Vorlage): Vorlage {
             haarfarbe: text(daz.haarfarbe, 40),
             haarVariante:
               typeof daz.haarVariante === "string" ? daz.haarVariante : null,
+            ...(typeof daz.augen === "string" && /^\d{2}$/.test(daz.augen)
+              ? { augen: daz.augen }
+              : {}),
+            ...aussehenVon(daz),
+            ...(typeof daz.naegel === "string" &&
+            /^#[0-9a-f]{6}$/i.test(daz.naegel)
+              ? { naegel: daz.naegel }
+              : {}),
           },
         }
       : {}),
@@ -274,6 +282,32 @@ async function einlesen(roh: unknown): Promise<Response> {
     )
   await fs.symlink(quelle, ziel)
   return NextResponse.json({ name })
+}
+
+/** The looks of a DAZ Vorlage (blender/daz/aussehen.json): short ids and numbers only – the
+    scripts check them against the list and leave out what they do not know. */
+function aussehenVon(daz: Record<string, unknown>) {
+  const raus: Record<string, unknown> = {}
+  for (const feld of ["brauen", "lippen", "makeup", "lidstrich"]) {
+    const wert = daz[feld]
+    if (typeof wert === "string" && /^[a-z0-9]{1,20}$/.test(wert))
+      raus[feld] = wert
+  }
+  for (const feld of ["kopf", "koerper"]) {
+    const wert = daz[feld]
+    if (!wert || typeof wert !== "object") continue
+    const zahlen = Object.fromEntries(
+      Object.entries(wert as Record<string, unknown>).filter(
+        ([id, zahl]) =>
+          /^[a-z0-9]{1,20}$/.test(id) &&
+          typeof zahl === "number" &&
+          Number.isFinite(zahl) &&
+          zahl !== 0
+      )
+    )
+    if (Object.keys(zahlen).length) raus[feld] = zahlen
+  }
+  return raus
 }
 
 export async function GET(request: Request): Promise<Response> {

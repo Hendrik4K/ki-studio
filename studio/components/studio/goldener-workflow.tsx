@@ -49,6 +49,8 @@ import {
 } from "@/lib/studio/goldener-workflow"
 import type { RunRecord } from "@/lib/studio/history"
 import { cn } from "@/lib/utils"
+import { Fsk18Sticker, useFsk18An } from "./fsk18"
+import { dazFsk18 } from "./blender-modelle-daz"
 
 /**
  * The "Goldener Workflow" as blocks on the canvas (Hendrik 19.11.2026): Blender-Modell (a Vorlage of
@@ -367,7 +369,7 @@ function GwLive({ block, breite, hoehe, zahlen }: {
   return (
     <LiveBild vorschau={vorschau} an={an} anderer={anderer} ansicht={ansicht}
       setAnsicht={(ansicht) => aendern({ ansicht })} zeichne={() => void zeichne(v)} bereit={!fehltNoch(v)}
-      gross={(gross) => setze({ gross })} breite={breite} hoehe={hoehe} zahlen={zahlen} />
+      gross={(gross) => setze({ gross })} breite={breite} hoehe={hoehe} zahlen={zahlen} fsk18={dazFsk18(v?.daz)} />
   )
 }
 
@@ -639,6 +641,7 @@ function GwRender({ bib }: { bib: GwBibliothek }) {
     setze({ vorschau: { ...useGwLauf.getState().vorschau, laeuft: false }, lauft: { text: "Blender startet …" } })
     const begonnen = Date.now()
     const id = `gw-${begonnen}`
+    const fsk18 = dazFsk18(v.daz) // the result keeps it: covered even after the figure is changed
     const jetzt = useGoldenerWorkflow.getState().auswahl
     const art = jetzt.render.art
     try {
@@ -656,12 +659,12 @@ function GwRender({ bib }: { bib: GwBibliothek }) {
         else setze({ lauft: { text: `${s.text} (${Math.round((Date.now() - begonnen) / 1000)} s)` } })
       }
       const bild = fertig.bild!.replace("frisch=1&", "")
-      ergebnis({ id, bild, art, zeit: Date.now(), sekunden: fertig.sekunden })
+      ergebnis({ id, bild, art, zeit: Date.now(), sekunden: fertig.sekunden, fsk18 })
       if (art === "ki" && !lauf.halt) {
         setze({ lauft: { text: "Krea 2 macht daraus ein Foto … (Grafikkarte, etwa 1 Minute)" } })
         if (!fertig.quelle) throw new Error("Die Brücke ist nicht eingerichtet – der KI-Render braucht sie.")
         const ki = await kiFoto(fertig.quelle, jetzt)
-        ergebnis({ id, bild, ki, art, zeit: Date.now(), sekunden: fertig.sekunden })
+        ergebnis({ id, bild, ki, art, zeit: Date.now(), sekunden: fertig.sekunden, fsk18 })
       }
     } catch (e) {
       const text = e instanceof Error ? e.message : "Der Render ist gescheitert."
@@ -767,8 +770,8 @@ function GwRender({ bib }: { bib: GwBibliothek }) {
                 <div className="flex h-52 w-60 items-center justify-center p-3 text-center text-xs text-red-300">{e.fehler}</div>
               ) : (
                 <div className="flex gap-1.5">
-                  <Bild src={e.bild} titel="Blender" gross={(gross) => setze({ gross })} />
-                  {e.art === "ki" ? (e.ki ? <Bild src={e.ki} titel="KI" gross={(gross) => setze({ gross })} /> : (
+                  <Bild src={e.bild} titel="Blender" fsk18={!!e.fsk18} gross={(gross) => setze({ gross })} />
+                  {e.art === "ki" ? (e.ki ? <Bild src={e.ki} titel="KI" fsk18={!!e.fsk18} gross={(gross) => setze({ gross })} /> : (
                     <div className="flex h-52 w-40 items-center justify-center text-xs text-white/40">KI-Foto fehlt</div>
                   )) : null}
                 </div>
@@ -959,11 +962,17 @@ function Kacheln({ liste, gewaehlt, waehle, klein, winzig, gesperrt }: {
   )
 }
 
-function Bild({ src, titel, gross }: { src: string; titel: string; gross: (s: string) => void }) {
+/** A result picture. FSK 18 (Hendrik 20.11.2026): made with a figure without clothes for the upper body
+    or the hips, it lies blurred under the „18“ sticker while the protection is on – and does not open big. */
+function Bild({ src, titel, gross, fsk18 }: { src: string; titel: string; gross: (s: string) => void; fsk18?: boolean }) {
+  const zu = useFsk18An() && !!fsk18
   return (
-    <button type="button" onClick={() => gross(src)} className="relative cursor-zoom-in overflow-hidden rounded-lg">
+    <button type="button" onClick={() => !zu && gross(src)} disabled={zu}
+      className={cn("relative overflow-hidden rounded-lg", zu ? "cursor-not-allowed" : "cursor-zoom-in")}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={titel} className="h-52 w-auto max-w-[26rem] object-contain" />
+      <img src={src} alt={titel} aria-hidden={zu || undefined}
+        className={cn("h-52 w-auto max-w-[26rem] object-contain transition-[filter] duration-500", zu && "blur-xl brightness-75 saturate-50")} />
+      {zu ? <Fsk18Sticker /> : null}
       <span className="absolute bottom-1 left-1 rounded bg-black/65 px-1.5 text-[10px] text-white/85">{titel}</span>
     </button>
   )
@@ -1013,11 +1022,14 @@ type LiveZahlen = { oben?: LiveZahl; unten?: LiveZahl; ton?: Ton }
 /** German numbers: a comma, a fixed number of places. */
 const zahl = (n: number, stellen: number) => n.toFixed(stellen).replace(".", ",")
 
-function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, zeichne, bereit, gross, breite = 320, hoehe = 180, zahlen }: {
+function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, zeichne, bereit, gross, breite = 320, hoehe = 180, zahlen, fsk18 }: {
   vorschau: Vorschau; an: boolean; anderer: boolean
   ansicht: GwAuswahl["ansicht"]; setAnsicht: (a: GwAuswahl["ansicht"]) => void; zeichne: () => void; bereit: boolean
   gross: (s: string) => void; breite?: number; hoehe?: number; zahlen?: LiveZahlen
+  /** the figure misses clothes for the upper body or the hips: blurred under the „18“ sticker */
+  fsk18?: boolean
 }) {
+  const zu = useFsk18An() && !!fsk18
   const ziehen = useGwLauf((s) => s.ziehen)
   const stufe = useGwStufe()
   const dauer = useGwLauf((s) => s.dauer[stufe] ?? 8000)
@@ -1033,9 +1045,11 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, zeichne, bereit,
       <div className="group relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/50" style={{ height: hoehe }}>
         {vorschau.bild ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={vorschau.bild} alt="Vorschau aus Blender" onClick={() => gross(vorschau.bild!)}
-            className={cn("h-full w-full cursor-zoom-in object-contain transition-opacity duration-300", (vorschau.laeuft || !an) && "opacity-50")} />
+          <img src={vorschau.bild} alt="Vorschau aus Blender" onClick={() => !zu && gross(vorschau.bild!)} aria-hidden={zu || undefined}
+            className={cn("h-full w-full object-contain transition-[opacity,filter] duration-300", zu ? "blur-xl brightness-75 saturate-50" : "cursor-zoom-in",
+              (vorschau.laeuft || !an) && "opacity-50")} />
         ) : null}
+        {vorschau.bild && zu ? <Fsk18Sticker /> : null}
         {(!vorschau.bild || !an) && !vorschau.laeuft ? (
           <span className={cn("pointer-events-none absolute inset-x-6 text-center text-xs", vorschau.bild ? "rounded bg-black/70 px-2 py-1 text-white/75" : "text-white/40")}>
             {!bereit

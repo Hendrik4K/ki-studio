@@ -10,8 +10,14 @@ Das Rezept (JSON) nennt Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/
   haar               Liste von Haar-.duf
   haarfarbe          blond, hellblond, dunkelblond, braun, schwarz, rot, grau (optional)
   material_ersatz    {Materialname: Preset-.duf} – z. B. Brauenfarbe (optional)
+  augen              Augenfarbe, id aus augen.json ("01"–"16", optional) – wird fest eingebacken
+  naegel             Nagellack "#rrggbb" (optional) – wird fest eingebacken
   kleidung_farbe     Liste von Material-Presets (.duf) für Kleidung – jede Farbe landet auf den Teilen, die ihre
                      Materialnamen tragen (optional; ohne: die Farbe, mit der das Stück geliefert wird)
+  brauen             Augenbrauenfarbe, id aus aussehen.json („brauen“) – ersetzt die an die Haarfarbe gekoppelte (optional)
+  lippen, makeup, lidstrich   ids aus aussehen.json – Make-up-Schichten übereinander auf dem Kopf (optional)
+  kopf               Kopf-Mischung {"kat": 0…1, "amala": …, "laura": …} (optional)
+  koerper            {"groesse": -1…1, "beine": 0…1, "schultern": 0…1, "oberkoerper": 0…1} (optional) – mit Skelett
   gelenkkorrekturen  true/false – Genesis-9-JCMs für natürliche Gelenke, auch für Finger und Zehen, dazu die
                      eigenen Korrekturen des Charakters (z. B. Eight: CHTCBS…/CHTMCM…) (Standard: true)
 
@@ -25,7 +31,9 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from daz_gemeinsam import INHALT, aktiv, argumente, duf_laden, importer, log, pfad_in_bibliothek  # noqa: E402
+from daz_gemeinsam import (INHALT, aktiv, argumente, augen_setzen, aussehen_eintrag, duf_laden,  # noqa: E402
+                           formen_einbacken, formen_werte, importer, log, naegel_setzen, pfad_in_bibliothek,
+                           schminke_setzen)
 import daz_materialien  # noqa: E402
 
 SETTINGS, API, MORPHING = importer()
@@ -213,6 +221,13 @@ def main():
                 o.data.materials.clear()
                 o.data.materials.append(hm)
 
+    # Kopf-Mischung, Größe und Proportionen: Formen fest einbacken, Skelett mitführen (nach dem Haar – das hängt am
+    # Kopfknochen und wandert so mit)
+    if rezept.get("kopf") or rezept.get("koerper"):
+        werte, skala = formen_werte(rezept.get("kopf"), rezept.get("koerper"))
+        log("Formen:", werte, "Skala", skala)
+        formen_einbacken(rig, body, werte, skala, log=log)
+
     # Materialien: Presets der Nachladeteile, danach leere Materialien selbst bauen
     for preset in mat_presets:
         pfad = pfad_in_bibliothek(preset)
@@ -228,6 +243,11 @@ def main():
         if mat:
             presets.append(mat)
     ersatz = {m: pfad_in_bibliothek(p) for m, p in rezept.get("material_ersatz", {}).items() if pfad_in_bibliothek(p)}
+    brauen = aussehen_eintrag("brauen", rezept.get("brauen"))  # eigene Brauenfarbe statt der zur Haarfarbe
+    if brauen and pfad_in_bibliothek(brauen["preset"]):
+        ersatz.update({"Eyebrows_Primary": pfad_in_bibliothek(brauen["preset"]),
+                       "Eyebrows_Secondary": pfad_in_bibliothek(brauen["preset"])})
+        log("Brauenfarbe:", brauen["name"])
     daz_materialien.leere_reparieren([o for o in bpy.data.objects if o.type == "MESH"], presets, ersatz, log=log)
 
     # Farben der Kleidung: das Preset auf die Teile, deren Materialien es nennt
@@ -251,6 +271,15 @@ def main():
         daz_materialien.leere_reparieren(gemischt, [pfad], {n: pfad for n in namen} if gemischt else None, log=log)
         daz_materialien.leere_reparieren([o for o in ziele if o not in gemischt], [pfad], log=log)
 
+    # Augenfarbe und Nagellack fest in die Figur (dann haben sie alle Abläufe, die die .blend nutzen)
+    if rezept.get("augen"):
+        log("Augenfarbe Iris", rezept["augen"], ":", augen_setzen(rig, rezept["augen"]), "Bilder getauscht")
+    if rezept.get("naegel"):
+        log("Nagellack", rezept["naegel"], "auf", naegel_setzen(rig, body, rezept["naegel"]))
+    schichten = [e["preset"] for e in (aussehen_eintrag(art, rezept.get(art)) for art in ("makeup", "lippen", "lidstrich"))
+                 if e]
+    if schichten:
+        log("Make-up:", schminke_setzen(rig, body, schichten))
     rig.name = rezept.get("name", rig.name)
     rig["ki_studio_rezept"] = json.dumps(rezept, ensure_ascii=False)
     rig["ki_studio_koerper"] = body.name

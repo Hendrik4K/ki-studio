@@ -20,8 +20,9 @@ BLENDER = os.path.expanduser("~/ki-studio/Bibliothek/DAZ/Blender")
 TYP = re.compile(rb'"type"\s*:\s*"([a-z_]+)"')
 
 # Hausregel: geschmackvoll – Unterwäsche, Bikini und Anatomie-Teile werden nicht angeboten
-TABU = ("bikini", "/g9 base bra", "base briefs", "anatomical", "/anatomy/", "gens", "nipple", "underwear", "lingerie",
-        " bra.", " bra ",  # BHs (z. B. M8 SITB Bra) – Unterwäsche, auch wenn sie im Outfit-Ordner liegt
+# Spitzen-Unterwäsche (JMR Susane, SITB Bra) ist seit 20.11.2026 wieder da (Hendrik): Sie zählt nicht als Bedeckung
+# (daz_auftrag.py), eine Figur nur in Unterwäsche liegt im Studio unter dem FSK-18-Sticker.
+TABU = ("bikini", "/g9 base bra", "base briefs", "anatomical", "/anatomy/", "gens", "nipple",
         # durchsichtige Material-Varianten („Opacity“) und „!Full Load“-Sets (alle Teile auf einmal) nicht anbieten
         "opacity", "!full load")
 # Teilposen und gespiegelte Posen bleiben in der Liste, aber in eigenen Gruppen

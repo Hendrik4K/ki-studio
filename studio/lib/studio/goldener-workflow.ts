@@ -201,6 +201,8 @@ export type GwErgebnis = {
   zeit: number
   sekunden?: number
   fehler?: string
+  /** made with a figure without clothes for the upper body or the hips: covered by the FSK-18 sticker */
+  fsk18?: boolean
 }
 
 type GwState = {
@@ -369,10 +371,29 @@ export function gwStandardFarben(bib: GwBibliothek | null | undefined): Set<stri
 /** What makes a built figure (KERN in blender/daz/daz_auftrag.py): person, clothes with their
     colours, hair with its colour. Also used by the Licht-Studio's Blender templates. */
 export function gwFigurAuftrag(
-  a: Pick<GwAuswahl, "figur" | "kleidung" | "kleidungFarbe" | "haar" | "haarfarbe" | "haarVariante">,
+  a: Pick<GwAuswahl, "figur" | "kleidung" | "kleidungFarbe" | "haar" | "haarfarbe" | "haarVariante"> & {
+    /** eye colour and nail polish of a Vorlage (blender/daz/augen.json, "#rrggbb") – render options */
+    augen?: string
+    naegel?: string
+    /** the looks (blender/daz/aussehen.json), baked into the figure */
+    brauen?: string
+    lippen?: string
+    makeup?: string
+    lidstrich?: string
+    kopf?: Record<string, number>
+    koerper?: Record<string, number>
+  },
   standard: Set<string> = new Set()
 ) {
   return {
+    ...(a.augen ? { augen: a.augen } : {}),
+    ...(a.naegel ? { naegel: a.naegel } : {}),
+    ...(a.brauen ? { brauen: a.brauen } : {}),
+    ...(a.lippen ? { lippen: a.lippen } : {}),
+    ...(a.makeup ? { makeup: a.makeup } : {}),
+    ...(a.lidstrich ? { lidstrich: a.lidstrich } : {}),
+    ...(a.kopf && Object.values(a.kopf).some(Boolean) ? { kopf: a.kopf } : {}),
+    ...(a.koerper && Object.values(a.koerper).some(Boolean) ? { koerper: a.koerper } : {}),
     figur: a.figur,
     kleidung: a.kleidung,
     kleidung_farbe: a.kleidung

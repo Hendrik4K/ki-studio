@@ -24,10 +24,18 @@ const STANDARD_ORDNER = path.join(KI, "Bibliothek", "DAZ", "Inhalte")
 const EINSTELLUNG = path.join(KI, "Bibliothek", "goldener-workflow.json")
 const AUSGABE = path.join(KI, "ComfyUI", "output", "studio", "goldener-workflow")
 const ARBEIT = path.join(os.tmpdir(), "ki-studio-goldener-workflow")
+/** FSK-18-Schutz fixed (figures always dressed, no switch): on kiste (KI_ZUGANG set) and in the
+    Professor's copy (KI_SCHUTZ_FEST=1) – on Hendrik's PC it may be switched off (Hendrik 20.11.2026). */
+const SCHUTZ_FEST =
+  Boolean(process.env.KI_ZUGANG) || process.env.KI_SCHUTZ_FEST === "1"
 /** the Licht-Studio's Blender templates: one lasting picture per template (art "vorlage") */
 const VORLAGEN = path.join(KI, "ComfyUI", "output", "studio", "blender-vorlagen")
 /** prepared rooms and built figures; the rooms' preview pictures lie there */
 const RAEUME = path.join(KI, "Bibliothek", "DAZ", "Blender")
+/** the round iris pictures of blender/daz/augen.json (Kleidungs-Shooting, 20.11.2026) */
+const AUGEN_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "augen")
+/** the make-up pictures of blender/daz/aussehen.json (20.11.2026) */
+const AUSSEHEN_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "aussehen")
 
 type Auftrag = {
   id: string
@@ -122,7 +130,7 @@ async function erlaubt(datei: string): Promise<string | null> {
   } catch {
     return null
   }
-  for (const wurzel of [...(await ordnerListe()), AUSGABE, ARBEIT, RAEUME, VORLAGEN]) {
+  for (const wurzel of [...(await ordnerListe()), AUSGABE, ARBEIT, RAEUME, VORLAGEN, AUGEN_BILDER, AUSSEHEN_BILDER]) {
     const basis = await fs.realpath(wurzel).catch(() => null)
     if (basis && echt.startsWith(basis + path.sep)) return echt
   }
@@ -148,6 +156,58 @@ export async function GET(request: Request): Promise<Response> {
         "Cache-Control": frage.get("frisch") ? "no-store" : "private, max-age=3600",
       },
     })
+  }
+  // FSK-18-Schutz (components/studio/fsk18.tsx): may it be switched off here?
+  if (frage.get("schutz"))
+    return NextResponse.json(
+      { fest: SCHUTZ_FEST },
+      { headers: { "Cache-Control": "no-store" } }
+    )
+  // the looks (blender/daz/aussehen.json): only what the choice shows – files and morphs stay here
+  if (frage.get("aussehen")) {
+    try {
+      const roh = JSON.parse(
+        await fs.readFile(path.join(SKRIPTE, "aussehen.json"), "utf8")
+      ) as Record<string, unknown>
+      const aussehen: Record<string, Record<string, unknown>[]> = {}
+      for (const [art, liste] of Object.entries(roh)) {
+        if (!Array.isArray(liste)) continue
+        aussehen[art] = (liste as Record<string, unknown>[]).map((e) => {
+          const eintrag: Record<string, unknown> = {
+            id: String(e.id ?? ""),
+            name: String(e.name ?? e.id ?? ""),
+          }
+          for (const feld of ["farbe", "min", "max", "bild"])
+            if (e[feld] !== undefined) eintrag[feld] = e[feld]
+          bildAdresse(eintrag)
+          return eintrag
+        })
+      }
+      return NextResponse.json(aussehen, { headers: { "Cache-Control": "no-store" } })
+    } catch {
+      return NextResponse.json({}, { headers: { "Cache-Control": "no-store" } })
+    }
+  }
+  // the eye colours (blender/daz/augen.json): id, name, group and the round picture
+  if (frage.get("augen")) {
+    try {
+      const roh = JSON.parse(
+        await fs.readFile(path.join(SKRIPTE, "augen.json"), "utf8")
+      ) as { augen?: Record<string, unknown>[] }
+      const augen = (roh.augen ?? []).map((a) => {
+        const eintrag: Record<string, unknown> = {
+          id: String(a.id ?? ""),
+          name: String(a.name ?? a.id ?? ""),
+          gruppe: String(a.gruppe ?? ""),
+          ...(typeof a.bild === "string" ? { bild: a.bild } : {}),
+        }
+        bildAdresse(eintrag)
+        return eintrag
+      })
+      return NextResponse.json({ augen }, { headers: { "Cache-Control": "no-store" } })
+    } catch {
+      return NextResponse.json({ augen: [] }, { headers: { "Cache-Control": "no-store" } })
+    }
   }
   // the faces (Kleidungs-Shooting, 20.11.2026): only what the choice shows – the FACS recipe stays here
   if (frage.get("mimik")) {
@@ -303,7 +363,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     const stand = path.join(ARBEIT, `${id}.stand.json`)
     await fs.writeFile(
       auftragDatei,
-      JSON.stringify({ ...auswahl, art, ausgabe: bild })
+      // bedeckung_frei: only the server decides (never taken from the browser)
+      JSON.stringify({ ...auswahl, art, ausgabe: bild, bedeckung_frei: !SCHUTZ_FEST })
     )
     const kind = spawn(
       "python3",

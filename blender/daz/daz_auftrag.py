@@ -14,6 +14,10 @@ auftrag.json (vom Studio geschrieben):
   mimik        Gesichtsausdruck aus blender/daz/mimik.json (id, z. B. "smize") oder leer
   augen        Augenfarbe, id aus blender/daz/augen.json ("01"–"16") oder leer (wie die Figur)
   naegel       Nagellack als "#rrggbb" oder leer (natürlich)
+  brauen, lippen, makeup, lidstrich   ids aus blender/daz/aussehen.json oder leer (wie bisher)
+  kopf         Kopf-Mischung {"kat": 0…1, "amala": …, "laura": …} oder leer
+  koerper      {"groesse": -1…1, "beine": 0…1, "schultern": 0…1, "oberkoerper": 0…1} oder leer
+               – alles Aussehen wird in die Figur eingebacken (eigene .blend je Wahl); ungültige Werte fallen weg
   raum         Pfad der vorbereiteten Raum-.blend – leer: Fotostudio mit Hohlkehle
   ort [x, y], drehung, hoehe                    Figur
   kamera {ort [x, y, z], blick, neigung, brennweite, blende}   blick leer: Kamera schaut auf die Figur; blende: Schärfentiefe
@@ -40,7 +44,9 @@ BRAUEN = "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Mate
 BRAUEN_FARBE = {"blond": "Blond", "hellblond": "Blond", "dunkelblond": "Brown", "braun": "Brown", "schwarz": "Black",
                 "rot": "Red", "grau": "Grey"}
 BOOT_FIX = "data/Chrryt/Number 08 Outfit/CHT Number 08 Body/Morphs/Chrryt/Number 08 Outfit/CHTBodyBootFix.dsf"
-KERN = ("figur", "kleidung", "haar", "haarfarbe", "kleidung_farbe")  # was eine gebaute Figur ausmacht
+KERN = ("figur", "kleidung", "haar", "haarfarbe", "kleidung_farbe", "augen", "naegel",  # was eine gebaute Figur ausmacht
+        "brauen", "lippen", "makeup", "lidstrich", "kopf", "koerper")
+AUSSEHEN = os.path.join(HIER, "aussehen.json")
 START = time.time()
 
 
@@ -119,6 +125,43 @@ def letzte_zeilen(protokoll, n=6):
     return " | ".join(zeilen[-n:])[-600:]
 
 
+def aussehen_liste():
+    try:
+        with open(AUSSEHEN, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def aussehen_von(auftrag):
+    """Die Aussehen-Felder des Auftrags, geprüft gegen aussehen.json: unbekannte ids und Werte fallen weg,
+    Regler werden auf ihren Bereich begrenzt. Leer → {} (die Figur bleibt wie bisher, gleicher Zwischenspeicher)."""
+    liste = aussehen_liste()
+    fertig = {}
+    for art in ("brauen", "lippen", "makeup", "lidstrich"):
+        wert = auftrag.get(art)
+        if isinstance(wert, str) and any(e.get("id") == wert for e in liste.get(art, [])):
+            fertig[art] = wert
+    for art in ("kopf", "koerper"):
+        wahl = auftrag.get(art)
+        if not isinstance(wahl, dict):
+            continue
+        regler = {}
+        for e in liste.get(art, []):
+            try:
+                w = float(wahl.get(e["id"]))
+            except (TypeError, ValueError):
+                continue
+            if w != w:  # NaN
+                continue
+            w = round(max(float(e.get("min", 0)), min(float(e.get("max", 1)), w)), 2)
+            if w:
+                regler[e["id"]] = w
+        if regler:
+            fertig[art] = regler
+    return fertig
+
+
 def rezept_von(auftrag):
     """Das Rezept für daz_figur.py – mit den Kniffen, die bekannte Kombinationen brauchen."""
     kleidung = list(auftrag.get("kleidung") or [])
@@ -126,6 +169,12 @@ def rezept_von(auftrag):
               "haar": list(auftrag.get("haar") or []), "gelenkkorrekturen": True}
     if auftrag.get("kleidung_farbe"):
         rezept["kleidung_farbe"] = sorted(auftrag["kleidung_farbe"])
+    if auftrag.get("augen"):  # Augenfarbe und Nagellack werden in die Figur eingebacken (eigene Datei je Wahl)
+        rezept["augen"] = "%02d" % int(auftrag["augen"])
+    nagel = str(auftrag.get("naegel") or "").strip().lstrip("#").lower()
+    if len(nagel) == 6 and all(c in "0123456789abcdef" for c in nagel):
+        rezept["naegel"] = "#" + nagel
+    rezept.update(aussehen_von(auftrag))  # Brauen, Lippen, Make-up, Lidstrich, Kopf, Körper – nur was gewählt ist
     farbe = auftrag.get("haarfarbe")
     if farbe and rezept["haar"]:
         rezept["haarfarbe"] = farbe
@@ -184,10 +233,13 @@ def main():
     try:
         if not a.get("figur"):
             raise RuntimeError("Bitte zuerst eine Person wählen.")
-        if not a.get("kleidung"):
+        # FSK-18-Schutz (20.11.2026): nur wenn das Studio-Backend es erlaubt (Hendriks PC), darf Kleidung fehlen –
+        # die Bilder deckt dann das Studio ab. Auf kiste und in der Fassung für den Professor bleibt es Pflicht.
+        frei = a.get("bedeckung_frei") is True
+        if not a.get("kleidung") and not frei:
             raise RuntimeError("Bitte Kleidung wählen – die Figur ist im Studio immer angezogen.")
-        fehlt = bedeckung_fehlt(a["kleidung"])
-        if fehlt:
+        fehlt = bedeckung_fehlt(a.get("kleidung") or [])
+        if fehlt and not frei:
             raise RuntimeError(f"Die Figur braucht noch Kleidung für {' und '.join(fehlt)} – im Studio ist sie immer "
                                "angezogen (Unterwäsche, Schuhe und Handschuhe zählen nicht).")
         global THREADS

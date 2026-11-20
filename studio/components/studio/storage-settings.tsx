@@ -33,6 +33,7 @@ import { areaGlyph, useStudioSymbols } from "@/lib/studio/studio-symbole"
 
 import { AppSymbolSection } from "./app-symbol-section"
 import { RamSection, type RamInfo } from "./ram-section"
+import { Fsk18Einstellung } from "./fsk18"
 import { type IconTileGradient } from "./icon-tile"
 import { AreaSymbolButton, ModelPictures } from "./symbol-picker"
 
@@ -175,6 +176,8 @@ export function StorageSettingsPage() {
             </p>
           </div>
         </header>
+
+        <Fsk18Einstellung />
 
         <section className="flex flex-col gap-4 rounded-2xl border border-white/8 bg-white/[0.02] p-5">
           <div className="flex items-start gap-4">

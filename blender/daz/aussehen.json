@@ -1,0 +1,181 @@
+{
+ "_hinweis": "Auswahl für das Aussehen der DAZ-Figuren (Genesis 9). Wird beim Figurbau fest eingebacken (daz_figur.py). Lippen, Make-up und Lidstrich nur für Eight (Chrryt), sie liegen übereinander. Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/DAZ/Inhalte.",
+ "brauen": [
+  {
+   "id": "schwarz",
+   "name": "Schwarz",
+   "farbe": "#040303",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Black.duf"
+  },
+  {
+   "id": "braun",
+   "name": "Braun",
+   "farbe": "#2f241f",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Brown.duf"
+  },
+  {
+   "id": "blond",
+   "name": "Blond",
+   "farbe": "#866245",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Blond.duf"
+  },
+  {
+   "id": "rot",
+   "name": "Rot",
+   "farbe": "#653c27",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Red.duf"
+  },
+  {
+   "id": "grau",
+   "name": "Grau",
+   "farbe": "#6a5c55",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Grey.duf"
+  },
+  {
+   "id": "weiss",
+   "name": "Weiß",
+   "farbe": "#8c8277",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color White.duf"
+  },
+  {
+   "id": "dunkelblau",
+   "name": "Dunkelblau",
+   "farbe": "#00002a",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Dark Blue.duf"
+  },
+  {
+   "id": "fuchsia",
+   "name": "Fuchsia",
+   "farbe": "#6c0036",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Fuchsia.duf"
+  },
+  {
+   "id": "neonblau",
+   "name": "Neonblau",
+   "farbe": "#095171",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Neon Blue.duf"
+  }
+ ],
+ "lippen": [
+  {
+   "id": "pfirsich",
+   "name": "Pfirsich",
+   "farbe": "#bf5157",
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Lips Peach.duf"
+  },
+  {
+   "id": "beige",
+   "name": "Beige",
+   "farbe": "#a45345",
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Lips Biege.duf"
+  },
+  {
+   "id": "blau",
+   "name": "Blau",
+   "farbe": "#3b646c",
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Lips Blue.duf"
+  }
+ ],
+ "makeup": [
+  {
+   "id": "set01",
+   "name": "Set 1 – Lidstrich-Schwung, Lippen zart rosé",
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Makeup Set 01.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set01.jpg"
+  },
+  {
+   "id": "set02",
+   "name": "Set 2 – Lidschatten braun, Lippen mauve",
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Makeup Set 02.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set02.jpg"
+  },
+  {
+   "id": "set03",
+   "name": "Set 3 – Lidschatten und Lippen dunkel",
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Makeup Set 03.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set03.jpg"
+  },
+  {
+   "id": "set04",
+   "name": "Set 4 – wie Set 1, Lippen kräftiger rosé",
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Makeup Set 04.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set04.jpg"
+  }
+ ],
+ "lidstrich": [
+  {
+   "id": "schwarz",
+   "name": "Schwarz",
+   "farbe": "#130c0d",
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 EyeLiner Black.duf"
+  },
+  {
+   "id": "blau",
+   "name": "Blau",
+   "farbe": "#3b646c",
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 EyeLiner Blue.duf"
+  },
+  {
+   "id": "gruen",
+   "name": "Grün",
+   "farbe": "#3c6c56",
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 EyeLiner Green.duf"
+  }
+ ],
+ "kopf": [
+  {
+   "id": "kat",
+   "name": "Kat",
+   "datei": "data/Daz 3D/Genesis 9/Base/Morphs/Daz 3D/Base Characters 9/Kat_head_bs_Head.dsf",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "amala",
+   "name": "Amala",
+   "datei": "data/Daz 3D/Genesis 9/Base/Morphs/Daz 3D/Base Characters 9/Amala_head_bs_Head.dsf",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "id": "laura",
+   "name": "Laura",
+   "datei": "data/Daz 3D/Genesis 9/Base/Morphs/Daz 3D/Base Characters 9/Laura_head_bs_Head.dsf",
+   "min": 0,
+   "max": 1
+  }
+ ],
+ "koerper": [
+  {
+   "id": "groesse",
+   "name": "Größe",
+   "min": -1,
+   "max": 1,
+   "hinweis": "±1 = ±8 % (ganze Figur skaliert, dazu die DAZ-Form „Proportion Height“)"
+  },
+  {
+   "id": "beine",
+   "name": "Beine länger",
+   "min": 0,
+   "max": 1,
+   "morph": "body_bs_ProportionLegsLength",
+   "faktor": 1.0
+  },
+  {
+   "id": "schultern",
+   "name": "Schultern breiter",
+   "min": 0,
+   "max": 1,
+   "morph": "body_bs_ProportionShoulderWidth",
+   "faktor": 1.5
+  },
+  {
+   "id": "oberkoerper",
+   "name": "Oberkörper länger",
+   "min": 0,
+   "max": 1,
+   "morph": "body_bs_ProportionTorsoLength",
+   "faktor": 1.5
+  }
+ ]
+}

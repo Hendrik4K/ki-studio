@@ -13,7 +13,10 @@ import type {
   GwVariante,
 } from "@/lib/studio/goldener-workflow"
 import type { VorlageDaz } from "@/lib/studio/blender-vorlagen"
+import { create } from "zustand"
+
 import { cn } from "@/lib/utils"
+import { useFsk18Fest } from "./fsk18"
 
 /* ---------- sets ---------- */
 
@@ -94,6 +97,335 @@ export function dazBedeckung(kleidung: string[]): string[] {
     unten ||= UNTEN.test(name)
   }
   return [...(oben ? [] : ["Oberkörper"]), ...(unten ? [] : ["Hüfte"])]
+}
+
+/** FSK 18 (20.11.2026): a DAZ figure missing clothes for the upper body or the hips – its pictures
+    are covered while the protection is on (components/studio/fsk18.tsx). */
+export const dazFsk18 = (daz?: { kleidung: string[] }): boolean =>
+  !!daz && dazBedeckung(daz.kleidung).length > 0
+
+/* ---------- eyes and nails ---------- */
+
+/** An eye colour of blender/daz/augen.json (Kleidungs-Shooting, 20.11.2026). */
+type Auge = { id: string; name: string; gruppe: string; bild?: string }
+
+const useAugen = create<{ liste: Auge[]; geladen: boolean }>()(() => ({
+  liste: [],
+  geladen: false,
+}))
+
+function augenLaden() {
+  if (useAugen.getState().geladen) return
+  useAugen.setState({ geladen: true })
+  fetch("/api/goldener-workflow?augen=1")
+    .then((r) => r.json())
+    .then((d: { augen?: Auge[] }) =>
+      useAugen.setState({ liste: Array.isArray(d.augen) ? d.augen : [] })
+    )
+    .catch(() => useAugen.setState({ geladen: false }))
+}
+
+/** Nail polish to pick from – any other colour through the colour field. */
+const LACKE: [string, string][] = [
+  ["Rot", "#b0141e"],
+  ["Kirsche", "#7a0c1c"],
+  ["Bordeaux", "#4e0c1a"],
+  ["Rosé", "#e58ea0"],
+  ["Pink", "#d81b7a"],
+  ["Nude", "#d6a08b"],
+  ["Weiß", "#f2efe8"],
+  ["Schwarz", "#141414"],
+  ["Blau", "#1f4fa8"],
+  ["Gold", "#c9a24a"],
+  ["Silber", "#b8bcc4"],
+]
+
+/** Eye colour (the round irises) and nail polish of a DAZ figure – render options, the figure itself
+    stays as it is built (Hendrik 20.11.2026). */
+function AugenNaegel({
+  wert,
+  setze,
+}: {
+  wert: VorlageDaz
+  setze: (patch: Partial<VorlageDaz>) => void
+}) {
+  const augen = useAugen((s) => s.liste)
+  useEffect(augenLaden, [])
+  const ring = (an: boolean) =>
+    cn(
+      "flex shrink-0 items-center justify-center overflow-hidden rounded-full border-2 transition-colors",
+      an ? "border-[#e87d0d]" : "border-white/10 hover:border-[#e87d0d]/60"
+    )
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.02] p-2.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="w-20 text-[12px] text-q-text-secondary">Augen</span>
+        <button
+          type="button"
+          title="Die Augen der Figur"
+          aria-pressed={!wert.augen}
+          onClick={() => setze({ augen: undefined })}
+          className={cn(
+            ring(!wert.augen),
+            "size-9 bg-black/30 text-[9px] leading-tight text-q-text-secondary"
+          )}
+        >
+          Figur
+        </button>
+        {augen.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            title={`${a.name} (${a.gruppe})`}
+            aria-pressed={wert.augen === a.id}
+            onClick={() => setze({ augen: a.id })}
+            className={cn(ring(wert.augen === a.id), "size-9 bg-black/40")}
+          >
+            {a.bild ? (
+              <img
+                src={a.bild}
+                alt={a.name}
+                className="size-full object-cover"
+              />
+            ) : (
+              <span className="text-[9px]">{a.id}</span>
+            )}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="w-20 text-[12px] text-q-text-secondary">
+          Nagellack
+        </span>
+        <button
+          type="button"
+          title="Natürliche Nägel"
+          aria-pressed={!wert.naegel}
+          onClick={() => setze({ naegel: undefined })}
+          className={cn(
+            "rounded-md border px-2 py-1 text-[11px]",
+            !wert.naegel
+              ? "border-[#e87d0d] bg-[#e87d0d]/15 text-foreground"
+              : "border-white/10 text-q-text-secondary hover:text-foreground"
+          )}
+        >
+          natürlich
+        </button>
+        {LACKE.map(([name, farbe]) => (
+          <button
+            key={farbe}
+            type="button"
+            title={name}
+            aria-pressed={wert.naegel === farbe}
+            onClick={() => setze({ naegel: farbe })}
+            className={cn(ring(wert.naegel === farbe), "size-7")}
+          >
+            <span className="size-full" style={{ background: farbe }} />
+          </button>
+        ))}
+        <label
+          title="Eigene Farbe"
+          className={cn(
+            ring(!!wert.naegel && !LACKE.some(([, f]) => f === wert.naegel)),
+            "relative size-7 cursor-pointer bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)]"
+          )}
+        >
+          <input
+            type="color"
+            value={wert.naegel ?? "#b0141e"}
+            onChange={(e) => setze({ naegel: e.target.value })}
+            className="absolute inset-0 cursor-pointer opacity-0"
+          />
+        </label>
+      </div>
+    </div>
+  )
+}
+
+/* ---------- looks (blender/daz/aussehen.json) ---------- */
+
+type AussehenEintrag = {
+  id: string
+  name: string
+  farbe?: string
+  bild?: string
+  min?: number
+  max?: number
+}
+type AussehenListe = Partial<
+  Record<
+    "brauen" | "lippen" | "makeup" | "lidstrich" | "kopf" | "koerper",
+    AussehenEintrag[]
+  >
+>
+
+const useAussehen = create<{ liste: AussehenListe; geladen: boolean }>()(
+  () => ({ liste: {}, geladen: false })
+)
+
+function aussehenLaden() {
+  if (useAussehen.getState().geladen) return
+  useAussehen.setState({ geladen: true })
+  fetch("/api/goldener-workflow?aussehen=1")
+    .then((r) => r.json())
+    .then((d: AussehenListe) => useAussehen.setState({ liste: d ?? {} }))
+    .catch(() => useAussehen.setState({ geladen: false }))
+}
+
+/** Eyebrows, lips, make-up, eyeliner, head blends and body (Hendrik 20.11.2026): baked into the
+    figure when the Vorlage is saved – a changed choice builds the figure anew (on the CPU, it lasts). */
+function Aussehen({
+  wert,
+  setze,
+}: {
+  wert: VorlageDaz
+  setze: (patch: Partial<VorlageDaz>) => void
+}) {
+  const liste = useAussehen((s) => s.liste)
+  useEffect(aussehenLaden, [])
+  const knopf = (an: boolean) =>
+    cn(
+      "rounded-md border px-2 py-1 text-[11px] transition-colors",
+      an
+        ? "border-[#e87d0d] bg-[#e87d0d]/15 text-foreground"
+        : "border-white/10 text-q-text-secondary hover:text-foreground"
+    )
+  const ring = (an: boolean) =>
+    cn(
+      "flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 transition-colors",
+      an ? "border-[#e87d0d]" : "border-white/10 hover:border-[#e87d0d]/60"
+    )
+  const farben = (
+    titel: string,
+    feld: "brauen" | "lippen" | "lidstrich",
+    ohne: string
+  ) =>
+    liste[feld]?.length ? (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="w-20 text-[12px] text-q-text-secondary">{titel}</span>
+        <button
+          type="button"
+          aria-pressed={!wert[feld]}
+          onClick={() => setze({ [feld]: undefined })}
+          className={knopf(!wert[feld])}
+        >
+          {ohne}
+        </button>
+        {liste[feld].map((e) => (
+          <button
+            key={e.id}
+            type="button"
+            title={e.name}
+            aria-pressed={wert[feld] === e.id}
+            onClick={() => setze({ [feld]: e.id })}
+            className={ring(wert[feld] === e.id)}
+          >
+            <span className="size-full" style={{ background: e.farbe }} />
+          </button>
+        ))}
+      </div>
+    ) : null
+  const regler = (
+    titel: string,
+    feld: "kopf" | "koerper",
+    einheit: (v: number, id: string) => string
+  ) =>
+    liste[feld]?.length ? (
+      <div className="flex flex-col gap-1">
+        <span className="text-[12px] text-q-text-secondary">{titel}</span>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+          {liste[feld].map((e) => {
+            const v = wert[feld]?.[e.id] ?? 0
+            const setzeWert = (zahl: number) => {
+              const neu = { ...wert[feld], [e.id]: zahl }
+              if (!zahl) delete neu[e.id]
+              setze({ [feld]: Object.keys(neu).length ? neu : undefined })
+            }
+            return (
+              <label
+                key={e.id}
+                className="flex items-center gap-2 text-[11px] text-foreground"
+              >
+                <span className="w-28 shrink-0 truncate">{e.name}</span>
+                <input
+                  type="range"
+                  min={e.min ?? 0}
+                  max={e.max ?? 1}
+                  step={0.05}
+                  value={v}
+                  onChange={(ev) => setzeWert(Number(ev.target.value))}
+                  onDoubleClick={() => setzeWert(0)}
+                  title="Doppelklick: zurück auf 0"
+                  className="min-w-0 flex-1 accent-[#e87d0d]"
+                />
+                <span className="w-10 shrink-0 text-right text-[#f0a050] tabular-nums">
+                  {einheit(v, e.id)}
+                </span>
+              </label>
+            )
+          })}
+        </div>
+      </div>
+    ) : null
+  if (!Object.keys(liste).length) return null
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.02] p-2.5">
+      {farben("Brauen", "brauen", "wie Haar")}
+      {farben("Lippen", "lippen", "natürlich")}
+      {liste.makeup?.length ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="w-20 text-[12px] text-q-text-secondary">
+            Make-up
+          </span>
+          <button
+            type="button"
+            aria-pressed={!wert.makeup}
+            onClick={() => setze({ makeup: undefined })}
+            className={knopf(!wert.makeup)}
+          >
+            ohne
+          </button>
+          {liste.makeup.map((e) => (
+            <button
+              key={e.id}
+              type="button"
+              title={e.name}
+              aria-pressed={wert.makeup === e.id}
+              onClick={() => setze({ makeup: e.id })}
+              className={cn(
+                "size-11 shrink-0 overflow-hidden rounded-md border-2 bg-black/40 transition-colors",
+                wert.makeup === e.id
+                  ? "border-[#e87d0d]"
+                  : "border-white/10 hover:border-[#e87d0d]/60"
+              )}
+            >
+              {e.bild ? (
+                <img
+                  src={e.bild}
+                  alt={e.name}
+                  className="size-full object-cover"
+                />
+              ) : (
+                <span className="text-[10px]">{e.id}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {farben("Lidstrich", "lidstrich", "ohne")}
+      {regler("Kopf wie …", "kopf", (v) => `${Math.round(v * 100)} %`)}
+      {regler("Körper", "koerper", (v, id) =>
+        // height: ±1 is ±8 % (blender/daz/aussehen.json)
+        id === "groesse"
+          ? `${v > 0 ? "+" : ""}${Math.round(v * 8)} %`
+          : `${Math.round(v * 100)} %`
+      )}
+      <span className="text-[10px] leading-snug text-q-text-tertiary">
+        Kommt beim Speichern fest in die Figur – eine andere Wahl baut sie neu
+        (auf dem Prozessor, ein paar Minuten).
+      </span>
+    </div>
+  )
 }
 
 /* ---------- pictures ---------- */
@@ -594,6 +926,8 @@ export function DazAnziehen({
   onHover?: (bild: string | null) => void
 }) {
   const setze = (patch: Partial<VorlageDaz>) => onChange({ ...wert, ...patch })
+  // FSK-18-Schutz fixed (kiste, the Professor's copy): the figure stays always dressed
+  const fest = useFsk18Fest()
   const stuecke = bib.kleidung.filter((k) => !istSet(k, bib.kleidung))
   /** hair made of surfaces brings colours of its own; strand hair (dForce) takes the studio's */
   const haarEigen = (h: GwEintrag) =>
@@ -976,12 +1310,26 @@ export function DazAnziehen({
       </Leiste>
 
       {dazBedeckung(wert.kleidung).length ? (
-        <p className="rounded-lg border border-[#e87d0d]/40 bg-[#e87d0d]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#f0c090]">
-          Noch nötig: Kleidung für {dazBedeckung(wert.kleidung).join(" und ")} –
-          die Figur ist im Studio immer angezogen (Unterwäsche, Schuhe und
-          Handschuhe zählen nicht).
-        </p>
+        fest ? (
+          <p className="rounded-lg border border-[#e87d0d]/40 bg-[#e87d0d]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#f0c090]">
+            Noch nötig: Kleidung für {dazBedeckung(wert.kleidung).join(" und ")}{" "}
+            – die Figur ist im Studio immer angezogen (Unterwäsche, Schuhe und
+            Handschuhe zählen nicht).
+          </p>
+        ) : (
+          <p className="flex items-center gap-2 rounded-lg border border-[#d7262e]/50 bg-[#d7262e]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#ffb0b0]">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-[5px] border-2 border-white bg-[#d7262e] text-[11px] font-black text-white">
+              18
+            </span>
+            Ohne Kleidung für {dazBedeckung(wert.kleidung).join(" und ")}: Die
+            Bilder dieser Figur sind abgedeckt, solange der FSK-18-Schutz an
+            ist.
+          </p>
+        )
       ) : null}
+
+      <AugenNaegel wert={wert} setze={setze} />
+      <Aussehen wert={wert} setze={setze} />
 
       {/* one list of everything */}
       <div className="flex flex-wrap items-start gap-2">

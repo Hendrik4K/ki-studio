@@ -820,10 +820,10 @@ export type ModelChoice = {
       to the Vorlage of that file (see vorlageFuer in lib/studio/blender-vorlagen.ts) */
   vorlageSuchen?: boolean
   /** where the little blocks "Im Bild" and "Pose" beside the block were moved to (canvas units) */
-  knoten?: Partial<Record<"imbild" | "pose", [number, number]>>
+  knoten?: Partial<Record<"imbild" | "pose" | "mimik", [number, number]>>
   /** a little block unlinked from the block (chain icon, Hendrik 19.11.2026): where the block stood when
       it was unlinked or the little block last moved – from there it keeps its own place on the canvas */
-  knotenFrei?: Partial<Record<"imbild" | "pose", [number, number]>>
+  knotenFrei?: Partial<Record<"imbild" | "pose" | "mimik", [number, number]>>
   winkel?: number[]
   abstaende?: ModelDistance[]
   hoehen?: ModelHeight[]
@@ -860,6 +860,7 @@ export function modelKey(choice: ModelChoice): string {
     modelShots(choice),
     ...(choice.pose ? [choice.pose] : []),
     ...(choice.dazPose ? [choice.dazPose] : []),
+    ...(choice.mimik ? [{ mimik: choice.mimik }] : []),
     ...(choice.farben ? [choice.farben] : []),
     choice.hintergrund ?? "grau",
     choice.format ?? "4:5",
@@ -1505,7 +1506,7 @@ const GOLDEN_ENTRY: WorkshopEntry = {
 export const BLENDER_MODELLE_ID = "blender-modelle"
 const BLENDER_MODELLE_ENTRY: WorkshopEntry = {
   id: BLENDER_MODELLE_ID,
-  title: "Blender-Modelle",
+  title: "Blender-Modelle Kleiderschrank",
   icon: "user",
 }
 
@@ -2361,7 +2362,8 @@ export const useFashionFlows = create<FlowState>()(
       // 16: the Goldener Workflow loses its Pose block, the figure links into the Raum
       // 17: „Charakter-Sheet“, under „Blender-Modelle“ (see CHARAKTER_ENTRY)
       // 18: „Charakter-Sheet“ becomes blocks on the canvas, with the tool's icon (see presetFlow("charakter"))
-      version: 18,
+      // 19: „Blender-Modelle“ is called „Blender-Modelle Kleiderschrank“ (Hendrik 20.11.2026)
+      version: 19,
       migrate: (stored, version) => {
         const state = stored as Partial<FlowState>
         try {
@@ -2395,6 +2397,12 @@ export const useFashionFlows = create<FlowState>()(
                 if (b.kind === "studioreihe" && b.realismus === 0)
                   delete b.realismus
           if (version < 7 && !AUF_KISTE) tidy(state)
+          if (version < 19 && state?.entries)
+            state.entries = state.entries.map((e) =>
+              e.id === BLENDER_MODELLE_ID && e.title === "Blender-Modelle"
+                ? { ...e, title: BLENDER_MODELLE_ENTRY.title }
+                : e
+            )
           if (version < 8 && state?.flows)
             for (const [key, flow] of Object.entries(state.flows))
               if (flow?.blocks) state.flows[key] = withLichter(flow)
