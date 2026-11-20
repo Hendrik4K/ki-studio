@@ -7,7 +7,9 @@ import type { ModelCheck } from "@/lib/studio/fashion-flow"
 import { Kachel, KLAPP_MS, LADEN_MS, Leiste } from "./blender-modelle-daz"
 import { teilBild } from "./blender-model-block"
 
-type Stueck = ModelCheck["objekte"][number]
+/** a piece as Blender read it – pflicht_ohne (20.11.2026, modell_aufnahmen.py): it may only come off
+    while these pieces cover it (the Professorin's bikini top under jacket and blouse) */
+type Stueck = ModelCheck["objekte"][number] & { pflicht_ohne?: string[] }
 
 /** What a Vorlage of a Blender model wears: the pieces left out and the pieces' colours. */
 export type TeileWert = {
@@ -16,9 +18,9 @@ export type TeileWert = {
 }
 
 /** The pieces of a model to choose from: clothes first (the always-worn ones after them), then
-    accessories (glasses, jewellery – bigger tiles), each group in a fixed order. */
+    accessories (glasses, jewellery), each group in a fixed order. */
 export function teileVon(check: ModelCheck): Stueck[] {
-  const meshes = check.objekte.filter(
+  const meshes: Stueck[] = check.objekte.filter(
     (o) =>
       o.typ === "mesh" && (o.rolle === "kleidung" || o.rolle === "accessoire")
   )
@@ -65,9 +67,10 @@ const titelKlasse =
  * brings it all back. Glasses and jewellery are bigger tiles.
  *
  * The .blend says more about its pieces (ki_* properties, e.g. die Professorin from
- * blender/professorin_teilen.py): a German name, up to three colours, „immer an“ (the bikini under
- * her suit and her trousers – they can not be taken off, only coloured) and „nur mit“ (her blouse is an insert under
- * the jacket: without the jacket it is not worn). Blender keeps to the same rules when rendering.
+ * blender/professorin_teilen.py): a German name, up to three colours, „immer an“ (the bikini bottom
+ * and her trousers – they can not be taken off, only coloured), „pflicht ohne“ (the bikini top comes off
+ * only under jacket and blouse) and „nur mit“ (her blouse is an insert under the jacket: without the
+ * jacket it is not worn). Blender keeps to the same rules when rendering.
  */
 export function TeileAnziehen({
   check,
@@ -86,8 +89,22 @@ export function TeileAnziehen({
     o.nur_mit ? stuecke.find((p) => p.name === o.nur_mit) : undefined
   /** can be worn now: its partner („nur mit“) is worn */
   const moeglich = (o: Stueck) => !o.nur_mit || !aus.has(o.nur_mit)
+  /** a piece by its name is worn (a missing one is not) */
+  const traegt = (name: string, ausblenden: Set<string>): boolean => {
+    const p = stuecke.find((x) => x.name === name)
+    return (
+      !!p &&
+      (!!p.immer_an ||
+        (!ausblenden.has(p.name) && (!p.nur_mit || !ausblenden.has(p.nur_mit))))
+    )
+  }
+  /** must stay on now: what covers it (pflicht_ohne) is not all worn – the bikini top without jacket
+      or blouse (Hausregel „geschmackvoll“) */
+  const pflicht = (o: Stueck, ausblenden: Set<string> = aus) =>
+    !!o.pflicht_ohne?.length &&
+    o.pflicht_ohne.some((n) => !traegt(n, ausblenden))
   const getragen = (o: Stueck) =>
-    !!o.immer_an || (!aus.has(o.name) && moeglich(o))
+    !!o.immer_an || pflicht(o) || (!aus.has(o.name) && moeglich(o))
   const farbeVon = (o: Stueck) =>
     o.farben?.some((f) => f.farbe === wert.farben?.[o.name])
       ? wert.farben?.[o.name]
@@ -128,7 +145,19 @@ export function TeileAnziehen({
     return () => clearTimeout(t)
   }, [laedt])
 
-  const setze = (patch: Partial<TeileWert>) => onChange({ ...wert, ...patch })
+  // a piece that must stay on (pflicht) is never in the list of pieces left out – taking off the
+  // jacket puts the bikini top back on
+  const setze = (patch: Partial<TeileWert>) => {
+    const neu = { ...wert, ...patch }
+    const liste = new Set(neu.ausblenden)
+    onChange({
+      ...neu,
+      ausblenden: neu.ausblenden.filter((n) => {
+        const o = stuecke.find((x) => x.name === n)
+        return !o || !pflicht(o, liste)
+      }),
+    })
+  }
   const ohne = (liste: string[], ...namen: string[]) =>
     liste.filter((n) => !namen.includes(n))
 
@@ -140,7 +169,7 @@ export function TeileAnziehen({
       return
     }
     const hatFarben = !!o.farben?.length
-    if (o.immer_an) {
+    if (o.immer_an || pflicht(o)) {
       setOffen(hatFarben ? o.name : null)
       return
     }
@@ -159,7 +188,7 @@ export function TeileAnziehen({
 
   const ausblenden = (o: Stueck) => {
     if (laedt) return
-    if (!o.immer_an && !aus.has(o.name))
+    if (!o.immer_an && !pflicht(o) && !aus.has(o.name))
       setze({ ausblenden: [...aus, o.name].sort() })
     if (offen === o.name) setOffen(null)
     verstecke([...versteckt, versteckId(o)])
@@ -264,10 +293,14 @@ export function TeileAnziehen({
           const an = getragen(o)
           const halten = laedt?.id === o.name
           const mit = partner(o)
+          // Hendrik 20.11.2026: every piece the same size (glasses and chain too); an always-worn piece
+          // (the bikini bottom) has no „take off“ and no note
+          const bedeckt = o.pflicht_ohne
+            ?.map((n) => stuecke.find((x) => x.name === n))
+            .filter((x): x is Stueck => !!x)
           return (
             <Kachel
               key={o.name}
-              gross={o.rolle === "accessoire"}
               eintrag={{
                 id: o.name,
                 name: titel(o),
@@ -277,10 +310,10 @@ export function TeileAnziehen({
               offen={offen === o.name}
               gedimmt={!moeglich(o)}
               hinweis={
-                o.immer_an
-                  ? "bleibt immer an"
-                  : mit && !moeglich(o)
-                    ? `nur mit ${titel(mit)}`
+                mit && !moeglich(o)
+                  ? `nur mit ${titel(mit)}`
+                  : pflicht(o) && bedeckt?.length
+                    ? `nur mit ${bedeckt.map(titel).join(" + ")} ablegbar`
                     : undefined
               }
               laedt={halten && laedt.schritt === "balken"}

@@ -36,6 +36,8 @@ const RAEUME = path.join(KI, "Bibliothek", "DAZ", "Blender")
 const AUGEN_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "augen")
 /** the make-up pictures of blender/daz/aussehen.json (20.11.2026) */
 const AUSSEHEN_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "aussehen")
+/** the small portraits of blender/daz/mimik.json, <id>.jpg (blender/daz/mimik_vorschau.py, 20.11.2026) */
+const MIMIK_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "mimik")
 
 type Auftrag = {
   id: string
@@ -130,7 +132,7 @@ async function erlaubt(datei: string): Promise<string | null> {
   } catch {
     return null
   }
-  for (const wurzel of [...(await ordnerListe()), AUSGABE, ARBEIT, RAEUME, VORLAGEN, AUGEN_BILDER, AUSSEHEN_BILDER]) {
+  for (const wurzel of [...(await ordnerListe()), AUSGABE, ARBEIT, RAEUME, VORLAGEN, AUGEN_BILDER, AUSSEHEN_BILDER, MIMIK_BILDER]) {
     const basis = await fs.realpath(wurzel).catch(() => null)
     if (basis && echt.startsWith(basis + path.sep)) return echt
   }
@@ -215,12 +217,20 @@ export async function GET(request: Request): Promise<Response> {
       const roh = JSON.parse(
         await fs.readFile(path.join(SKRIPTE, "mimik.json"), "utf8")
       ) as { ausdruecke?: Record<string, unknown>[] }
-      const mimik = (roh.ausdruecke ?? []).map((a) => ({
-        id: String(a.id ?? ""),
-        name: String(a.name ?? a.id ?? ""),
-        gruppe: String(a.gruppe ?? ""),
-        text: String(a.text ?? ""),
-      }))
+      // with its small portrait, where one was made
+      const vorhanden = new Set(await fs.readdir(MIMIK_BILDER).catch(() => []))
+      const mimik = (roh.ausdruecke ?? []).map((a) => {
+        const eintrag: Record<string, unknown> = {
+          id: String(a.id ?? ""),
+          name: String(a.name ?? a.id ?? ""),
+          gruppe: String(a.gruppe ?? ""),
+          text: String(a.text ?? ""),
+        }
+        if (vorhanden.has(`${eintrag.id}.jpg`))
+          eintrag.bild = path.join(MIMIK_BILDER, `${eintrag.id}.jpg`)
+        bildAdresse(eintrag)
+        return eintrag
+      })
       return NextResponse.json({ mimik }, { headers: { "Cache-Control": "no-store" } })
     } catch {
       return NextResponse.json({ mimik: [] }, { headers: { "Cache-Control": "no-store" } })

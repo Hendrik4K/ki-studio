@@ -824,6 +824,9 @@ export type ModelChoice = {
   /** a little block unlinked from the block (chain icon, Hendrik 19.11.2026): where the block stood when
       it was unlinked or the little block last moved – from there it keeps its own place on the canvas */
   knotenFrei?: Partial<Record<"imbild" | "pose" | "mimik", [number, number]>>
+  /** 2: `knoten` counts from one shared place left of the block (each little block on its own, Hendrik
+      20.11.2026); before, the little blocks stood in a column, each under the one before */
+  knotenLage?: 2
   winkel?: number[]
   abstaende?: ModelDistance[]
   hoehen?: ModelHeight[]
@@ -1324,6 +1327,9 @@ export type FlowBlock = {
     krea?: number
     /** Lichtstufen: which AI made the photos, and how (photos made otherwise are not carried on) */
     kiKey?: string
+    /** Lichtstufen: the project the pictures went into – „Neu rendern“ adds the new photos there
+        (comfy-bruecke.py, projekt_ergaenzen) instead of making another one */
+    projekt?: string
     /** Vergleich (Brennweiten-Studio): which series the pictures are, in their order, how many each */
     reiheAufbau?: { teil: string; anzahl: number }[]
     /** Video: the clip */

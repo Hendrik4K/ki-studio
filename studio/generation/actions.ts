@@ -720,6 +720,18 @@ export async function cancelBlenderModel(id: unknown): Promise<unknown> {
   return (await localClient()).cancelModel(id)
 }
 
+/** „Blend“ in the Beleuchtung block (Professor 20.11.2026): the scene as a copy, opened in Blender on this PC. */
+export async function openSceneCopy(body: unknown): Promise<unknown> {
+  return said(async () => {
+    await nurVorOrt()
+    return (await localClient()).sceneCopyOpen(bodyOf(body))
+  })
+}
+
+export async function loadSceneCopyState(): Promise<unknown> {
+  return said(async () => (await localClient()).sceneCopyState())
+}
+
 /** Live-Blender (Licht-Studio): one Blender stays open while the switch is on – see the bridge. */
 export async function startLiveBlender(body: unknown): Promise<unknown> {
   return said(async () => {

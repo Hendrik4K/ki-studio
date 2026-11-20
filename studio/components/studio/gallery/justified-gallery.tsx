@@ -298,39 +298,9 @@ export function JustifiedGallery({
           </span>
         ) : null}
       </div>
-      {/* left to right: what to show, picking several (a large tick, or the picking bar),
+      {/* left to right: picking several (a large green tick, or the picking bar), what to show,
           tile size, grid */}
       <div className="flex shrink-0 items-center gap-3">
-        {onlyMade ? (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={onlyMade.on}
-            onClick={onlyMade.onToggle}
-            title={onlyMade.title}
-            className={cn(
-              "flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors",
-              onlyMade.on
-                ? "border-primary/60 bg-primary/10 text-primary"
-                : "border-white/10 text-q-text-secondary hover:text-foreground"
-            )}
-          >
-            <span
-              className={cn(
-                "relative h-4 w-7 rounded-full transition-colors",
-                onlyMade.on ? "bg-primary" : "bg-white/15"
-              )}
-            >
-              <span
-                className={cn(
-                  "absolute top-0.5 left-0.5 size-3 rounded-full bg-white shadow transition-transform",
-                  onlyMade.on && "translate-x-3"
-                )}
-              />
-            </span>
-            {onlyMade.label}
-          </button>
-        ) : null}
         {selecting ? (
           // a green, moving dashed frame: picking is on; the green X ends it
           <div className="relative flex items-center gap-1 rounded-full py-1 pr-1 pl-3.5 text-xs">
@@ -407,9 +377,40 @@ export function JustifiedGallery({
             onClick={() => setSelecting(true)}
             title="Mehrere auswählen – zum Löschen, Herunterladen oder Öffnen im Ordner"
             aria-label="Mehrere auswählen"
-            className="flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
+            // green by default; on hover the green pulses gently
+            className="flex size-9 items-center justify-center rounded-lg text-primary transition-colors hover:animate-pulse hover:bg-primary/10 motion-reduce:hover:animate-none"
           >
             <SquareCheckBig className="size-6" strokeWidth={1.75} />
+          </button>
+        ) : null}
+        {onlyMade ? (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={onlyMade.on}
+            onClick={onlyMade.onToggle}
+            title={onlyMade.title}
+            className={cn(
+              "flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors",
+              onlyMade.on
+                ? "border-primary/60 bg-primary/10 text-primary"
+                : "border-white/10 text-q-text-secondary hover:text-foreground"
+            )}
+          >
+            <span
+              className={cn(
+                "relative h-4 w-7 rounded-full transition-colors",
+                onlyMade.on ? "bg-primary" : "bg-white/15"
+              )}
+            >
+              <span
+                className={cn(
+                  "absolute top-0.5 left-0.5 size-3 rounded-full bg-white shadow transition-transform",
+                  onlyMade.on && "translate-x-3"
+                )}
+              />
+            </span>
+            {onlyMade.label}
           </button>
         ) : null}
         <DensityControl value={gallery.density} onChange={gallery.setDensity} />

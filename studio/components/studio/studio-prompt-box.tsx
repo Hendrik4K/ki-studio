@@ -17,7 +17,9 @@ import {
   Camera,
   Clapperboard,
   CircleAlert,
+  Clock,
   CodeXml,
+  Crown,
   FolderOpen,
   Loader2,
   Ellipsis,
@@ -78,6 +80,11 @@ import {
 } from "@/generation/stores/dock-settings"
 import { nominalGb, useSystem } from "@/lib/studio/use-system"
 import { mentionColor, MENTION_PATTERN } from "@/lib/studio/mention-colors"
+import {
+  dauerText,
+  modellDauer,
+  STAERKSTE_MODELLE,
+} from "@/lib/studio/modell-merkmale"
 import {
   hasPromptLanguage,
   speaksOnlyEnglish,
@@ -293,8 +300,7 @@ function modelCapabilities(model: ModelEntry): string[] {
   if (roles.end) out.push("Endbild")
   if (roles.video) out.push("Video rein")
   if (roles.audio) out.push("Ton rein")
-  const aspect = model.settings.aspectRatio
-  if (aspect?.type === "enum" && aspect.custom) out.push("Eigenes Format")
+  // no "Eigenes Format" any more: nearly every model can do that (Professor-Feedback 20.11.2026)
   const duration = model.settings.duration
   if (duration?.type === "range") out.push(`bis ${duration.max} s`)
   return out
@@ -302,9 +308,10 @@ function modelCapabilities(model: ModelEntry): string[] {
 
 function CapabilityBubbles({ model }: { model: ModelEntry }) {
   const items = modelCapabilities(model)
-  if (!items.length) return null
+  const dauer = modellDauer(model)
+  if (!items.length && !dauer) return null
   return (
-    <span className="mt-1.5 flex max-w-80 flex-wrap gap-1">
+    <span className="mt-1.5 flex max-w-80 flex-wrap items-center gap-1">
       {items.map((item) => (
         <span
           key={item}
@@ -313,6 +320,31 @@ function CapabilityBubbles({ model }: { model: ModelEntry }) {
           {item}
         </span>
       ))}
+      {dauer ? (
+        // a box of its own: how long one picture typically takes, fastest to slowest (real runs)
+        <span
+          title="So lange dauert ein Auftrag meistens – schnellster bis langsamster typischer Lauf auf diesem PC"
+          className="flex items-center gap-1 rounded-md border border-white bg-white px-1.5 py-px text-[10px] leading-4 font-bold text-black"
+        >
+          <Clock className="size-2.5" strokeWidth={3} />
+          {dauerText(dauer)}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+/** The strongest model: a small crown at the corner of its camera icon. */
+function Crowned({ model, children }: { model: ModelEntry; children: ReactNode }) {
+  if (!STAERKSTE_MODELLE.has(model.id)) return children
+  return (
+    <span className="relative inline-flex">
+      {children}
+      <Crown
+        aria-label="Stärkstes Modell"
+        className="pointer-events-none absolute -top-2 -right-1.5 !size-3 rotate-12 fill-amber-300 text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
+        strokeWidth={2.5}
+      />
     </span>
   )
 }
@@ -1095,11 +1127,63 @@ function referenceTile(model: ModelEntry): boolean {
   )
 }
 
+/** "Bild erzeugen" from a picture (Krea 2, Z-Image: "Vorlage" with "Stärke"): the picture sits in
+    the strip on top, where other models keep their references – no tile of its own beside
+    Generate any more (Professor-Feedback 20.11.2026). */
+function vorlageInStrip(model: ModelEntry): boolean {
+  return model.surface === "image" && !model.tool && !!model.roles.source
+}
+
+/** The kinds of reference the model takes in the strip on top (images, videos, sounds). */
+function stripKinds(model: ModelEntry, inputMode?: string): MediaKind[] {
+  const limits = inputRoles(model, inputMode)
+  const slots = mediaSlots(model, inputMode)
+  return (Object.keys(REFERENCE_ROLE) as MediaKind[]).filter(
+    (kind) =>
+      !slots.includes(REFERENCE_ROLE[kind]) &&
+      (limits[REFERENCE_ROLE[kind]] ?? 0) > 0
+  )
+}
+
+/** The picture strip on top of the prompt: for generators that take pictures – references
+    (FLUX 3 Klein …) or a Vorlage (Krea 2). It shows even while empty, with a "+" for what may
+    still go in, "Max." and how the model uses the pictures. Tools keep their tiles. */
+function hasStrip(model: ModelEntry, inputMode?: string): boolean {
+  if (model.surface === "code" || model.tool) return false
+  return vorlageInStrip(model) || stripKinds(model, inputMode).length > 0
+}
+
+/** How the model uses the pictures, in two short lines for laypeople (the bubble right of "Max."). */
+function pictureUse(
+  model: ModelEntry,
+  inputMode?: string
+): { title: string; detail: string } | null {
+  if (vorlageInStrip(model))
+    return {
+      title: "als Ausgangsbild",
+      detail: "wird übermalt – „Stärke“ sagt, wie sehr",
+    }
+  const kinds = stripKinds(model, inputMode)
+  if (kinds.includes("image"))
+    return model.surface === "video"
+      ? { title: "als Referenz", detail: "Aussehen von Figur, Ort oder Stil" }
+      : {
+          title: "als Personen-/Objekt-Referenz",
+          detail: "Gesicht, Kleidung, Ding oder Stil",
+        }
+  if (kinds.includes("video"))
+    return { title: "als Bewegungs-Vorlage", detail: "Ablauf und Kamera" }
+  if (kinds.includes("audio"))
+    return { title: "als Ton-Vorlage", detail: "Stimme oder Musik" }
+  return null
+}
+
 function mediaSlots(model: ModelEntry, inputMode?: string): MediaRole[] {
   const limits = inputRoles(model, inputMode)
   return MEDIA_ROLES.filter(
     (role) =>
       !!limits[role] &&
+      !(role === "source" && vorlageInStrip(model)) &&
       (role === "start" ||
         role === "end" ||
         role === "source" ||
@@ -1166,19 +1250,18 @@ function ReferencePicker({
   media,
   onMediaAdd,
   library,
+  hidden = false,
 }: Pick<
   StudioPromptBoxProps,
   "model" | "inputMode" | "media" | "onMediaAdd" | "library"
->) {
+> & {
+  /** the open picture strip has its own "+" */
+  hidden?: boolean
+}) {
   const limits = inputRoles(model, inputMode)
-  const slots = mediaSlots(model, inputMode)
   // Code has its own "Bild +" and "Video +" in the rail (CodeMediaAdd)
-  if (model.surface === "code") return null
-  const kinds = (Object.keys(REFERENCE_ROLE) as MediaKind[]).filter(
-    (kind) =>
-      !slots.includes(REFERENCE_ROLE[kind]) &&
-      (limits[REFERENCE_ROLE[kind]] ?? 0) > 0
-  )
+  if (model.surface === "code" || hidden) return null
+  const kinds = stripKinds(model, inputMode)
   const kindLimits = Object.fromEntries(
     kinds.map((kind) => [
       kind,
@@ -1217,19 +1300,74 @@ function ReferencePicker({
   )
 }
 
-/** "@Bild2" on an image of an image tool, in that image's colour (see mention-colors). */
+/** "@2" right in the middle of an image, bold, in the very colour its mention @Bild2 has in the
+    prompt (see mention-colors) – Professor-Feedback 20.11.2026: no label strip any more. */
 function MentionBadge({ number }: { number: number }) {
-  // bottom centre of the picture; it pops up when the picture comes in (q-mention-pop) – this is
-  // what to write in the prompt to mean this picture
+  // it pops up when the picture comes in (q-mention-pop); a dark halo keeps it readable on
+  // light and dark pictures alike
   return (
-    <span className="pointer-events-none absolute inset-x-0 bottom-1 flex justify-center">
+    <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
       <span
-        className="q-mention-pop rounded-[5px] px-1 text-[9px] leading-[14px] font-semibold text-black shadow-[0_1px_4px_rgba(0,0,0,0.5)]"
-        style={{ backgroundColor: mentionColor(number - 1) }}
+        className="q-mention-pop text-[17px] leading-none font-extrabold tracking-tight [text-shadow:0_0_2px_rgba(0,0,0,0.95),0_1px_6px_rgba(0,0,0,0.85)]"
+        style={{ color: mentionColor(number - 1) }}
       >
-        @Bild{number}
+        @{number}
       </span>
     </span>
+  )
+}
+
+/** A wide, flat wedge above Generate: pointing down it folds the picture strip away, pointing up
+    it brings it back (it also comes back by itself as soon as a picture is added). */
+function StripWedge({
+  open,
+  count,
+  onToggle,
+}: {
+  open: boolean
+  count: number
+  onToggle: () => void
+}) {
+  const label = open
+    ? "Bildleiste einklappen"
+    : count
+      ? `Bildleiste ausklappen – ${count} ${count === 1 ? "Bild" : "Bilder"} drin`
+      : "Bildleiste ausklappen"
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-label={label}
+      title={label}
+      className={cn(
+        "flex h-4 w-[var(--q-prompt-box-generate-width)] shrink-0 items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:w-full",
+        // folded it sits in the box's top margin: the box keeps its old, low height
+        !open && "absolute -top-3 right-0",
+        // folded with pictures in: green, so one sees something is attached
+        !open && count
+          ? "text-primary/70 hover:text-primary"
+          : "text-white/20 hover:text-white/45"
+      )}
+    >
+      <svg
+        viewBox="0 0 112 10"
+        preserveAspectRatio="none"
+        aria-hidden
+        className={cn(
+          "h-2.5 w-full transition-transform duration-300 motion-reduce:transition-none",
+          !open && "rotate-180"
+        )}
+      >
+        <path
+          d="M3 1.5 L109 1.5 L56 8.5 Z"
+          fill="currentColor"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
   )
 }
 
@@ -1279,6 +1417,105 @@ function MentionHighlight({
   )
 }
 
+/** The "+" field in the strip, right of the pictures: opens the library; "+3" says how many
+    more may go in. Full: gone ("Max." beside it says so). */
+function StripAdd({
+  model,
+  inputMode,
+  media,
+  onMediaAdd,
+  library,
+  vorlage,
+}: Pick<
+  StudioPromptBoxProps,
+  "model" | "inputMode" | "media" | "onMediaAdd" | "library"
+> & { vorlage: boolean }) {
+  const isVorlage = vorlageInStrip(model)
+  const limits = inputRoles(model, inputMode)
+  const kinds = isVorlage ? [] : stripKinds(model, inputMode)
+  const kindLimits = Object.fromEntries(
+    kinds.map((kind) => [
+      kind,
+      Math.max(
+        0,
+        (limits[REFERENCE_ROLE[kind]] ?? 0) -
+          media.filter((item) => item.role === REFERENCE_ROLE[kind]).length
+      ),
+    ])
+  )
+  const free = isVorlage
+    ? vorlage
+      ? 0
+      : 1
+    : Object.values(kindLimits).reduce((total, count) => total + count, 0)
+  if (free <= 0) return null
+  const field = (
+    <button
+      type="button"
+      aria-label={
+        isVorlage
+          ? "Vorlage hinzufügen"
+          : `Bilder hinzufügen – noch ${free} frei`
+      }
+      title={
+        isVorlage
+          ? "Ein Bild als Vorlage wählen – klicken oder hierher ziehen"
+          : `Noch ${free} ${free === 1 ? "Bild" : "Bilder"} möglich – klicken oder hierher ziehen`
+      }
+      className="flex size-12 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-white/20 bg-white/[0.03] text-q-icon-secondary transition-colors hover:border-white/40 hover:bg-white/[0.06] hover:text-foreground"
+    >
+      <Plus className="size-4" />
+      <span className="text-[10px] leading-none font-semibold">+{free}</span>
+    </button>
+  )
+  return isVorlage ? (
+    <AssetLibraryModal
+      items={library.items}
+      onUpload={library.onUpload}
+      accept={["image"]}
+      excludeIds={media.map((entry) => entry.url)}
+      onSelect={(selection) => onMediaAdd("source", [selection])}
+      trigger={field}
+    />
+  ) : (
+    <AssetLibraryModal
+      items={library.items}
+      onUpload={library.onUpload}
+      accept={kinds}
+      kindLimits={kindLimits}
+      maxSelections={free}
+      excludeIds={media.map((entry) => entry.url)}
+      onSelectMany={(selection) => onMediaAdd("auto", selection)}
+      trigger={field}
+    />
+  )
+}
+
+/** In the same bubble look as "Max.", right of it: how the model uses the pictures. */
+function PictureUse({
+  model,
+  inputMode,
+}: {
+  model: ModelEntry
+  inputMode?: string
+}) {
+  const use = pictureUse(model, inputMode)
+  if (!use) return null
+  return (
+    <div
+      title={`So nutzt ${modelName(model).name} die Bilder: ${use.title} – ${use.detail}`}
+      className="flex h-12 shrink-0 flex-col justify-center rounded-xl border border-white/10 bg-white/[0.04] px-3 leading-tight"
+    >
+      <span className="text-q-body-sm-medium whitespace-nowrap text-foreground">
+        {use.title}
+      </span>
+      <span className="text-q-caption-sm-regular whitespace-nowrap text-q-text-secondary">
+        {use.detail}
+      </span>
+    </div>
+  )
+}
+
 function MediaInputs({
   model,
   inputMode,
@@ -1304,9 +1541,17 @@ function MediaInputs({
       (role === "start" || role === "end" || role === "source") === tilesOnly
   )
   const hasReferenceImages = !!model.roles.reference
+  const strip = !tilesOnly && hasStrip(model, inputMode)
+  // Krea 2 / Z-Image: the Vorlage sits in the strip, first, where references sit elsewhere
+  const vorlage =
+    !tilesOnly && vorlageInStrip(model)
+      ? media.find((item) => item.role === "source")
+      : undefined
   const references = tilesOnly
     ? []
-    : media.filter((item) => !allSlots.includes(item.role))
+    : media.filter(
+        (item) => !allSlots.includes(item.role) && item.role !== "source"
+      )
   const imageRoles = (["reference", "start", "end"] as const).filter(
     (role) => model.roles[role]
   )
@@ -1355,7 +1600,18 @@ function MediaInputs({
     </button>
   )
 
-  if (!slots.length && !references.length) return null
+  if (!slots.length && !references.length && !strip) return null
+  const clearAll = (
+    <button
+      type="button"
+      aria-label="Alle Anhänge entfernen"
+      title="Alle Anhänge entfernen"
+      className="flex size-7 shrink-0 items-center justify-center rounded-full text-q-icon-secondary hover:bg-white/5 hover:text-q-icon-primary"
+      onClick={() => media.forEach((item) => onMediaRemove(item.id))}
+    >
+      <Trash2 className="size-3.5" />
+    </button>
+  )
   const referenceItems = media.filter((item) => item.role === "reference")
   const referenceMax = model.roles.reference ?? 0
   const content = (
@@ -1469,6 +1725,21 @@ function MediaInputs({
           </div>
         )
       })}
+      {vorlage ? (
+        <div
+          className="group relative shrink-0"
+          title={`Vorlage: ${vorlage.name ?? vorlage.url}`}
+          data-media-role="source"
+        >
+          <div className="relative size-12 overflow-hidden rounded-xl bg-white/5">
+            <MediaPreview item={vorlage} />
+            <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent pt-2 pb-0.5 text-center text-[8px] leading-none font-bold tracking-wide text-white uppercase">
+              Vorlage
+            </span>
+          </div>
+          {remove(vorlage)}
+        </div>
+      ) : null}
       {references.map((item, index) => {
         const kind = item.kind ?? ROLE_KIND[item.role]
         const ordinal = references
@@ -1517,49 +1788,32 @@ function MediaInputs({
           </div>
         )
       })}
-      {(() => {
-        // like "Eigene Fotos" in the Fashion-Werkstatt: dashed grey places for the pictures that
-        // still fit (four at most), each opening the library – one sees at once how many go in
-        if (tilesOnly) return null
-        const max = inputRoles(model, inputMode).reference ?? 0
-        const count = references.filter(
-          (item) => (item.kind ?? ROLE_KIND[item.role]) === "image"
-        ).length
-        const free = max - count
-        if (!count || free <= 0) return null
-        return Array.from({ length: Math.min(free, 4) }, (_, i) => (
-          <AssetLibraryModal
-            key={`frei-${i}`}
-            items={library.items}
-            onUpload={library.onUpload}
-            accept={["image"]}
-            maxSelections={free}
-            excludeIds={media.map((entry) => entry.url)}
-            onSelectMany={(selection) => onMediaAdd("reference", selection)}
-            trigger={
-              <button
-                type="button"
-                tabIndex={i ? -1 : undefined}
-                aria-label={`Weitere Bilder hinzufügen – noch ${free} frei`}
-                title="Platz für ein weiteres Bild – klicken oder hierher ziehen"
-                className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-dashed border-white/15 text-transparent transition-colors hover:border-white/35 hover:text-q-icon-secondary"
-              >
-                <Plus className="size-4" />
-              </button>
-            }
-          />
-        ))
-      })()}
+      {strip ? (
+        <StripAdd
+          {...{ model, inputMode, media, onMediaAdd, library }}
+          vorlage={!!vorlage}
+        />
+      ) : null}
       {(["image", "video", "audio"] as const).map((kind) => {
-        // right of the pictures: how many this model takes at most – "Max. 1 Bild"
-        const max = inputRoles(model, inputMode)[REFERENCE_ROLE[kind]] ?? 0
-        const count = references.filter(
-          (item) => (item.kind ?? ROLE_KIND[item.role]) === kind
-        ).length
-        if (!count || !max) return null
+        // right of the pictures: how many this model takes at most – "Max. 4 · Bilder 1/4"; in
+        // the strip also while empty, and for Krea's Vorlage
+        const max = vorlageInStrip(model)
+          ? kind === "image"
+            ? 1
+            : 0
+          : (inputRoles(model, inputMode)[REFERENCE_ROLE[kind]] ?? 0)
+        const count = vorlageInStrip(model)
+          ? vorlage
+            ? 1
+            : 0
+          : references.filter(
+              (item) => (item.kind ?? ROLE_KIND[item.role]) === kind
+            ).length
+        if (!max || (!count && !strip)) return null
         const full = count >= max
-        const noun =
-          kind === "image"
+        const noun = vorlageInStrip(model)
+          ? "Vorlage"
+          : kind === "image"
             ? max === 1
               ? "Bild"
               : "Bilder"
@@ -1578,38 +1832,32 @@ function MediaInputs({
                 : `Noch ${max - count} frei – dieses Modell nimmt höchstens ${max} ${noun}`
             }
             className={cn(
-              "flex h-12 shrink-0 flex-col justify-center rounded-xl border px-3 leading-tight transition-colors",
+              "flex h-12 shrink-0 items-center gap-2 rounded-xl border px-3 leading-tight transition-colors",
               full
                 ? "border-primary/50 bg-primary/10"
                 : "border-white/10 bg-white/[0.04]"
             )}
           >
-            <span
-              className={cn(
-                "text-q-body-sm-medium",
-                full ? "text-primary" : "text-foreground"
-              )}
-            >
-              Max. {max}
+            <span className="flex flex-col justify-center">
+              <span
+                className={cn(
+                  "text-q-body-sm-medium",
+                  full ? "text-primary" : "text-foreground"
+                )}
+              >
+                Max. {max}
+              </span>
+              <span className="text-q-caption-sm-regular whitespace-nowrap text-q-text-secondary">
+                {noun} · {count}/{max}
+              </span>
             </span>
-            <span className="text-q-caption-sm-regular text-q-text-secondary">
-              {noun}
-              {max > 1 ? ` · ${count}/${max}` : ""}
-            </span>
+            {/* in the strip the "remove all" sits here, so it never needs a row of its own */}
+            {strip && kind === "image" && media.length > 1 ? clearAll : null}
           </div>
         )
       })}
-      {!tilesOnly && media.length > 1 ? (
-        <button
-          type="button"
-          aria-label="Alle Anhänge entfernen"
-          title="Alle Anhänge entfernen"
-          className="flex size-7 items-center justify-center rounded-full text-q-icon-secondary hover:bg-white/5 hover:text-q-icon-primary"
-          onClick={() => media.forEach((item) => onMediaRemove(item.id))}
-        >
-          <Trash2 className="size-3.5" />
-        </button>
-      ) : null}
+      {strip ? <PictureUse model={model} inputMode={inputMode} /> : null}
+      {!tilesOnly && !strip && media.length > 1 ? clearAll : null}
     </>
   )
   return tilesOnly ? (
@@ -1670,6 +1918,16 @@ export function StudioPromptBox({
   const [panelArea, setPanelArea] = useState<string | null>(null)
   const panelOpen = panelArea === workArea
   const fieldRef = useRef<HTMLTextAreaElement>(null)
+  // The picture strip on top: open by default; the wedge above Generate folds it away, and it
+  // opens again by itself as soon as a picture comes in (Professor-Feedback 20.11.2026).
+  const strip = hasStrip(model, inputMode)
+  const [stripOpen, setStripOpen] = useState(true)
+  const [seenMedia, setSeenMedia] = useState(media.length)
+  if (media.length !== seenMedia) {
+    setSeenMedia(media.length)
+    if (media.length > seenMedia) setStripOpen(true)
+  }
+  const stripShown = strip && stripOpen
   const [dragging, setDragging] = useState(false)
   // something is dragged anywhere in the window: the box already shows "Hier ablegen"
   const armed = useFileDragging() && !!onMediaDrop
@@ -1848,6 +2106,12 @@ export function StudioPromptBox({
   return (
     <PromptBox.Root
       surface={skin}
+      // the whole box dark grey, only the text field light (Professor-Feedback 20.11.2026); with
+      // the picture strip open the pictures go up close to the top edge
+      surfaceClassName={cn(
+        "bg-transparent! transition-[padding] duration-300 motion-reduce:transition-none",
+        stripShown && "pt-1.5!"
+      )}
       className={cn(
         className,
         "relative transition-transform duration-200",
@@ -1920,17 +2184,42 @@ export function StudioPromptBox({
         </PromptBox.Panel>
       ) : null}
       <PromptBox.Body>
-        <MediaInputs
-          {...{
-            model,
-            inputMode,
-            media,
-            onMediaAdd,
-            onMediaRemove,
-            onMediaRoleChange,
-            library,
-          }}
-        />
+        {strip ? (
+          // folds smoothly: the box grows and shrinks upwards instead of jumping
+          <div
+            inert={!stripOpen}
+            className={cn(
+              "grid transition-[grid-template-rows,opacity,margin] duration-300 ease-out motion-reduce:transition-none",
+              stripOpen ? "grid-rows-[1fr] opacity-100" : "-mb-1 grid-rows-[0fr] opacity-0"
+            )}
+          >
+            <div className="min-h-0 overflow-hidden">
+              <MediaInputs
+                {...{
+                  model,
+                  inputMode,
+                  media,
+                  onMediaAdd,
+                  onMediaRemove,
+                  onMediaRoleChange,
+                  library,
+                }}
+              />
+            </div>
+          </div>
+        ) : (
+          <MediaInputs
+            {...{
+              model,
+              inputMode,
+              media,
+              onMediaAdd,
+              onMediaRemove,
+              onMediaRoleChange,
+              library,
+            }}
+          />
+        )}
         <div className="relative w-full">
           {mention && mentionMatches.length ? (
             <div
@@ -1975,87 +2264,91 @@ export function StudioPromptBox({
               ))}
             </div>
           ) : null}
-          <div className="relative">
-            {colored ? (
-              <MentionHighlight text={prompt} scrollTop={fieldScroll} />
-            ) : null}
-            {waving ? <WavingPlaceholder text={shownPlaceholder} /> : null}
-            <PromptBox.Field
-              ref={fieldRef}
-              placeholder={shownPlaceholder}
-              className={waving ? "placeholder:text-transparent" : undefined}
-              onFocus={() => setFieldFocused(true)}
-              aria-label={shownPlaceholder}
-              value={prompt}
-              onScroll={(event) =>
-                setFieldScroll(event.currentTarget.scrollTop)
-              }
-              // with coloured mentions the text itself is drawn underneath (see MentionHighlight)
-              style={
-                colored
-                  ? {
-                      color: "transparent",
-                      caretColor: "var(--hf-color-text-primary)",
-                    }
-                  : undefined
-              }
-              onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
-                onPromptChange(event.target.value)
-                const caret = event.target.selectionStart
-                const typed = /@(\w*)$/.exec(event.target.value.slice(0, caret))
-                setMention(
-                  typed && mentionables.length
+          {/* the only light area of the box: where one types */}
+          <div className="rounded-xl bg-white/[0.08] px-1.5 py-1 transition-colors focus-within:bg-white/[0.1]">
+            <div className="relative">
+              {colored ? (
+                <MentionHighlight text={prompt} scrollTop={fieldScroll} />
+              ) : null}
+              {waving ? <WavingPlaceholder text={shownPlaceholder} /> : null}
+              <PromptBox.Field
+                ref={fieldRef}
+                placeholder={shownPlaceholder}
+                // block: no gap under the textarea (an inline element sits on the text baseline)
+              className={cn("block", waving && "placeholder:text-transparent")}
+                onFocus={() => setFieldFocused(true)}
+                aria-label={shownPlaceholder}
+                value={prompt}
+                onScroll={(event) =>
+                  setFieldScroll(event.currentTarget.scrollTop)
+                }
+                // with coloured mentions the text itself is drawn underneath (see MentionHighlight)
+                style={
+                  colored
                     ? {
-                        start: caret - typed[0].length,
-                        query: typed[1] ?? "",
-                        index: 0,
+                        color: "transparent",
+                        caretColor: "var(--hf-color-text-primary)",
                       }
-                    : null
-                )
-              }}
-              onBlur={() => {
-                setMention(null)
-                setFieldFocused(false)
-              }}
-              onPaste={(event) => {
-                if (!onMediaDrop || !event.clipboardData.files.length) return
-                event.preventDefault()
-                void takeTransfer(event.clipboardData)
-              }}
-              onKeyDown={(event) => {
-                if (mention && mentionMatches.length) {
-                  const count = mentionMatches.length
-                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                    event.preventDefault()
-                    const step = event.key === "ArrowDown" ? 1 : count - 1
-                    setMention({
-                      ...mention,
-                      index: (mention.index + step) % count,
-                    })
-                    return
-                  }
-                  if (event.key === "Enter" || event.key === "Tab") {
-                    event.preventDefault()
-                    insertMention(mentionMatches[mention.index]!.token)
-                    return
-                  }
-                  if (event.key === "Escape") {
-                    event.preventDefault()
-                    setMention(null)
-                    return
-                  }
+                    : undefined
                 }
-                // Enter sends, Shift+Enter starts a new line (not while typing via an IME)
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
+                onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
+                  onPromptChange(event.target.value)
+                  const caret = event.target.selectionStart
+                  const typed = /@(\w*)$/.exec(event.target.value.slice(0, caret))
+                  setMention(
+                    typed && mentionables.length
+                      ? {
+                          start: caret - typed[0].length,
+                          query: typed[1] ?? "",
+                          index: 0,
+                        }
+                      : null
+                  )
+                }}
+                onBlur={() => {
+                  setMention(null)
+                  setFieldFocused(false)
+                }}
+                onPaste={(event) => {
+                  if (!onMediaDrop || !event.clipboardData.files.length) return
                   event.preventDefault()
-                  if (!generateDisabled) onGenerate()
-                }
-              }}
-            />
+                  void takeTransfer(event.clipboardData)
+                }}
+                onKeyDown={(event) => {
+                  if (mention && mentionMatches.length) {
+                    const count = mentionMatches.length
+                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                      event.preventDefault()
+                      const step = event.key === "ArrowDown" ? 1 : count - 1
+                      setMention({
+                        ...mention,
+                        index: (mention.index + step) % count,
+                      })
+                      return
+                    }
+                    if (event.key === "Enter" || event.key === "Tab") {
+                      event.preventDefault()
+                      insertMention(mentionMatches[mention.index]!.token)
+                      return
+                    }
+                    if (event.key === "Escape") {
+                      event.preventDefault()
+                      setMention(null)
+                      return
+                    }
+                  }
+                  // Enter sends, Shift+Enter starts a new line (not while typing via an IME)
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault()
+                    if (!generateDisabled) onGenerate()
+                  }
+                }}
+              />
+            </div>
           </div>
         </div>
         {uploading ? (
@@ -2085,6 +2378,7 @@ export function StudioPromptBox({
         <PromptBox.Actions className="flex-wrap">
           <ReferencePicker
             {...{ model, inputMode, media, onMediaAdd, library }}
+            hidden={stripShown}
           />
           {model.surface === "code" && adjusting ? <AdjustingTab /> : null}
           <PillSelect
@@ -2114,10 +2408,14 @@ export function StudioPromptBox({
                 extra: <CapabilityBubbles model={entry} />,
                 disabled: Boolean(entry.info?.unavailable),
                 hoverText: entry.info?.strengths ?? entry.tool?.hint,
-                icon: fit ? (
-                  <FitRing fit={fit}>{modelIcon(entry)}</FitRing>
-                ) : (
-                  modelIcon(entry)
+                icon: (
+                  <Crowned model={entry}>
+                    {fit ? (
+                      <FitRing fit={fit}>{modelIcon(entry)}</FitRing>
+                    ) : (
+                      modelIcon(entry)
+                    )}
+                  </Crowned>
                 ),
               }
             })}
@@ -2230,14 +2528,25 @@ export function StudioPromptBox({
           library,
         }}
       />
-      <PromptBox.Generate
-        cost={generating ? undefined : cost}
-        onClick={generating ? onCancel : onGenerate}
-        disabled={canceling || (!generating && generateDisabled)}
-        title={!generating && generateDisabled ? disabledReason : undefined}
-      >
-        {canceling ? "Cancelling…" : generating ? "Cancel" : "Generate"}
-      </PromptBox.Generate>
+      {/* Generate at the bottom; above it, top right, the wedge that folds the picture strip */}
+      <div className="relative flex shrink-0 flex-col items-end gap-1.5 self-stretch max-sm:w-full">
+        {strip ? (
+          <StripWedge
+            open={stripOpen}
+            count={media.length}
+            onToggle={() => setStripOpen((open) => !open)}
+          />
+        ) : null}
+        <PromptBox.Generate
+          className="mt-auto"
+          cost={generating ? undefined : cost}
+          onClick={generating ? onCancel : onGenerate}
+          disabled={canceling || (!generating && generateDisabled)}
+          title={!generating && generateDisabled ? disabledReason : undefined}
+        >
+          {canceling ? "Cancelling…" : generating ? "Cancel" : "Generate"}
+        </PromptBox.Generate>
+      </div>
       {aside != null ? (
         <PromptBox.Aside
           // while a file is dragged over the dock the gauges slide in: room to drop it

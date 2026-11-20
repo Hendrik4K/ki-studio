@@ -18,6 +18,8 @@ import {
   endLiveBlender,
   loadBlenderModelStatus,
   loadLiveBlender,
+  loadSceneCopyState,
+  openSceneCopy,
   orderLiveBlender,
   startBlenderModel,
   startLiveBlender,
@@ -45,6 +47,7 @@ import type {
   LichtWerte,
 } from "@/lib/studio/licht-setup"
 import { naechsterName, useLichtPresets } from "@/lib/studio/licht-presets"
+import { useBlenderVorlagen } from "@/lib/studio/blender-vorlagen"
 import {
   useLiveAn as useLiveVorschauAn,
   useLiveVorschau,
@@ -1531,11 +1534,190 @@ type LiveKachel = {
   aktuell: boolean
   /** the tile being worked in – only its stage is rendered */
   aktiv: boolean
+  /** its lamps one by one: a new brightness is mixed at once while Blender renders */
+  mix?: { teile: LiveTeile; hell: Record<string, number> }
   laeuft: boolean
   text?: string
   fehler?: string
   ansicht: LiveAnsicht
   onAnsicht: (ansicht: LiveAnsicht) => void
+}
+
+/* ------------------------------------------- brightness without waiting */
+
+/** Each lamp of the stage rendered alone, plus everything without lamps („rest“) – Blender sends
+    them after a picture whose lamps moved (live_teile in blender/modell_aufnahmen.py). Light adds
+    up, so a new brightness is mixed here at once: lamp × 2^(new − old stops), then the same view
+    transform as Blender (Khronos PBR Neutral). The real picture follows a moment later and looks
+    the same (Hendrik 20.11.2026). */
+type LiveTeile = {
+  /** the request without brightness these parts belong to */
+  fuer: string
+  nummer: number
+  /** the brightness (stops) each lamp had in its part */
+  hell: Record<string, number>
+  /** the parts lie this many stops darker (8 bit, nothing burns out) */
+  kopf: number
+  urls: Record<string, string>
+}
+
+const SRGB_ZU_LINEAR = (() => {
+  const t = new Float32Array(256)
+  for (let i = 0; i < 256; i++) {
+    const v = i / 255
+    t[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+  }
+  return t
+})()
+const LINEAR_ZU_SRGB = (() => {
+  const t = new Uint8ClampedArray(4096)
+  for (let i = 0; i < 4096; i++) {
+    const v = i / 4095
+    t[i] = Math.round(
+      255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)
+    )
+  }
+  return t
+})()
+
+/** One part as linear light (RGB floats). The bridge allows the studio's origin (CORS). */
+async function teilLaden(url: string) {
+  let antwort: Response
+  try {
+    antwort = await fetch(url, { credentials: "include" })
+  } catch {
+    antwort = await fetch(url)
+  }
+  if (!antwort.ok) throw new Error(`Teil fehlt (${antwort.status})`)
+  const bild = await createImageBitmap(await antwort.blob())
+  const leinwand = new OffscreenCanvas(bild.width, bild.height)
+  const ctx = leinwand.getContext("2d")
+  if (!ctx) throw new Error("Kein Canvas")
+  ctx.drawImage(bild, 0, 0)
+  const px = ctx.getImageData(0, 0, bild.width, bild.height).data
+  const daten = new Float32Array(bild.width * bild.height * 3)
+  for (let i = 0, j = 0; i < px.length; i += 4, j += 3) {
+    daten[j] = SRGB_ZU_LINEAR[px[i]]
+    daten[j + 1] = SRGB_ZU_LINEAR[px[i + 1]]
+    daten[j + 2] = SRGB_ZU_LINEAR[px[i + 2]]
+  }
+  return { b: bild.width, h: bild.height, daten }
+}
+
+/** Mix the parts with their factors and show them as Blender would: Khronos PBR Neutral (the formula
+    of the Khronos spec – Blender's view transform), then sRGB. */
+function teileMischen(
+  teile: { daten: Float32Array; faktor: number }[],
+  ziel: ImageData
+) {
+  const out = ziel.data
+  const n = ziel.width * ziel.height
+  for (let p = 0, j = 0, o = 0; p < n; p++, j += 3, o += 4) {
+    let r = 0
+    let g = 0
+    let b = 0
+    for (const t of teile) {
+      r += t.daten[j] * t.faktor
+      g += t.daten[j + 1] * t.faktor
+      b += t.daten[j + 2] * t.faktor
+    }
+    const x = Math.min(r, g, b)
+    const versatz = x < 0.08 ? x - 6.25 * x * x : 0.04
+    r -= versatz
+    g -= versatz
+    b -= versatz
+    const spitze = Math.max(r, g, b)
+    if (spitze >= 0.76) {
+      const d = 0.24
+      const neu = 1 - (d * d) / (spitze + d - 0.76)
+      const k = neu / spitze
+      const grau = 1 - 1 / (0.15 * (spitze - neu) + 1)
+      r = r * k * (1 - grau) + neu * grau
+      g = g * k * (1 - grau) + neu * grau
+      b = b * k * (1 - grau) + neu * grau
+    }
+    out[o] = LINEAR_ZU_SRGB[Math.max(0, Math.min(4095, Math.round(r * 4095)))]
+    out[o + 1] = LINEAR_ZU_SRGB[Math.max(0, Math.min(4095, Math.round(g * 4095)))]
+    out[o + 2] = LINEAR_ZU_SRGB[Math.max(0, Math.min(4095, Math.round(b * 4095)))]
+    out[o + 3] = 255
+  }
+}
+
+/** The mixed picture over the live window while the real one is still on its way. */
+function TeileMix({
+  teile,
+  hell,
+  sichtbar,
+}: {
+  teile: LiveTeile
+  hell: Record<string, number>
+  /** hidden it is already loaded – the first move of the brightness is instant too */
+  sichtbar: boolean
+}) {
+  const leinwand = useRef<HTMLCanvasElement>(null)
+  const [geladen, setGeladen] = useState<{
+    nummer: number
+    b: number
+    h: number
+    teile: Record<string, Float32Array>
+  } | null>(null)
+  useEffect(() => {
+    let weg = false
+    void Promise.all(
+      Object.entries(teile.urls).map(
+        async ([teil, url]) => [teil, await teilLaden(url)] as const
+      )
+    )
+      .then((liste) => {
+        if (weg || !liste.length) return
+        const { b, h } = liste[0][1]
+        if (liste.some(([, t]) => t.b !== b || t.h !== h)) return
+        setGeladen({
+          nummer: teile.nummer,
+          b,
+          h,
+          teile: Object.fromEntries(liste.map(([teil, t]) => [teil, t.daten])),
+        })
+      })
+      .catch(() => undefined)
+    return () => {
+      weg = true
+    }
+  }, [teile])
+  const hellText = JSON.stringify(hell)
+  useEffect(() => {
+    const c = leinwand.current
+    if (!c || !geladen || geladen.nummer !== teile.nummer) return
+    const ctx = c.getContext("2d")
+    if (!ctx) return
+    const zurueck = 2 ** teile.kopf
+    const liste = Object.entries(geladen.teile).map(([teil, daten]) => ({
+      daten,
+      faktor:
+        teil === "rest"
+          ? zurueck
+          : zurueck *
+            2 ** (Math.max(-3, Math.min(3, hell[teil] ?? 0)) - (teile.hell[teil] ?? 0)),
+    }))
+    const bild = ctx.createImageData(geladen.b, geladen.h)
+    teileMischen(liste, bild)
+    ctx.putImageData(bild, 0, 0)
+    // the brightness is its text
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geladen, hellText, teile])
+  if (!geladen || geladen.nummer !== teile.nummer) return null
+  return (
+    <canvas
+      ref={leinwand}
+      width={geladen.b}
+      height={geladen.h}
+      aria-hidden
+      className={cn(
+        "absolute inset-0 size-full object-cover",
+        !sichtbar && "invisible"
+      )}
+    />
+  )
 }
 
 /** Live-Blender (Hendrik 19.11.2026): Blender renders ONE light stage – that of the tile being worked
@@ -1560,6 +1742,9 @@ function useLiveBlender({
     Partial<Record<LichtRolle, { url: string; fuer: string }>>
   >({})
   const [stand, setStand] = useState<LiveLauf | null>(null)
+  const [teile, setTeile] = useState<LiveTeile | null>(null)
+  // the parts wanted last (a newer request makes the waiting for older ones stop)
+  const teileWunsch = useRef(0)
   // the model: the Blender-Modell linked into the Lichtstufen of the open workflow
   const modell = useFashionFlows((s) => {
     const flow = s.flows[s.active]
@@ -1600,6 +1785,23 @@ function useLiveBlender({
     const a = auftragFuer(rolle)
     return a ? JSON.stringify(a) : ""
   }
+  // the same request without the brightness: what the lamp parts depend on
+  const ohneHell = (rolle: LichtRolle) => {
+    const a = auftragFuer(rolle)
+    if (!a) return ""
+    const rest = Object.entries(a.lichter ?? {}).flatMap(([r, w]) => {
+      const { hell: _hell, ...uebrig } = w ?? {}
+      void _hell
+      return Object.keys(uebrig).length ? [[r, uebrig] as const] : []
+    })
+    return JSON.stringify({
+      ...a,
+      lichter: rest.length ? Object.fromEntries(rest) : undefined,
+    })
+  }
+  const hellJetzt: Record<string, number> = Object.fromEntries(
+    LICHT_ROLLEN.map((r) => [r, lichter?.[r]?.hell ?? 0])
+  )
   const auftrag = an ? auftragFuer(aktiv) : null
   const key = auftrag ? JSON.stringify(auftrag) : ""
   const aktuell = bilder[aktiv]?.fuer === key
@@ -1669,10 +1871,41 @@ function useLiveBlender({
     }
   }
 
+  /** After the picture: wait for its lamp parts (a few seconds; a newer request stops it). */
+  async function teileHolen(id: string, nummer: number, fuer: string) {
+    teileWunsch.current = nummer
+    for (let i = 0; i < 40 && teileWunsch.current === nummer; i++) {
+      await new Promise((r) => setTimeout(r, 500))
+      const st = (await loadLiveBlender(id).catch(() => null)) as {
+        status?: string
+        teile?: {
+          nummer: number
+          hell?: Record<string, number>
+          kopf?: number
+          urls?: Record<string, string>
+        }
+      } | null
+      if (!st || st.status === "ende" || st.status === "fehler") return
+      const t = st.teile
+      if (t && t.nummer >= nummer && t.urls) {
+        if (teileWunsch.current !== nummer) return
+        setTeile({
+          fuer,
+          nummer: t.nummer,
+          hell: t.hell ?? {},
+          kopf: t.kopf ?? 2,
+          urls: t.urls,
+        })
+        return
+      }
+    }
+  }
+
   async function sitzungBild(
     rolle: LichtRolle,
     istMeiner: () => boolean,
-    schritt: (text: string) => void
+    schritt: (text: string) => void,
+    teileFuer: string | null
   ): Promise<string | null> {
     for (let versuch = 0; versuch < 3; versuch++) {
       let id = sitzung.current?.fuer === sitzungKey ? sitzung.current.id : null
@@ -1707,6 +1940,7 @@ function useLiveBlender({
         groesse: [...q.groesse],
         samples: q.samples,
         ...(lichter ? { lichter } : {}),
+        ...(teileFuer ? { teile: true } : {}),
       })) as { nummer?: number; fehler?: string }
       if (!o?.nummer) {
         // the session is over (another job came first, a pause, the bridge restarted): a new one
@@ -1731,7 +1965,10 @@ function useLiveBlender({
           setSitzungStand("startet")
         if (st.fehler && st.fehler.nummer === o.nummer)
           throw new Error(st.fehler.text ?? "Blender hat kein Bild geliefert.")
-        if (st.bild && st.bild.nummer >= o.nummer) return st.bild.url
+        if (st.bild && st.bild.nummer >= o.nummer) {
+          if (teileFuer) void teileHolen(id, o.nummer, teileFuer)
+          return st.bild.url
+        }
         if (st.status === "fehler") {
           sitzung.current = null
           setSitzungStand(null)
@@ -1755,6 +1992,15 @@ function useLiveBlender({
     // this request is already being rendered
     if (lauf.current?.fuer === key) return
     const rolle = aktiv
+    // the lamp parts: only for the quick views with light, and only when they would be new (a change
+    // of brightness alone keeps the old ones – they are mixed here)
+    const fuer = ohneHell(rolle)
+    const teileFuer =
+      q.qualitaet === "schnell" &&
+      (ansicht === "textur" || ansicht === "clay") &&
+      teile?.fuer !== fuer
+        ? fuer
+        : null
     const warten = window.setTimeout(
       () => {
         const meiner = { fuer: key }
@@ -1767,7 +2013,7 @@ function useLiveBlender({
           try {
             const url = einzeln.current
               ? await einzelBild(auftrag, istMeiner, schritt)
-              : await sitzungBild(rolle, istMeiner, schritt)
+              : await sitzungBild(rolle, istMeiner, schritt, teileFuer)
             if (!istMeiner() || !url) return
             lauf.current = null
             setBilder((b) => ({ ...b, [rolle]: { url, fuer: key } }))
@@ -1819,6 +2065,10 @@ function useLiveBlender({
       bild: bild?.url,
       aktuell: !!bild && bild.fuer === (istAktiv ? key : keyFuer(rolle)),
       aktiv: istAktiv,
+      mix:
+        istAktiv && teile && teile.fuer === ohneHell(rolle)
+          ? { teile, hell: hellJetzt }
+          : undefined,
       laeuft: istAktiv && !!meins?.laeuft,
       text: istAktiv ? meins?.text : undefined,
       fehler: istAktiv ? meins?.fehler : undefined,
@@ -1845,6 +2095,13 @@ function LiveFenster({ rolle, live }: { rolle: LichtRolle; live: LiveKachel }) {
             !live.aktuell && "opacity-55",
             fsk18Zu && "blur-xl brightness-75 saturate-50"
           )}
+        />
+      ) : null}
+      {live.mix && !fsk18Zu ? (
+        <TeileMix
+          teile={live.mix.teile}
+          hell={live.mix.hell}
+          sichtbar={!live.aktuell}
         />
       ) : null}
       {live.bild && fsk18Zu ? <Fsk18Sticker /> : null}
@@ -1943,6 +2200,120 @@ function useLiveQualitaet() {
     : LIVE_EMPFOHLEN
 }
 
+/** What the bridge says about the scene copy (comfy-bruecke.py, szene_kopie_stand). */
+type SzenenKopie = {
+  status?: "zu" | "baut" | "offen" | "fehler"
+  schritt?: string
+  fehler?: string
+  datei?: string
+  mb?: number
+}
+
+/** „Blend“ (bottom right, Professor 20.11.2026): opens this block's scene – the figure linked to the
+    Lichtstufen, the grey wall, the four lamps as set here, the camera – in Blender on this PC. The
+    bridge builds it as a COPY under Ergebnisse/Blender-Szenen (on the processor, no render); what is
+    moved there only changes that copy, never the figure's or the room's files. One Blender at a time. */
+function BlendKnopf({ setup }: { setup: LichtSetup | undefined }) {
+  const modell = useFashionFlows((s) => {
+    const flow = s.flows[s.active]
+    const stufen = flow?.blocks.find((b) => b.kind === "lichtstufen")
+    const link = flow?.links.find(
+      (l) => l.to === stufen?.id && l.port === "modell"
+    )
+    return flow?.blocks.find((b) => b.id === link?.from)?.modell
+  })
+  const name = useBlenderVorlagen(
+    (s) => s.vorlagen.find((v) => v.id === modell?.vorlage)?.name
+  )
+  const [stand, setStand] = useState<SzenenKopie>({})
+  const bereit = !!(modell?.pruefung && modell.blend)
+  const laeuft = stand.status === "baut" || stand.status === "offen"
+
+  // while the copy is built or Blender is open: ask the bridge now and then (opened, closed, failed)
+  useEffect(() => {
+    let weg = false
+    const fragen = async () => {
+      const r = (await loadSceneCopyState().catch(() => null)) as
+        | (SzenenKopie & { fehler?: string })
+        | null
+      // an old failure is not shown again when the block opens – only one of this click
+      if (!weg && r?.status && (r.status !== "fehler" || laeuft)) setStand(r)
+    }
+    void fragen()
+    if (!laeuft) return () => void (weg = true)
+    const takt = window.setInterval(
+      () => void fragen(),
+      stand.status === "baut" ? 1500 : 4000
+    )
+    return () => {
+      weg = true
+      window.clearInterval(takt)
+    }
+  }, [laeuft, stand.status])
+
+  async function oeffnen() {
+    if (!modell?.pruefung || !modell.blend || laeuft) return
+    const lichter = lichtSetupKurz(setup)
+    setStand({ status: "baut", schritt: "Blender baut die Szene auf" })
+    const r = (await openSceneCopy({
+      pfad: modell.pfad,
+      blend: modell.blend,
+      ausblenden: modelHidden(modell),
+      ...(name ? { name } : {}),
+      ...(lichter ? { lichter } : {}),
+      ...(modell.pose ? { pose: modell.pose } : {}),
+      ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+      ...(modell.mimik ? { mimik: modell.mimik } : {}),
+      ...(modell.farben ? { farben: modell.farben } : {}),
+    }).catch((caught: unknown) => ({
+      fehler: caught instanceof Error ? caught.message : String(caught),
+    }))) as SzenenKopie
+    setStand(
+      r?.status
+        ? r
+        : { status: "fehler", fehler: r?.fehler ?? "Blender konnte nicht starten." }
+    )
+  }
+
+  const titel = !bereit
+    ? "Blend: erst an die Lichtstufen ein Blender-Modell anschließen"
+    : stand.status === "baut"
+      ? `${stand.schritt ?? "Blender baut die Szene auf"} …`
+      : stand.status === "offen"
+        ? `Blender ist offen mit der Kopie${stand.datei ? ` ${stand.datei}` : ""} – erst das Blender-Fenster schließen, dann geht eine neue`
+        : stand.status === "fehler"
+          ? `Das hat nicht geklappt: ${stand.fehler ?? "unbekannter Fehler"} – nochmal klicken`
+          : "Blend: diese Szene (Figur, Wand, die vier Lampen wie eingestellt, Kamera) in Blender öffnen – als Kopie unter Ergebnisse/Blender-Szenen. Was du dort änderst, betrifft nur die Kopie."
+  return (
+    <button
+      type="button"
+      onClick={() => void oeffnen()}
+      disabled={!bereit || laeuft}
+      title={titel}
+      aria-label={titel}
+      className={cn(
+        "flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-4 text-[14px] font-bold transition-colors",
+        stand.status === "fehler"
+          ? "border-red-400/70 bg-[#e87d0d]/20 text-[#f0a050] hover:bg-[#e87d0d]/35"
+          : laeuft
+            ? "border-[#e87d0d]/60 bg-[#e87d0d]/25 text-[#ffe3c4]"
+            : "border-[#e87d0d] bg-[#e87d0d] text-white shadow-[0_0_12px_rgba(232,125,13,0.35)] hover:bg-[#f08a20]",
+        !bereit && "cursor-not-allowed opacity-40"
+      )}
+    >
+      {stand.status === "baut" ? (
+        <Loader2 className="size-4 animate-spin" />
+      ) : stand.status === "offen" ? (
+        <span
+          aria-hidden
+          className="size-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]"
+        />
+      ) : null}
+      Blend
+    </button>
+  )
+}
+
 /** Live-Blender in the Beleuchtung block's header, on the left (Hendrik 19.11.2026). */
 export function LiveKopf() {
   const { an, setAn } = useLichterLive()
@@ -1997,22 +2368,24 @@ export function LiveSchalter({
           aria-hidden
           className={cn(
             "relative h-6 w-11 shrink-0 rounded-full border transition-colors",
+            // Blender's orange also switched off (Professor 20.11.2026): dim, then strong – like the
+            // Goldener Workflow's switch
             an
               ? "border-[#e87d0d] bg-[#e87d0d] shadow-[0_0_12px_rgba(232,125,13,0.5)]"
-              : "border-white/20 bg-white/[0.06]"
+              : "border-[#e87d0d]/45 bg-[#e87d0d]/15"
           )}
         >
           <span
             className={cn(
-              "absolute top-0.5 size-[18px] rounded-full bg-white shadow transition-[left]",
-              an ? "left-[22px]" : "left-0.5"
+              "absolute top-0.5 size-[18px] rounded-full shadow transition-[left,background-color]",
+              an ? "left-[22px] bg-[#ffe3c4]" : "left-0.5 bg-[#e87d0d]/60"
             )}
           />
         </span>
         <span
           className={cn(
             "text-[14px] font-bold transition-colors",
-            an ? "text-[#f0a050]" : "text-q-text-secondary"
+            an ? "text-[#f0a050]" : "text-[#f0a050]/60"
           )}
         >
           Live-Blender
@@ -2154,18 +2527,22 @@ export function LichterKacheln({
           />
         ))}
       </div>
-      {/* under the tiles, in the middle: the presets with their name and save */}
-      <div className="flex justify-center">
-        <PresetLeiste
-          setup={setup}
-          disabled={disabled}
-          basis={basis}
-          onBasis={setBasis}
-          onWahl={(next, wahl) => {
-            aendern(next)
-            setBasis(wahl)
-          }}
-        />
+      {/* under the tiles: the presets with their name and save in the middle of the room left of
+          „Blend“ (bottom right) */}
+      <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-1 justify-center">
+          <PresetLeiste
+            setup={setup}
+            disabled={disabled}
+            basis={basis}
+            onBasis={setBasis}
+            onWahl={(next, wahl) => {
+              aendern(next)
+              setBasis(wahl)
+            }}
+          />
+        </div>
+        <BlendKnopf setup={setup} />
       </div>
     </div>
   )

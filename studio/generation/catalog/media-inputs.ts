@@ -122,6 +122,48 @@ export function mergeReferences(
   return next
 }
 
+/** Which other role a picture may take on a model without its own role: a reference becomes the
+    "Vorlage" (Krea 2, Z-Image) and back; a start or end frame becomes a reference or Vorlage. */
+const IMAGE_ROLE_SWAP: Partial<Record<MediaRole, MediaRole[]>> = {
+  reference: ["source"],
+  source: ["reference"],
+  start: ["reference", "source"],
+  end: ["reference", "source"],
+}
+
+/** Another model was chosen: each attachment keeps its role if the model takes it, else a picture
+    moves to a role it does take (see IMAGE_ROLE_SWAP). Of each role only the first N stay
+    (N = the model's maximum), the rest are removed – so no stale picture blocks generating
+    (Professor-Feedback 20.11.2026). Returns `current` itself when nothing changes. */
+export function fitMediaToModel(
+  model: ModelEntry,
+  current: MediaItem[]
+): MediaItem[] {
+  if (!current.length) return current
+  const used: Partial<Record<MediaRole, number>> = {}
+  const next: MediaItem[] = []
+  for (const item of current) {
+    const kind =
+      item.kind ?? (item.role === "source" ? "image" : ROLE_KIND[item.role])
+    const candidates = [
+      item.role,
+      ...(kind === "image" ? (IMAGE_ROLE_SWAP[item.role] ?? []) : []),
+    ]
+    const role = candidates.find(
+      (candidate) =>
+        (model.roles[candidate] ?? 0) > (used[candidate] ?? 0) &&
+        roleKind(candidate, model) === kind
+    )
+    if (!role) continue
+    used[role] = (used[role] ?? 0) + 1
+    next.push(role === item.role ? item : { ...item, role, kind })
+  }
+  return next.length === current.length &&
+    next.every((item, index) => item === current[index])
+    ? current
+    : next
+}
+
 export function inferInputMode(
   model: ModelEntry,
   media: MediaItem[]

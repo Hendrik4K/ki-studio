@@ -113,17 +113,40 @@ Danach eingestellt:
 - Samples pro Stufe: 10, 12, 16, 24 (vorher 6 bis 16, das war körnig).
 - Leerlauf 5 Minuten statt 60 s: Wer das Bild ansieht und überlegt, soll danach nicht wieder 25 s auf den Start warten. Wartet ein anderer Auftrag, gibt die Sitzung die Karte sofort frei.
 
-Noch nicht gemessen:
-- 640 px mit 16 Samples. Die Sitzung wurde jedes Mal beendet, weil andere Chats die Seite neu geladen haben.
+## Messung 20.11.2026, 22:06 (echtes Studio, Grafikkarte)
+
+DAZ-Figur aus Tutorial Licht mit Mimik „fierce“, 640 px, 16 Samples (die Stufe mit dem grünen Bereich):
+
+| Schritt | Blender | im Studio, bis das Bild da ist |
+|---|---|---|
+| Start (Figur, Pose, Mimik, Belichtung) | 6,5 s für das erste Bild | etwa 20 s |
+| Lampe 1° drehen | 1,6 s | 2,5 s |
+| Ansicht „Ohne Licht“ (Workbench) | 1,2 s | 2,0 s |
+
+- 640 px kostet nicht mehr als 320 px (beide 1,6 s): Die Zeit steckt in der Figur, nicht in den Pixeln.
+- „Ohne Licht“ funktioniert auf der Grafikkarte. Die Augen sehen darin etwas seltsam aus (nur Farben, kein Licht).
+- Die gut 0,8 s zwischen Blender und Studio sind die Wartezeit nach dem Regler (250 ms) und das Abholen alle 400 ms.
+
+## Helligkeit ohne Warten (gebaut 20.11.2026)
+
+- Nach einem Live-Bild, bei dem sich eine Lampe bewegt hat, rendert Blender jede Lampe der Stufe einmal allein und einmal alles ohne Lampen („rest“). Das macht `live_teile` in `blender/modell_aufnahmen.py`.
+  - Die Teile werden mit der Farbumwandlung „Standard“ gespeichert, 2 Blenden dunkler, damit nichts ausbrennt.
+  - Kommt währenddessen ein neuer Auftrag, hört Blender sofort auf.
+- Die Brücke gibt die Teile als `teile` im Status der Sitzung weiter.
+- Das Studio rechnet so (`TeileMix` in `licht-panel.tsx`):
+  - Jedes Teil wird mit 4 × 2^(neue − alte Helligkeit) gewichtet. Der Faktor 4 macht die 2 Blenden wieder gut.
+  - Alle Teile werden zusammengezählt.
+  - Danach kommt dieselbe Farbumwandlung wie in Blender: Khronos PBR Neutral, dann sRGB.
+  - Das Ergebnis liegt sofort über dem Bild, bis das echte Bild da ist.
+- Ändert sich nur die Helligkeit, rendert Blender keine neuen Teile.
+- Wichtig: Live setzt `eevee.light_threshold` auf 0,0001. Sonst lässt EEVEE das Licht gedimmter Lampen ab einer Entfernung weg, und die Mischung wird zu dunkel.
+- Geprüft auf der CPU (Software-Grafik llvmpipe) mit der Professorin, 320 px:
+  - Das gemischte und das echte Bild weichen im Mittel um 3,3 von 255 ab, das ist Rauschen.
+  - Die mittlere Helligkeit: echt 137,2, gemischt 135,6.
 
 ## Was danach noch schneller ginge (später)
 
-- **Helligkeit ganz ohne Rendern:**
-  - Blender rendert jede Lampe einmal einzeln.
-  - Das Studio mischt die vier Bilder selbst zusammen.
-  - Dann ändert der Helligkeits-Regler das Bild sofort.
-  - Nur beim Verschieben einer Lampe muss neu gerendert werden.
-- **Leichtere Figur nur für Live:** Die DAZ-Figur ohne HD-Stufe laden, wenn die Messung zeigt, dass die HD-Geometrie bremst.
+- **Leichtere Figur nur für Live:** die DAZ-Figur ohne HD-Stufe. Ihre Haare sind aber andere (siehe oben).
 
 ## Rückweg
 

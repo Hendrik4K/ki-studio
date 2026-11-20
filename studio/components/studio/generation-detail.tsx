@@ -17,6 +17,7 @@ import {
 } from "lucide-react"
 
 import type { CardAction } from "@/components/studio/generation-card"
+import { ReuseButton } from "@/components/studio/reuse-button"
 import { FadeScroll } from "@/components/studio/fade-scroll"
 import { Button } from "@/components/ui/button"
 import { loadResultInfo, showResultInFolder } from "@/generation/actions"
@@ -640,7 +641,16 @@ function ActionBar({
     <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/50 p-1.5 backdrop-blur-md">
       {actions
         .filter((action) => action.id !== "download")
-        .map((action) => (
+        .map((action) =>
+          action.id === "reuse" ? (
+            <ReuseButton
+              key={action.id}
+              label={action.label}
+              className="flex size-10 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              iconClass="size-5"
+              onClick={() => action.onSelect?.()}
+            />
+          ) : (
           <StageButton
             key={action.id}
             label={action.label}
@@ -649,7 +659,8 @@ function ActionBar({
           >
             <action.icon className="size-5" />
           </StageButton>
-        ))}
+          )
+        )}
       <span aria-hidden className="mx-1 h-6 w-px bg-white/20" />
       <button
         type="button"

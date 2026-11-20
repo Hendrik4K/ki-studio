@@ -9,7 +9,7 @@ import type {
   MouseEventHandler,
   ReactNode,
 } from "react"
-import { EllipsisVertical, Loader2, type LucideIcon } from "lucide-react"
+import { Copy, EllipsisVertical, Loader2, type LucideIcon } from "lucide-react"
 
 import {
   DropdownMenu,
@@ -21,6 +21,7 @@ import { watermarkFor } from "@/generation/stores/watermark"
 import { downloadMedia } from "@/lib/studio/download-media"
 import { cn } from "@/lib/utils"
 
+import { ReuseButton } from "./reuse-button"
 import {
   GenerationDetailModal,
   type GenerationDetail,
@@ -216,7 +217,17 @@ export function CardActions({
         </div>
       ) : null}
       <div className="pointer-events-none absolute top-2 right-2 z-[2] flex flex-col items-center gap-1.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
-        {inline.map((action) => (
+        {inline.map((action) =>
+          action.id === "reuse" ? (
+            <ReuseButton
+              key={action.id}
+              label={action.label}
+              className={GLASS}
+              iconClass="size-4"
+              stopPointer
+              onClick={() => action.onSelect?.()}
+            />
+          ) : (
           <button
             key={action.id}
             type="button"
@@ -235,7 +246,8 @@ export function CardActions({
           >
             <action.icon className="size-4" />
           </button>
-        ))}
+          )
+        )}
         {extra.length > 0 ? (
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -253,7 +265,8 @@ export function CardActions({
                   variant={action.danger ? "destructive" : "default"}
                   onClick={() => action.onSelect?.()}
                 >
-                  <action.icon /> {action.label}
+                  {action.id === "reuse" ? <Copy /> : <action.icon />}{" "}
+                  {action.label}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>

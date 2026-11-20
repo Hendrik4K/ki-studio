@@ -230,6 +230,8 @@ export function createPlatformClient(options: PlatformClientOptions) {
     async transferLight(body: {
       ki: string
       vorlage: string
+      /** only the light's broad course – no edges of the render (glasses' glare, necklace) */
+      weich?: boolean
     }): Promise<unknown> {
       return send("POST", "/local/licht-uebertragen", body)
     },
@@ -505,6 +507,14 @@ export function createPlatformClient(options: PlatformClientOptions) {
     },
     /** Live-Blender (Licht-Studio): one Blender stays open with the figure – start a session, order a
         picture (only the lamps), read its state and newest picture, end it. */
+    /** „Blend“ in the Beleuchtung block: the bridge builds the block's scene as a copy (Ergebnisse/Blender-Szenen)
+        and opens it in Blender; `sceneCopyState` tells how far it is and whether the window is still open. */
+    async sceneCopyOpen(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/szene-kopie", body)
+    },
+    async sceneCopyState(): Promise<unknown> {
+      return send("GET", "/local/szene-kopie")
+    },
     async liveStart(body: Record<string, unknown>): Promise<unknown> {
       return send("POST", "/local/live", body)
     },

@@ -128,6 +128,64 @@ def _spiegel_partner(name, namen):
     return name
 
 
+FUSS_KNOCHEN = ("foot", "toe", "metatarsal")
+
+
+def fusspose_aus_kleidung(kleidung):
+    """Die Fußhaltung, die Schuhe mitbringen (High Heels: Fuß 30° gestreckt, Zehen −25°): DAZ setzt sie beim Anziehen
+    über „@selection“ auf die Figur, der Blender-Importer übergeht sie. → {"l_foot": {"x": 30, …}, …} oder {}."""
+    from urllib.parse import unquote
+    fuss = {}
+    for rel in kleidung or []:
+        pfad = pfad_in_bibliothek(rel)
+        if not pfad:
+            continue
+        try:
+            d = duf_laden(pfad)
+        except (OSError, ValueError):
+            continue
+        eigen = {}
+        for a in d.get("scene", {}).get("animations", []):
+            url = unquote(a.get("url", ""))
+            if not url.startswith("name://@selection/") or ":?rotation/" not in url:
+                continue
+            knochen, rest = url[len("name://@selection/"):].split(":?rotation/", 1)
+            achse = rest.split("/")[0]
+            wert = (a.get("keys") or [[0, 0]])[0][1]
+            if any(t in knochen for t in FUSS_KNOCHEN) and achse in "xyz" and isinstance(wert, (int, float)):
+                eigen.setdefault(knochen, {})[achse] = float(wert)
+        if any(abs(w) > 0.5 for k in eigen.values() for w in k.values()):
+            fuss.update(eigen)  # nur Schuhe, die den Fuß wirklich biegen (flache Schuhe tragen lauter Nullen)
+    return fuss
+
+
+def fusspose_anwenden(rig, fuss):
+    """Fußhaltung (aus fusspose_aus_kleidung) auf die Figur – nach der Körperpose, nur Füße und Zehen ändern sich
+    (import_pose leert die übrige Pose nicht). Als kleine DAZ-Posen-Datei, damit der Importer die Achsen umrechnet."""
+    import tempfile
+    if not fuss:
+        return False
+    anim = [{"url": "%s:/data/Daz%%203D/Genesis%%209/Base/Genesis9.dsf#%s?rotation/%s/value" % (k, k, ax),
+             "keys": [[0, werte.get(ax, 0.0)]]} for k, werte in sorted(fuss.items()) for ax in "xyz"]
+    daten = {"file_version": "0.6.0.0", "asset_info": {"id": "/KI-Studio/Fusspose.duf", "type": "preset_pose"},
+             "scene": {"animations": anim}}
+    ordner = tempfile.mkdtemp(prefix="ki-fusspose-")
+    datei = os.path.join(ordner, "KI Fusspose.duf")
+    try:
+        with open(datei, "w", encoding="utf-8") as fh:
+            json.dump(daten, fh)
+        aktiv(rig)
+        r = bpy.ops.daz.import_pose(directory=ordner, files=[{"name": os.path.basename(datei)}])
+    finally:
+        try:
+            os.remove(datei)
+            os.rmdir(ordner)
+        except OSError:
+            pass
+    bpy.context.view_layer.update()
+    return "FINISHED" in r
+
+
 def pose_spiegeln(rig):
     """Spiegelt die Pose der Figur links ↔ rechts: Jeder Knochen bekommt die gespiegelte Bewegung seines Partners
     (Knochen der Mitte ihre eigene). Gerechnet im Raum des Skeletts, darum egal, wie die Achsen der einzelnen
@@ -507,3 +565,236 @@ def schminke_setzen(rig, body, presets):
             nt.links.new(quellen[b.name], b.inputs["Base Color"])
     rig["ki_schminke"] = json.dumps(fertig, ensure_ascii=False)
     return fertig
+
+
+# --- Gelenkkorrekturen der Kleidung (21.11.2026): Importer-Fehler „Regler hängen auf 1“ (GitHub #125)
+# Zwei Fehler, beide mit Kleidung, die eigene Gelenkkorrekturen mitbringt (G9 Base Shorts, Angie Jeans, Arbeitsoverall):
+# 1. Die Hilfsregler „l_thigh:CTRLMD_N_ZRotate_90“ (= Oberschenkel-Drehung ÷ 90°) bekommen keinen Knochen-Treiber,
+#    sondern einen festen Schieber auf 1 → „body_cbs_thigh_z90n_lr“ der Shorts ist im Stehen voll an, Haut sticht durch.
+# 2. Die Korrekturen des Körpers mit gleichem Namen (body_cbs_thigh_z90p_l …) verlieren beim Laden der Kleidung ihren
+#    Knochen-Treiber, weil die Kleidung eine Datei ohne Formel mitbringt → beim Beinspreizen fehlt die Korrektur.
+import math  # noqa: E402
+import re  # noqa: E402
+
+# auch mit Vorsatz der Figur („Genesis9/r_thigh:CTRLMD_N_XRotate_n115“, Number 08 Outfit: „Thighs Bend“ stand fest an)
+CTRLMD = re.compile(r"^(?:[^:]*/)?(?P<knochen>[A-Za-z0-9_]+):CTRLMD_N_(?P<achse>[XYZ])Rotate_(?P<neg>n?)(?P<grad>\d+(?:_\d+)?)$")
+
+
+def _fin_treiber(rig):
+    ad = rig.data.animation_data
+    return [fc for fc in (ad.drivers if ad else []) if fc.data_path.startswith('["') and fc.data_path.endswith('(fin)"]')]
+
+
+def _hat_knochen(fc):
+    return any(v.type == "TRANSFORMS" for v in fc.driver.variables)
+
+
+def treiber_merken(rig):
+    """Die Knochen-Treiber der Figur (Gelenkkorrekturen), bevor Kleidung dazukommt – für treiber_wiederherstellen."""
+    gemerkt = {}
+    for fc in _fin_treiber(rig):
+        if _hat_knochen(fc):
+            gemerkt[fc.data_path] = (fc.driver.expression, [
+                (v.name, v.type, [(t.id_type, t.id, t.bone_target, t.transform_type, t.rotation_mode, t.transform_space,
+                                   t.data_path) for t in v.targets]) for v in fc.driver.variables])
+    return gemerkt
+
+
+def _treiber_ersetzen(fc, ausdruck, variablen):
+    """Ausdruck und Variablen eines Treibers tauschen – die Kurve selbst (Grenzen 0…1) bleibt, wie der Importer sie baut."""
+    while fc.driver.variables:
+        fc.driver.variables.remove(fc.driver.variables[0])
+    for name, art, ziele in variablen:
+        v = fc.driver.variables.new()
+        v.name, v.type = name, art
+        for t, (id_type, id_, knochen, tfm, modus, raum, pfad) in zip(v.targets, ziele):
+            if art == "SINGLE_PROP":
+                t.id_type = id_type
+            t.id = id_
+            if art == "TRANSFORMS":
+                t.bone_target, t.transform_type, t.rotation_mode, t.transform_space = knochen, tfm, modus, raum
+            else:
+                t.data_path = pfad
+    fc.driver.expression = ausdruck
+
+
+def treiber_wiederherstellen(rig, gemerkt):
+    """Fehler 2: Korrekturen, die vor der Kleidung an einem Knochen hingen und jetzt nur noch an einem Schieber,
+    bekommen ihren alten Treiber zurück (wie in DAZ: die Kleidung folgt der Korrektur des Körpers)."""
+    fertig = []
+    for fc in _fin_treiber(rig):
+        alt = gemerkt.get(fc.data_path)
+        if alt and not _hat_knochen(fc):
+            _treiber_ersetzen(fc, *alt)
+            fertig.append(fc.data_path[2:-7])
+    return fertig
+
+
+def ctrlmd_reparieren(rig):
+    """Fehler 1: „<knochen>:CTRLMD_N_<Achse>Rotate_<n?><Grad>“ ohne Knochen-Treiber an die Knochendrehung hängen.
+    In der DAZ-Formel ist der Wert Drehung × 1/Grad (90° → 1, „n“ = Gegenrichtung). Die Achse rechnet der Importer
+    selbst um (getBoneVector), genau wie bei den Oberarm-Reglern, die er richtig baut: clamp(0.637*A,0,1)."""
+    import importlib
+    lm = importlib.import_module(IMPORTER + ".load_morph")
+    dr = importlib.import_module(IMPORTER + ".driver")
+    fertig = []
+    for fc in _fin_treiber(rig):
+        roh = fc.data_path[2:-7]
+        m = CTRLMD.match(roh)
+        if not m or _hat_knochen(fc):
+            continue
+        pb = rig.pose.bones.get(m["knochen"])
+        if pb is None:
+            continue
+        faktor = (-1.0 if m["neg"] else 1.0) / float(m["grad"].replace("_", "."))  # je Grad
+        uvec = lm.getBoneVector(faktor * 180.0 / math.pi, "XYZ".index(m["achse"]), pb)  # je Bogenmaß, Blender-Achsen
+        n = max(range(3), key=lambda i: abs(uvec[i]))
+        _treiber_ersetzen(fc, "clamp(%.3f*A,0,1)" % uvec[n], [])
+        dr.addTransformVar(fc, "A", "ROT_" + "XYZ"[n], rig, rig, pb.name)
+        for ob in (rig, rig.data):  # der alte Schieber (stand fest auf 1) wird nicht mehr gelesen – trotzdem auf 0
+            if roh in ob.keys():
+                ob[roh] = 0.0
+        fertig.append("%s → %s %s" % (roh, fc.driver.expression, "ROT_" + "XYZ"[n]))
+    return fertig
+
+
+# --- Schicht und Abstand der Kleidung (21.11.2026): Stufe A aus dem Expertenbericht
+# Jedes Stück bekommt eine Schicht 0–4 (0 Unterwäsche, 1 eng, 2 normal, 3 darüber, 4 außen/Zubehör). Beim Figurbau wird
+# es um Schicht × Abstand von der Haut weg aufgebläht – mit der Form „Expand All“ des Herstellers (von Hand gebaut,
+# ändert die Form nicht), sonst „Loosen All“, sonst mit einer eigenen Form „von der Haut weg“.
+# Abstand von der Haut = Faktor × Abstand: jede Schicht liegt einen halben Abstand weiter außen als die darunter
+# (Standard 2 mm: Unterwäsche 1 mm, eng 2 mm, normal 3 mm, darüber 4 mm, außen 5 mm)
+SCHICHT_FAKTOR = (0.5, 1.0, 1.5, 2.0, 2.5)
+from daz_bibliothek import ABSTAND_STANDARD, schicht_vorschlag  # noqa: E402,F401  (reines Python)
+AUFBLAEH_NAMEN = re.compile(r"^(ly )?(body_bs_)?expand ?all\.dsf$", re.I)
+LOCKER_NAMEN = re.compile(r"^(ly )?(body_bs_)?loosen ?all\.dsf$", re.I)
+
+
+def _datenordner(rel):
+    """Die data/-Ordner eines Kleidungsstücks (aus den Verweisen seiner .duf)."""
+    from urllib.parse import unquote
+    pfad = pfad_in_bibliothek(rel)
+    if not pfad:
+        return []
+    try:
+        d = duf_laden(pfad)
+    except (OSError, ValueError):
+        return []
+    ordner = []
+    for knoten in d.get("scene", {}).get("nodes", []):
+        url = unquote(knoten.get("url", "")).split("#")[0]
+        if url.startswith("/data/") and url.lower().endswith(".dsf"):
+            echt = pfad_in_bibliothek(os.path.dirname(url))
+            if echt and echt not in ordner:
+                ordner.append(echt)
+    return ordner
+
+
+def _form_dateien(ordner, muster):
+    funde = []
+    for o in ordner:
+        for wurzel, _u, dateien in os.walk(os.path.join(o, "Morphs")):
+            funde += [os.path.join(wurzel, f) for f in sorted(dateien) if muster.match(f)]
+    return funde
+
+
+def _deltas(pfad):
+    """(Punktzahl, [(index, Vektor in m, Blender-Achsen)]) einer DAZ-Form."""
+    from mathutils import Vector
+    mod = duf_laden(pfad)["modifier_library"][0]
+    morph = mod.get("morph", {})
+    werte = [(int(i), 0.01 * Vector((x, -z, y))) for i, x, y, z in morph.get("deltas", {}).get("values", [])]
+    return morph.get("vertex_count"), werte
+
+
+def _neue_form(ob, name, verschiebung):
+    if not ob.data.shape_keys:
+        ob.shape_key_add(name="Basis", from_mix=False)
+    alt = ob.data.shape_keys.key_blocks.get(name)
+    if alt:
+        ob.shape_key_remove(alt)
+    sk = ob.shape_key_add(name=name, from_mix=False)
+    basis = ob.data.shape_keys.key_blocks[0]
+    for i, v in verschiebung:
+        sk.data[i].co = basis.data[i].co + v
+    return sk
+
+
+def _ausgewertet_punkte(ob):
+    """Weltkoordinaten der Punkte nach Formen und Skelett, ohne Unterteilung (gleiche Reihenfolge wie das Netz)."""
+    subs = [(m, m.show_viewport) for m in ob.modifiers if m.type == "SUBSURF"]
+    for m, _s in subs:
+        m.show_viewport = False
+    ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    me = ev.to_mesh()
+    pts = [ob.matrix_world @ v.co for v in me.vertices]
+    ev.to_mesh_clear()
+    for m, s in subs:
+        m.show_viewport = s
+    return pts
+
+
+def koerper_baum(body):
+    """BVH-Baum der Haut, wie sie gerade aussieht (Formen und Pose, ohne Unterteilung)."""
+    from mathutils.bvhtree import BVHTree
+    return BVHTree.FromPolygons(_ausgewertet_punkte(body), [tuple(p.vertices) for p in body.data.polygons])
+
+
+def _weg_von_haut(ob, baum):
+    """Eigene Aufbläh-Form für Stücke ohne „Expand All“: jeder Punkt 1 cm in Richtung der Hautnormale an der nächsten
+    Körperstelle (so wandern auch die Innenseiten dicker Stoffe nach außen, nicht in den Körper)."""
+    inv = ob.matrix_world.inverted().to_3x3()
+    werte = []
+    for i, p in enumerate(_ausgewertet_punkte(ob)):
+        treffer = baum.find_nearest(p, 0.08)
+        if treffer[0] is not None:
+            werte.append((i, inv @ (treffer[1].normalized() * 0.01)))
+    return werte
+
+
+def abstand_setzen(stuecke, body, schichten, abstand_mm, log=log, eigene=()):
+    """Stufe A: jedes Kleidungsstück um SCHICHT_FAKTOR[Schicht] × Abstand (mm) von der Haut weg.
+    stuecke = [(rel, [Objekte])], schichten = {rel: 0…4}; ein Set (eine Datei mit mehreren Stücken, z. B. „Number 08
+    Outfit“ = Mantel + Body) bekommt je Teil den Vorschlag nach dessen Namen – außer die Schicht ist von Hand gewählt
+    (eigene = die Stücke mit eigener Wahl). Die Form bleibt in der Figur („KI Abstand“, Wert änderbar);
+    am Objekt stehen ki_schicht, ki_abstand_mm (Ziel) und ki_abstand_je_1 (mm bei Formwert 1) für spätere Schritte."""
+    import statistics
+    bericht = []
+    baum = None
+    for rel, objekte in stuecke:
+        ordner = _datenordner(rel)
+        ist_set = len(ordner) > 1 and rel not in eigene
+        aufblaeh = _form_dateien(ordner, AUFBLAEH_NAMEN) or _form_dateien(ordner, LOCKER_NAMEN)
+        for ob in objekte:
+            if ob.type != "MESH" or not ob.data.polygons:
+                continue
+            if ob.parent and ob.parent.type == "MESH":
+                continue  # Kleinteil an einem Stück (Reißverschluss, Niete am Punkt des Mantels): wandert mit ihm
+            schicht = max(0, min(4, int(schicht_vorschlag(ob.name + ".duf") if ist_set else schichten.get(rel, 2))))
+            ziel = abstand_mm * SCHICHT_FAKTOR[schicht]
+            n = len(ob.data.vertices)
+            quelle, werte = None, None
+            for pfad in aufblaeh:
+                try:
+                    zahl, d = _deltas(pfad)
+                except (OSError, ValueError, KeyError, IndexError):
+                    continue
+                if zahl == n and d:
+                    quelle, werte = os.path.basename(pfad), d
+                    break
+            if werte is None:  # kein passendes „Expand All“: eigene Form von der Haut weg
+                baum = baum or koerper_baum(body)
+                werte = _weg_von_haut(ob, baum)
+                quelle = "eigene Form (von der Haut weg)"
+            je_1 = statistics.median(v.length for _i, v in werte) * 1000 if werte else 0
+            if not je_1:
+                continue
+            sk = _neue_form(ob, "KI Abstand", werte)
+            sk.slider_max = 3.0
+            sk.value = max(0.0, min(3.0, ziel / je_1))
+            ob["ki_schicht"], ob["ki_abstand_mm"], ob["ki_abstand_je_1"] = schicht, round(ziel, 2), round(je_1, 3)
+            bericht.append("%s: Schicht %d, %.1f mm (%s, 1 = %.1f mm → %.2f)" % (ob.name, schicht, ziel, quelle, je_1,
+                                                                                sk.value))
+    for b in bericht:
+        log("Abstand:", b)
+    return bericht

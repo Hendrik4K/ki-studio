@@ -199,7 +199,13 @@ import {
   LICHT_PROMPT,
   LightStagesGrid,
   LightStagesVergleich,
+  LichtKiSchalter,
+  NeuRendern,
+  lichtKiKey,
   lichtKiName,
+  lichtKrea,
+  lichtKreaStaerke,
+  lichtNotiz,
   naeheOfRealismus,
 } from "./licht-stufen-block"
 import {
@@ -225,6 +231,7 @@ import { KameraBogenEditor } from "./kamera-bogen-block"
 import { useDropTarget } from "./tool-stage"
 import {
   ProjectResult,
+  ProjectsFolderButton,
   ProjectsView,
   RecentProjects,
   useProjects,
@@ -282,6 +289,9 @@ const ZOOM_MAX = 2
 const WIDTH = 256
 /** how much of the outermost block stays in view when the canvas is moved as far as it goes */
 const VISIBLE = 120
+/** pulling the canvas: how far the view may leave the outline of all blocks, in that outline's width
+    and height, per side – half on each side, 200 % in all (Professor 20.11.2026, "200-fach") */
+const PAN_UEBER = 0.5
 /** a block held this close to the canvas' edge moves the view on – past the left or top edge,
     the canvas grows there */
 const EDGE = 56
@@ -289,8 +299,9 @@ const EDGE = 56
 const EDGE_STEP = 16
 /** whether the list of building blocks is folded away into its bubble – per browser */
 const FOLD_KEY = "ki.fashion-werkstatt.bausteine-eingeklappt"
-/** how long each step of folding takes – as long as fw-einklappen and the canvas' slide */
-const FOLD_MS = 320
+/** how long each step of folding takes – as long as fw-einklappen and the canvas' slide
+    (Professor 20.11.2026: slower, with a soft start and a soft stop) */
+const FOLD_MS = 520
 /** a block holding several pictures starts wider, so they show large enough uncut */
 const WIDE = 272
 /** how far a block with several pictures can be pulled wide */
@@ -358,6 +369,8 @@ const EINSTELL_TYPEN: ReadonlySet<string> = new Set([
   "bogen",
   // Goldener Workflow: the scene from block to block
   "szene",
+  // the Personen-Blender-Modell: a Blender module, its line orange too (Professor 20.11.2026)
+  "modell",
 ])
 
 /** centre of port row i, from the block's top edge (1px border + header + 2px gap) */
@@ -901,6 +914,11 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     remove: removeProject,
   } = useProjects()
   const [showProjects, setShowProjects] = useState(false)
+  /** all workflow projects in place of the canvas (folder at the bottom left, „Alle Projekte“) */
+  const openProjects = () => {
+    setShowProjects(true)
+    void refreshProjects()
+  }
   // another workflow opened from the sidebar: its canvas, not the list of all projects
   const [shownFlow, setShownFlow] = useState(active)
   if (shownFlow !== active) {
@@ -1036,6 +1054,67 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     box.scrollLeft = hold.u.x * zoom + margin.x - hold.c.x
     box.scrollTop = hold.u.y * zoom + margin.y - hold.c.y
   }, [zoom, margin])
+  /** The view may leave the outline of all blocks (with the little blocks beside them and the result)
+      by at most PAN_UEBER of its width and height on every side (Professor 20.11.2026, "200-fach" =
+      200 % in all). The canvas itself starts at 0 and keeps a whole view of margin – with the blocks
+      far from 0 (the Goldener Workflow's start at x 1569, room for the little blocks on the left)
+      that was a long way into the void. Measured on screen, so the zoom is in it. Returns how far
+      the content may move from where it is now: [least, most] per axis; null while hidden. */
+  const grenze = () => {
+    const box = scroller.current
+    if (!box) return null
+    const sicht = box.getBoundingClientRect()
+    if (!sicht.width || !sicht.height) return null
+    const umriss = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity }
+    const teile = [
+      ...(plane.current?.querySelectorAll<HTMLElement>(".group\\/block, [data-knoten]") ?? []),
+      ...(resultBox.current ? [resultBox.current] : []),
+    ]
+      .map((teil) => teil.getBoundingClientRect())
+      .filter((r) => r.width || r.height)
+    for (const r of teile) {
+      umriss.l = Math.min(umriss.l, r.left)
+      umriss.t = Math.min(umriss.t, r.top)
+      umriss.r = Math.max(umriss.r, r.right)
+      umriss.b = Math.max(umriss.b, r.bottom)
+    }
+    if (!Number.isFinite(umriss.l)) return null
+    const spanne = (vonA: number, bisA: number, vonS: number, bisS: number): [number, number] => {
+      const extra = PAN_UEBER * (bisA - vonA)
+      const a = vonS - (vonA - extra)
+      const b = bisS - (bisA + extra)
+      // a view bigger than the allowed room (zoomed out): the room stays inside the view instead.
+      // And VISIBLE of the blocks stays in view – the old rule, now from the blocks, not from 0.
+      const lo = Math.max(Math.min(a, b), vonS + VISIBLE - bisA)
+      const hi = Math.min(Math.max(a, b), bisS - VISIBLE - vonA)
+      return lo <= hi ? [lo, hi] : [Math.min(a, b), Math.max(a, b)]
+    }
+    /** moved by (x, y): does a block (or a little block, the result) still show – VISIBLE of it,
+        or all of a smaller one? The outline alone may be empty where the view is (an L of blocks) */
+    const zeigt = (x: number, y: number) =>
+      teile.some(
+        (r) =>
+          Math.min(r.right + x, sicht.right) - Math.max(r.left + x, sicht.left) >=
+            Math.min(VISIBLE, r.width) &&
+          Math.min(r.bottom + y, sicht.bottom) - Math.max(r.top + y, sicht.top) >=
+            Math.min(VISIBLE, r.height)
+      )
+    return {
+      umriss,
+      sicht,
+      zeigt,
+      x: spanne(umriss.l, umriss.r, sicht.left, sicht.right),
+      y: spanne(umriss.t, umriss.b, sicht.top, sicht.bottom),
+    }
+  }
+  // the window resized or zoomed (around a point far out): back inside the limit
+  useLayoutEffect(() => {
+    const box = scroller.current
+    const g = grenze()
+    if (!box || !g) return
+    box.scrollLeft -= Math.min(g.x[1], Math.max(g.x[0], 0))
+    box.scrollTop -= Math.min(g.y[1], Math.max(g.y[0], 0))
+  }, [active, zoom, margin])
   const zoomAround = useRef(zoomTo)
   useEffect(() => {
     zoomAround.current = zoomTo
@@ -1086,12 +1165,18 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     const rect = plane.current!.getBoundingClientRect()
     return { x: (clientX - rect.left) / zoom, y: (clientY - rect.top) / zoom }
   }
-  // another workflow opens at its top left corner, as before the free room existed
+  // another workflow opens at its top left corner, as before the free room existed – the corner of
+  // its blocks, not of the canvas: they need not start at 0 (the Goldener Workflow starts at x 1569,
+  // the Tutorial Licht near 2800 – it opened in the void, Professor 20.11.2026)
   useLayoutEffect(() => {
     const box = scroller.current
     if (!box) return
     box.scrollLeft = placed.current.x
     box.scrollTop = placed.current.y
+    const g = grenze()
+    if (!g) return
+    box.scrollLeft += g.umriss.l - g.sicht.left - 48
+    box.scrollTop += g.umriss.t - g.sicht.top - 48
   }, [active])
 
   // ---- running ----------------------------------------------------------------------
@@ -1877,16 +1962,15 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       ...(modell.farben ? [modell.farben] : []),
       [format, mp, qualitaet.blender],
     ])
-    const krea = kreaOfRealismus(block.realismus ?? 0)
+    // Krea 2: strength, steps and words from „Realismus“ (licht-stufen-block.tsx, Professor 20.11.2026)
+    const krea = lichtKreaStaerke(block.realismus ?? 0)
+    const kreaWeg = lichtKrea(block.realismus ?? 0)
     // which AI made the photos and how: photos made otherwise are not carried on
-    const kiKey = JSON.stringify([
-      ki,
-      qualitaet.schritte,
-      block.prompt ?? "",
-      ki === "flux" ? (naeheOfRealismus(block.realismus ?? 0) ?? "nah") : krea,
-    ])
+    const kiKey = lichtKiKey(block)
     let renders =
       block.result?.modellKey === key ? block.result.modell : undefined
+    // „Neu rendern“: the project only goes on while Blender's pictures are used again
+    const projekt = renders ? block.result?.projekt : undefined
     if (
       !renders ||
       block.result?.krea !== krea ||
@@ -1922,35 +2006,54 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         modell: renders,
         modellKey: key,
         krea,
+        ...(projekt ? { projekt } : {}),
       }
     patchBlock(active, block.id, {
-      result: { modell: renders, modellKey: key, krea, kiKey, bilder: made },
+      result: {
+        modell: renders,
+        modellKey: key,
+        krea,
+        kiKey,
+        bilder: made,
+        ...(projekt ? { projekt } : {}),
+      },
     })
     const done = made.slice(0, raw.length)
     const naehe = naeheOfRealismus(block.realismus ?? 0) ?? "nah"
     const prompt = block.prompt?.trim() || LICHT_PROMPT
+    // Krea „fotorealistisch“: ONE photo from the brightest stage, every stage gets its light on it
+    // (else Krea invents another person in the dark stage 1 – test 20.11.2026)
+    let einFoto: string | undefined
     for (let i = done.length; i < raw.length; i++) {
       if (stop.current) throw new Error("Angehalten")
       const step = `Bild ${i + 1} von ${raw.length} (${LICHT_STUFEN[i].kurz.replace(/^\+ /, "")})`
       patchBlock(active, block.id, {
         progress: `${LICHT_KIS[ki].name} · ${step}`,
       })
+      const quelle =
+        ki === "krea" && kreaWeg.einFoto ? raw[raw.length - 1] : raw[i]
       const foto =
         ki === "krea"
           ? // Krea 2 starts from the Blender picture itself: the strength comes from "Realismus"
-            await generate(
+            (einFoto ??
+            (await generate(
               block.id,
               "local-krea-2",
               {
                 source: [
-                  { id: raw[i], url: raw[i], role: "source", kind: "image" },
+                  { id: quelle, url: quelle, role: "source", kind: "image" },
                 ],
               },
-              `${KREA_BASE} ${prompt} ${STUFEN_TEXT[i]}`,
+              `${kreaWeg.basis} ${prompt} ${STUFEN_TEXT[kreaWeg.einFoto ? raw.length - 1 : i]}`,
               true,
-              { strength: krea, aspectRatio: format, resolution: `${mp} MP` },
+              {
+                strength: krea,
+                steps: kreaWeg.schritte,
+                aspectRatio: format,
+                resolution: `${mp} MP`,
+              },
               seed
-            )
+            )))
           : await tool(
               block.id,
               "veredeln",
@@ -1966,11 +2069,15 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
               },
               seed
             )
+      if (ki === "krea" && kreaWeg.einFoto) einFoto = foto
       if (stop.current) throw new Error("Angehalten")
       patchBlock(active, block.id, { progress: `Licht aus Blender · ${step}` })
       const licht = (await workshopCall("licht", {
         ki: foto,
         vorlage: raw[i],
+        // on the one photo only the light's broad course – the render's edges would bring back
+        // glare, necklace and earring as ghosts
+        ...(ki === "krea" && kreaWeg.weich ? { weich: true } : {}),
       })) as { url?: string } | null
       done.push(licht?.url ?? foto)
       patchBlock(active, block.id, {
@@ -1980,6 +2087,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           krea,
           kiKey,
           bilder: [...done],
+          ...(projekt ? { projekt } : {}),
         },
       })
     }
@@ -1990,6 +2098,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       modellKey: key,
       krea,
       kiKey,
+      ...(projekt ? { projekt } : {}),
     }
   }
 
@@ -3251,7 +3360,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     if (serie) {
       const log = made?.protokoll
       try {
-        await makeProject({
+        const antwort = (await makeProject({
           ablauf: flowId,
           titel:
             maker?.kind === "studioreihe"
@@ -3291,7 +3400,17 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                 },
               }
             : {}),
-        })
+          // Lichtstufen „Neu rendern“: into the last run's project („Neu gerendert 2/“ …) – the
+          // bridge makes a new one if that project is gone
+          ...(maker?.kind === "lichtstufen" && made?.projekt
+            ? { dazu: made.projekt, notiz: lichtNotiz(maker) }
+            : {}),
+        })) as { projekt?: string } | null
+        // remember the project, so the next „Neu rendern“ adds to it
+        if (maker?.kind === "lichtstufen" && antwort?.projekt && made)
+          patchBlock(flowId, maker.id, {
+            result: { ...made, projekt: antwort.projekt },
+          })
       } catch {
         // the photos are in the gallery anyway; only the project is missing
       }
@@ -3854,7 +3973,10 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
   const widen = (next: boolean) => {
     sliding.current = true
     window.clearTimeout(slid.current)
-    slid.current = window.setTimeout(() => (sliding.current = false), 700)
+    slid.current = window.setTimeout(
+      () => (sliding.current = false),
+      FOLD_MS + 200
+    )
     setSlide(!still())
     setWide(next)
   }
@@ -3921,10 +4043,23 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     if (!middle) event.preventDefault()
     const start = { x: event.clientX, y: event.clientY }
     const origin = { left: box.scrollLeft, top: box.scrollTop }
+    // not into the void with one pull (see grenze): already further away, the pull only goes back
+    const g = grenze()
+    const [linksMin, linksMax] = g ? [Math.min(g.x[0], 0), Math.max(g.x[1], 0)] : [-Infinity, Infinity]
+    const [obenMin, obenMax] = g ? [Math.min(g.y[0], 0), Math.max(g.y[1], 0)] : [-Infinity, Infinity]
+    // and a block stays in view: where none would, the view stops – or slides along that edge
+    // (nothing in view already: free within the limit, to find the way back)
+    const halten = !!g && g.zeigt(0, 0)
+    let jetzt: [number, number] = [0, 0]
     setPanning(true)
     const move = (e: PointerEvent) => {
-      box.scrollLeft = origin.left - (e.clientX - start.x)
-      box.scrollTop = origin.top - (e.clientY - start.y)
+      const x = Math.min(linksMax, Math.max(linksMin, e.clientX - start.x))
+      const y = Math.min(obenMax, Math.max(obenMin, e.clientY - start.y))
+      if (!halten || g.zeigt(x, y)) jetzt = [x, y]
+      else if (g.zeigt(x, jetzt[1])) jetzt = [x, jetzt[1]]
+      else if (g.zeigt(jetzt[0], y)) jetzt = [jetzt[0], y]
+      box.scrollLeft = origin.left - jetzt[0]
+      box.scrollTop = origin.top - jetzt[1]
     }
     const up = () => {
       setPanning(false)
@@ -4055,7 +4190,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             <button
               type="button"
               onClick={halt}
-              className="flex w-44 items-center justify-center gap-2 rounded-full border-2 border-red-400/60 bg-black/50 px-5 py-1 text-sm font-semibold text-red-300 backdrop-blur-md hover:bg-red-500/15"
+              className="flex h-10 w-52 items-center justify-center gap-2 rounded-full border-2 border-red-400/60 bg-black/50 px-5 text-base font-semibold text-red-300 backdrop-blur-md hover:bg-red-500/15"
             >
               <Pause className="size-4 fill-current" />
               Anhalten
@@ -4069,7 +4204,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                 Fortsetzen
               </StartButton>
               {/* one oval: throw the run away | the red pause it is in */}
-              <span className="flex items-stretch overflow-hidden rounded-full border-2 border-red-400/60 bg-black/50 backdrop-blur-md">
+              <span className="flex h-10 items-stretch overflow-hidden rounded-full border-2 border-red-400/60 bg-black/50 backdrop-blur-md">
                 <button
                   type="button"
                   onClick={discard}
@@ -4097,28 +4232,10 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             </StartButton>
           )}
         </div>
-        {/* Hendrik 19.11.2026: „Alle Projekte“ in the middle between the start and „Zurücksetzen“ */}
-        <div className="flex min-w-0 flex-1 justify-center">
-          <button
-            type="button"
-            aria-pressed={showProjects}
-            onClick={() => {
-              setShowProjects((open) => !open)
-              void refreshProjects()
-            }}
-            className={cn(
-              "flex w-56 max-w-full items-center justify-center gap-1.5 rounded-full border px-4 py-1.5 text-q-body-sm-medium backdrop-blur-md transition-colors",
-              showProjects
-                ? "border-primary/60 bg-primary/10 text-foreground"
-                : "border-dashed border-white/20 bg-black/40 text-q-text-secondary hover:border-primary/50 hover:text-foreground"
-            )}
-          >
-            <FolderOpen className="size-4 shrink-0" />
-            <span className="truncate">
-              {showProjects ? "Alle Projekte schließen" : `Alle Projekte (${projects.length})`}
-            </span>
-          </button>
-        </div>
+        {/* Professor 20.11.2026: „Alle Projekte“ no longer up here – it is the folder left of the
+            zoom at the bottom left and the wide button under the result; back with „Zurück zum
+            Ablauf“ on the projects page. This gap keeps „Zurücksetzen“ on the right. */}
+        <div className="min-w-0 flex-1" />
         {/* Hendrik 19.11.2026: „Zurücksetzen“ in the top row, „Rückgängig“ in the canvas */}
         {entry ? (
           <button
@@ -4149,12 +4266,16 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           // the list's width and the gap beside it – folded, the canvas takes that room
           wide ? "ml-0" : "ml-[204px]",
           slide &&
-            "transition-[margin-left] duration-[320ms] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
+            "transition-[margin-left] duration-[520ms] ease-[cubic-bezier(0.65,0,0.35,1)] motion-reduce:transition-none"
         )}
       >
         <div className="relative min-h-0 min-w-0 flex-1">
-          {/* bottom left: the zoom – big, without a bubble (Hendrik 19.11.2026: about half the gauge's height) */}
-          <div className="absolute bottom-3 left-3 z-20 flex items-center gap-3">
+          {/* bottom left: the zoom – big, without a bubble (Hendrik 19.11.2026: about half the gauge's height);
+              left of it the folder to all projects, as big and bold as the digits (Professor 20.11.2026) */}
+          <div className="absolute bottom-3 left-3 z-20 flex items-center gap-1">
+            {showProjects ? null : (
+              <ProjectsFolderButton count={projects.length} onClick={openProjects} />
+            )}
             {showProjects ? null : (
               <button
                 type="button"
@@ -4440,6 +4561,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                     <ProjectResult
                       project={result}
                       onDelete={(id) => void removeProject(id)}
+                      onShowAll={openProjects}
                     />
                   </div>
                 ) : null}
@@ -4486,9 +4608,9 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           <aside
             className={cn(
               "flex w-full flex-col gap-1 rounded-2xl border border-white/10 bg-white/[0.02] p-2",
-              // folding: the list keeps its width, its bottom edge goes up until it is exactly the
-              // button beside the title
-              motion ? "self-start overflow-hidden" : "overflow-y-auto",
+              // folding: the list keeps its size and shape, only its visible part goes up until it
+              // is exactly the button beside the title (fw-einklappen, clip-path) – and back down
+              motion ? "overflow-hidden" : "overflow-y-auto",
               motion === "ein" && "fw-einklappen",
               motion === "aus" && "fw-ausklappen",
               carrying && "select-none"
@@ -4534,9 +4656,10 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                       else addBlock(kind)
                     }}
                     title={missing ?? BLOCKS[kind].hint}
-                    className="group flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-q-body-sm-regular text-foreground hover:bg-white/[0.06] disabled:opacity-50"
+                    // Professor 20.11.2026: white and clear like the workflows in the sidebar, not grey
+                    className="group flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-q-body-sm-medium text-white hover:bg-white/[0.08] disabled:opacity-50"
                   >
-                    <Icon className="size-4 shrink-0 text-q-text-secondary group-hover:text-primary" />
+                    <Icon className="size-4 shrink-0 text-white/90 group-hover:text-primary" />
                     <span className="min-w-0 flex-1 truncate">
                       {BLOCKS[kind].title}
                     </span>
@@ -4629,13 +4752,14 @@ function StartButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="relative flex w-44 items-center justify-center gap-2.5 overflow-hidden rounded-full bg-primary px-5 py-1.5 text-sm font-bold text-black shadow-[0_0_18px_1px_color-mix(in_oklab,var(--primary)_40%,transparent)] transition-[filter] hover:brightness-110 disabled:opacity-50 disabled:shadow-none"
+      // Professor 20.11.2026: bigger – as high as the top row (h-10), so the canvas stays as it is
+      className="relative flex h-10 w-52 items-center justify-center gap-2.5 overflow-hidden rounded-full bg-primary px-6 text-base font-bold text-black shadow-[0_0_18px_1px_color-mix(in_oklab,var(--primary)_40%,transparent)] transition-[filter] hover:brightness-110 disabled:opacity-50 disabled:shadow-none"
     >
       <span
         aria-hidden
         className="pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-[q-shimmer_3s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/50 to-transparent motion-reduce:hidden"
       />
-      <Play className="relative size-4 fill-current" />
+      <Play className="relative size-[18px] fill-current" />
       <span className="relative">
         <WaveText text={children} />
       </span>
@@ -4773,7 +4897,12 @@ function BlockCard({
         // an experimental block has an orange frame – the colour behind it stays
         spec.experimental &&
           (block.status === "idle" || block.status === "off" || block.off) &&
-          "border-orange-400/70"
+          "border-orange-400/70",
+        // Blender modules are orange, green belongs to results and the AI (Professor 20.11.2026)
+        block.kind === "blendermodell" &&
+          !block.off &&
+          (block.status === "idle" || block.status === "done" || block.status === "running") &&
+          "border-[#e87d0d]/70"
       )}
       style={{ left: block.x, top: block.y, width: blockWidth(block) }}
     >
@@ -4807,8 +4936,11 @@ function BlockCard({
             "size-6 items-center justify-center rounded-md",
             // the block's own glyph is left out; only what it is doing shows (at work, done, paused) –
             // Beleuchtung shows no lamp when done (Hendrik 19.11.2026)
+            // Lichtstufen neither (Professor 20.11.2026): only the spinner while it works
             block.status === "running" ||
-              (block.status === "done" && block.kind !== "lichter") ||
+              (block.status === "done" &&
+                block.kind !== "lichter" &&
+                block.kind !== "lichtstufen") ||
               block.status === "paused"
               ? "flex"
               : "hidden",
@@ -4866,7 +4998,11 @@ function BlockCard({
             <LightStagesVergleich block={block} onPatch={onPatch} />
           </span>
         ) : null}
-        {!isInput && !gold && !spec.soon && !unavailable ? (
+        {!isInput &&
+        !gold &&
+        !spec.soon &&
+        !unavailable &&
+        block.kind !== "lichtstufen" ? (
           <button
             type="button"
             disabled={running}
@@ -4878,6 +5014,11 @@ function BlockCard({
             <Play className="size-3.5" />
           </button>
         ) : null}
+        {block.kind === "lichtstufen" ? (
+          // Lichtstufen (Professor 20.11.2026): no ▶ – „Neu rendern“ in its place, only once an AI
+          // setting no longer fits the pictures
+          <NeuRendern block={block} disabled={running} onRun={onRun} />
+        ) : null}
         {block.kind === "sammelordner" ? (
           <BlockName
             name={block.name}
@@ -4886,6 +5027,20 @@ function BlockCard({
             buttonClass={cn(iconButton, HOVER_ONLY)}
             onRename={(name) => onPatch({ name })}
           />
+        ) : block.kind === "lichtstufen" ? (
+          // Lichtstufen (Professor 20.11.2026): right of the name the switch Krea 2 ◯— FLUX 3 Klein
+          <div className="pointer-events-none absolute inset-x-10 flex items-center justify-center gap-3">
+            <span className="pointer-events-auto truncate text-q-body-sm-medium text-foreground">
+              {block.name ?? spec.title}
+            </span>
+            <span className="pointer-events-auto">
+              <LichtKiSchalter
+                block={block}
+                disabled={running}
+                onPatch={onPatch}
+              />
+            </span>
+          </div>
         ) : (
           <span
             title={block.name ? `${spec.title}: ${block.name}` : undefined}

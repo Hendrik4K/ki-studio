@@ -22,7 +22,22 @@ export type GwEintrag = {
   varianten?: GwVariante[]
   /** a figure with a bought HD level: its file (see daz_hd.py) */
   hd?: string
+  /** a piece of clothing: its suggested layer 0–4 (daz_bibliothek.schicht_vorschlag) – 0 underwear,
+      1 tight, 2 normal, 3 over it, 4 outside/accessories */
+  schicht?: number
 }
+
+/** The layers of the clothes (Hendrik 21.11.2026): name and what goes there. */
+export const GW_SCHICHTEN = [
+  "Unterwäsche",
+  "eng (Leggings, Body, Handschuhe)",
+  "normal (Hose, Rock, Shirt, Schuhe)",
+  "darüber (Jacke, Weste, Mantel)",
+  "außen (Gürtel, Zubehör)",
+] as const
+/** "Abstand" of the layers in mm (0–5): each layer is blown up by a step more – the scripts'
+    standard (ABSTAND_STANDARD in blender/daz/daz_bibliothek.py), sent as nothing. */
+export const GW_ABSTAND_STANDARD = 2
 /** A colour of a piece of clothing; `teil` names the part of a set it belongs to ("" = the piece). */
 export type GwVariante = {
   id: string
@@ -382,10 +397,20 @@ export function gwFigurAuftrag(
     lidstrich?: string
     kopf?: Record<string, number>
     koerper?: Record<string, number>
+    /** layers that differ from the suggestion (piece → 0–4) and the distance in mm (none = 2) */
+    schichten?: Record<string, number>
+    abstand?: number
   },
   standard: Set<string> = new Set()
 ) {
+  const schichten = Object.fromEntries(
+    Object.entries(a.schichten ?? {}).filter(([k]) => a.kleidung.includes(k))
+  )
   return {
+    ...(Object.keys(schichten).length ? { schichten } : {}),
+    ...(a.abstand !== undefined && a.abstand !== GW_ABSTAND_STANDARD
+      ? { abstand_mm: a.abstand }
+      : {}),
     ...(a.augen ? { augen: a.augen } : {}),
     ...(a.naegel ? { naegel: a.naegel } : {}),
     ...(a.brauen ? { brauen: a.brauen } : {}),

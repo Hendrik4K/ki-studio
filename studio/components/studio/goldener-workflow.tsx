@@ -394,10 +394,12 @@ export function GwLiveKopf({ block }: { block: FlowBlock }) {
         title="Live-Blender: Blender zeichnet die Szene nach jeder Änderung neu – immer nur in einem Baustein, die anderen pausieren"
         className="flex items-center gap-2.5">
         <span aria-hidden className={cn("relative h-6 w-11 shrink-0 rounded-full border transition-colors",
-          an ? "border-[#e87d0d] bg-[#e87d0d] shadow-[0_0_12px_rgba(232,125,13,0.5)]" : "border-white/20 bg-white/[0.06]")}>
-          <span className={cn("absolute top-0.5 size-[18px] rounded-full bg-white shadow transition-[left]", an ? "left-[22px]" : "left-0.5")} />
+          // Blender's orange also switched off (Professor 20.11.2026): dim, then strong – here Blender is switched on
+          an ? "border-[#e87d0d] bg-[#e87d0d] shadow-[0_0_12px_rgba(232,125,13,0.5)]" : "border-[#e87d0d]/45 bg-[#e87d0d]/15")}>
+          <span className={cn("absolute top-0.5 size-[18px] rounded-full shadow transition-[left,background-color]",
+            an ? "left-[22px] bg-[#ffe3c4]" : "left-0.5 bg-[#e87d0d]/60")} />
         </span>
-        <span className={cn("text-[14px] font-bold transition-colors", an ? "text-[#f0a050]" : "text-white/55")}>Live-Blender</span>
+        <span className={cn("text-[14px] font-bold transition-colors", an ? "text-[#f0a050]" : "text-[#f0a050]/60")}>Live-Blender</span>
         {an && (laeuft || hatBild) ? (
           <span aria-label={laeuft ? "Blender zeichnet" : "Bild ist aktuell"}
             title={laeuft ? "Blender zeichnet gerade …" : "Das Bild zeigt den aktuellen Stand"}

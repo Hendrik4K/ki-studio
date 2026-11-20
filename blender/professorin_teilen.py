@@ -6,11 +6,14 @@ Original nur zum Lesen, trennt den Anzug nach losen Teilen und fügt sie zu vier
   Jacket_Geo  Jacke (mit Knöpfen und Revers)   Blouse_Geo  Bluse (der helle Einsatz vorn, mit Kragen)
   Pants_Geo   Hose                             Shoes_Geo   beide Schuhe (mit Absätzen)
 
+Den Bikini („BraPanty_Geo“) trennt es ebenso: Bra_Geo (Oberteil) und Panty_Geo (Unterteil).
+
 Jedes Stück behält Material, Gewichte und den Armature-Modifier. Dazu bekommt jedes Kleidungs- und Schmuckstück
 Angaben für das Studio (Eigenschaften am Objekt, gelesen von modell_aufnahmen.py beim Prüfen):
 
   ki_titel     der deutsche Name der Kachel („Jacke“, „Brille“ …)
-  ki_immer_an  wird nie ausgeblendet (der Bikini unter dem Anzug – Inhaltsregel des Studios)
+  ki_immer_an  wird nie ausgeblendet (das Bikini-Unterteil und die Hose – Inhaltsregel des Studios)
+  ki_pflicht_ohne  „A,B“: bleibt an, sobald eines dieser Stücke fehlt (das Bikini-Oberteil ohne Jacke oder Bluse)
   ki_farben    bis zu drei zusätzliche Farben (JSON: [{"name": "Marine", "farbe": "#1e2c4c"}, …]) – beim Rendern
                als Material-Tönung (farben im Auftrag)
   ki_nur_mit   nur zusammen mit diesem Stück (die Bluse ist ein Einsatz unter der Jacke)
@@ -161,6 +164,38 @@ for name in gruppen:
     print(f"[teilen] {name}: {len(obj.data.polygons)} Flächen", flush=True)
 bpy.data.objects.remove(anzug, do_unlink=True)
 
+# Der Bikini (Hendrik 20.11.2026): Oberteil und Unterteil als zwei Stücke. Im Original ist er EIN Netz
+# („BraPanty_Geo“, 7 lose Teile): Träger, Körbchen und Band liegen über der Taille, das Unterteil darunter.
+BIKINI = "BraPanty_Geo"
+bikini = bpy.data.objects.get(BIKINI)
+if bikini is None or bikini.type != "MESH":
+    raise SystemExit(f"In der Datei fehlt „{BIKINI}“.")
+b_teile = lose_teile(bikini)
+b_unten, b_oben = min(t[1] for t in b_teile), max(t[2] for t in b_teile)
+mitte = b_unten + 0.5 * (b_oben - b_unten)
+b_gruppe = {}
+for punkte, _z0, z1 in b_teile:
+    for i in punkte:
+        b_gruppe[i] = "Panty_Geo" if z1 < mitte else "Bra_Geo"
+for name in ("Bra_Geo", "Panty_Geo"):
+    obj = bikini.copy()
+    obj.data = bikini.data.copy()
+    obj.name = name
+    obj.data.name = name.replace("_Geo", "_Mesh")
+    for sammlung in bikini.users_collection:
+        sammlung.objects.link(obj)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if b_gruppe[v.index] != name], context="VERTS")
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    if not obj.data.polygons:
+        raise SystemExit(f"„{name}“ ist leer – der Bikini ist anders als erwartet.")
+    print(f"[teilen] {name}: {len(obj.data.polygons)} Flächen", flush=True)
+bpy.data.objects.remove(bikini, do_unlink=True)
+
 
 def mittlere_helligkeit(obj):
     """Mittlere lineare Helligkeit der Grundfarben-Textur dort, wo das Stück liegt (über seine UVs)."""
@@ -188,7 +223,7 @@ from mathutils import Vector  # noqa: E402
 from mathutils.bvhtree import BVHTree  # noqa: E402
 
 RAND = 0.3  # cm Luft zwischen innen und außen
-UNTER = [("BraPanty_Geo", "Jacket_Geo"), ("BraPanty_Geo", "Pants_Geo")]
+UNTER = [("Bra_Geo", "Jacket_Geo"), ("Panty_Geo", "Jacket_Geo"), ("Panty_Geo", "Pants_Geo")]
 
 
 def netz_welt(obj):
@@ -289,7 +324,8 @@ STUECKE = {
     "Blouse_Geo": ("Bluse", [("Hellblau", "#3d6aa8"), ("Rosé", "#9c5560"), ("Schwarz", "#121212")]),
     "Pants_Geo": ("Hose", [("Marine", "#141d33"), ("Bordeaux", "#3f121b"), ("Camel", "#6b4d2e")]),
     "Shoes_Geo": ("Schuhe", [("Braun", "#36200f"), ("Bordeaux", "#3f121b"), ("Nude", "#a88a6c")]),
-    "BraPanty_Geo": ("Bikini", [("Marine", "#141d33"), ("Bordeaux", "#3f121b"), ("Sand", "#9c7f5e")]),
+    "Bra_Geo": ("Bikini-Oberteil", [("Marine", "#141d33"), ("Bordeaux", "#3f121b"), ("Sand", "#9c7f5e")]),
+    "Panty_Geo": ("Bikini-Unterteil", [("Marine", "#141d33"), ("Bordeaux", "#3f121b"), ("Sand", "#9c7f5e")]),
     "EyeGluss_Geo": ("Brille", []),
     "Neckless_Geo": ("Kette", []),
     "EarRing_Geo": ("Ohrringe", []),
@@ -305,7 +341,10 @@ for name, (titel, farben) in STUECKE.items():
         if mittel:
             obj["ki_mittel"] = mittel
     print(f"[teilen] {name}: {titel}, Mittel {obj.get('ki_mittel')}", flush=True)
-bpy.data.objects["BraPanty_Geo"]["ki_immer_an"] = True
+# das Bikini-Unterteil bleibt immer an (Inhaltsregel); das Oberteil ist ein normales Stück – aber nur ablegbar, solange
+# Jacke UND Bluse es bedecken (ki_pflicht_ohne: fehlt eines davon, bleibt es an – modell_aufnahmen.py, Studio)
+bpy.data.objects["Panty_Geo"]["ki_immer_an"] = True
+bpy.data.objects["Bra_Geo"]["ki_pflicht_ohne"] = "Jacket_Geo,Blouse_Geo"
 # die Hose auch (Inhaltsregel, 19.11.2026): ohne sie wäre das Bikini-Unterteil – ein String – von hinten offen zu sehen
 bpy.data.objects["Pants_Geo"]["ki_immer_an"] = True
 # der Blusen-Einsatz wirkt nur unter der Jacke: ohne Jacke bleibt er weg (modell_aufnahmen.py, Studio)

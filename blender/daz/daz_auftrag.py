@@ -17,6 +17,8 @@ auftrag.json (vom Studio geschrieben):
   brauen, lippen, makeup, lidstrich   ids aus blender/daz/aussehen.json oder leer (wie bisher)
   kopf         Kopf-Mischung {"kat": 0…1, "amala": …, "laura": …} oder leer
   koerper      {"groesse": -1…1, "beine": 0…1, "schultern": 0…1, "oberkoerper": 0…1} oder leer
+  schichten    {Kleidungs-.duf: 0…4} – Schicht je Stück, nur wo sie vom Vorschlag abweicht (daz_bibliothek.py)
+  abstand_mm   Abstand der Kleidungsschichten in mm (0–5), leer: Standard 2
                – alles Aussehen wird in die Figur eingebacken (eigene .blend je Wahl); ungültige Werte fallen weg
   raum         Pfad der vorbereiteten Raum-.blend – leer: Fotostudio mit Hohlkehle
   ort [x, y], drehung, hoehe                    Figur
@@ -45,7 +47,7 @@ BRAUEN_FARBE = {"blond": "Blond", "hellblond": "Blond", "dunkelblond": "Brown", 
                 "rot": "Red", "grau": "Grey"}
 BOOT_FIX = "data/Chrryt/Number 08 Outfit/CHT Number 08 Body/Morphs/Chrryt/Number 08 Outfit/CHTBodyBootFix.dsf"
 KERN = ("figur", "kleidung", "haar", "haarfarbe", "kleidung_farbe", "augen", "naegel",  # was eine gebaute Figur ausmacht
-        "brauen", "lippen", "makeup", "lidstrich", "kopf", "koerper")
+        "brauen", "lippen", "makeup", "lidstrich", "kopf", "koerper", "schichten", "abstand_mm")
 AUSSEHEN = os.path.join(HIER, "aussehen.json")
 START = time.time()
 
@@ -92,13 +94,14 @@ def blender(argumente, protokoll):
 # Hausregel „geschmackvoll“ (19.11.2026): eine Figur trägt immer Kleidung für Oberkörper UND Hüfte – ein Body, Kleid oder
 # Outfit deckt beides, sonst ein Oberteil und ein Unterteil. Unterwäsche zählt nicht, Schuhe, Handschuhe und Gürtel auch
 # nicht (nur Stiefel wären sonst „angezogen“). Nach dem Dateinamen; die gleiche Regel steht im Studio
-# (dazBedeckung in components/studio/blender-modelle-daz.tsx).
+# (dazBedeckung in components/studio/blender-modelle-daz.tsx). „tshirt“ und „pant“ seit 20.11.2026 (Arbeitskleidung,
+# Wikinger-Rüstung).
 import re  # noqa: E402
 
 DAZ_UNTERWAESCHE = re.compile(r"underwear|lingerie|bikini|panty|panties|briefs|thong|(^|[^a-z])bra([^a-z]|$)")
 DAZ_GANZ = re.compile(r"(^|[^a-z])(body|bodysuit|outfit|dress|kleid|jumpsuit|overall|catsuit)([^a-z]|$)")
-DAZ_OBEN = re.compile(r"(^|[^a-z])(shirt|top|coat|jacket|blouse|sweater|pullover|hoodie|vest|blazer)([^a-z]|$)")
-DAZ_UNTEN = re.compile(r"(^|[^a-z])(shorts|bottom|skirt|pants|trousers|jeans|leggings)([^a-z]|$)")
+DAZ_OBEN = re.compile(r"(^|[^a-z])(shirt|tshirt|top|coat|jacket|blouse|sweater|pullover|hoodie|vest|blazer)([^a-z]|$)")
+DAZ_UNTEN = re.compile(r"(^|[^a-z])(shorts|bottom|skirt|pant|pants|trousers|jeans|leggings)([^a-z]|$)")
 
 
 def bedeckung_fehlt(kleidung):
@@ -162,6 +165,29 @@ def aussehen_von(auftrag):
     return fertig
 
 
+def schichten_von(auftrag, kleidung):
+    """Schicht und Abstand (21.11.2026): nur was vom Vorschlag bzw. Standard abweicht – so bleibt eine Figur mit den
+    Vorschlägen dieselbe Datei wie vorher. Ungültiges fällt weg."""
+    from daz_bibliothek import ABSTAND_STANDARD, schicht_vorschlag
+    fertig = {}
+    wahl = auftrag.get("schichten")
+    if isinstance(wahl, dict):
+        schichten = {}
+        for rel, wert in wahl.items():
+            if rel in kleidung and isinstance(wert, (int, float)) and not isinstance(wert, bool) and 0 <= wert <= 4 \
+                    and int(wert) != schicht_vorschlag(rel):
+                schichten[rel] = int(wert)
+        if schichten:
+            fertig["schichten"] = schichten
+    try:
+        abstand = round(max(0.0, min(5.0, float(auftrag.get("abstand_mm")))) * 2) / 2  # halbe Millimeter
+    except (TypeError, ValueError):
+        abstand = None
+    if abstand is not None and abstand == abstand and abstand != ABSTAND_STANDARD:
+        fertig["abstand_mm"] = abstand
+    return fertig
+
+
 def rezept_von(auftrag):
     """Das Rezept für daz_figur.py – mit den Kniffen, die bekannte Kombinationen brauchen."""
     kleidung = list(auftrag.get("kleidung") or [])
@@ -175,6 +201,7 @@ def rezept_von(auftrag):
     if len(nagel) == 6 and all(c in "0123456789abcdef" for c in nagel):
         rezept["naegel"] = "#" + nagel
     rezept.update(aussehen_von(auftrag))  # Brauen, Lippen, Make-up, Lidstrich, Kopf, Körper – nur was gewählt ist
+    rezept.update(schichten_von(auftrag, kleidung))  # Schicht je Stück und Abstand – nur was vom Vorschlag abweicht
     farbe = auftrag.get("haarfarbe")
     if farbe and rezept["haar"]:
         rezept["haarfarbe"] = farbe

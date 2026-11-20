@@ -38,6 +38,11 @@ export type VorlageDaz = {
   kopf?: Record<string, number>
   /** height (−1…1) and proportions (0…1), id → value */
   koerper?: Record<string, number>
+  /** layers of the clothes (Hendrik 21.11.2026): piece → 0…4, only where it differs from the
+      suggestion of the library (GwEintrag.schicht) – baked into the figure */
+  schichten?: Record<string, number>
+  /** distance of the layers in mm (0…5), none = GW_ABSTAND_STANDARD */
+  abstand?: number
 }
 
 export type BlenderVorlage = {

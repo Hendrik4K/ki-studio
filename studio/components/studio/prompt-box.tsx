@@ -92,9 +92,12 @@ const SURFACE_CLASS = {
 export type PromptBoxRootProps = ComponentProps<"div"> & {
   /** Dock skin: the plain centered dock (default) or the frosted floating bar. */
   surface?: PromptBoxSurface
+  /** Extra classes for the inner surface row (prompt, tiles, Generate), e.g. its fill. */
+  surfaceClassName?: string
 }
 function Root({
   surface = "plain",
+  surfaceClassName,
   className,
   children: childrenProp,
   ...props
@@ -136,7 +139,9 @@ function Root({
     </button>
   ) : null
   const surfaceRow = (
-    <div className="q-prompt-box-dock-surface">{dockChildren}</div>
+    <div className={cx("q-prompt-box-dock-surface", surfaceClassName)}>
+      {dockChildren}
+    </div>
   )
   const dock =
     dockChildren.length > 0 ? (

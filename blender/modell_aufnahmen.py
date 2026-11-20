@@ -1,8 +1,9 @@
 """Baustein „Blender-Modell“ der Fashion-Werkstatt: feste Aufnahmen einer fertigen Figur aus einer .blend.
 
 Die Datei des Nutzers bleibt, wie sie ist – das Skript öffnet sie, ändert nur im Speicher Kamera, Licht und
-Sichtbarkeit und speichert nie. Weil jedes Bild aus demselben 3D-Modell kommt, passen Gesicht, Figur und Kleidung
-in allen Aufnahmen genau zusammen; die KI (z. B. „Fotoserie veredeln“) macht danach nur noch Fotos daraus.
+Sichtbarkeit und speichert sie nie (nur eine Kopie der Szene unter neuem Namen, siehe szene_sichern). Weil jedes
+Bild aus demselben 3D-Modell kommt, passen Gesicht, Figur und Kleidung in allen Aufnahmen genau zusammen; die KI
+(z. B. „Fotoserie veredeln“) macht danach nur noch Fotos daraus.
 
   blender -b MODELL.blend --python modell_aufnahmen.py -- pruefen ERGEBNIS.json VORSCHAU.png
       sortiert die Objekte (Person, Kleidung, Accessoire, Umgebung, Steuerung), sucht fehlende Texturen im Ordner,
@@ -23,6 +24,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 import time
 
@@ -159,7 +161,21 @@ UNTERWAESCHE = re.compile(r"panty|panties|underwear|unterw(ae|ä)sche|bikini|lin
 
 
 def immer_an(obj):
+    if obj.get("ki_pflicht_ohne"):  # bedeckt nur bedingt – siehe pflicht_an
+        return False
     return bool(obj.get("ki_immer_an")) or (obj.type in ("MESH", "CURVES") and bool(UNTERWAESCHE.search(obj.name)))
+
+
+def pflicht_an(ausblenden):
+    """ki_pflicht_ohne „A,B“ (professorin_teilen.py, 20.11.2026): ein Stück, das nur abgelegt werden darf, solange A
+    und B es bedecken (das Bikini-Oberteil der Professorin unter Jacke und Bluse). Fehlt eines davon (ausgeblendet
+    oder nicht in der Datei), bleibt es an. Gibt die Ausblend-Liste ohne solche Stücke."""
+    bleibt = set()
+    for o in szene.objects:
+        namen = [n for n in str(o.get("ki_pflicht_ohne") or "").split(",") if n]
+        if namen and any(n not in szene.objects or n in ausblenden for n in namen):
+            bleibt.add(o.name)
+    return {n for n in ausblenden if n not in bleibt}
 
 
 FARBE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -266,6 +282,8 @@ def objekte():
             eintrag["immer_an"] = True
         if isinstance(obj.get("ki_nur_mit"), str):
             eintrag["nur_mit"] = obj["ki_nur_mit"]
+        if isinstance(obj.get("ki_pflicht_ohne"), str):
+            eintrag["pflicht_ohne"] = [n for n in obj["ki_pflicht_ohne"].split(",") if n]
         if obj.type == "MESH":
             eintrag["punkte"] = len(obj.data.vertices)
             eintrag["materialien"] = [m.name for m in obj.data.materials if m]
@@ -1030,6 +1048,15 @@ def daz_pose_setzen(rel):
     if gespiegelt:
         pose_spiegeln(rig)
         bpy.context.view_layer.update()
+    # Fußhaltung der Schuhe (High Heels) nach jeder Pose, wie in daz_render.py (20.11.2026)
+    from daz_gemeinsam import fusspose_anwenden, fusspose_aus_kleidung
+    try:
+        fuss = json.loads(rig.get("ki_fusspose") or "null") or fusspose_aus_kleidung(
+            json.loads(rig.get("ki_studio_rezept") or "{}").get("kleidung", []))
+    except ValueError:
+        fuss = {}
+    if fuss and fusspose_anwenden(rig, fuss):
+        bpy.context.view_layer.update()
     melden(f"[modell] DAZ-Pose: {os.path.basename(pfad)}{' (gespiegelt)' if gespiegelt else ''}")
     return True
 
@@ -1128,12 +1155,66 @@ def ansicht_setzen(ansicht):
     return None
 
 
+# Szene als Kopie (Professor 20.11.2026: „kommen die Lichtbilder wirklich aus Blender?“): die Szene, wie sie für das
+# Bild stand – Figur, graue Wand, Lampen, Kamera – als eigene .blend. Nie die Vorlage selbst: copy=True schreibt nur
+# die neue Datei, die geöffnete .blend bleibt, wie sie ist. Texturen bis PACKEN_MAX werden eingepackt, größere
+# (DAZ-Figuren, Hunderte MB) bleiben, wo sie sind – mit festen Pfaden, damit die Kopie auch aus einem ZIP heraus
+# auf diesem PC ihre Texturen findet.
+PACKEN_MAX = 64 * 1024 * 1024
+
+
+def szene_sichern(ziel, kamera):
+    ziel = os.path.abspath(ziel)
+    if bpy.data.filepath and os.path.realpath(ziel) == os.path.realpath(bpy.data.filepath):
+        raise RuntimeError("Die Kopie darf nicht die Vorlage selbst sein.")
+    start = time.time()
+    szene.camera = kamera
+    # Grafikkarte nur über die Warteschlange der Brücke: wer in der Kopie rendert (F12), rendert auf der CPU
+    szene.cycles.device = "CPU"
+    szene.cycles.samples = max(szene.cycles.samples, 64)  # die kleine Vorschau-Stufe rauscht bei F12 sonst sichtbar
+    # im Fenster wie im Bild: was nicht gerendert wird (Rig-Griffe, ausgeblendete Stücke), ist auch nicht zu sehen
+    for obj in szene.objects:
+        if obj.hide_render:
+            try:
+                obj.hide_set(True)
+            except RuntimeError:
+                pass
+    # Blender öffnet die Kopie durch die Kamera, mit den Lampen und der Welt der Szene (Material-Vorschau)
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            for space in (s for s in area.spaces if s.type == "VIEW_3D"):
+                space.shading.type = "MATERIAL"
+                space.shading.use_scene_lights = True
+                space.shading.use_scene_world = True
+                if space.region_3d is not None:
+                    space.region_3d.view_perspective = "CAMERA"
+    bpy.ops.file.make_paths_absolute()
+    dateien = set()
+    for bild in bpy.data.images:
+        if bild.source in ("FILE", "SEQUENCE") and not bild.packed_file:
+            pfad = bpy.path.abspath(bild.filepath)
+            if os.path.isfile(pfad):
+                dateien.add(os.path.realpath(pfad))
+    texturen = sum(os.path.getsize(p) for p in dateien)
+    gepackt = texturen <= PACKEN_MAX
+    if gepackt and dateien:
+        bpy.ops.file.pack_all()
+    os.makedirs(os.path.dirname(ziel), exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=ziel, copy=True, relative_remap=False, compress=True)
+    melden(f"[modell] Szene gesichert: {ziel} ({os.path.getsize(ziel) / 1e6:.0f} MB, Texturen "
+           f"{texturen / 1e6:.0f} MB {'eingepackt' if gepackt else 'mit festen Pfaden'}, "
+           f"{time.time() - start:.1f} s)")
+    return {"datei": ziel, "mb": round(os.path.getsize(ziel) / 1e6, 1), "texturen_mb": round(texturen / 1e6, 1),
+            "gepackt": gepackt}
+
+
 def aufnahmen_rendern(auftrag):
     ausblenden = set(auftrag.get("ausblenden") or [])
     repariert, fehlt = texturen_reparieren()
     ausblenden = {n for n in ausblenden if not (n in szene.objects and immer_an(szene.objects[n]))}
     # ein Stück, das nur mit einem anderen wirkt (ki_nur_mit: der Blusen-Einsatz unter der Jacke), geht mit ihm
     ausblenden |= {o.name for o in szene.objects if o.get("ki_nur_mit") in ausblenden and not immer_an(o)}
+    ausblenden = pflicht_an(ausblenden)
     for obj in szene.objects:
         if obj.name in ausblenden:
             obj.hide_render = True
@@ -1172,6 +1253,14 @@ def aufnahmen_rendern(auftrag):
     aufnahmen = auftrag.get("aufnahmen") or [{"winkel": 0, "hoehe": "auge", "abstand": "ganz", "licht": "studio"}]
     LICHT_PLAN.clear()
     LICHT_PLAN.update(auftrag.get("lichter") or {})
+    # die Szene als Kopie: auf Wunsch („Blend“-Knopf im Licht-Baustein, szene_speichern = Zielpfad) und bei jeder
+    # Lichtreihe (Tutorial Licht: mehrere Aufnahmen, nur Stufen-Licht) als szene.blend neben den Bildern – mit dem
+    # Licht der letzten Aufnahme (Stufe 4: alle Lampen)
+    lichtreihe = len(aufnahmen) > 1 and all(str(a.get("licht") or "").startswith("stufe") for a in aufnahmen)
+    # (eine DAZ-Figur macht die Kopie ~365 MB groß – bei knappem Plattenplatz bleibt sie weg)
+    platz = shutil.disk_usage(ordner).free > 20 * 1024 ** 3
+    sichern = auftrag.get("szene_speichern") or (os.path.join(ordner, "szene.blend") if lichtreihe and platz else None)
+    gesichert = None
     bilder = []
     start = time.time()
     for i, aufnahme in enumerate(aufnahmen, 1):
@@ -1194,7 +1283,15 @@ def aufnahmen_rendern(auftrag):
                f"{aufnahme.get('hoehe') or 'auge'}_{licht}.png"
         ziel = os.path.join(ordner, name)
         szene.render.filepath = ziel
-        bpy.ops.render.render(write_still=True)
+        if not auftrag.get("nur_szene"):  # „Blend“-Knopf: die Szene nur aufbauen, nicht rendern
+            bpy.ops.render.render(write_still=True)
+        if sichern and i == len(aufnahmen):
+            try:
+                gesichert = szene_sichern(sichern, kamera)
+            except Exception as fehler:  # noqa: BLE001 – die Bilder sind wichtiger als die Kopie der Szene
+                melden(f"[modell] Szene nicht gesichert: {fehler}")
+                if auftrag.get("nur_szene"):
+                    raise
         if blick:
             augenkontakt(kamera, False)
         bpy.data.objects.remove(kamera, do_unlink=True)
@@ -1202,7 +1299,7 @@ def aufnahmen_rendern(auftrag):
         melden(f"BILD {i} {len(aufnahmen)} {ziel}")
     return {"bilder": bilder, "geraet": geraet, "sekunden": round(time.time() - start, 1),
             "groesse": round(oben.z - unten.z, 3), "vorne": list(vorne), "repariert": repariert, "fehlt": fehlt,
-            **({"raum": raum["bericht"]} if raum else {})}
+            **({"raum": raum["bericht"]} if raum else {}), **({"szene_blend": gesichert} if gesichert else {})}
 
 
 TEIL_ROLLEN = ("kleidung", "accessoire", "umgebung")
@@ -1266,6 +1363,66 @@ def teile_vorschau(ordner, vorne, namen):
     return dateien
 
 
+LAMPEN_ROLLEN = {"KI-Studio Licht Führung": "fuehrung", "KI-Studio Licht Aufheller": "aufheller",
+                 "KI-Studio Licht Streiflicht": "streif", "KI-Studio Licht Hintergrund": "hintergrund"}
+TEILE_KOPF = 2  # die Teile liegen 2 Blenden dunkler in 8 Bit – so brennt nichts aus, das Studio rechnet es zurück
+
+
+def neuer_auftrag_wartet():
+    """Liegt schon der nächste Live-Auftrag an? Dann sind die Teile von gestern."""
+    import select
+    try:
+        return bool(select.select([sys.stdin], [], [], 0)[0])
+    except (OSError, ValueError):
+        return False
+
+
+def live_teile(nummer, ordner):
+    """Helligkeit ohne Warten (Hendrik 20.11.2026, docs/live-blender-plan.md): jede Lampe der Stufe einmal allein
+    und einmal alles ohne Lampen („rest“: Welt, Wand im Umgebungslicht). Licht addiert sich, also mischt das
+    Studio daraus jede andere Helligkeit selbst – Lampe × 2^(neue − alte Helligkeit), dann Khronos PBR Neutral wie
+    hier. Gespeichert linear-nah: Farbumwandlung „Standard“ (nur sRGB), Belichtung TEILE_KOPF Blenden tiefer.
+    Kommt dazwischen ein neuer Auftrag, hört es auf und gibt None."""
+    lampen = {LAMPEN_ROLLEN[o.name]: o for o in szene.objects if o.type == "LIGHT" and o.name in LAMPEN_ROLLEN}
+    if not lampen:
+        return None
+    energie = {r: o.data.energy for r, o in lampen.items()}
+    welt = szene.world
+    grund = next((n for n in welt.node_tree.nodes if n.type == "BACKGROUND"), None) \
+        if welt is not None and welt.node_tree else None
+    welt_staerke = grund.inputs["Strength"].default_value if grund else None
+    ansicht = szene.view_settings
+    vorher = (ansicht.view_transform, ansicht.look, ansicht.exposure)
+    dither = szene.render.dither_intensity
+    dateien = {}
+    try:
+        # ohne Körnung: sie schlägt bei fast Schwarz nur nach oben aus, und das Studio rechnet die Teile ×4 hoch
+        szene.render.dither_intensity = 0.0
+        ansicht.view_transform, ansicht.look = "Standard", "None"
+        ansicht.exposure = vorher[2] - TEILE_KOPF
+        for teil in [*lampen, "rest"]:
+            if neuer_auftrag_wartet():
+                for datei in dateien.values():
+                    os.remove(datei)
+                return None
+            for r, o in lampen.items():
+                o.data.energy = energie[r] if r == teil else 0.0
+            if grund:
+                grund.inputs["Strength"].default_value = welt_staerke if teil == "rest" else 0.0
+            ziel = os.path.join(ordner, f"teil-{nummer:05d}-{teil}.png")
+            szene.render.filepath = ziel
+            bpy.ops.render.render(write_still=True)
+            dateien[teil] = ziel
+    finally:
+        for r, o in lampen.items():
+            o.data.energy = energie[r]
+        if grund:
+            grund.inputs["Strength"].default_value = welt_staerke
+        ansicht.view_transform, ansicht.look, ansicht.exposure = vorher
+        szene.render.dither_intensity = dither
+    return dateien
+
+
 def live_sitzung(auftrag):
     """Live-Blender im Licht-Studio (Hendrik 19.11.2026, docs/live-blender-plan.md): die Figur wird EINMAL geladen,
     dann liest Blender Aufträge zeilenweise von stdin – {"nummer", "lichter", "licht", "ansicht", "aufloesung",
@@ -1276,6 +1433,7 @@ def live_sitzung(auftrag):
     texturen_reparieren()
     ausblenden = {n for n in ausblenden if not (n in szene.objects and immer_an(szene.objects[n]))}
     ausblenden |= {o.name for o in szene.objects if o.get("ki_nur_mit") in ausblenden and not immer_an(o)}
+    ausblenden = pflicht_an(ausblenden)
     for obj in szene.objects:
         if obj.name in ausblenden:
             obj.hide_render = True
@@ -1296,6 +1454,9 @@ def live_sitzung(auftrag):
     aufloesung = [int(x) for x in (auftrag.get("aufloesung") or [640, 512])][:2]
     geraet = render_einrichten(aufloesung, "fein", auftrag.get("gpu", True))  # Cycles (Karte oder Prozessor)
     szene.render.use_persistent_data = True
+    # EEVEE lässt Licht unter dieser Schwelle weg: eine gedimmte Lampe reicht dann nicht bis zur Wand. Fast null,
+    # damit sich Licht sauber addiert – die Lampen-Teile (live_teile) mischen sich sonst nicht wie das echte Bild
+    szene.eevee.light_threshold = 0.0001
     hintergrund_setzen(auftrag.get("hintergrund") or "grau")
     merker = {"welt": szene.world, "hdr": hdr_im_ordner()}
     ordner = auftrag["ordner"]
@@ -1311,6 +1472,7 @@ def live_sitzung(auftrag):
     multires = [(m, m.render_levels) for o in szene.objects if o.type == "MESH"
                 for m in o.modifiers if m.type == "MULTIRES"]
     kamera, seiten = None, None
+    teile_fuer, teile_dateien = None, {}  # wofür die Lampen-Teile zuletzt gerendert wurden (ohne Helligkeit)
     global LIVE_WIEDER
     LIVE_WIEDER = True
     melden(f"BEREIT {geraet}")
@@ -1366,6 +1528,23 @@ def live_sitzung(auftrag):
             if nummer > 5 and os.path.exists(alt):
                 os.remove(alt)
             melden("BILD " + json.dumps({"nummer": nummer, "datei": ziel, "sekunden": round(time.time() - start, 2)}))
+            # die Lampen einzeln – nur wenn sich mehr als die Helligkeit geändert hat (die rechnet das Studio)
+            if befehl_.get("teile") and engine == "BLENDER_EEVEE" and befehl_.get("ansicht") in (None, "textur", "clay"):
+                fuer = json.dumps([licht, aufl, samples, befehl_.get("ansicht"),
+                                   {r: {k: v for k, v in w.items() if k != "hell"}
+                                    for r, w in (befehl_.get("lichter") or {}).items()}], sort_keys=True)
+                if fuer != teile_fuer:
+                    t_teile = time.time()
+                    neu = live_teile(nummer, ordner)
+                    if neu is not None:
+                        for datei in teile_dateien.values():
+                            if os.path.exists(datei):
+                                os.remove(datei)
+                        teile_fuer, teile_dateien = fuer, neu
+                        hell = {r: max(-3.0, min(3.0, licht_wert(r, "hell", 0.0))) for r in neu if r != "rest"}
+                        melden("TEILE " + json.dumps({"nummer": nummer, "dateien": neu, "hell": hell,
+                                                      "kopf": TEILE_KOPF,
+                                                      "sekunden": round(time.time() - t_teile, 2)}))
         except Exception as fehler:  # noqa: BLE001 – die Sitzung bleibt offen, das Studio zeigt den Fehler
             melden("FEHLER " + json.dumps({"nummer": befehl_.get("nummer"), "text": str(fehler)},
                                           ensure_ascii=False))

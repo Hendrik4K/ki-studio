@@ -94,40 +94,34 @@
   }
 }
 
-/* Bausteine-Leiste: behält ihre Breite, die Unterkante fährt hinauf, bis sie genau der Knopf
-   oben neben dem Ablauf-Titel ist – und wieder zurück. */
+/* Bausteine-Leiste (Professor 20.11.2026): sie bleibt ein Rechteck mit runden Ecken – nichts
+   wird rund oder „zerreißt“. Nur ihr sichtbarer Teil fährt hinab (ausklappen) oder hinauf bis
+   auf die Höhe des Knopfs neben dem Ablauf-Titel (einklappen), langsam anfangend, schneller,
+   weich einrastend. Die Dauer steht auch als FOLD_MS in fashion-workshop.tsx. */
 @keyframes fw-einklappen {
   from {
-    height: 100%;
+    clip-path: inset(0 0 0 0 round 16px);
   }
   to {
-    height: 30px;
-    margin-top: 5px;
-    padding-top: 0;
-    padding-bottom: 0;
-    border-radius: 999px;
+    clip-path: inset(5px 0 calc(100% - 35px) 0 round 15px);
   }
 }
 
 @keyframes fw-ausklappen {
   from {
-    height: 30px;
-    margin-top: 5px;
-    padding-top: 0;
-    padding-bottom: 0;
-    border-radius: 999px;
+    clip-path: inset(5px 0 calc(100% - 35px) 0 round 15px);
   }
   to {
-    height: 100%;
+    clip-path: inset(0 0 0 0 round 16px);
   }
 }
 
 .fw-einklappen {
-  animation: fw-einklappen 0.32s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: fw-einklappen 0.52s cubic-bezier(0.65, 0, 0.35, 1) forwards;
 }
 
 .fw-ausklappen {
-  animation: fw-ausklappen 0.32s cubic-bezier(0.4, 0, 0.2, 1);
+  animation: fw-ausklappen 0.52s cubic-bezier(0.65, 0, 0.35, 1) both;
 }
 
 /* Das Raster der Workflow-Fläche treibt langsam nach oben rechts: nur die Hintergrundlage,

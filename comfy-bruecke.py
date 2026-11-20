@@ -2898,7 +2898,10 @@ def licht_uebertragen(data):
     ki, vorlage = (url_to_path(data.get(k)) if isinstance(data.get(k), str) else None for k in ("ki", "vorlage"))
     if not ki or not vorlage or not os.path.isfile(ki) or not os.path.isfile(vorlage):
         raise ValueError("Es fehlt das KI-Foto oder das Blender-Bild.")
-    name = "licht_" + uuid.uuid5(uuid.NAMESPACE_URL, ki + "\n" + vorlage).hex[:12] + ".png"
+    # „weich“ (Lichtstufen fotorealistisch, Professor 20.11.2026): nur der große Lichtverlauf des Renders – ohne seine
+    # Kanten kämen Brillenglanz, Kette und Ohrring aus Blender als Geister auf das Foto zurück
+    weich = bool(data.get("weich"))
+    name = "licht_" + uuid.uuid5(uuid.NAMESPACE_URL, ki + "\n" + vorlage + ("\nweich" if weich else "")).hex[:12] + ".png"
     ordner = os.path.join(OUTPUT_DIR, "studio", "lichtstufen")
     target = os.path.join(ordner, name)
     if not os.path.exists(target):
@@ -2924,8 +2927,12 @@ def licht_uebertragen(data):
         foto_l, render_l = linear(foto), linear(render)
         gewicht = np.array([0.2126, 0.7152, 0.0722])
         hell_f, hell_r = np.log(foto_l @ gewicht + 1e-3), np.log(render_l @ gewicht + 1e-3)
-        r = max(3, foto.shape[0] // 50)  # 2 % der Bildhöhe; 0,1 = wie weich (getestet 0,02 … 0,3)
-        licht = gefuehrt(hell_r, hell_r, r, 0.1) - gefuehrt(hell_r, hell_f, r, 0.1)
+        if weich:  # 1/20 der Bildhöhe, danach noch einmal geglättet (getestet 20.11.: 1/8 verliert das Streiflicht)
+            r = max(3, foto.shape[0] // 20)
+            licht = box(box(hell_r, r) - box(hell_f, r), max(1, r // 2))
+        else:
+            r = max(3, foto.shape[0] // 50)  # 2 % der Bildhöhe; 0,1 = wie weich (getestet 0,02 … 0,3)
+            licht = gefuehrt(hell_r, hell_r, r, 0.1) - gefuehrt(hell_r, hell_f, r, 0.1)
         neu = np.clip(foto_l * np.exp(np.clip(licht, -4, 4))[..., None], 0, 1)
         neu = np.where(neu <= 0.0031308, neu * 12.92, 1.055 * neu ** (1 / 2.4) - 0.055)
         os.makedirs(ordner, exist_ok=True)
@@ -7407,7 +7414,83 @@ def publish(source, target):
 
 
 def write_zip(path, files, titel):
-    """Das ZIP eines Projekts, mit einer kurzen Erklärung als „Lies mich.txt“."""
+    """Das ZIP eines Projekts, mit einer kurzen Erklärung als „Lies mich.txt“. Blender-Ergebnisse (Licht-,
+    Tiefenschärfe-, Brennweiten-, Kamera-Tutorials, Fotoserie aus 3D …) bekommen einen eigenen kurzen Text:
+    welche KI beteiligt war, welches Blender, womit erstellt und welche Lizenzen gelten (Professor 20.11.2026) –
+    nicht den Fashion-Text mit Stoffmuster und GarmentCode."""
+    names = [name for _, name in files]
+    fashion = any(name.startswith(("Zuschnittplan", "Schnittmuster", "3D-Kleidung", "Foto einer Person",
+                                   "Kleidungsstück", "Anprobe", "Kleidung vorne und hinten")) for name in names)
+    blender = not fashion and (
+        any(name.startswith(("Blender/", "3D-Ansichten/")) or "Blender" in name or name.lower().endswith(".blend")
+            for name in names)
+        or titel.startswith(("Lichtstufen", "Tiefenschärfe", "Brennweite", "Kamera", "Fotoserie")))
+    if blender:
+        text = [titel, "", f"Erstellt am {time.strftime('%d.%m.%Y um %H:%M')} mit dem KI-Studio "
+                           "(Workflow-Werkstatt).", "In diesem ZIP:", ""]
+        text += [f"- {name}" + (f": {zip_text(name)}" if zip_text(name) else "") for name in names]
+        # das Blender, das die Brücke wirklich aufruft (dasselbe wie bei jedem Render) – einmal gefragt
+        version = getattr(write_zip, "blender_version", None)
+        if version is None:
+            try:
+                found = subprocess.run([shutil.which("blender") or "blender", "--version"], capture_output=True,
+                                       text=True, timeout=30).stdout
+                version = next((line.strip() for line in found.splitlines() if line.startswith("Blender ")), "")
+            except (OSError, subprocess.SubprocessError):
+                version = ""
+            write_zip.blender_version = version
+        # was Blender selbst in seine Bilder schreibt: Render-Engine und die Szene (eine DAZ-Figur?)
+        engine, daz = "", False
+        for source, name in files:
+            if not name.lower().endswith(".png"):
+                continue
+            try:
+                from PIL import Image
+                with Image.open(source) as image:
+                    info = dict(image.info)
+            except (OSError, ValueError):
+                continue
+            if not info.get("File"):
+                continue
+            engine = engine or ("Cycles" if any(key.startswith("cycles.") for key in info) else "")
+            daz = daz or "/DAZ/" in str(info.get("File"))
+        # welche KI: aus dem Protokoll („Werkzeug: …“), sonst an den Namen erkennbar („+ KI“, „fotorealistisch“)
+        ki = ""
+        for source, name in files:
+            if name == "Protokoll.txt":
+                try:
+                    with open(source, encoding="utf-8") as fh:
+                        ki = next((line.split(":", 1)[1].strip() for line in fh if line.startswith("Werkzeug:")), "")
+                except OSError:
+                    pass
+        mit_ki = bool(ki) or "fotorealistisch" in titel or any(re.search(r"\bKI\b", name) for name in names) \
+            or any(name.startswith("Ansicht") for name in names)
+        text += ["", "Wie es entstanden ist:",
+                 "- 3D: " + (version or "Blender") + (f", Render-Engine {engine}" if engine else "")
+                 + " – Figur, Licht und Kamera als 3D-Szene, im Hintergrund vom KI-Studio gesteuert."]
+        if mit_ki:
+            text.append("- KI: " + (ki or "eine lokale Bild-KI des KI-Studios (im Baustein gewählt, z. B. FLUX 3 Klein "
+                                          "oder Krea 2 Turbo)")
+                        + " – hat aus dem Blender-Bild ein Foto gemacht. Bilder mit „KI“ im Namen sind KI-Bilder,")
+            text.append("  keine echten Aufnahmen; Bilder mit nur „Blender“ im Namen kommen direkt aus Blender.")
+        else:
+            text.append("- KI: keine – alle Bilder kommen direkt aus Blender.")
+        text += ["- Software: KI-Studio (Workflow-Werkstatt)", "",
+                 "© Hendrik Göpel – entwickelt mit Claude (Anthropic)", "",
+                 "Lizenzen – bitte beachten:",
+                 "- Blender steht unter der GNU GPL. Die GPL gilt für das Programm, nicht für die damit gerenderten "
+                 "Bilder:", "  die Bilder gehören dem, der sie erstellt hat.",
+                 "- Figur und Kleidung stammen aus dem DAZ-Shop (DAZ 3D). Für sie gilt die Lizenz des DAZ-Shops:"
+                 if daz else
+                 "- Stammen Figur oder Kleidung aus dem DAZ-Shop (DAZ 3D), gilt für sie die Lizenz des DAZ-Shops:",
+                 "  gerenderte Bilder dürfen gezeigt und genutzt werden; die 3D-Dateien selbst (Figur, Kleidung, "
+                 "Texturen –", "  auch in einer .blend-Datei) dürfen nicht weitergegeben werden.",
+                 "- KI-Bilder: es gelten die Lizenzbedingungen des jeweiligen KI-Modells.", ""]
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+            archive.writestr("Lies mich.txt", "\n".join(text))
+            for source, name in files:
+                archive.write(source, name)
+        return
     text = [f"{titel}", "", "Erstellt mit der Fashion-Werkstatt im KI-Studio von Hendrik Göpel (Hendrik4K),",
             "entwickelt mit Claude (Anthropic). In diesem ZIP:", ""]
     text += [f"- {name}" + (f": {zip_text(name)}" if zip_text(name) else "") for _, name in files]
@@ -7589,6 +7672,10 @@ def make_project(data):
     Eine Fotoserie (3D → Fotoserie) bringt alle ihre Bilder mit: sie kommen zusammen in ein ZIP."""
     serie = [path for path in (url_to_path(url) for url in (data.get("bilder") or [])[:60]
                                if isinstance(url, str)) if path]
+    if serie and data.get("dazu"):  # Lichtstufen „Neu rendern“: in das Projekt des letzten Laufs
+        ergaenzt = projekt_ergaenzen(data, serie)
+        if ergaenzt:
+            return ergaenzt
     if serie:
         return series_project(data, serie)
     bild, video = url_to_path(data.get("bild")), url_to_path(data.get("video"))
@@ -7610,6 +7697,85 @@ def make_project(data):
     write_json(project_file(stamp, ".json"), project)
     newest_first(where)
     return {"projekt": stamp, "ablage": project["ablage_bild"].replace(os.path.expanduser("~"), "~", 1)}
+
+
+def projekt_ergaenzen(data, bilder):
+    """Lichtstufen „Neu rendern“ (Professor 20.11.2026): die neuen KI-Bilder kommen in das bestehende Projekt (ZIP
+    oder Ordner) unter „Neu gerendert 2/“, „… 3/“ – kein neues Projekt, nichts wird ersetzt. Bilder, die schon
+    drin sind (gleicher Inhalt), kommen nicht doppelt. None: das Projekt gibt es nicht mehr – dann ein neues."""
+    stamp = str(data.get("dazu") or "")
+    try:
+        project = load_project(stamp)
+    except ValueError:
+        return None
+    if not project or project.get("art") != "bilder":
+        return None
+    ordner = project.get("ablage_ordner")
+    zip_pfad = project_file(stamp, ".zip")
+    if not (ordner and os.path.isdir(ordner)) and not os.path.isfile(zip_pfad):
+        return None
+
+    def inhalt(daten):
+        return hashlib.sha1(daten).hexdigest()
+    bild_endungen = (".png", ".jpg", ".jpeg", ".webp")
+    if ordner and os.path.isdir(ordner):
+        namen = [os.path.relpath(os.path.join(w, n), ordner) for w, _, ns in os.walk(ordner) for n in ns]
+        vorhanden = set()
+        for name in namen:
+            if name.lower().endswith(bild_endungen):
+                with open(os.path.join(ordner, name), "rb") as fh:
+                    vorhanden.add(inhalt(fh.read()))
+    else:
+        with zipfile.ZipFile(zip_pfad) as archiv:
+            namen = archiv.namelist()
+            vorhanden = {inhalt(archiv.read(n)) for n in namen if n.lower().endswith(bild_endungen)}
+    eigene = [safe_name(n, 120) if isinstance(n, str) else "" for n in (data.get("namen") or [])[:120]]
+    neu = []
+    for i, pfad in enumerate(bilder):
+        with open(pfad, "rb") as fh:
+            if inhalt(fh.read()) in vorhanden:
+                continue
+        neu.append((pfad, (eigene[i] if i < len(eigene) and eigene[i] else f"Bild {i + 1:02d}") +
+                    os.path.splitext(pfad)[1]))
+    ablage = project_place(project).replace(os.path.expanduser("~"), "~", 1)
+    if not neu:
+        return {"projekt": stamp, "ablage": ablage, "neu": 0}
+    nummer = 2
+    while any(n.startswith(f"Neu gerendert {nummer}/") for n in namen):
+        nummer += 1
+    unter = f"Neu gerendert {nummer}"
+    with tempfile.TemporaryDirectory() as tmp:
+        dateien = [(pfad, f"{unter}/{name}") for pfad, name in neu]
+        notiz = str(data.get("notiz") or "").strip()[:4000]
+        if notiz:
+            text = os.path.join(tmp, "Einstellungen.txt")
+            with open(text, "w") as fh:
+                fh.write(f"{unter} – {time.strftime('%d.%m.%Y %H:%M')}\n\n{notiz}\n")
+            dateien.append((text, f"{unter}/Einstellungen.txt"))
+        if ordner and os.path.isdir(ordner):
+            for pfad, name in dateien:
+                os.makedirs(os.path.dirname(os.path.join(ordner, name)), exist_ok=True)
+                publish(pfad, os.path.join(ordner, name))
+        if os.path.isfile(zip_pfad):
+            # das ZIP neu schreiben (alles Alte bleibt drin) und beide Namen auf die neue Datei setzen
+            teil = zip_pfad + ".teil"
+            with zipfile.ZipFile(zip_pfad) as alt, zipfile.ZipFile(teil, "w", zipfile.ZIP_DEFLATED) as neu_zip:
+                for eintrag in alt.infolist():
+                    neu_zip.writestr(eintrag, alt.read(eintrag.filename))
+                for pfad, name in dateien:
+                    neu_zip.write(pfad, name)
+            os.replace(teil, zip_pfad)
+            if project.get("ablage_zip"):
+                ziel = project["ablage_zip"]
+                try:
+                    os.link(zip_pfad, ziel + ".teil")
+                except OSError:
+                    shutil.copy2(zip_pfad, ziel + ".teil")
+                os.replace(ziel + ".teil", ziel)
+    project["dateien"] = [*(project.get("dateien") or []), *(name for _, name in dateien)]
+    project["geaendert"] = time.time()
+    write_json(project_file(stamp, ".json"), project)
+    return {"projekt": stamp, "ablage": ablage, "neu": len(neu), "ordner": unter}
 
 
 def series_project(data, bilder):
@@ -7637,6 +7803,13 @@ def series_project(data, bilder):
             eigen = namen[i] if i < len(namen) else ""
             neu.append((path, eigen + os.path.splitext(path)[1] if eigen else name))
         files = neu
+    # Lichtstufen (Professor 20.11.2026): die Blender-Szene der Bilder kommt mit, damit man die Beleuchtung später
+    # nachsehen kann – modell_aufnahmen.py legt sie bei jeder Lichtreihe als szene.blend neben die Bilder
+    for path in [*bilder, *ansichten]:
+        szene_blend = os.path.join(os.path.dirname(path), "szene.blend")
+        if os.path.dirname(os.path.realpath(path)).startswith(MODELL_OUT + os.sep) and os.path.isfile(szene_blend):
+            files.append((szene_blend, "Blender-Szene.blend"))
+            break
     vorlagen = []
     for item in (data.get("vorlagen") or [])[:6]:
         path = url_to_path(item.get("url")) if isinstance(item, dict) else None
@@ -10530,6 +10703,106 @@ def cancel_modell(request_id):
         proc.terminate()
 
 
+# --- „Blend“-Knopf im Licht-Baustein (Professor 20.11.2026) ------------------------------------------------
+# Der Professor will selbst sehen, dass die Lichtbilder aus Blender kommen: die Brücke baut die Szene des Bausteins
+# (Figur, graue Wand, die vier Lampen wie eingestellt, Kamera) im Hintergrund auf – nur auf dem Prozessor, ohne
+# Render, mit nice – und speichert sie als KOPIE unter Ergebnisse/Blender-Szenen (modell_aufnahmen.py, szene_sichern).
+# Dann öffnet Blender diese Kopie als eigenes Fenster. Was dort verschoben wird, betrifft nur die Kopie; Vorlage,
+# Figur und Raum werden nie gespeichert. Immer nur ein Blender-Fenster gleichzeitig.
+SZENEN_KOPIEN_DIR = os.path.join(RESULTS_DIR, "Blender-Szenen")
+SZENE_KOPIE_RAM_GB = 12  # Blender baut eine DAZ-HD-Figur mit bis 11 GB auf (gemessen 20.11.2026), das Fenster danach
+szene_kopie_lock = threading.Lock()
+szene_kopie = {"status": "zu"}  # zu | baut | offen | fehler – und das Fenster (prozess), die Datei
+
+
+def szene_kopie_stand():
+    with szene_kopie_lock:
+        proc = szene_kopie.get("prozess")
+        if szene_kopie["status"] == "offen" and proc and proc.poll() is not None:
+            szene_kopie.update(status="zu", schritt="Blender ist wieder zu")
+        antwort = {k: szene_kopie[k] for k in ("status", "schritt", "fehler", "datei", "mb") if k in szene_kopie}
+    if antwort.get("datei"):
+        antwort["datei"] = antwort["datei"].replace(os.path.expanduser("~"), "~", 1)
+    return antwort
+
+
+def szene_kopie_oeffnen(data):
+    """data wie beim Live-Blender: {pfad, blend, ausblenden, lichter, pose, daz_pose, mimik, farben, name}."""
+    blender = shutil.which("blender")
+    if not blender:
+        raise ValueError("Blender ist auf diesem PC nicht installiert.")
+    _, blend, _ = modell_quelle(data.get("pfad"), data.get("blend"))
+    blend, ersatz_aus = modell_ersatz(blend)
+    with szene_kopie_lock:
+        proc = szene_kopie.get("prozess")
+        if szene_kopie["status"] == "baut":
+            raise ValueError("Die Szene wird gerade schon aufgebaut – einen Moment.")
+        if proc and proc.poll() is None:
+            raise ValueError("Blender ist schon offen – bitte erst das Blender-Fenster schließen.")
+        try:  # das Blender-Fenster des Studios (Code, Text zu 3D) – nur ein Blender gleichzeitig
+            socket.create_connection(("127.0.0.1", BLENDER_PORT), timeout=0.5).close()
+            raise ValueError("Ein anderes Blender-Fenster ist schon offen – bitte erst schließen.")
+        except OSError:
+            pass
+        if ram_free_gb() < SZENE_KOPIE_RAM_GB:
+            raise ValueError(f"Zu wenig freier Arbeitsspeicher für Blender ({ram_free_gb():.0f} GB frei, "
+                             f"{SZENE_KOPIE_RAM_GB} GB nötig).")
+        szene_kopie.clear()
+        szene_kopie.update(status="baut", schritt="Blender baut die Szene auf (ohne Grafikkarte)")
+    stamp = time.strftime("%Y-%m-%d %H-%M")
+    name = safe_name(data.get("name"), 60) or os.path.splitext(os.path.basename(blend))[0][:60]
+    ziel, nummer = os.path.join(SZENEN_KOPIEN_DIR, f"{stamp} Licht – {name}.blend"), 2
+    while os.path.lexists(ziel):
+        ziel, nummer = os.path.join(SZENEN_KOPIEN_DIR, f"{stamp} Licht – {name} ({nummer}).blend"), nummer + 1
+    auftrag = {"aufnahmen": [{"winkel": 0, "hoehe": "auge", "abstand": "portraet", "licht": "stufe4"}],
+               "aufloesung": [1024, 1280], "hintergrund": "grau", "qualitaet": "vorschau", "gpu": False,
+               "nur_szene": True, "szene_speichern": ziel,
+               "ausblenden": [m for n in (data.get("ausblenden") or []) if isinstance(n, str)
+                              for m in ersatz_aus.get(n, [n])][:200],
+               **({"pose": "locker"} if data.get("pose") == "locker" else {}),
+               **({"daz_pose": data["daz_pose"]} if daz_pose_erlaubt(data.get("daz_pose")) else {}),
+               **({"mimik": data["mimik"]} if daz_mimik_erlaubt(data.get("mimik")) else {})}
+    lichter = lichter_lesen(data.get("lichter"))
+    if lichter:
+        auftrag["lichter"] = lichter
+    farben = data.get("farben")
+    if isinstance(farben, dict):
+        farben = {str(k)[:200]: str(v).lower() for k, v in list(farben.items())[:50]
+                  if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v)}
+        if farben:
+            auftrag["farben"] = farben
+    threading.Thread(target=szene_kopie_laufen, args=(blender, blend, ziel, auftrag), daemon=True).start()
+    return szene_kopie_stand()
+
+
+def szene_kopie_laufen(blender, blend, ziel, auftrag):
+    os.makedirs(MODELL_OUT, exist_ok=True)
+    out = tempfile.mkdtemp(prefix="szene-", dir=MODELL_OUT)
+    try:
+        auftrag["ordner"] = out
+        write_json(os.path.join(out, "auftrag.json"), {**auftrag, "blend": blend})
+        with open(os.path.join(out, "protokoll.txt"), "w") as protocol:
+            done = subprocess.run(["nice", "-n", "15", blender, "-b", blend, "--python-exit-code", "1", "--python",
+                                   MODELL_SKRIPT, "--", "rendern", os.path.join(out, "auftrag.json")],
+                                  cwd=out, env=modell_env(), stdout=protocol, stderr=subprocess.STDOUT,
+                                  timeout=900)
+        if done.returncode != 0 or not os.path.isfile(ziel):
+            raise RuntimeError("Blender konnte die Szene nicht aufbauen (Einzelheiten in "
+                               f"{os.path.join(out, 'protokoll.txt').replace(os.path.expanduser('~'), '~', 1)}).")
+        with szene_kopie_lock:
+            szene_kopie.update(schritt="Blender öffnet die Kopie", datei=ziel,
+                               mb=round(os.path.getsize(ziel) / 1e6, 1))
+        # als eigenes Fenster, ohne Hintergrund-Render und ohne Add-on: die Kopie gehört dem Professor
+        proc = subprocess.Popen(["nice", "-n", "10", blender, ziel], cwd=os.path.dirname(ziel), env=modell_env(),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        with szene_kopie_lock:
+            szene_kopie.update(status="offen", prozess=proc, schritt="Blender ist offen")
+        shutil.rmtree(out, ignore_errors=True)
+    except Exception as err:  # noqa: BLE001 – das Studio zeigt den Fehler am Knopf
+        with szene_kopie_lock:
+            szene_kopie.update(status="fehler", fehler=str(err)[:300])
+
+
 # --- Live-Blender (Licht-Studio, Hendrik 19.11.2026, docs/live-blender-plan.md) ---------------------------
 # Solange der Schalter im Studio an ist, bleibt EIN Blender mit der Figur offen (modell_aufnahmen.py „live“, Cycles
 # mit Persistent Data) – jede Änderung schickt nur die Lampen, Blender rendert ein Bild. Die Sitzung ist ein
@@ -10599,6 +10872,8 @@ def live_bild(sid, data):
     lichter = lichter_lesen(data.get("lichter"))
     if lichter:
         auftrag["lichter"] = lichter
+    if data.get("teile"):  # danach jede Lampe einzeln: die Helligkeit mischt das Studio selbst (live_teile)
+        auftrag["teile"] = True
     with state["bedingung"]:
         state["nummer"] += 1
         auftrag["nummer"] = state["nummer"]
@@ -10623,7 +10898,7 @@ def live_ende(sid):
 
 def live_status(sid):
     state = live_sitzung(sid)
-    answer = {k: state[k] for k in ("status", "schritt", "bild", "fehler", "geraet", "grund", "nummer")
+    answer = {k: state[k] for k in ("status", "schritt", "bild", "teile", "fehler", "geraet", "grund", "nummer")
               if state.get(k) is not None}
     if state["status"] == "wartet":
         with render_lock:
@@ -10663,6 +10938,14 @@ def live_laufen(sid, blend, out):
                                                               "filename": os.path.basename(b["datei"])})}
                             state["rendert"] = None
                             bedingung.notify_all()
+                    elif line.startswith("TEILE "):
+                        t = json.loads(line[6:])
+                        with bedingung:
+                            state["teile"] = {"nummer": t["nummer"], "hell": t.get("hell") or {},
+                                              "kopf": t.get("kopf", 2), "sekunden": t.get("sekunden"),
+                                              "urls": {teil: file_url({"subfolder": rel,
+                                                                       "filename": os.path.basename(datei)})
+                                                       for teil, datei in t["dateien"].items()}}
                     elif line.startswith("FEHLER "):
                         f = json.loads(line[7:])
                         with bedingung:
@@ -11965,6 +12248,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, modelltraining_abfrage(parts)))
         if path == "/local/raeume":
             return self.guarded(lambda: self.send_json(200, {"raeume": list_raeume()}))
+        if path == "/local/szene-kopie":  # „Blend“-Knopf im Licht-Baustein: Stand der Kopie und des Fensters
+            return self.guarded(lambda: self.send_json(200, szene_kopie_stand()))
         if len(parts) == 3 and parts[:2] == ["local", "modell"]:
             return self.guarded(lambda: self.send_json(200, modell_status(parts[2])))
         if len(parts) == 3 and parts[:2] == ["local", "live"]:  # Live-Blender: Stand und neuestes Bild
@@ -12084,6 +12369,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, {"id": enqueue_garment3d(self.read_body())}))
         if path == "/local/modell":
             return self.guarded(lambda: self.send_json(200, {"id": enqueue_modell(self.read_body())}))
+        if path == "/local/szene-kopie":  # „Blend“-Knopf: die Szene als Kopie bauen und in Blender öffnen
+            return self.guarded(lambda: self.send_json(200, szene_kopie_oeffnen(self.read_body())))
         if path == "/local/live":  # Live-Blender: eine Sitzung starten
             return self.guarded(lambda: self.send_json(200, {"id": live_starten(self.read_body())}))
         if len(parts) == 4 and parts[:2] == ["local", "live"] and parts[3] == "bild":

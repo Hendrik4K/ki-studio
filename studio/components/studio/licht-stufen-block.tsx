@@ -5,10 +5,10 @@
 import { useEffect, useRef, useState } from "react"
 import type { CSSProperties, ReactNode } from "react"
 import {
-  ChevronDown,
   Columns2,
   CornerDownLeft,
   Loader2,
+  RefreshCw,
   Rows2,
   Settings,
   SquareSplitHorizontal,
@@ -54,6 +54,207 @@ export function lichtKiName(kiKey?: string): string {
     it and set it back. */
 export const LICHT_PROMPT =
   "Fotorealistisches Studioporträt einer echten Person, aufgenommen mit einer Vollformatkamera und 85-mm-Objektiv bei Blende 4. Echte Haut mit sichtbaren Poren, feinen Härchen und kleinen natürlichen Unebenheiten, keine glatte Puppenhaut. Echte Haare mit einzelnen Strähnen, echter Stoff mit sichtbarer Webstruktur, klare feuchte Augen mit Glanzlicht. Dunkelgraue Studiowand."
+
+/** Blender's orange (Live-Blender, „Blend“, „wie in Blender“). */
+export const BLENDER_ORANGE = "#e87d0d"
+
+/** Krea 2 on the Lichtstufen (Professor 20.11.2026: „die Haut wirkt noch gerendert“). Measured against
+    the plain image creation with the same Blender picture (Krea 2 Turbo, Vorlage, 16 steps, strength
+    0.8: a real woman – but glasses, necklace and pattern gone): on the left the photo stays close to
+    Blender (low strength, „genau wie die Vorlage“), on the right Krea paints the person anew as a
+    photographed human – pose, framing, clothes and the light's direction stay, the 3D look goes.
+    Tests: Tests von Claude, 20.11.2026. */
+const KREA_NAH =
+  "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und Brennweite, dieselben Formen und Farben."
+const KREA_ECHT =
+  "Echtes Foto eines echten Menschen, kein 3D-Render, keine Computergrafik, keine Puppe. Dieselbe Person in derselben Pose, derselbe Bildausschnitt, dieselbe Kleidung, dieselben Accessoires und dieselbe Frisur wie in der Vorlage – aber mit echter Haut mit Poren und feinen Härchen, echten Haaren mit einzelnen Strähnen und lebendigen Augen."
+/** from this „Realismus“ on, Krea paints the person anew (KREA_ECHT, 16 steps) */
+const KREA_ECHT_AB = 0.6
+
+/** „Realismus“ → Krea 2's strength on the Lichtstufen (0: off, the renders as they are). */
+export function lichtKreaStaerke(realismus: number): number {
+  return realismus < 0.05
+    ? 0
+    : Math.round((0.15 + 0.55 * realismus) * 100) / 100
+}
+
+/** What Krea 2 gets on the Lichtstufen for a „Realismus“: strength, steps and the words before
+    the block's prompt (then each stage's light). Towards „fotorealistisch“ (echt) Krea paints the
+    person anew – from a dark stage it would invent another one (test 20.11.2026: stage 1 at 0.7 had
+    a jacket instead of the top, no glasses). So there Krea makes ONE photo from the brightest stage
+    (einFoto) and every stage gets its light from Blender on it, only as the light's broad course
+    („weich“ in the bridge's licht-uebertragen – the render's edges would bring back glasses' glare,
+    necklace and earring as ghosts). The four pictures then really differ only in the light. */
+export function lichtKrea(realismus: number) {
+  const echt = realismus >= KREA_ECHT_AB
+  return {
+    staerke: lichtKreaStaerke(realismus),
+    schritte: echt ? 16 : 8,
+    basis: echt ? KREA_ECHT : KREA_NAH,
+    weich: echt,
+    einFoto: echt,
+  }
+}
+
+/** The picture's shape on the Lichtstufen, as Blender renders it: an own size (gear in the Format
+    row) or an own shape at the resolution, else format and megapixels. */
+export function lichtFormat(block: FlowBlock) {
+  const verhaeltnis = block.lichtGroesse ? undefined : block.lichtVerhaeltnis
+  const groesse =
+    block.lichtGroesse ??
+    (verhaeltnis ? lichtPixel(verhaeltnis, block.lichtMp ?? 1) : undefined)
+  const format = groesse
+    ? `${groesse[0]}:${groesse[1]}`
+    : (block.lichtFormat ?? "4:5")
+  const mp = groesse
+    ? Math.round((groesse[0] * groesse[1]) / 10_000) / 100
+    : (block.lichtMp ?? 1)
+  return { groesse, format, mp }
+}
+
+/** Which AI made the photos, and how – photos made otherwise are not carried on. The Lichtstufen run
+    (fashion-workshop.tsx) stores it as result.kiKey. */
+export function lichtKiKey(block: FlowBlock): string {
+  const ki = block.lichtKi ?? "flux"
+  const realismus = block.realismus ?? 0
+  const qualitaet = LICHT_QUALITAETEN[block.lichtQualitaet ?? "normal"]
+  return JSON.stringify([
+    ki,
+    qualitaet.schritte,
+    block.prompt ?? "",
+    ki === "flux"
+      ? (naeheOfRealismus(realismus) ?? "nah")
+      : [lichtKreaStaerke(realismus), lichtKrea(realismus).schritte],
+  ])
+}
+
+/** „Neu rendern“: the AI settings (model, Realismus, quality, format, resolution, prompt) are no
+    longer those the pictures were made with. */
+export function lichtNeuNoetig(block: FlowBlock): boolean {
+  const r = block.result
+  if (block.status === "running" || !r?.bilder?.length || !r.modellKey)
+    return false
+  const krea = lichtKreaStaerke(block.realismus ?? 0)
+  if ((r.krea ?? 0) !== krea) return true
+  if (krea > 0 && r.kiKey !== lichtKiKey(block)) return true
+  const { format, mp } = lichtFormat(block)
+  const qualitaet = LICHT_QUALITAETEN[block.lichtQualitaet ?? "normal"]
+  try {
+    const gemacht = (JSON.parse(r.modellKey) as unknown[]).at(-1)
+    return (
+      JSON.stringify(gemacht) !==
+      JSON.stringify([format, mp, qualitaet.blender])
+    )
+  } catch {
+    return false
+  }
+}
+
+/** „Neu rendern“: what the new photos were made with – the bridge writes it beside them
+    („Neu gerendert 2/Einstellungen.txt“). */
+export function lichtNotiz(block: FlowBlock): string {
+  const realismus = block.realismus ?? 0
+  const ki = block.lichtKi ?? "flux"
+  const { format, mp } = lichtFormat(block)
+  const krea = lichtKrea(realismus)
+  return [
+    `KI: ${realismus < 0.05 ? "keine (wie in Blender)" : LICHT_KIS[ki].name}`,
+    `Realismus: ${Math.round(realismus * 100)} %` +
+      (realismus >= 0.05 && ki === "krea"
+        ? ` (Stärke ${krea.staerke}, ${krea.schritte} Schritte)`
+        : realismus >= 0.05
+          ? ` (Nähe „${naeheOfRealismus(realismus)}“)`
+          : ""),
+    `Qualität: ${LICHT_QUALITAETEN[block.lichtQualitaet ?? "normal"].label}`,
+    `Format: ${format}, ${mp} MP`,
+    `Zufallswert (Seed): ${block.seed ?? "–"}`,
+    "",
+    "Prompt:",
+    block.prompt?.trim() || LICHT_PROMPT,
+  ].join("\n")
+}
+
+/** In the Lichtstufen' header, right of the name: the AI for the photos as a slide switch between
+    Krea 2 (left) and FLUX 3 Klein (right) – Professor 20.11.2026. */
+export function LichtKiSchalter({
+  block,
+  disabled,
+  onPatch,
+}: {
+  block: FlowBlock
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+}) {
+  const ki = block.lichtKi ?? "flux"
+  const wort = (k: LichtKi, text: string) => (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onPatch({ lichtKi: k })}
+      title={`${LICHT_KIS[k].name} macht die Fotos`}
+      className={cn(
+        "text-[12px] font-bold whitespace-nowrap transition-colors disabled:opacity-50",
+        ki === k ? "text-primary" : "text-q-text-tertiary hover:text-foreground"
+      )}
+    >
+      {text}
+    </button>
+  )
+  return (
+    // the header moves the block: the switch only switches
+    <div
+      className="relative z-10 flex items-center gap-2"
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      {wort("krea", "Krea 2")}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={ki === "flux"}
+        aria-label={`KI für die Fotos: ${LICHT_KIS[ki].name}`}
+        disabled={disabled}
+        onClick={() => onPatch({ lichtKi: ki === "flux" ? "krea" : "flux" })}
+        title="Welche KI die Fotos macht: links Krea 2, rechts FLUX 3 Klein"
+        className="relative h-5 w-9 shrink-0 rounded-full border border-white/20 bg-white/[0.08] transition-colors disabled:opacity-50"
+      >
+        <span
+          className={cn(
+            "absolute top-0.5 size-3.5 rounded-full bg-primary shadow transition-[left]",
+            ki === "flux" ? "left-[18px]" : "left-0.5"
+          )}
+        />
+      </button>
+      {wort("flux", "FLUX 3 Klein")}
+    </div>
+  )
+}
+
+/** Top left in the Lichtstufen' header, only once an AI setting changed: renders ONLY the AI photos
+    anew – Blender's pictures are used again – and adds them to the project of the last run. */
+export function NeuRendern({
+  block,
+  disabled,
+  onRun,
+}: {
+  block: FlowBlock
+  disabled: boolean
+  onRun: () => void
+}) {
+  if (!lichtNeuNoetig(block)) return null
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={onRun}
+      title="Die KI-Einstellungen sind geändert: nur die KI-Fotos neu rechnen – die Bilder aus Blender bleiben. Die neuen Fotos kommen zusätzlich in das Ergebnis-Projekt („Neu gerendert 2“ …)."
+      className="relative z-10 flex h-6 shrink-0 items-center gap-1 rounded-md bg-primary px-2 text-[11px] font-bold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
+    >
+      <RefreshCw className="size-3" />
+      Neu rendern
+    </button>
+  )
+}
 
 const LEISTE =
   "flex flex-1 items-center gap-0.5 rounded-lg border border-white/10 bg-black/20 p-0.5"
@@ -397,8 +598,9 @@ export function FormatZeile({
   )
 }
 
-/** "Realismus der Figur": the AI centred above the slider (with a choice), under it "wie in Blender"
-    and "fotorealistisch" – the nearer the slider, the brighter the word. */
+/** "Realismus der Figur", right under the pictures: under the slider "wie in Blender" and
+    "fotorealistisch" – the nearer the slider, the brighter the word: Blender's orange on the left, the
+    studio's green on the right (Professor 20.11.2026). The AI is chosen in the header (LichtKiSchalter). */
 export function RealismusRegler({
   block,
   disabled,
@@ -411,41 +613,27 @@ export function RealismusRegler({
   const realismus = block.realismus ?? 0
   const ki = block.lichtKi ?? "flux"
   const naehe = naeheOfRealismus(realismus)
-  const leuchten = (naehe: number): CSSProperties => {
-    // the nearer word stands out clearly, the other one fades to grey
+  const leuchten = (naehe: number, farbe: string): CSSProperties => {
+    // the nearer word stands out clearly in its colour, the other one fades to grey
     const t = Math.min(1, Math.max(0, (naehe - 0.2) / 0.7))
     const anteil = t * t * (3 - 2 * t)
     return {
-      color: `color-mix(in oklab, var(--color-primary) ${Math.round(anteil * 100)}%, var(--color-zinc-500))`,
+      color: `color-mix(in oklab, ${farbe} ${Math.round(anteil * 100)}%, var(--color-zinc-500))`,
       textShadow:
         anteil > 0.15
-          ? `0 0 ${Math.round(anteil * 8)}px color-mix(in oklab, var(--color-primary) ${Math.round(anteil * 55)}%, transparent)`
+          ? `0 0 ${Math.round(anteil * 8)}px color-mix(in oklab, ${farbe} ${Math.round(anteil * 55)}%, transparent)`
           : undefined,
     }
   }
   return (
     <div
       className="flex flex-col"
-      title={`Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht ${LICHT_KIS[ki].name} aus jedem der vier Bilder ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert. Danach kommt das Licht der Stufe aus Blender zurück auf das Foto, damit sich die Bilder wirklich nur im Licht unterscheiden. Weiter rechts = freier gemalt, weicht aber etwas mehr von der Figur ab.${naehe ? ` Jetzt: Nähe „${naehe}“.` : ""}`}
+      title={
+        ki === "krea"
+          ? `Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht Krea 2 aus jedem der vier Bilder ein Foto, nah an Blender. Ab gut der Mitte malt Krea die Person neu als echten, fotografierten Menschen – Pose, Bildausschnitt, Kleidung und Lichtrichtung bleiben – und zwar EIN Foto aus der hellsten Stufe; jede Stufe bekommt ihr Licht aus Blender darauf, so unterscheiden sich die Bilder wirklich nur im Licht.${realismus >= 0.05 ? ` Jetzt: Stärke ${lichtKrea(realismus).staerke}.` : ""}`
+          : `Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht ${LICHT_KIS[ki].name} aus jedem der vier Bilder ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert. Danach kommt das Licht der Stufe aus Blender zurück auf das Foto, damit sich die Bilder wirklich nur im Licht unterscheiden. Weiter rechts = freier gemalt, weicht aber etwas mehr von der Figur ab.${naehe ? ` Jetzt: Nähe „${naehe}“.` : ""}`
+      }
     >
-      <label className="relative mx-auto flex items-center">
-        <select
-          value={ki}
-          disabled={disabled}
-          aria-label="KI für die Fotos"
-          onChange={(event) =>
-            onPatch({ lichtKi: event.target.value as LichtKi })
-          }
-          className="cursor-pointer appearance-none bg-transparent pr-4 text-center text-q-caption-sm-medium font-semibold text-primary outline-none disabled:opacity-50"
-        >
-          {(Object.keys(LICHT_KIS) as LichtKi[]).map((k) => (
-            <option key={k} value={k} className="bg-zinc-900 text-foreground">
-              {LICHT_KIS[k].name}
-            </option>
-          ))}
-        </select>
-        <ChevronDown className="pointer-events-none absolute right-0 size-3 text-primary" />
-      </label>
       <Slider
         aria-label="Realismus der Figur"
         min={0}
@@ -459,8 +647,12 @@ export function RealismusRegler({
         className="cursor-pointer [&_[data-slot=slider-thumb]]:size-4! [&_[data-slot=slider-track]]:h-2! [&>div]:py-3"
       />
       <span className="-mt-1.5 flex justify-between text-[12px] leading-none font-semibold transition-colors">
-        <span style={leuchten(1 - realismus)}>wie in Blender</span>
-        <span style={leuchten(realismus)}>fotorealistisch</span>
+        <span style={leuchten(1 - realismus, BLENDER_ORANGE)}>
+          wie in Blender
+        </span>
+        <span style={leuchten(realismus, "var(--color-primary)")}>
+          fotorealistisch
+        </span>
       </span>
     </div>
   )

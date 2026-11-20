@@ -6,6 +6,9 @@ Die .blend des Professors bleibt, wie sie ist: der Raum wird nur im Speicher ang
   {"name": …, "fremd": <.blend relativ zu ~/ki-studio/Bibliothek>, "muster": <Regex der Raum-Objekte>,
    "draussen": <Regex: Bild hinter dem Fenster>, "drehung": <Grad – damit die Wände an den Achsen liegen>,
    "zimmer": <Name des einen Zimmers>, "gruppen": {englischer Namensteil: deutscher Name},
+   optional (Secret Garden, 20.11.2026): "massstab" <Dateieinheit in m>, "boden" <Regex der Bodenteile>,
+   "boden_z" <Bodenhöhe in m>, "boden_ebene" {"groesse", "farbe"}, "zimmer_art" "aussen",
+   "moebel_muster" <Regex mit (Art)(Nummer)>; Orte der Lampen bleiben in Dateieinheiten.
    "lampen": [{"name", "art": "lampe"|"fenster", "bei": <Regex: Licht in der Mitte dieser Teile> | "ort": [x, y, z],
                "energie", "radius"|"flaeche", "farbe", "ziel"}]}
 
@@ -83,7 +86,8 @@ def laden(rezept_pfad, scene, log=print):
         ob["ki_raum"] = True
     bpy.context.view_layer.update()
     # verirrte Teile weit außerhalb des Bodens ausblenden (im Salon liegen Kopien in 100-facher Größe daneben)
-    boden = [o for o in objekte if o.type == "MESH" and re.search(r"floor|boden", o.name, re.I)]
+    mass = float(r.get("massstab", 1))  # Dateieinheit in Metern (Secret Garden: Zoll = 0,0254)
+    boden = [o for o in objekte if o.type == "MESH" and re.search(r.get("boden", r"floor|boden"), o.name, re.I)]
     bu, bo = _umriss(boden)
     weg = 0
     if bu is not None:
@@ -92,7 +96,8 @@ def laden(rezept_pfad, scene, log=print):
                 continue
             u, o_ = _umriss([ob])
             m = (u + o_) / 2
-            if not (bu.x - 1 <= m.x <= bo.x + 1 and bu.y - 1 <= m.y <= bo.y + 1 and -1 <= m.z <= 6):
+            if not (bu.x - 1 / mass <= m.x <= bo.x + 1 / mass and bu.y - 1 / mass <= m.y <= bo.y + 1 / mass
+                    and -1 / mass <= m.z <= 6 / mass):
                 ob.hide_render = ob.hide_viewport = True
                 weg += 1
     draussen = re.compile(r["draussen"]) if r.get("draussen") else None
@@ -108,9 +113,9 @@ def laden(rezept_pfad, scene, log=print):
             for ob in objekte:
                 if bei.search(ob.name) and not ob.hide_render:
                     u, o_ = _umriss([ob])
-                    orte.append((u + o_) / 2)
+                    orte.append((u + o_) / 2 * mass)
         elif lampe.get("ort"):
-            orte.append(Vector(lampe["ort"]))
+            orte.append(Vector(lampe["ort"]) * mass)
         for i, ort in enumerate(orte):
             name = lampe["name"] + ("" if len(orte) == 1 else " %d" % (i + 1))
             if lampe.get("art") == "fenster":
@@ -124,19 +129,42 @@ def laden(rezept_pfad, scene, log=print):
             ob = bpy.data.objects.new(name, ld)
             ob.location = ort
             if lampe.get("ziel"):
-                ob.rotation_euler = (Vector(lampe["ziel"]) - ort).to_track_quat("-Z", "Y").to_euler()
+                ob.rotation_euler = (Vector(lampe["ziel"]) * mass - ort).to_track_quat("-Z", "Y").to_euler()
             if lampe.get("art") == "fenster":
                 ob.visible_camera = False  # keine helle Scheibe im Fenster
             ob["ki_lampe"], ob["ki_art"], ob["ki_raum"] = lampe["name"], lampe.get("art", "lampe"), True
             ob["ki_energie"] = ld.energy
             samml.objects.link(ob)
             lichter.append(ob)
-    # gerade drehen: alles Oberste unter einen Griff im Ursprung
+    # Boden ringsum (Secret Garden: die Pergola steht sonst im Leeren) – in Metern, knapp unter dem Boden der Datei
+    if r.get("boden_ebene"):
+        ebene = r["boden_ebene"]
+        g = float(ebene.get("groesse", 40)) / 2
+        me = bpy.data.meshes.new("KI-Studio Boden")
+        me.from_pydata([(-g, -g, 0), (g, -g, 0), (g, g, 0), (-g, g, 0)], [], [(0, 1, 2, 3)])
+        mat = bpy.data.materials.new("KI-Studio Boden")
+        mat.use_nodes = True
+        bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        bsdf.inputs["Base Color"].default_value = (*ebene.get("farbe", (0.2, 0.22, 0.15)), 1)
+        bsdf.inputs["Roughness"].default_value = 0.95
+        me.materials.append(mat)
+        boden_ob = bpy.data.objects.new("KI-Studio Boden", me)
+        boden_ob.location.z = (bu.z if bu is not None else 0) * mass - 0.003
+        boden_ob["ki_raum"] = True
+        samml.objects.link(boden_ob)
+    # gerade drehen: alles Oberste unter einen Griff im Ursprung; die Raumteile darunter mit dem Maßstab (Lichter und
+    # Boden sind schon in Metern)
     griff = bpy.data.objects.new("KI-Studio Fremdraum Griff", None)
     samml.objects.link(griff)
+    traeger = griff
+    if mass != 1:
+        traeger = bpy.data.objects.new("KI-Studio Fremdraum Maßstab", None)
+        samml.objects.link(traeger)
+        traeger.parent = griff
+        traeger.scale = (mass, mass, mass)
     for ob in objekte + lichter:
         if ob.parent is None or ob.parent not in objekte:
-            ob.parent = griff
+            ob.parent = traeger if ob in objekte else griff
             ob.matrix_parent_inverse = Matrix.Identity(4)
     griff.rotation_euler.z = math.radians(float(r.get("drehung", 0)))
     bpy.context.view_layer.update()
@@ -153,15 +181,17 @@ def karte(rezept_pfad):
     raum = laden(rezept_pfad, scene)
     r = raum["rezept"]
     sichtbar = [o for o in raum["objekte"] if o.type == "MESH" and not o.hide_render]
-    boden = [o for o in sichtbar if re.search(r"floor|boden", o.name, re.I)]
+    boden = [o for o in sichtbar if re.search(r.get("boden", r"floor|boden"), o.name, re.I)] or sichtbar
     # der Boden ist nach dem Drehen ein Rechteck an den Achsen – etwas Rand für die Wände weg
     bu, bo = _umriss(boden)
-    zimmer = {"name": r.get("zimmer") or "Raum", "art": "innen", "x": [round(bu.x + 0.1, 2), round(bo.x - 0.1, 2)],
-              "y": [round(bu.y + 0.1, 2), round(bo.y - 0.1, 2)], "boden": round(bo.z, 3), "kameras": []}
+    # „zimmer_art“: aussen für Gärten; „boden_z“ (Meter), wenn der Boden kein eigenes Teil ist (Pergola mit Dach)
+    zimmer = {"name": r.get("zimmer") or "Raum", "art": r.get("zimmer_art", "innen"),
+              "x": [round(bu.x + 0.1, 2), round(bo.x - 0.1, 2)], "y": [round(bu.y + 0.1, 2), round(bo.y - 0.1, 2)],
+              "boden": float(r["boden_z"]) if "boden_z" in r else round(bo.z, 3), "kameras": []}
     # Möbel: die Teile eines Stücks (chair_001_00 … chair_001_19) zu einem Rechteck
     stuecke = {}
     for ob in sichtbar:
-        m = re.match(r["muster"].lstrip("^") + r"([a-z]+)_(\d+)", ob.name)
+        m = re.match(r.get("moebel_muster") or (r["muster"].lstrip("^") + r"([a-z]+)_(\d+)"), ob.name)
         if not m or m.group(1) in ("floor", "building", "environment"):
             continue
         stuecke.setdefault((m.group(1), m.group(2)), []).append(ob)

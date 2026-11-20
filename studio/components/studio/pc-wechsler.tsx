@@ -80,6 +80,15 @@ export function PcWechsler({
 }) {
   const rolle = useRolle()
   const name = AUF_KISTE ? "KI-Kiste" : "Dieser PC"
+  // Über SSH verbunden (Hendriks PC oder Video01 über den Tunnel): statt „lokal“ steht dort „SSH“
+  const anzeige: Verbindung =
+    AUF_KISTE && rolle === "fern" && verbindung.text === "lokal"
+      ? {
+          ...verbindung,
+          text: "SSH",
+          detail: "Per SSH mit KI-Kiste verbunden – alles rechnet auf KI-Kiste.",
+        }
+      : verbindung
   const [offen, setOffen] = useState(false)
   const [sanft, setSanft] = useState(false)
   const [kiste, setKiste] = useState<KisteStatus | null>(letzterStand)
@@ -215,7 +224,7 @@ export function PcWechsler({
       <span
         className={cn(
           "absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2 ring-sidebar",
-          verbindung.dot
+          anzeige.dot
         )}
         aria-hidden
       />
@@ -366,7 +375,7 @@ export function PcWechsler({
 
   if (collapsed)
     return (
-      <div className="pt-2" title={`${name} – ${verbindung.detail}`}>
+      <div className="pt-2" title={`${name} – ${anzeige.detail}`}>
         <DropdownMenu open={offen} onOpenChange={beimOeffnen}>
           <DropdownMenuTrigger
             aria-label={`${name}: Studio wechseln oder Speichereinstellungen`}
@@ -382,7 +391,7 @@ export function PcWechsler({
     )
 
   return (
-    <div className="pt-2" title={verbindung.detail}>
+    <div className="pt-2" title={anzeige.detail}>
       <div className="group relative flex h-9 items-center gap-2.5 rounded-lg px-1.5 text-sm text-muted-foreground transition-colors hover:bg-white/5">
         <button
           type="button"
@@ -407,11 +416,11 @@ export function PcWechsler({
         <span
           className={cn(
             "pointer-events-none text-xs tabular-nums",
-            verbindung.tone,
+            anzeige.tone,
             action && "group-focus-within:hidden group-hover:hidden"
           )}
         >
-          {verbindung.text}
+          {anzeige.text}
         </span>
         {action ? (
           <span className="hidden group-focus-within:inline-flex group-hover:inline-flex">

@@ -19,6 +19,7 @@ Raum-Modus (Blender öffnet die Raum-.blend, figur=<Figur.blend> kommt dazu) –
 
 GPU nur über die Warteschlange der Brücke (dann mit gpu=1) – nie direkt nebenher.
 """
+import json
 import math
 import os
 import sys
@@ -66,6 +67,16 @@ if OPT.get("pose"):
         pose_spiegeln(rig)
         log("Pose gespiegelt")
 bpy.context.view_layer.update()
+# Fußhaltung der Schuhe (High Heels) nach der Pose – auch für Figuren, die vor dem 20.11.2026 gebaut wurden (aus dem
+# Rezept in der Figur)
+from daz_gemeinsam import fusspose_anwenden, fusspose_aus_kleidung  # noqa: E402
+try:
+    _fuss = json.loads(rig.get("ki_fusspose") or "null") or fusspose_aus_kleidung(
+        json.loads(rig.get("ki_studio_rezept") or "{}").get("kleidung", []))
+except ValueError:
+    _fuss = {}
+if _fuss:
+    log("Fußhaltung der Schuhe:", fusspose_anwenden(rig, _fuss))
 
 
 def ausgewertet(ob):

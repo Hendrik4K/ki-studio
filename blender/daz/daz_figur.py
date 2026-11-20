@@ -18,6 +18,10 @@ Das Rezept (JSON) nennt Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/
   lippen, makeup, lidstrich   ids aus aussehen.json – Make-up-Schichten übereinander auf dem Kopf (optional)
   kopf               Kopf-Mischung {"kat": 0…1, "amala": …, "laura": …} (optional)
   koerper            {"groesse": -1…1, "beine": 0…1, "schultern": 0…1, "oberkoerper": 0…1} (optional) – mit Skelett
+  schichten          {Kleidungs-.duf: 0…4} – Schicht je Stück (0 Unterwäsche … 4 außen); fehlt ein Stück: Vorschlag aus
+                     dem Namen (daz_bibliothek.schicht_vorschlag). Importiert wird von innen nach außen (optional)
+  abstand_mm         Abstand der Schichten in mm (0–5, Standard 2): jedes Stück wird um Schicht-Faktor × Abstand von
+                     der Haut weg aufgebläht – mit der Form „Expand All“ des Herstellers (optional)
   gelenkkorrekturen  true/false – Genesis-9-JCMs für natürliche Gelenke, auch für Finger und Zehen, dazu die
                      eigenen Korrekturen des Charakters (z. B. Eight: CHTCBS…/CHTMCM…) (Standard: true)
 
@@ -31,9 +35,10 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from daz_gemeinsam import (INHALT, aktiv, argumente, augen_setzen, aussehen_eintrag, duf_laden,  # noqa: E402
-                           formen_einbacken, formen_werte, importer, log, naegel_setzen, pfad_in_bibliothek,
-                           schminke_setzen)
+from daz_gemeinsam import (ABSTAND_STANDARD, INHALT, abstand_setzen, aktiv, argumente, augen_setzen,  # noqa: E402
+                           aussehen_eintrag, ctrlmd_reparieren, duf_laden, formen_einbacken, formen_werte,
+                           fusspose_anwenden, fusspose_aus_kleidung, importer, log, naegel_setzen, pfad_in_bibliothek,
+                           schicht_vorschlag, schminke_setzen, treiber_merken, treiber_wiederherstellen)
 import daz_materialien  # noqa: E402
 
 SETTINGS, API, MORPHING = importer()
@@ -138,6 +143,42 @@ def zusatzform(ob, dsf_pfad, wert):
     return name
 
 
+def dual_lobe_farbe(objekte, pfad):
+    """DAZ-Haar mit dem „Blended Dual Lobe Hair“-Shader (Mavick): die Farbe steht in „Hair Root/Tip Color“, die der
+    Importer nicht übernimmt – ohne das blieben alle Farben gleich hell. Die Wurzelfarbe (80 %, wie DAZs „Root To Tip
+    Bias“) wird mit dem vorhandenen Strähnenbild multipliziert. Gibt die Zahl der gefärbten Materialien zurück."""
+    werte = daz_materialien.preset_lesen(pfad)
+    gefaerbt = 0
+    for ob in objekte:
+        for mat in ob.data.materials:
+            k = werte.get(daz_materialien.grundname(mat.name)) if mat else None
+            wurzel = ((k or {}).get("Hair Root Color") or {}).get("wert")
+            if not wurzel or not mat.use_nodes:
+                continue
+            spitze = (k.get("Hair Tip Color") or {}).get("wert") or wurzel
+            farbe = [0.8 * w + 0.2 * t for w, t in zip(daz_materialien._lin(wurzel), daz_materialien._lin(spitze))]
+            baum = mat.node_tree
+            bsdf = next((n for n in baum.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if not bsdf:
+                continue
+            eingang = bsdf.inputs["Base Color"]
+            alt = baum.nodes.get("KI Haarfarbe")
+            if alt:  # zweite Farbe auf dasselbe Haar: nur den Wert tauschen
+                alt.inputs[2].default_value = (*farbe, 1)
+            elif eingang.is_linked:
+                quelle = eingang.links[0].from_socket
+                mix = baum.nodes.new("ShaderNodeMixRGB")
+                mix.name = mix.label = "KI Haarfarbe"
+                mix.blend_type, mix.inputs[0].default_value = "MULTIPLY", 1.0
+                mix.inputs[2].default_value = (*farbe, 1)
+                baum.links.new(quelle, mix.inputs[1])
+                baum.links.new(mix.outputs[0], eingang)
+            else:
+                eingang.default_value = (*farbe, 1)
+            gefaerbt += 1
+    return gefaerbt
+
+
 def main():
     args = argumente()
     rezept_pfad, ausgabe = args[0], args[1]
@@ -163,11 +204,19 @@ def main():
             r = bpy.ops.daz.import_custom_morphs(directory=ordner, files=[{"name": f} for f in dateien])
             log("Eigene Korrekturen:", os.path.basename(ordner), len(dateien), r)
     alle_formen = [k.name for k in body.data.shape_keys.key_blocks[1:]] if body.data.shape_keys else []
+    gemerkt = treiber_merken(rig)  # Gelenkkorrekturen des Körpers, bevor Kleidung sie überschreiben kann
 
-    for rel in teile + rezept.get("kleidung", []) + rezept.get("haar", []):
+    # Kleidung von innen nach außen (Schicht 0 … 4), gleiche Schicht in der Reihenfolge des Rezepts
+    schichten = {rel: schicht_vorschlag(rel) for rel in rezept.get("kleidung", [])}
+    schichten.update({k: int(v) for k, v in (rezept.get("schichten") or {}).items() if k in schichten})
+    kleidung = sorted(rezept.get("kleidung", []), key=lambda rel: schichten[rel])
+    stuecke = []  # (rel, [neue Objekte]) – für den Abstand
+    for rel in teile + kleidung + rezept.get("haar", []):
         pfad = pfad_in_bibliothek(rel)
         if pfad:
-            importiere(pfad, rig)
+            neu_teil = importiere(pfad, rig)
+            if rel in schichten:
+                stuecke.append((rel, [o for o in neu_teil if o.type == "MESH"]))
         else:
             log("FEHLT in der Bibliothek:", rel)
 
@@ -195,6 +244,10 @@ def main():
         else:
             log("Zusatzform nicht gefunden:", z)
 
+    # Importer-Fehler #125 (21.11.2026): Gelenkkorrekturen, die die Kleidung vom Knochen abgehängt hat, wieder anhängen
+    log("Gelenkkorrekturen des Körpers zurück:", treiber_wiederherstellen(rig, gemerkt))
+    log("Kleidungs-Regler an die Knochen (CTRLMD):", ctrlmd_reparieren(rig))
+
     log("Regler:", regler_setzen(rig, regler_aus_datei(figur_duf)))
     API.update_drivers(rig)
     for m in bpy.data.objects:
@@ -202,6 +255,13 @@ def main():
             API.update_drivers(m)
     bpy.context.view_layer.update()
     aktiv(rig)
+    # Fußhaltung der Schuhe (High Heels): DAZ setzt sie beim Anziehen, der Importer nicht – sonst steht der Fuß
+    # flach im Absatzschuh (Hendrik, 20.11.2026). Gemerkt in der Figur, daz_render.py setzt sie nach jeder Pose neu.
+    fuss = fusspose_aus_kleidung(rezept.get("kleidung", []))
+    if fuss:
+        rig["ki_fusspose"] = json.dumps(fuss)
+        log("Fußhaltung der Schuhe:", {k: v for k, v in fuss.items() if any(abs(w) > 0.5 for w in v.values())},
+            fusspose_anwenden(rig, fuss))
     # Kein bpy.ops.daz.morph_armature() hier: der Import passt das Skelett schon an die Figur an. Ein zweiter
     # Aufruf verschiebt die Gelenke doppelt (Eight: Finger 6 cm neben dem Netz, Streifen beim Biegen).
 
@@ -227,6 +287,12 @@ def main():
         werte, skala = formen_werte(rezept.get("kopf"), rezept.get("koerper"))
         log("Formen:", werte, "Skala", skala)
         formen_einbacken(rig, body, werte, skala, log=log)
+
+    # Schicht und Abstand: jedes Stück von der Haut weg aufblähen (nach den Körperformen, die Haut steht dann fest)
+    abstand = max(0.0, min(5.0, float(rezept.get("abstand_mm", ABSTAND_STANDARD))))
+    bpy.context.view_layer.update()
+    abstand_setzen(stuecke, body, schichten, abstand, log=log, eigene=set(rezept.get("schichten") or {}))
+    rig["ki_abstand_mm"] = abstand
 
     # Materialien: Presets der Nachladeteile, danach leere Materialien selbst bauen
     for preset in mat_presets:
@@ -257,8 +323,14 @@ def main():
             log("Farbe fehlt:", preset)
             continue
         namen = set(daz_materialien.preset_lesen(pfad))
-        ziele = [o for o in bpy.data.objects if o.type == "MESH" and o != body and o not in gesicht and any(
-            m and daz_materialien.grundname(m.name) in namen for m in o.data.materials)]
+        def anteil(o):  # wie viele Materialien des Teils das Preset nennt
+            alle = [daz_materialien.grundname(m.name) for m in o.data.materials if m]
+            return sum(n in namen for n in alle) / len(alle) if alle else 0
+        kandidaten = {o: anteil(o) for o in bpy.data.objects if o.type == "MESH" and o != body and o not in gesicht}
+        # nur Teile, deren Materialien das Preset überwiegend nennt: Angie-Jeans und -Top haben beide ein „Yoke“ –
+        # sonst färbt die Top-Farbe die Jeans mit (20.11.2026)
+        bester = max(kandidaten.values(), default=0)
+        ziele = [o for o, a in kandidaten.items() if a > 0 and a >= min(0.5, bester)]
         if not ziele:
             log("Farbe passt auf kein Teil:", os.path.basename(pfad))
             continue
@@ -270,6 +342,9 @@ def main():
         gemischt = [o for o in ziele if any(m and daz_materialien.ist_leer(m) for m in o.data.materials)]
         daz_materialien.leere_reparieren(gemischt, [pfad], {n: pfad for n in namen} if gemischt else None, log=log)
         daz_materialien.leere_reparieren([o for o in ziele if o not in gemischt], [pfad], log=log)
+        n = dual_lobe_farbe(ziele, pfad)
+        if n:
+            log("Haarfarbe (Dual Lobe) aus", os.path.basename(pfad), "auf", n, "Materialien")
 
     # Augenfarbe und Nagellack fest in die Figur (dann haben sie alle Abläufe, die die .blend nutzen)
     if rezept.get("augen"):

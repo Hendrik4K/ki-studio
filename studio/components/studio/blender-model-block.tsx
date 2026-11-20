@@ -81,6 +81,8 @@ export type DazMimik = {
   name: string
   gruppe: string
   text: string
+  /** the small portrait (blender/daz/mimik_vorschau.py), where one was made */
+  bild?: string
 }
 
 /** The faces, read once for every block (they change only with mimik.json). */
@@ -107,8 +109,10 @@ export function useMimikName(id?: string): string | undefined {
   return id ? (liste.find((m) => m.id === id)?.name ?? id) : undefined
 }
 
-/** The face of a DAZ figure: chips by group (its own switch "Gesichtsausdruck" in the block, under
-    "Pose" – Hendrik 20.11.2026; switched off, the figure keeps its own face). */
+/** The face of a DAZ figure: a tab per group (Mode, Verspielt, Gefühle, Animation), under it a strip
+    of small portraits – four in view, the outer ones fading to the edge where more follow; moved by
+    the mouse wheel or by pulling, no scrollbar; a click chooses (Professor 20.11.2026). Its own
+    switch "Gesichtsausdruck" in the block, under "Pose"; switched off, the figure keeps its own face. */
 export function MimikWahl({
   gewaehlt,
   disabled,
@@ -120,47 +124,160 @@ export function MimikWahl({
 }) {
   const liste = useMimikListe((s) => s.liste)
   useEffect(mimikLaden, [])
+  const gruppen = [...new Set(liste.map((m) => m.gruppe))]
+  const gewaehlteM = liste.find((m) => m.id === gewaehlt)
+  const [gruppeWahl, setGruppe] = useState<string | null>(null)
+  const gruppe = gruppeWahl ?? gewaehlteM?.gruppe ?? gruppen[0]
+  const zeigen = liste.filter((m) => m.gruppe === gruppe)
+  const leiste = useRef<HTMLDivElement>(null)
+  // more to the left / to the right: that side fades out
+  const [rand, setRand] = useState<[boolean, boolean]>([false, false])
+  // pulled rather than clicked: the click at its end chooses nothing
+  const gezogen = useRef(false)
+
+  const randMessen = () => {
+    const el = leiste.current
+    if (!el) return
+    const links = el.scrollLeft > 1
+    const rechts = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+    setRand((alt) =>
+      alt[0] === links && alt[1] === rechts ? alt : [links, rechts]
+    )
+  }
+  // a new group: from its start, or with the chosen face in view
+  useLayoutEffect(() => {
+    const el = leiste.current
+    if (!el) return
+    const kachel = el.querySelector<HTMLElement>('[aria-pressed="true"]')
+    el.scrollLeft = kachel
+      ? kachel.offsetLeft - (el.clientWidth - kachel.offsetWidth) / 2
+      : 0
+    randMessen()
+    // only when the group (or the list) changes – a click must not jump the strip
+  }, [gruppe, liste.length])
+  // the wheel moves the strip sideways – not the canvas (it zooms otherwise); React's wheel is passive
+  useEffect(() => {
+    const el = leiste.current
+    if (!el) return
+    const rad = (event: WheelEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const zeilen =
+        event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1
+      el.scrollLeft +=
+        (Math.abs(event.deltaX) > Math.abs(event.deltaY)
+          ? event.deltaX
+          : event.deltaY) * zeilen
+    }
+    el.addEventListener("wheel", rad, { passive: false })
+    return () => el.removeEventListener("wheel", rad)
+  }, [liste.length])
+
+  function wischen(event: PointerEvent<HTMLDivElement>) {
+    // the canvas would pan otherwise
+    event.stopPropagation()
+    const el = leiste.current
+    if (event.button !== 0 || !el) return
+    gezogen.current = false
+    const start = event.clientX
+    const basis = el.scrollLeft
+    const bewegen = (e: globalThis.PointerEvent) => {
+      const dx = e.clientX - start
+      if (Math.abs(dx) > 4) gezogen.current = true
+      if (gezogen.current) el.scrollLeft = basis - dx
+    }
+    const loslassen = () => {
+      window.removeEventListener("pointermove", bewegen)
+      window.removeEventListener("pointerup", loslassen)
+      window.removeEventListener("pointercancel", loslassen)
+    }
+    window.addEventListener("pointermove", bewegen)
+    window.addEventListener("pointerup", loslassen)
+    window.addEventListener("pointercancel", loslassen)
+  }
+
   if (!liste.length)
     return (
       <span className="px-0.5 text-[11px] text-q-text-tertiary">
         Die Ausdrücke werden geladen …
       </span>
     )
-  const gruppen = [...new Set(liste.map((m) => m.gruppe))]
-  const gewaehlterText = liste.find((m) => m.id === gewaehlt)?.text
+  // the outer tiles fade over a third of their width (four tiles in view, 8 px apart)
+  const weich = "calc((100% - 24px) / 12)"
+  const maske = `linear-gradient(to right, ${rand[0] ? "transparent" : "#000"} 0, #000 ${weich}, #000 calc(100% - ${weich}), ${rand[1] ? "transparent" : "#000"} 100%)`
   return (
     <>
-      {gruppen.map((g) => (
-        <section key={g} className="flex flex-col gap-1">
-          <span className="px-0.5 text-[10px] font-semibold tracking-wide text-[#f0a050] uppercase">
+      <div className="grid grid-flow-col gap-1 self-center rounded-xl border border-white/10 bg-black/20 p-0.5">
+        {gruppen.map((g) => (
+          <button
+            key={g}
+            type="button"
+            onClick={() => setGruppe(g)}
+            className={cn(
+              "rounded-lg px-3 py-1 text-[13px] font-bold transition-colors",
+              g === gruppe
+                ? "bg-[#e87d0d] text-white"
+                : "text-q-text-secondary hover:text-foreground"
+            )}
+          >
             {g}
-          </span>
-          <div className="flex flex-wrap gap-1">
-            {liste
-              .filter((m) => m.gruppe === g)
-              .map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  disabled={disabled}
-                  title={m.text}
-                  onClick={() => onWahl(m.id)}
-                  className={cn(
-                    "rounded-md border px-2 py-1 text-[11px] leading-tight transition-colors disabled:opacity-50",
-                    m.id === gewaehlt
-                      ? "border-[#e87d0d] bg-[#e87d0d]/20 text-foreground"
-                      : "border-white/10 text-q-text-secondary hover:border-[#e87d0d]/60 hover:text-foreground"
-                  )}
-                >
-                  {m.name}
-                </button>
-              ))}
-          </div>
-        </section>
-      ))}
-      {gewaehlterText ? (
+          </button>
+        ))}
+      </div>
+      <div
+        ref={leiste}
+        onPointerDown={wischen}
+        onScroll={randMessen}
+        className="relative flex touch-none [scrollbar-width:none] gap-2 overflow-x-auto overscroll-contain select-none [&::-webkit-scrollbar]:hidden"
+        style={{ maskImage: maske, WebkitMaskImage: maske }}
+      >
+        {zeigen.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            aria-pressed={m.id === gewaehlt}
+            disabled={disabled}
+            title={m.text}
+            onClick={() => {
+              if (!gezogen.current) onWahl(m.id)
+            }}
+            className={cn(
+              "flex w-[calc((100%-24px)/4)] shrink-0 flex-col overflow-hidden rounded-lg border text-left transition-colors disabled:opacity-50",
+              m.id === gewaehlt
+                ? "border-[#e87d0d] bg-[#e87d0d]/15"
+                : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
+            )}
+          >
+            {m.bild ? (
+              // eslint-disable-next-line @next/next/no-img-element -- the bridge's own preview
+              <img
+                src={m.bild}
+                alt=""
+                draggable={false}
+                className="aspect-square w-full bg-black/30 object-cover"
+              />
+            ) : (
+              <span className="flex aspect-square w-full items-center justify-center bg-black/30 text-[9px] text-q-text-tertiary">
+                kein Bild
+              </span>
+            )}
+            <span
+              className={cn(
+                "truncate px-1.5 py-1 text-[11px] leading-tight",
+                m.id === gewaehlt ? "text-foreground" : "text-q-text-secondary"
+              )}
+            >
+              {m.name}
+            </span>
+          </button>
+        ))}
+      </div>
+      {gewaehlteM ? (
         <span className="px-0.5 text-[10px] leading-tight text-q-text-tertiary">
-          {gewaehlterText}
+          <span className="font-semibold text-[#f0a050]">
+            {gewaehlteM.name}:
+          </span>{" "}
+          {gewaehlteM.text}
         </span>
       ) : null}
     </>
@@ -285,7 +402,9 @@ function Knoten({
       aria-label={titel}
       data-knoten={id}
       className={cn(
-        "relative flex flex-col rounded-2xl border border-[#e87d0d]/60 bg-card/95 shadow-xl backdrop-blur-sm",
+        // all at one shared place left of the block (its top right corner), moved by versatz – none
+        // pushes another (Hendrik 20.11.2026)
+        "absolute top-0 right-0 flex flex-col rounded-2xl border border-[#e87d0d]/60 bg-card/95 shadow-xl backdrop-blur-sm",
         breite
       )}
       style={
@@ -453,6 +572,11 @@ export function poseSeite(p: DazPose, posen: DazPose[]): "L" | "R" | null {
 export function poseTitel(p: DazPose, posen: DazPose[]): string {
   const seite = poseSeite(p, posen)
   return seite ? `${poseBasis(p)} · ${seite}` : p.name
+}
+/** the chosen pose's name, small under „Pose“ in the block (the poses may still be loading) */
+function posenName(posen: DazPose[], pfad?: string): string | undefined {
+  const p = posen.find((q) => q.pfad === pfad)
+  return p ? poseTitel(p, posen) : undefined
 }
 type PosenPaar = { basis: string; l: DazPose; r?: DazPose }
 /** the tiles of a group: a pair as one, in the order the poses come */
@@ -971,10 +1095,9 @@ function Zeile({
           >
             <Icon className="size-10" strokeWidth={2} />
           </span>
-          {/* the switch in the middle, like „Vorlage wählen“ above; the word on the right
-              (Hendrik 19.11.2026) */}
-          <span className="flex min-w-0 flex-1 justify-center">{schalter}</span>
-          <span className="flex max-w-[45%] shrink-0 flex-col items-end gap-0.5">
+          {/* the word in the middle, under it what is chosen; the switch on the far right
+              (Professor 20.11.2026) */}
+          <span className="flex min-w-0 flex-1 flex-col items-center gap-0.5 text-center">
             <span className="text-[15px] font-semibold text-foreground">
               {label}
             </span>
@@ -984,6 +1107,7 @@ function Zeile({
               </span>
             ) : null}
           </span>
+          {schalter}
         </>
       ) : (
         <>
@@ -1426,6 +1550,90 @@ export function BlenderModelInput({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load reads the choice it is given
   }, [choice, busy, disabled])
 
+  // A little block switched on (again) in the block lands at its own place left of the block – at the
+  // top, else under whatever already stands there – not where it was pulled to last time, and it moves
+  // no other one (Hendrik 20.11.2026). While it is on, it can be pulled anywhere. Only switching it on
+  // does this, never opening the page.
+  const neuPlatzieren = useRef(new Set<Seitenblock>())
+  const knotenFrisch = (id: Seitenblock) => {
+    neuPlatzieren.current.add(id)
+    const knoten = { ...choice?.knoten }
+    delete knoten[id]
+    const knotenFrei = { ...choice?.knotenFrei }
+    delete knotenFrei[id]
+    return { knoten, knotenFrei }
+  }
+  const posenDa = posenRoh.length > 0
+  useLayoutEffect(() => {
+    const platz = wurzel.current?.querySelector<HTMLElement>(
+      "[data-knoten-platz]"
+    )
+    if (!choice || !platz) return
+    const ids = ["imbild", "pose", "mimik"] as const
+    const element = (id: Seitenblock) =>
+      platz.querySelector<HTMLElement>(`:scope > [data-knoten="${id}"]`)
+    const knoten = { ...choice.knoten }
+    let geaendert = false
+    // saved before 20.11.2026: the little blocks stood in a column, each under the ones before it –
+    // add that once, so every block stays where Hendrik put it (the poses must be read first: their
+    // block was that tall)
+    if (choice.knotenLage !== 2) {
+      if (choice.pruefung?.daz && element("pose") && !posenDa) return
+      let oben = 0
+      for (const id of ids) {
+        const el = element(id)
+        if (!el) continue
+        if (oben) {
+          const [x, y] = knoten[id] ?? [0, 0]
+          knoten[id] = [x, y + oben]
+        }
+        oben += el.offsetHeight + 16
+      }
+      // nothing beside the block yet: nothing to carry over (marked once one is there)
+      geaendert = oben > 0
+    }
+    const neu = [...neuPlatzieren.current].filter((id) => element(id))
+    for (const id of neu) {
+      neuPlatzieren.current.delete(id)
+      const el = element(id)!
+      const breite = el.offsetWidth
+      const hoehe = el.offsetHeight
+      // the others as they stand now, measured from the shared place (right edge, top)
+      const andere = ids
+        .filter((o) => o !== id && element(o) && !neuPlatzieren.current.has(o))
+        .map((o) => {
+          const v = knoten[o]
+          const anker = choice.knotenFrei?.[o]
+          const [dx, dy] = anker
+            ? [
+                (v?.[0] ?? 0) + anker[0] - block.x,
+                (v?.[1] ?? 0) + anker[1] - block.y,
+              ]
+            : (v ?? [0, 0])
+          const e = element(o)!
+          return { l: dx - e.offsetWidth, r: dx, o: dy, u: dy + e.offsetHeight }
+        })
+      const abstand = 16
+      const frei = (y: number) =>
+        andere.every(
+          (a) =>
+            a.l >= abstand ||
+            a.r <= -breite - abstand ||
+            a.o >= y + hoehe + abstand ||
+            a.u <= y - abstand
+        )
+      const y =
+        [0, ...andere.map((a) => a.u + abstand)]
+          .filter((wert) => wert >= 0)
+          .sort((p, q) => p - q)
+          .find(frei) ?? 0
+      knoten[id] = [0, y]
+      geaendert = true
+    }
+    if (geaendert)
+      onPatch({ modell: { ...choice, knoten, knotenLage: 2 } })
+  })
+
   /** „Ordner öffnen“ while choosing a Vorlage: „Blender-Modelle“ opens with the person – and a way back */
   const anpassen = (person: string) => {
     useBlenderVorlagen.getState().setPerson(person)
@@ -1692,6 +1900,8 @@ export function BlenderModelInput({
                     aus: next
                       ? [...aus].filter((r) => r !== group.rolle)
                       : [...aus, group.rolle],
+                    // the first group on: "Im Bild" appears – at its own place again
+                    ...(next && !offen.length ? knotenFrisch("imbild") : {}),
                   })
                 }
               />
@@ -1702,9 +1912,11 @@ export function BlenderModelInput({
             icon={PersonStanding}
             label="Pose"
             info={
-              // a DAZ figure: the count is in the tabs, the chosen pose in the big picture
+              // a DAZ figure: the chosen pose small under the word, like the face (Professor 20.11.2026)
               check.daz
-                ? undefined
+                ? poseAn
+                  ? posenName(posen, choice.dazPose)
+                  : "Grundhaltung"
                 : check.arme_locker
                   ? choice.pose
                     ? "Arme locker"
@@ -1727,6 +1939,7 @@ export function BlenderModelInput({
                   : check.daz
                     ? { dazPose: aktuell?.dazPose ?? standardPose(posen) }
                     : { pose: "locker" }),
+                ...(next ? knotenFrisch("pose") : {}),
               })
             }
           />
@@ -1744,7 +1957,10 @@ export function BlenderModelInput({
                   : "Gesichtsausdruck einschalten – links daneben auswählen"
               }
               onChange={(next) =>
-                set({ mimik: next ? (choice.mimik ?? "neutral") : undefined })
+                set({
+                  mimik: next ? (choice.mimik ?? "neutral") : undefined,
+                  ...(next ? knotenFrisch("mimik") : {}),
+                })
               }
             />
           ) : null}
@@ -1759,7 +1975,10 @@ export function BlenderModelInput({
           <Verbindungen wurzel={wurzel} />
           {/* the column itself lets the pointer through (the little blocks may be pulled far away from
               it, the empty room must still pan the canvas – Hendrik 19.11.2026), only the blocks catch it */}
-          <div className="pointer-events-none absolute top-10 right-full mr-14 flex flex-col items-end gap-4 *:pointer-events-auto">
+          <div
+            data-knoten-platz
+            className="pointer-events-none absolute top-10 right-full mr-14 size-0 *:pointer-events-auto"
+          >
             {offen.length ? (
               <Knoten
                 id="imbild"
@@ -1946,6 +2165,8 @@ export function BlenderModelInput({
               <Knoten
                 id="mimik"
                 titel="Gesichtsausdruck"
+                // four portraits side by side (Professor 20.11.2026)
+                breite="w-[460px]"
                 versatz={versatzVon("mimik")}
                 onVersatz={(v) => verschieben("mimik", v)}
                 kette={{

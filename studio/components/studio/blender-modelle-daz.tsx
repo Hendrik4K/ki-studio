@@ -4,9 +4,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react"
-import { EyeOff, Footprints, Glasses, Shirt } from "lucide-react"
+import { EyeOff, Footprints, Glasses, Layers, Shirt } from "lucide-react"
 
-import { GW_HAARFARBEN } from "@/lib/studio/goldener-workflow"
+import {
+  GW_ABSTAND_STANDARD,
+  GW_HAARFARBEN,
+  GW_SCHICHTEN,
+} from "@/lib/studio/goldener-workflow"
 import type {
   GwBibliothek,
   GwEintrag,
@@ -16,6 +20,7 @@ import type { VorlageDaz } from "@/lib/studio/blender-vorlagen"
 import { create } from "zustand"
 
 import { cn } from "@/lib/utils"
+import { makeupBildAnfragen, useMakeupBild } from "./blender-modelle-gesicht"
 import { useFsk18Fest } from "./fsk18"
 
 /* ---------- sets ---------- */
@@ -77,9 +82,9 @@ const UNTERWAESCHE =
 const GANZ =
   /(^|[^a-z])(body|bodysuit|outfit|dress|kleid|jumpsuit|overall|catsuit)([^a-z]|$)/
 const OBEN =
-  /(^|[^a-z])(shirt|top|coat|jacket|blouse|sweater|pullover|hoodie|vest|blazer)([^a-z]|$)/
+  /(^|[^a-z])(shirt|tshirt|top|coat|jacket|blouse|sweater|pullover|hoodie|vest|blazer)([^a-z]|$)/
 const UNTEN =
-  /(^|[^a-z])(shorts|bottom|skirt|pants|trousers|jeans|leggings)([^a-z]|$)/
+  /(^|[^a-z])(shorts|bottom|skirt|pant|pants|trousers|jeans|leggings)([^a-z]|$)/
 
 /** Hausregel „geschmackvoll“ (19.11.2026): a figure always wears clothes for the upper body AND the
     hips – a body, dress or outfit covers both, otherwise a top and a bottom; underwear, shoes, gloves
@@ -283,6 +288,10 @@ function Aussehen({
 }) {
   const liste = useAussehen((s) => s.liste)
   useEffect(aussehenLaden, [])
+  // the figure's own make-up pictures (rendered when needed – app/api/gesicht-vorschau)
+  const eigeneBilder = useMakeupBild(wert.figur)
+  const ruhe = useRef(0)
+  useEffect(() => () => window.clearTimeout(ruhe.current), [])
   const knopf = (an: boolean) =>
     cn(
       "rounded-md border px-2 py-1 text-[11px] transition-colors",
@@ -391,7 +400,20 @@ function Aussehen({
               type="button"
               title={e.name}
               aria-pressed={wert.makeup === e.id}
-              onClick={() => setze({ makeup: e.id })}
+              onClick={() => {
+                // chosen: the face preview draws it (and gives the tile its picture) – no second job
+                window.clearTimeout(ruhe.current)
+                setze({ makeup: e.id })
+              }}
+              onPointerEnter={() => {
+                window.clearTimeout(ruhe.current)
+                if (wert.makeup !== e.id)
+                  ruhe.current = window.setTimeout(
+                    () => void makeupBildAnfragen(wert, e.id),
+                    1200
+                  )
+              }}
+              onPointerLeave={() => window.clearTimeout(ruhe.current)}
               className={cn(
                 "size-11 shrink-0 overflow-hidden rounded-md border-2 bg-black/40 transition-colors",
                 wert.makeup === e.id
@@ -399,11 +421,16 @@ function Aussehen({
                   : "border-white/10 hover:border-[#e87d0d]/60"
               )}
             >
-              {e.bild ? (
+              {(eigeneBilder[e.id] ?? e.bild) ? (
                 <img
-                  src={e.bild}
+                  src={eigeneBilder[e.id] ?? e.bild}
                   alt={e.name}
-                  className="size-full object-cover"
+                  draggable={false}
+                  className={cn(
+                    "size-full object-cover",
+                    // the figure's own portrait: the eyes in the middle of the small tile
+                    eigeneBilder[e.id] && "origin-[50%_42%] scale-[1.8]"
+                  )}
                 />
               ) : (
                 <span className="text-[10px]">{e.id}</span>
@@ -540,6 +567,7 @@ export function Kachel({
   onAusblenden,
   onAusziehen,
   onHover,
+  ecke,
 }: {
   eintrag: { id: string; name: string; bild: string | null }
   an: boolean
@@ -570,6 +598,8 @@ export function Kachel({
   onAusziehen?: () => void
   /** the mouse over the tile (its picture) or gone (null) – for the big picture on the left */
   onHover?: (bild: string | null) => void
+  /** something small in the top left corner of the picture (the layer of a piece worn) */
+  ecke?: ReactNode
 }) {
   const bild = useZuschnitt(eintrag.bild)
   const alt = useZuschnitt(altBild ?? null)
@@ -705,6 +735,9 @@ export function Kachel({
             </div>
           </div>
         </>
+      ) : null}
+      {ecke ? (
+        <div className="absolute top-1 left-1 z-10 flex">{ecke}</div>
       ) : null}
       {laufend ? (
         <svg
@@ -913,21 +946,122 @@ const titel =
  * shows its colours and styles in the strip above – the list itself never shifts. What he does
  * not like he hides with the eye; „Alles aufdecken“ brings it all back.
  */
+/** The layer of a piece worn (Hendrik 21.11.2026): a small mark in the corner of its tile with
+    the number; over it the five layers open to pick another one. Orange: changed by hand. */
+function SchichtMarke({
+  wert,
+  vorschlag,
+  onChange,
+}: {
+  wert: number
+  vorschlag: number
+  onChange: (schicht: number) => void
+}) {
+  const geaendert = wert !== vorschlag
+  return (
+    <div
+      className={cn(
+        "group/schicht flex items-center gap-0.5 rounded-md border bg-black/75 p-0.5 shadow",
+        geaendert ? "border-[#e87d0d]" : "border-white/20"
+      )}
+    >
+      <Layers
+        aria-hidden
+        className={cn(
+          "mx-0.5 size-3.5",
+          geaendert ? "text-[#f0a050]" : "text-white/70"
+        )}
+      />
+      {GW_SCHICHTEN.map((name, n) => (
+        <button
+          key={n}
+          type="button"
+          aria-pressed={n === wert}
+          onClick={() => onChange(n)}
+          title={`Schicht ${n}: ${name}${n === vorschlag ? " (Vorschlag)" : ""} – eine höhere Schicht liegt weiter außen`}
+          className={cn(
+            "h-5 min-w-5 items-center justify-center rounded px-1 text-[11px] leading-none font-bold tabular-nums transition-colors",
+            n === wert
+              ? "flex bg-[#e87d0d] text-black"
+              : "hidden text-white/75 group-hover/schicht:flex hover:bg-white/15",
+            n === vorschlag && n !== wert && "underline underline-offset-2"
+          )}
+        >
+          {n}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** „Abstand“ of the layers for the whole figure, 0–5 mm (Hendrik 21.11.2026). */
+function AbstandRegler({
+  wert,
+  onChange,
+}: {
+  wert: number | undefined
+  onChange: (abstand: number | undefined) => void
+}) {
+  const v = wert ?? GW_ABSTAND_STANDARD
+  const setzen = (zahl: number) =>
+    onChange(zahl === GW_ABSTAND_STANDARD ? undefined : zahl)
+  return (
+    <label
+      className="flex max-w-[34rem] items-center gap-2 text-[12px] text-q-text-secondary"
+      title="Wie weit jede Kleidungsschicht von der Haut und von der Schicht darunter absteht. Mehr Abstand: weniger Durchstechen, die Kleidung sitzt etwas lockerer. Eine andere Wahl baut die Figur neu."
+    >
+      <Layers aria-hidden className="size-4 shrink-0 text-white/60" />
+      <span className="shrink-0">Abstand der Schichten</span>
+      <input
+        type="range"
+        min={0}
+        max={5}
+        step={0.5}
+        value={v}
+        onChange={(e) => setzen(Number(e.target.value))}
+        onDoubleClick={() => setzen(GW_ABSTAND_STANDARD)}
+        className="min-w-0 flex-1 accent-[#e87d0d]"
+      />
+      <span className="w-14 shrink-0 text-right text-[#f0a050] tabular-nums">
+        {v.toLocaleString("de-DE", { minimumFractionDigits: 1 })} mm
+      </span>
+      {wert !== undefined ? (
+        <button
+          type="button"
+          onClick={() => setzen(GW_ABSTAND_STANDARD)}
+          className="shrink-0 rounded-md border border-white/10 px-1.5 py-0.5 text-[11px] hover:text-foreground"
+        >
+          Standard
+        </button>
+      ) : null}
+    </label>
+  )
+}
+
 export function DazAnziehen({
   bib,
   wert,
   onChange,
   onHover,
+  vorTitel,
 }: {
   bib: GwBibliothek
   wert: VorlageDaz
   onChange: (wert: VorlageDaz) => void
   /** the picture under the mouse (a piece or a style), null when it leaves – shown big on the left */
   onHover?: (bild: string | null) => void
+  /** in front of the title, in the same line (the HD switch, Hendrik 20.11.2026) */
+  vorTitel?: ReactNode
 }) {
   const setze = (patch: Partial<VorlageDaz>) => onChange({ ...wert, ...patch })
   // FSK-18-Schutz fixed (kiste, the Professor's copy): the figure stays always dressed
   const fest = useFsk18Fest()
+  /** only a layer that differs from the suggestion is kept (the figure stays the same file) */
+  const schichtSetzen = (id: string, n: number, vorschlag: number) => {
+    const neu = { ...wert.schichten, [id]: n }
+    if (n === vorschlag) delete neu[id]
+    setze({ schichten: Object.keys(neu).length ? neu : undefined })
+  }
   const stuecke = bib.kleidung.filter((k) => !istSet(k, bib.kleidung))
   /** hair made of surfaces brings colours of its own; strand hair (dForce) takes the studio's */
   const haarEigen = (h: GwEintrag) =>
@@ -1251,25 +1385,28 @@ export function DazAnziehen({
   return (
     <div className="flex flex-col gap-2">
       {/* the open piece's name, big – otherwise the section's title */}
-      {offenName ? (
-        <span
-          key={offenName}
-          className="flex h-8 animate-in items-center truncate text-[22px] leading-none font-black text-[#f0a050] transition-opacity ease-in-out fade-in"
-          style={{
-            opacity: blendetAus ? 0 : 1,
-            transitionDuration: `${LADEN_MS / 2}ms`,
-          }}
-        >
-          {offenName}
-        </span>
-      ) : (
-        <span
-          className={cn(titel, "animate-in fade-in")}
-          style={{ animationDuration: `${LADEN_MS / 2}ms` }}
-        >
-          Kleidung und Haare
-        </span>
-      )}
+      <div className="flex h-8 min-w-0 items-center gap-2.5">
+        {vorTitel}
+        {offenName ? (
+          <span
+            key={offenName}
+            className="flex h-8 min-w-0 animate-in items-center truncate text-[22px] leading-none font-black text-[#f0a050] transition-opacity ease-in-out fade-in"
+            style={{
+              opacity: blendetAus ? 0 : 1,
+              transitionDuration: `${LADEN_MS / 2}ms`,
+            }}
+          >
+            {offenName}
+          </span>
+        ) : (
+          <span
+            className={cn(titel, "animate-in fade-in")}
+            style={{ animationDuration: `${LADEN_MS / 2}ms` }}
+          >
+            Kleidung und Haare
+          </span>
+        )}
+      </div>
 
       {/* the strip: styles of the piece just clicked */}
       <Leiste leer={!inLeiste || blendetAus}>
@@ -1328,9 +1465,6 @@ export function DazAnziehen({
         )
       ) : null}
 
-      <AugenNaegel wert={wert} setze={setze} />
-      <Aussehen wert={wert} setze={setze} />
-
       {/* one list of everything */}
       <div className="flex flex-wrap items-start gap-2">
         {stuecke
@@ -1338,10 +1472,20 @@ export function DazAnziehen({
           .map((k) => {
             const an = wert.kleidung.includes(k.id)
             const halten = laedt?.id === k.id
+            const vorschlag = k.schicht ?? 2
             return (
               <Kachel
                 onHover={onHover}
                 key={k.id}
+                ecke={
+                  an ? (
+                    <SchichtMarke
+                      wert={wert.schichten?.[k.id] ?? vorschlag}
+                      vorschlag={vorschlag}
+                      onChange={(n) => schichtSetzen(k.id, n, vorschlag)}
+                    />
+                  ) : null
+                }
                 eintrag={{ ...k, bild: an ? bildVon(k) : k.bild }}
                 an={an}
                 offen={offen === k.id}
@@ -1410,6 +1554,30 @@ export function DazAnziehen({
           </button>
         ) : null}
       </div>
+      {wert.kleidung.length ? (
+        <AbstandRegler
+          wert={wert.abstand}
+          onChange={(abstand) => setze({ abstand })}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/** „Aussehen“ (Hendrik 20.11.2026): eyes, nail polish, eyebrows, lips, make-up, eyeliner, head and
+    body – its own section under the clothes, with the Gesichts-Vorschau beside it. */
+export function DazAussehen({
+  wert,
+  onChange,
+}: {
+  wert: VorlageDaz
+  onChange: (wert: VorlageDaz) => void
+}) {
+  const setze = (patch: Partial<VorlageDaz>) => onChange({ ...wert, ...patch })
+  return (
+    <div className="flex flex-col gap-2">
+      <AugenNaegel wert={wert} setze={setze} />
+      <Aussehen wert={wert} setze={setze} />
     </div>
   )
 }

@@ -1,0 +1,14 @@
+{
+  "name": "Level 19",
+  "szene": "Environments/Level 19/Level 19.duf",
+  "zimmer": [
+    {"name": "Halle", "art": "innen", "x": [-8.0, 9.0], "y": [-1.0, 10.5], "boden": 0.0},
+    {"name": "Aufzug", "art": "innen", "x": [-8.0, 9.0], "y": [-11.0, -1.0], "boden": 0.0}
+  ],
+  "lampen": [
+    {"name": "Hallenlicht", "art": "decke", "orte": [[-5, -8, 4.4], [1, -8, 4.4], [6, -8, 4.4], [-5, -1, 4.4], [1, -1, 4.4],
+     [6, -1, 4.4], [-5, 6, 4.4], [1, 6, 4.4], [6, 6, 4.4]], "energie": 700, "flaeche": 3.0, "farbe": [0.86, 0.93, 1.0]},
+    {"name": "Empore", "art": "lampe", "ort": [-9.5, 5.0, 7.5], "energie": 400, "radius": 0.3, "farbe": [0.9, 0.95, 1.0]},
+    {"name": "Warnlicht", "art": "lampe", "ort": [-1.0, -4.0, 3.5], "energie": 80, "radius": 0.08, "farbe": [1.0, 0.15, 0.08]}
+  ]
+}

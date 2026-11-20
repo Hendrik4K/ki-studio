@@ -50,7 +50,31 @@ const PROF_ALT = "/Professor – FemaleBase/FemapleBase(AutoRig).blend"
 const PROF_KLEIDUNG = ["Blouse_Geo", "Jacket_Geo", "Shoes_Geo"]
 /** always worn (Inhaltsregel, 19.11.2026): the bikini, and the trousers over its string bottom – a
     Vorlage that took them off wears them again */
-const PROF_IMMER = ["BraPanty_Geo", "Pants_Geo"]
+const PROF_IMMER = ["BraPanty_Geo", "Panty_Geo", "Pants_Geo"]
+/** the bikini top (20.11.2026, in two pieces since): off only under jacket and blouse */
+const PROF_BH = "Bra_Geo"
+const PROF_BH_DECKT = ["Jacket_Geo", "Blouse_Geo"]
+/** The Professorin's choice in her derived file: always-worn pieces never left out, the bikini top
+    back on when jacket or blouse is off; the colour of the old one-piece bikini goes to both pieces. */
+function profAuswahl(v: { ausblenden?: unknown; farben?: unknown }): {
+  ausblenden: string[]
+  farben: Record<string, string> | undefined
+} {
+  let ausblenden = texte(v.ausblenden).filter((n) => !PROF_IMMER.includes(n))
+  if (PROF_BH_DECKT.some((n) => ausblenden.includes(n)))
+    ausblenden = ausblenden.filter((n) => n !== PROF_BH)
+  const farben: Record<string, string> = { ...farbenLesen(v.farben) }
+  const bikini = farben.BraPanty_Geo
+  delete farben.BraPanty_Geo
+  if (bikini) {
+    farben.Bra_Geo ??= bikini
+    farben.Panty_Geo ??= bikini
+  }
+  return {
+    ausblenden,
+    farben: Object.keys(farben).length ? farben : undefined,
+  }
+}
 function professorin(vorlagen: Vorlage[]): Vorlage[] {
   const personen = path.join(BIBLIOTHEK, "Blender", "Personen")
   const anzug = personen + PROF_ANZUG
@@ -64,7 +88,7 @@ function professorin(vorlagen: Vorlage[]): Vorlage[] {
       return {
         ...v,
         personName: "Professorin",
-        ausblenden: texte(v.ausblenden).filter((n) => !PROF_IMMER.includes(n)),
+        ...profAuswahl({ ausblenden: v.ausblenden, farben: v.farben }),
       }
     const { standard, vorschauAnders: _weg, ...rest } = v
     void _weg
@@ -83,9 +107,12 @@ function professorin(vorlagen: Vorlage[]): Vorlage[] {
       personName: "Professorin",
       pfad: path.dirname(anzug),
       blend: PROF_TEILE,
-      ausblenden: bikini
-        ? [...new Set([...ausblenden, ...PROF_KLEIDUNG])].sort()
-        : [...new Set(ausblenden)].sort(),
+      ...profAuswahl({
+        farben: rest.farben,
+        ausblenden: bikini
+          ? [...new Set([...ausblenden, ...PROF_KLEIDUNG])].sort()
+          : [...new Set(ausblenden)].sort(),
+      }),
       ...(alt && v.name === "Standard" ? { name: "Bikini" } : {}),
       ...(standard && (!alt || !hatStandard) ? { standard } : {}),
       // a picture of the other woman (FemaleBase) is not hers: rendered anew when saving
@@ -227,6 +254,7 @@ function pruefen(roh: Record<string, unknown>, alt?: Vorlage): Vorlage {
               ? { augen: daz.augen }
               : {}),
             ...aussehenVon(daz),
+            ...schichtenVon(daz),
             ...(typeof daz.naegel === "string" &&
             /^#[0-9a-f]{6}$/i.test(daz.naegel)
               ? { naegel: daz.naegel }
@@ -307,6 +335,29 @@ function aussehenVon(daz: Record<string, unknown>) {
     )
     if (Object.keys(zahlen).length) raus[feld] = zahlen
   }
+  return raus
+}
+
+/** Layers (0–4 per piece worn) and the distance of a DAZ Vorlage (0–5 mm, half steps) –
+    blender/daz/daz_auftrag.py checks them again. */
+function schichtenVon(daz: Record<string, unknown>) {
+  const raus: { schichten?: Record<string, number>; abstand?: number } = {}
+  const kleidung = texte(daz.kleidung, 40)
+  if (daz.schichten && typeof daz.schichten === "object") {
+    const schichten = Object.fromEntries(
+      Object.entries(daz.schichten as Record<string, unknown>).filter(
+        ([stueck, n]) =>
+          kleidung.includes(stueck) &&
+          typeof n === "number" &&
+          Number.isInteger(n) &&
+          n >= 0 &&
+          n <= 4
+      )
+    ) as Record<string, number>
+    if (Object.keys(schichten).length) raus.schichten = schichten
+  }
+  if (typeof daz.abstand === "number" && Number.isFinite(daz.abstand))
+    raus.abstand = Math.round(Math.max(0, Math.min(5, daz.abstand)) * 2) / 2
   return raus
 }
 

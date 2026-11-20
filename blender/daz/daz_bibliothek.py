@@ -26,9 +26,41 @@ TABU = ("bikini", "/g9 base bra", "base briefs", "anatomical", "/anatomy/", "gen
         # durchsichtige Material-Varianten („Opacity“) und „!Full Load“-Sets (alle Teile auf einmal) nicht anbieten
         "opacity", "!full load")
 # Teilposen und gespiegelte Posen bleiben in der Liste, aber in eigenen Gruppen
-POSEN_GRUPPEN = [("01 Full Body", "Ganzkörper"), ("02 Top", "Oberkörper"), ("03 Bottom", "Unterkörper"),
+POSEN_GRUPPEN = [("Space Valkyrie Poses/Base Feminine", "Ganzkörper"), ("01 Full Body", "Ganzkörper"), ("02 Top", "Oberkörper"), ("03 Bottom", "Unterkörper"),
                  ("Arm", "Arme"), ("Leg", "Beine"), ("Head and Neck", "Kopf"), ("Feet", "Füße"), ("Eyes", "Augen"),
                  ("Hand", "Hände"), ("Base Poses", "Grundposen"), ("Expression", "Gesicht")]
+
+
+# Schicht der Kleidung (21.11.2026): 0 Unterwäsche, 1 eng, 2 normal, 3 darüber, 4 außen/Zubehör. Beim Figurbau wird jedes
+# Stück um Schicht × Abstand von der Haut weg aufgebläht (daz_gemeinsam.abstand_setzen) – innen nach außen. Der Vorschlag
+# kommt aus dem Namen; das Studio zeigt ihn an jedem gewählten Stück und lässt ihn ändern.
+ABSTAND_STANDARD = 2.0  # mm, Regler „Abstand“ im Kleiderschrank (0–5)
+SCHICHT_REGELN = [
+    (4, r"belt|g[uü]rtel|arm ?guard|bracer|helmet|helm|hat|cap|glasses|necklace|earring|bracelet|jewel|bag|holster|"
+        r"scarf|harness"),
+    (0, r"underwear|lingerie|bikini|bra|bralette|panty|panties|briefs|thong|undies|knickers"),
+    (3, r"coat|jacket|vest|weste|blazer|sweater|pullover|hoodie|cardigan|cape|cloak|poncho|blouson"),
+    # Oberteile wie die Hose (2): Ob ein Shirt über der Hose hängt (G9 Base Shirt, Wikinger-Hemd) oder in ihr steckt
+    # (Angie Top), legt der Hersteller fest – gleiche Schicht behält das bei. Gemessen 21.11.2026: Shirt in Schicht 1
+    # unter einer Hose in 2 schneidet sich kniend öfter mit ihr (Wikinger 543 statt 437 Flächen, Shorts 246 statt 209).
+    (2, r"pants?|jeans|trousers|shorts|skirt|dress|kleid|bottom|blouse|overall|jumpsuit|boots?|shoes?|footwear|heels|"
+        r"sneakers?|sandals?|pumps|shirt|tshirt|t-shirt|top|tank|tunic"),
+    (1, r"legging|leggings|body|bodysuit|catsuit|socks|stockings|tights|gloves?"),
+]
+
+
+def schicht_vorschlag(rel):
+    """Schicht 0–4 eines Kleidungsstücks aus seinem Dateinamen (dann aus dem Ordner), sonst 2 (normal)."""
+    # „CHTCoatZipp1“ → „CHT Coat Zipp1“ (Teile eines Sets heißen oft so)
+    rel = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", str(rel))
+    teile = rel.replace("\\", "/").lower().split("/")
+    if re.search(r"(^|[^a-z])(underwear|lingerie)([^a-z]|$)", "/".join(teile)):
+        return 0  # Unterwäsche-Ordner (JMR Susane Underwear: auch „Top“ und „Bottom“ sind Unterwäsche)
+    for text in (teile[-1][:-4] if teile[-1].endswith(".duf") else teile[-1], "/".join(teile[:-1])):
+        for schicht, muster in SCHICHT_REGELN:
+            if re.search(r"(^|[^a-z])(" + muster + r")([^a-z]|$)", text):
+                return schicht
+    return 2
 
 
 def typ_von(pfad):
@@ -91,11 +123,13 @@ def farben_von(stamm, alle, geschwister):
     for v, w in zip(farben, worte):
         rest = w[gemeinsam:]
         teil = rest.pop(0) if rest and rest[0] in unterschied else ""
-        name = re.sub(r"\b(Mat|G9|G8F?)\b", "", " ".join(rest)).replace("- Custom", "").strip()
+        name = re.sub(r"\b(Mat|G9|G8F?|Color)\b", "", " ".join(rest)).replace("- Custom", "").strip()
         fertig.append({"id": v["id"], "bild": v["bild"], "teil": teil, "name": name or "Standard", "standard": not name})
     eigene = [dict(f, teil="") for f in fertig if f["teil"] in eigen]
     if len(eigene) > 1:
         return eigene
+    if eigene and not re.search(r"\b(set|outfit)\b|!all", stamm, re.I):
+        return []  # nur eine eigene Farbe (Wikinger-Rüstung: „Default“): nichts zu wählen – nie die anderer Teile
     ohne_teil = [f for f in fertig if not f["teil"]]
     if len(ohne_teil) > 1:
         return ohne_teil
@@ -121,11 +155,30 @@ def bild_von(pfad):
     return None
 
 
+# Kürzel einzelner Produkte → lesbare Namen (Hendrik, 20.11.2026). Sets behalten „Set“ im Namen – daran erkennt das
+# Studio sie (istSet in blender-modelle-daz.tsx) und bietet nur die Einzelteile an.
+NAMEN = [(r"^CHH Shoes 0?(\d+)$", r"High Heels \1"),
+         (r"^LVA !All$", "Wikinger-Rüstung Set"), (r"^LVA Arm Guard$", "Wikinger-Rüstung Armschienen"),
+         (r"^LVA Belt$", "Wikinger-Rüstung Gürtel"), (r"^LVA Boots$", "Wikinger-Rüstung Stiefel"),
+         (r"^LVA Pant$", "Wikinger-Rüstung Hose"), (r"^LVA Shirt$", "Wikinger-Rüstung Hemd"),
+         (r"^LVA Vest$", "Wikinger-Rüstung Weste"),
+         (r"^Worker Uniform 00 Outfit$", "Arbeitskleidung Set"), (r"^Worker Uniform Overall$", "Arbeitsoverall"),
+         (r"^Worker Uniform Tshirt$", "Arbeits-T-Shirt"), (r"^Worker Uniform Boots$", "Arbeitsstiefel"),
+         (r"^Worker Uniform Belt$", "Arbeitsgürtel"), (r"^Worker Uniform Helmet$", "Schutzhelm"),
+         (r"^Eirgrid Hair G9 with dForce$", "Eirgrid Hair (dForce)"), (r"^Eirgrid Hair G9$", "Eirgrid Hair"),
+         (r"^CDI SVP (\w+?)([A-Z])$", r"Valkyrie \1 \2"), (r"^CDI SVE !?", "Valkyrie "),
+         (r"^JMR Susane (Bottom|Top|Underwear)$", r"Susane \1"), (r"^M8 SITB ", "She Is The Boss ")]
+
+
 def schoen(name):
     for weg in ("CHT ", "KLY ", "G9 Base ", "Z MIXMA ", " G9F Martial Art Pose", " for Genesis 9", " 9 Feminine",
                 " G9F", "dForce ", "E3D !", "E3D "):
         name = name.replace(weg, " ")
-    return re.sub(r"\s+", " ", name).strip()
+    name = re.sub(r"\s+", " ", name).strip()
+    name = re.sub(r" G9$", "", name)
+    for muster, ersatz in NAMEN:
+        name = re.sub(muster, ersatz, name)
+    return name
 
 
 def raum_daten(name):
@@ -153,7 +206,9 @@ def lesen(wurzel):
     varianten = {}  # Ordner eines Produkts → Farb-/Material-Presets
     for ordner, _unter, dateien in os.walk(wurzel):
         rel_ordner = os.path.relpath(ordner, wurzel).replace(os.sep, "/")
-        if "Genesis 8" in rel_ordner or "Genesis 9 Toon" in rel_ordner or rel_ordner.startswith(("data", "Runtime")):
+        # Genesis 3/8 passt nicht auf Genesis 9 (Lauren Hair G3 schwebt neben dem Kopf, 20.11.2026) – nicht anbieten
+        if "Genesis 8" in rel_ordner or "Genesis 3" in rel_ordner or "Genesis 9 Toon" in rel_ordner \
+                or rel_ordner.startswith(("data", "Runtime")):
             continue
         for datei in sorted(dateien):
             if not datei.lower().endswith(".duf"):
@@ -187,7 +242,8 @@ def lesen(wurzel):
                 elif typ in ("wearable", "figure", "scene_subset", "prop", "character", "follower"):
                     funde[art].append(eintrag)
             elif "/poses/" in klein:
-                if typ_von(pfad) != "preset_pose" or re.search(r" G9[BM]\b", datei):
+                # G9B/G9M: Grundform; Freja9: für die Figur Freja angepasste Doppel (Space Valkyrie) – Freja gibt es hier nicht
+                if typ_von(pfad) != "preset_pose" or re.search(r" G9[BM]\b| Freja9 ", datei):
                     continue
                 gruppe = next((g for schluessel, g in POSEN_GRUPPEN if schluessel.lower() in klein), "Weitere")
                 if "mirror" in klein:
@@ -201,6 +257,10 @@ def lesen(wurzel):
                     daten = raum_daten(datei[:-4])
                     funde["raeume"].append({**eintrag, "name": datei[:-4], **({"bereit": True, **daten} if daten
                                                                                 else {"bereit": False})})
+    # „… with dForce“ neben der gleichen Frisur ohne: in Blender wird nicht simuliert – beide sehen gleich aus (Eirgrid)
+    ohne_dforce = {e["id"] for e in funde["haare"]}
+    funde["haare"] = [e for e in funde["haare"] if not (e["id"].endswith(" with dForce.duf") and
+                                                        e["id"].replace(" with dForce.duf", ".duf") in ohne_dforce)]
     for art in ("kleidung", "haare", "figuren"):
         for eintrag in funde[art]:
             basis = os.path.dirname(eintrag["id"])
@@ -211,13 +271,33 @@ def lesen(wurzel):
                 passt = lambda ordner: ordner == basis  # noqa: E731
             alle = [dict(v) for ordner, liste in varianten.items() if passt(ordner) for v in liste]
             if art == "kleidung":
+                eintrag["schicht"] = schicht_vorschlag(eintrag["id"])
                 geschwister = [os.path.basename(e["id"])[:-4] for e in funde[art] if os.path.dirname(e["id"]) == basis]
-                eintrag["varianten"] = farben_von(os.path.basename(eintrag["id"])[:-4], alle, geschwister)
+                farben = farben_von(os.path.basename(eintrag["id"])[:-4], alle, geschwister)
+                # nur „Default“-Presets (Wikinger-Weste: Weste + Riemen): keine Wahl, nur die Lieferfarbe
+                eintrag["varianten"] = [] if all(re.search(r"\bDefault\b", f["name"]) for f in farben) else farben
                 continue
             if art == "haare":  # „Kin Hair Blue“ → „Blue“
                 stamm = eintrag["name"]
+                datei_stamm = os.path.basename(eintrag["id"])[:-4]
+                # Haar und Bart in einem Ordner (Mavick): die Farben des anderen Stücks gehören nicht dazu
+                fremd = [os.path.basename(e["id"])[:-4] for e in funde[art]
+                         if os.path.dirname(e["id"]) == basis and e is not eintrag]
+                fremd = [f for f in fremd if not datei_stamm.startswith(f) and not f.startswith(datei_stamm)]
+                # 3Delight-Presets sind Doppel der Iray-Farben; Posen-, Simulations-, Glanz- und Band-Presets sind
+                # keine Haarfarben (Eirgrid)
+                iray = any("iray" in v["id"].lower() for v in alle)
+                alle = [v for v in alle if not any(f in v.get("datei", v["name"]) for f in fremd)
+                        and not (iray and "3delight" in v["id"].lower())
+                        and not re.search(r"\b(Posing|Simulate|Shine|Ties)\b|!", v.get("datei", v["name"]))]
                 for v in alle:
                     v["name"] = v["name"].replace(stamm, "").replace("Style ", "").strip() or v["name"]
+                    # „Eirgrid 10 M BlackRed“ (natürlich) → „Black Red“, „Eirgrid 20 D XBlackBlue“ (gefärbt) →
+                    # „Dyed Black Blue“
+                    m = re.match(r"^[A-Z][a-z]+ \d+ ([A-Z]) X?(.+)$", v["name"])
+                    if m:
+                        farbe = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", m.group(2)).replace(" Dk", " Dark")
+                        v["name"] = ("Dyed " if m.group(1) == "D" else "") + farbe
             eintrag["varianten"] = alle[:60]
     # Hendriks Reihenfolge: Eight zuerst, die Grundfigur ganz hinten, der Rest wie gefunden
     funde["figuren"].sort(key=lambda e: (0 if e["name"] == "Eight" else 2 if "Grundfigur" in e["name"] else 1))

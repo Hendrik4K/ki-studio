@@ -94,6 +94,7 @@ import type {
 } from "@/generation/catalog"
 import {
   changeImageRole,
+  fitMediaToModel,
   groupMedia,
   inferInputMode,
   inputRoles,
@@ -681,9 +682,10 @@ function FeedState({
         className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-4 pt-24 pb-4"
         style={{
           // dims the tiles towards the dock without hiding them: beside the dock
-          // (and above the gauges) they stay visible
+          // (and above the gauges) they stay visible – darker since 20.11.2026, so the
+          // dock stands out in front (Professor-Feedback)
           backgroundImage:
-            "linear-gradient(to bottom, transparent 0%, color-mix(in oklab, var(--background) 70%, transparent) 55%, color-mix(in oklab, var(--background) 82%, transparent) 100%)",
+            "linear-gradient(to bottom, transparent 0%, color-mix(in oklab, var(--background) 80%, transparent) 40%, color-mix(in oklab, var(--background) 92%, transparent) 100%)",
         }}
       >
         {onClose ? (
@@ -912,6 +914,10 @@ export function StudioTemplate({
       return models[0] ?? MODELS[0]!
     }
   }, [modelId, models])
+  // Another model: the pictures move to the roles it takes (a reference becomes Krea's "Vorlage"),
+  // only the first N stay (N = its maximum) – no stale picture shows an error while typing.
+  const fittedMedia = fitMediaToModel(model, media)
+  if (fittedMedia !== media) setMedia(fittedMedia)
   const prompt = prompts[promptCategory(model)] ?? ""
   const setPromptOf = (entry: ModelEntry, text: string) =>
     setPrompts((all) => ({ ...all, [promptCategory(entry)]: text }))

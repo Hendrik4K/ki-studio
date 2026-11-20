@@ -50,6 +50,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       answer = await client.transferLight({
         ki: body.ki,
         vorlage: body.vorlage,
+        // Lichtstufen fotorealistisch: only the light's broad course (Professor 20.11.2026)
+        ...(body.weich === true ? { weich: true } : {}),
       })
     } else if (aktion === "ansichten") {
       const urls = Array.isArray(body.urls)
