@@ -681,10 +681,25 @@ export const LICHT_QUALITAETEN = {
 /** Lichtstufen: the AI that makes a photo of each Blender picture, and what it can make – the
     smallest and largest picture in megapixels (comfy-bruecke.py: edit_workflow and image_size). */
 export const LICHT_KIS = {
+  // the fast FLUX.2 Klein 4B (fp8), back since 21.11.2026 – its photos looked best (Hendrik)
+  flux2: { name: "FLUX.2 Klein", minMp: 0.5, maxMp: 4 },
   flux: { name: "FLUX 3 Klein", minMp: 0.5, maxMp: 4 },
   krea: { name: "Krea 2 Turbo", minMp: 0.25, maxMp: 4 },
 } as const
 export type LichtKi = keyof typeof LICHT_KIS
+/** The Lichtstufen' AI when none is chosen (Hendrik 21.11.2026: FLUX.2 Klein). */
+export const LICHT_KI_STANDARD: LichtKi = "flux2"
+/** A FLUX Klein: it refines each Blender picture („veredeln“), then Blender's light goes back on it. */
+export function istFluxKi(ki: LichtKi): boolean {
+  return ki !== "krea"
+}
+/** What „veredeln“ gets for this AI: its steps for the quality, and the model (FLUX.2 Klein is
+    distilled – 4 steps, 8 for „Fein“). */
+export function fluxVeredeln(ki: LichtKi, qualitaet: LichtQualitaet) {
+  return ki === "flux2"
+    ? { modell: "flux2", steps: qualitaet === "fein" ? 8 : 4 }
+    : { steps: LICHT_QUALITAETEN[qualitaet].schritte }
+}
 /** Lichtstufen: an own picture size – each side in pixels, what Blender can render. */
 export const LICHT_SEITE = { min: 256, max: 2048 } as const
 

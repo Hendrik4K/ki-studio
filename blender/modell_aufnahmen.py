@@ -1467,6 +1467,36 @@ def live_teile(nummer, ordner):
     return dateien
 
 
+# Fortschritt des Live-Bilds (Hendrik 21.11.2026): „7 von 16“ unter dem Kreis im Studio. Blender meldet die Samples
+# über render_stats („Sample 7/16“ bei Cycles, „Rendering 1 / 16 samples“ bei EEVEE – EEVEE nur beim 1., jedem 25.
+# und letzten Sample, gemessen 21.11.). Dazu „je“: Sekunden je Sample beim letzten Bild mit denselben Einstellungen –
+# damit zählt das Studio zwischen zwei Meldungen weiter (geschätzt, nie bis zum Ende).
+LIVE_FORTSCHRITT = {"nummer": None, "art": None, "zuletzt": None, "erstes": None, "je": {}}
+FORTSCHRITT_MUSTER = re.compile(r"(?:Sample|Rendering) (\d+) ?/ ?(\d+)")
+
+
+def live_fortschritt(*args):
+    """render_stats-Handler: meldet „FORTSCHRITT {nummer, x, y, je}“, nur während des eigentlichen Live-Bilds."""
+    f = LIVE_FORTSCHRITT
+    if f["nummer"] is None:
+        return
+    treffer = FORTSCHRITT_MUSTER.search(next((a for a in args if isinstance(a, str)), ""))
+    if not treffer:
+        return
+    x, y = int(treffer.group(1)), int(treffer.group(2))
+    if y < 1 or (x, y) == f["zuletzt"]:
+        return
+    f["zuletzt"] = (x, y)
+    jetzt = time.time()
+    if f["erstes"] is None and x >= 1:
+        f["erstes"] = (x, jetzt)
+    elif f["erstes"] is not None and x >= y and x > f["erstes"][0]:  # fertig: so schnell war ein Sample
+        f["je"][f["art"]] = (jetzt - f["erstes"][1]) / (x - f["erstes"][0])
+    je = f["je"].get(f["art"])
+    melden("FORTSCHRITT " + json.dumps({"nummer": f["nummer"], "x": x, "y": y,
+                                        **({"je": round(je, 4)} if je else {})}))
+
+
 def live_sitzung(auftrag):
     """Live-Blender im Licht-Studio (Hendrik 19.11.2026, docs/live-blender-plan.md): die Figur wird EINMAL geladen,
     dann liest Blender Aufträge zeilenweise von stdin – {"nummer", "lichter", "licht", "ansicht", "aufloesung",
@@ -1511,6 +1541,7 @@ def live_sitzung(auftrag):
     teile_fuer, teile_dateien = None, {}  # wofür die Lampen-Teile zuletzt gerendert wurden (ohne Helligkeit)
     global LIVE_WIEDER
     LIVE_WIEDER = True
+    bpy.app.handlers.render_stats.append(live_fortschritt)
     melden(f"BEREIT {geraet}")
     for zeile in sys.stdin:
         zeile = zeile.strip()
@@ -1559,7 +1590,12 @@ def live_sitzung(auftrag):
             nummer = int(befehl_.get("nummer") or 0)
             ziel = os.path.join(ordner, f"live-{nummer:05d}.png")
             szene.render.filepath = ziel
-            bpy.ops.render.render(write_still=True)
+            LIVE_FORTSCHRITT.update(nummer=nummer, zuletzt=None, erstes=None,
+                                    art=json.dumps([szene.render.engine, aufl, samples, befehl_.get("ansicht")]))
+            try:
+                bpy.ops.render.render(write_still=True)
+            finally:
+                LIVE_FORTSCHRITT["nummer"] = None  # Messbild und Lampen-Teile melden nichts
             alt = os.path.join(ordner, f"live-{nummer - 5:05d}.png")  # nur die letzten Bilder behalten
             if nummer > 5 and os.path.exists(alt):
                 os.remove(alt)

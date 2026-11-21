@@ -134,8 +134,28 @@ export function mimikGruppe(
   )
 }
 
+/** The faces in two kinds (Hendrik 21.11.2026): „AI erstellt“ – our own recipes (Mode, Verspielt,
+    Gefühle, Animation) – and „Gekauftes Bundle“ – the bought P3D Flirtatious faces („Flirt“). The
+    kinds are the tabs in the block's header; the groups of a kind sit over the small portraits. */
+export const MIMIK_ARTEN = ["AI erstellt", "Gekauftes Bundle"] as const
+export type MimikArt = (typeof MIMIK_ARTEN)[number]
+export function mimikArt(gruppe: string): MimikArt {
+  return gruppe === "Flirt" || gruppe.startsWith("Flirt ")
+    ? "Gekauftes Bundle"
+    : "AI erstellt"
+}
+/** A kind's first group – where its tab leads (the chosen face's group, when it is of that kind). */
+export function mimikGruppeVonArt(
+  posen: DazPose[],
+  art: string,
+  jetzt: string
+): string {
+  if (mimikArt(jetzt) === art) return jetzt
+  return posen.find((p) => mimikArt(p.gruppe) === art)?.gruppe ?? jetzt
+}
+
 /** The face of a DAZ figure, built like the poses (Hendrik 21.11.2026): the groups (Mode, Verspielt,
-    Gefühle, Animation, Flirt) as tabs in the block's header (`PosenReiter gross`), on the left the
+    Gefühle, Animation; the kinds above them in the header), on the left the
     big portrait with its name above and its description under it – the face under the mouse, else
     the chosen one –, on the right the small portraits with their names, three side by side
     (`PosenWahl quer`); a click chooses. No L/R: faces have no mirrored side. Its own switch
@@ -188,16 +208,35 @@ export function MimikWahl({
           {text}
         </span>
       </div>
-      <PosenWahl
-        quer
-        posen={posen}
-        gewaehlt={gewaehlt}
-        gruppe={gruppe}
-        disabled={disabled}
-        onGruppe={onGruppe}
-        onHover={hover}
-        onWahl={onWahl}
-      />
+      <div className="flex flex-col gap-2">
+        {/* the groups of the kind shown (Mode, Verspielt …) – the bought bundle is one group */}
+        {new Set(
+          posen
+            .filter((p) => mimikArt(p.gruppe) === mimikArt(gruppe))
+            .map((p) => p.gruppe)
+        ).size > 1 ? (
+          <div className="self-start">
+            <PosenReiter
+              posen={posen.filter(
+                (p) => mimikArt(p.gruppe) === mimikArt(gruppe)
+              )}
+              gruppe={gruppe}
+              breit
+              onGruppe={onGruppe}
+            />
+          </div>
+        ) : null}
+        <PosenWahl
+          quer
+          posen={posen}
+          gewaehlt={gewaehlt}
+          gruppe={gruppe}
+          disabled={disabled}
+          onGruppe={onGruppe}
+          onHover={hover}
+          onWahl={onWahl}
+        />
+      </div>
     </div>
   )
 }
@@ -2099,15 +2138,24 @@ export function BlenderModelInput({
                 kopfLinks={
                   mimikPosen.length
                     ? {
-                        // five groups: wider than the big portrait under them
+                        // the two kinds: „AI erstellt“ and „Gekauftes Bundle“ (Hendrik 21.11.2026)
                         breite: "w-[384px] pl-2",
                         inhalt: (
                           <PosenReiter
                             gross
-                            eng
-                            posen={mimikPosen}
-                            gruppe={mimikGruppeJetzt}
-                            onGruppe={setMimikWahl}
+                            posen={MIMIK_ARTEN.filter((art) =>
+                              mimikPosen.some((p) => mimikArt(p.gruppe) === art)
+                            ).map((art) => ({ gruppe: art }))}
+                            gruppe={mimikArt(mimikGruppeJetzt)}
+                            onGruppe={(art) =>
+                              setMimikWahl(
+                                mimikGruppeVonArt(
+                                  mimikPosen,
+                                  art,
+                                  mimikGruppeJetzt
+                                )
+                              )
+                            }
                           />
                         ),
                       }

@@ -498,5 +498,16 @@ if OPT.get("szene"):
     log("Szene gespeichert:", OPT["szene"])
 if OPT.get("nur_szene") != "1":
     log("Rendere mit", geraet, scene.cycles.samples, "Samples …")
+    # „FORTSCHRITT 7 16“: daz_auftrag.py zeigt daraus „7 von 16“ unter dem Kreis im Studio (21.11.2026)
+    import re
+    _fortschritt = {"zuletzt": None}
+
+    def _fortschritt_melden(*args):
+        t = re.search(r"(?:Sample|Rendering) (\d+) ?/ ?(\d+)", next((a for a in args if isinstance(a, str)), ""))
+        if t and t.groups() != _fortschritt["zuletzt"]:
+            _fortschritt["zuletzt"] = t.groups()
+            print("FORTSCHRITT %s %s" % t.groups(), flush=True)
+
+    bpy.app.handlers.render_stats.append(_fortschritt_melden)
     bpy.ops.render.render(write_still=True)
     log("Fertig:", AUSGABE)

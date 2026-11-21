@@ -690,6 +690,9 @@ def qwen_image_workflow(body, on_labor=False):
 # Seit 19.11.2026 läuft unter dem Namen „FLUX.2 Klein“ (Schlüssel, Routen, Familie) FLUX 3 Image [klein] (5,6 Mrd.,
 # int8): gleicher Bild-VAE, neuer Textkodierer Qwen3-VL 4B, eigener Abstand der Schritte (BasicScheduler „simple“
 # statt Flux2Scheduler) und laut Vorlage 16 Schritte. Rückweg: sicherungen/2026-11-19-modell-upgrade/.
+# Das schnelle FLUX.2 Klein 4B (destilliert, fp8) – für die Lichtstufen wieder geladen (Hendrik 21.11.2026),
+# offiziell von huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8
+FLUX2_KLEIN_SCHNELL = "flux-2-klein-4b-fp8.safetensors"
 KLEIN = {"unet": "flux3-image-klein-int8-convrot.safetensors", "clip": "qwen3vl_4b_int8_convrot.safetensors",
          "type": "flux3", "vae": "flux2-vae.safetensors", "name": "FLUX 3 Klein"}
 
@@ -2162,18 +2165,23 @@ def edit_workflow(tool, body, on_labor):
     text = re.sub(r"\s{2,}", " ", template.replace("{prompt}", prompt)).strip()
     if on_labor:  # die 48-GB-Karte schafft das große Bearbeitungsmodell
         return qwen_edit_workflow(tool, text, names, body)
-    require_files([("diffusion_models", KLEIN["unet"]), ("text_encoders", KLEIN["clip"]),
-                   ("vae", KLEIN["vae"])], KLEIN["name"], on_labor)
+    # Lichtstufen mit „FLUX.2 Klein“ (Hendrik 21.11.2026): „veredeln“ wie bis 19.11. mit dem schnellen FLUX.2 Klein 4B
+    # (fp8, 4 Schritte, alter Textkodierer, Flux2Scheduler) – sonst FLUX 3 Klein
+    flux2 = tool == "veredeln" and str(body.get("modell") or "") == "flux2"
+    unet, clip = ((FLUX2_KLEIN_SCHNELL, ("qwen_3_4b.safetensors", "flux2")) if flux2
+                  else (KLEIN["unet"], (KLEIN["clip"], KLEIN["type"])))
+    require_files([("diffusion_models", unet), ("text_encoders", clip[0]),
+                   ("vae", KLEIN["vae"])], "FLUX.2 Klein" if flux2 else KLEIN["name"], on_labor)
     folder = LABOR_SUBFOLDER if on_labor else "studio"
     # Feineinstellungen wie bei „Bild erzeugen“; die Auflösung skaliert die Eingabebilder und damit das Ergebnis
-    tune = tuning(body, 16, 1.0, "euler")
+    tune = tuning(body, 4 if flux2 else 16, 1.0, "euler")
     match = re.match(r"[\d.]+", str(body.get("resolution") or "1"))
     megapixels = min(max(float(match.group()) if match else 1.0, 0.5), 4.0)
     if tool == "charakter" and str(body.get("style") or "") == CHARAKTER_BLATT:  # Kacheln einzeln + Blatt
         return charakter_blatt_workflow(prompt, names, body, megapixels, tune)
     workflow = {
-        "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": KLEIN["unet"], "weight_dtype": "default"}},
-        "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": KLEIN["clip"], "type": KLEIN["type"]}},
+        "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}},
+        "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": clip[0], "type": clip[1]}},
         "vae": {"class_type": "VAELoader", "inputs": {"vae_name": "flux2-vae.safetensors"}},
         "pos": {"class_type": "CLIPTextEncode", "inputs": {"text": text, "clip": ["clip", 0]}},
     }
@@ -2195,8 +2203,10 @@ def edit_workflow(tool, body, on_labor):
     workflow.update({
         "neg": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["pos", 0]}},
         "latent": {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
-        "sigmas": {"class_type": "BasicScheduler", "inputs": {"model": ["unet", 0], "scheduler": "simple",
-                                                               "steps": klein_steps(tune), "denoise": 1.0}},
+        "sigmas": ({"class_type": "Flux2Scheduler", "inputs": {"steps": tune["steps"], "width": width, "height": height}}
+                   if flux2 else
+                   {"class_type": "BasicScheduler", "inputs": {"model": ["unet", 0], "scheduler": "simple",
+                                                               "steps": klein_steps(tune), "denoise": 1.0}}),
         "guider": {"class_type": "CFGGuider", "inputs": {
             "model": ["unet", 0], "positive": conditioning, "negative": ["neg", 0], "cfg": tune["cfg"]}},
         "sampler": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": tune["sampler_name"]}},
@@ -10898,7 +10908,8 @@ def live_ende(sid):
 
 def live_status(sid):
     state = live_sitzung(sid)
-    answer = {k: state[k] for k in ("status", "schritt", "bild", "teile", "fehler", "geraet", "grund", "nummer")
+    answer = {k: state[k] for k in ("status", "schritt", "bild", "teile", "fehler", "geraet", "grund", "nummer",
+                                    "fortschritt")
               if state.get(k) is not None}
     if state["status"] == "wartet":
         with render_lock:
@@ -10937,7 +10948,13 @@ def live_laufen(sid, blend, out):
                                              "url": file_url({"subfolder": rel,
                                                               "filename": os.path.basename(b["datei"])})}
                             state["rendert"] = None
+                            state["fortschritt"] = None
                             bedingung.notify_all()
+                    elif line.startswith("FORTSCHRITT "):  # „7 von 16“ unter dem Kreis im Studio (21.11.2026)
+                        f = json.loads(line[12:])
+                        state["fortschritt"] = {"nummer": int(f.get("nummer") or 0), "x": int(f.get("x") or 0),
+                                                "y": int(f.get("y") or 0),
+                                                **({"je": float(f["je"])} if f.get("je") else {})}
                     elif line.startswith("TEILE "):
                         t = json.loads(line[6:])
                         with bedingung:

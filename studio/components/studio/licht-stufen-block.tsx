@@ -7,6 +7,7 @@ import type { CSSProperties, ReactNode } from "react"
 import {
   Columns2,
   CornerDownLeft,
+  ImageIcon,
   Loader2,
   RefreshCw,
   Rows2,
@@ -18,6 +19,8 @@ import {
 import {
   LICHT_FORMATE,
   LICHT_KIS,
+  LICHT_KI_STANDARD,
+  istFluxKi,
   LICHT_QUALITAETEN,
   LICHT_SEITE,
   LICHT_STUFEN,
@@ -42,7 +45,8 @@ import { PromptFeld } from "@/components/studio/prompt-feld"
 export function lichtKiName(kiKey?: string): string {
   try {
     const ki = (JSON.parse(kiKey ?? "") as unknown[])[0]
-    if (ki === "flux" || ki === "krea") return LICHT_KIS[ki].name
+    if (ki === "flux" || ki === "flux2" || ki === "krea")
+      return LICHT_KIS[ki].name
   } catch {
     // an old result
   }
@@ -115,14 +119,14 @@ export function lichtFormat(block: FlowBlock) {
 /** Which AI made the photos, and how – photos made otherwise are not carried on. The Lichtstufen run
     (fashion-workshop.tsx) stores it as result.kiKey. */
 export function lichtKiKey(block: FlowBlock): string {
-  const ki = block.lichtKi ?? "flux"
+  const ki = block.lichtKi ?? LICHT_KI_STANDARD
   const realismus = block.realismus ?? 0
   const qualitaet = LICHT_QUALITAETEN[block.lichtQualitaet ?? "normal"]
   return JSON.stringify([
     ki,
     qualitaet.schritte,
     block.prompt ?? "",
-    ki === "flux"
+    istFluxKi(ki)
       ? (naeheOfRealismus(realismus) ?? "nah")
       : [lichtKreaStaerke(realismus), lichtKrea(realismus).schritte],
   ])
@@ -154,7 +158,7 @@ export function lichtNeuNoetig(block: FlowBlock): boolean {
     („Neu gerendert 2/Einstellungen.txt“). */
 export function lichtNotiz(block: FlowBlock): string {
   const realismus = block.realismus ?? 0
-  const ki = block.lichtKi ?? "flux"
+  const ki = block.lichtKi ?? LICHT_KI_STANDARD
   const { format, mp } = lichtFormat(block)
   const krea = lichtKrea(realismus)
   return [
@@ -186,18 +190,23 @@ export function LichtKiSchalter({
   disabled: boolean
   onPatch: (patch: Partial<FlowBlock>) => void
 }) {
-  const ki = block.lichtKi ?? "flux"
+  const ki = block.lichtKi ?? LICHT_KI_STANDARD
   const wahl: [LichtKi, string][] = [
-    ["krea", "Krea 2"],
+    ["flux2", "FLUX.2 Klein"],
     ["flux", "FLUX 3 Klein"],
+    ["krea", "Krea 2"],
   ]
+  const stelle = Math.max(
+    0,
+    wahl.findIndex(([k]) => k === ki)
+  )
   return (
     // the header moves the block: the switch only switches
     <div
       role="radiogroup"
       aria-label="KI für die Fotos"
       className={cn(
-        "relative z-10 grid shrink-0 grid-cols-2 rounded-lg border border-white/15 bg-white/[0.06] p-0.5",
+        "relative z-10 grid shrink-0 grid-cols-3 rounded-lg border border-white/15 bg-white/[0.06] p-0.5",
         disabled && "opacity-50"
       )}
       onPointerDown={(event) => event.stopPropagation()}
@@ -205,9 +214,9 @@ export function LichtKiSchalter({
       <span
         aria-hidden
         className={cn(
-          "absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-primary shadow transition-transform duration-300 ease-out",
-          ki === "flux" && "translate-x-full"
+          "absolute inset-y-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded-md bg-primary shadow transition-transform duration-300 ease-out"
         )}
+        style={{ transform: `translateX(${stelle * 100}%)` }}
       />
       {wahl.map(([k, text]) => (
         <button
@@ -393,7 +402,7 @@ export function FormatZeile({
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  const ki = block.lichtKi ?? "flux"
+  const ki = block.lichtKi ?? LICHT_KI_STANDARD
   const mitKi = (block.realismus ?? 0) >= 0.05
   const mp = block.lichtMp ?? 1
   const b = Number(breite)
@@ -614,7 +623,7 @@ export function RealismusRegler({
   onPatch: (patch: Partial<FlowBlock>) => void
 }) {
   const realismus = block.realismus ?? 0
-  const ki = block.lichtKi ?? "flux"
+  const ki = block.lichtKi ?? LICHT_KI_STANDARD
   const naehe = naeheOfRealismus(realismus)
   const leuchten = (naehe: number, farbe: string): CSSProperties => {
     // the nearer word stands out clearly in its colour, the other one fades to grey
@@ -846,10 +855,13 @@ export function Picture({
     </a>
   ) : (
     <div className={rahmen}>
-      <div className="flex aspect-[4/5] w-full items-center justify-center rounded-md border border-dashed border-white/10 bg-black/20">
+      {/* still empty: a grey stock picture where the photo will go (Hendrik 21.11.2026) */}
+      <div className="flex aspect-[4/5] w-full items-center justify-center rounded-md bg-zinc-700">
         {working ? (
           <Loader2 className="size-4 animate-spin text-primary/70" />
-        ) : null}
+        ) : (
+          <ImageIcon aria-hidden className="size-6 text-white/25" />
+        )}
       </div>
       <Schild>{schild}</Schild>
     </div>

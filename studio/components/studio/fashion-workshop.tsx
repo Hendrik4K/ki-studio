@@ -103,6 +103,9 @@ import {
   makesLoop,
   kreaOfRealismus,
   LICHT_KIS,
+  LICHT_KI_STANDARD,
+  fluxVeredeln,
+  istFluxKi,
   LICHT_QUALITAETEN,
   lichtPixel,
   LICHT_STUFEN,
@@ -1941,7 +1944,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     const mp = groesse
       ? Math.round((groesse[0] * groesse[1]) / 10_000) / 100
       : (block.lichtMp ?? 1)
-    const ki = block.lichtKi ?? "flux"
+    const ki = block.lichtKi ?? LICHT_KI_STANDARD
     const shots: ModelShot[] = LICHT_STUFEN.map((stufe) => ({
       winkel: 0,
       hoehe: "auge",
@@ -2065,7 +2068,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
               {
                 naehe,
                 licht: "wie 3D",
-                steps: qualitaet.schritte,
+                ...fluxVeredeln(ki, block.lichtQualitaet ?? "normal"),
                 resolution: `${mp} MP`,
               },
               seed
@@ -2187,7 +2190,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     const naehe = naeheOfRealismus(realismusVon(block)) ?? "nah"
     // which AI made the photos and how: photos made otherwise are not carried on
     const kiKey = wieLicht
-      ? JSON.stringify([ki, qualitaet.schritte, ki === "flux" ? naehe : krea])
+      ? JSON.stringify([ki, qualitaet.schritte, istFluxKi(ki) ? naehe : krea])
       : undefined
     let renders =
       block.result?.modellKey === key ? block.result.modell : undefined
@@ -2283,14 +2286,14 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                 {
                   naehe,
                   licht: "wie 3D",
-                  steps: qualitaet.schritte,
+                  ...fluxVeredeln(ki, lichtWahl.lichtQualitaet),
                   resolution: `${mp} MP`,
                 },
                 seed
               )
         if (stop.current) throw new Error("Angehalten")
         let fertig = foto
-        if (ki === "flux") {
+        if (istFluxKi(ki)) {
           patchBlock(active, block.id, {
             progress: `Licht aus Blender · ${schritt}`,
           })
@@ -4817,7 +4820,7 @@ const STATUS_LABEL: Partial<Record<FlowBlock["status"], string>> = {
 /** Lichtstufen: the AI chosen in the block takes the place of the one its text names. */
 function kiText(block: FlowBlock, text: string) {
   return block.kind === "lichtstufen"
-    ? text.replaceAll("FLUX.2 Klein", LICHT_KIS[block.lichtKi ?? "flux"].name)
+    ? text.replaceAll("FLUX.2 Klein", LICHT_KIS[block.lichtKi ?? LICHT_KI_STANDARD].name)
     : text
 }
 
@@ -4972,7 +4975,9 @@ function BlockCard({
             block.status === "running" ||
               (block.status === "done" &&
                 block.kind !== "lichter" &&
-                block.kind !== "lichtstufen") ||
+                block.kind !== "lichtstufen" &&
+                // nor the Personen-Blender-Modell: its name says it (Hendrik 21.11.2026)
+                block.kind !== "blendermodell") ||
               block.status === "paused"
               ? "flex"
               : "hidden",
@@ -5079,14 +5084,18 @@ function BlockCard({
             className={cn(
               TITLE_CENTER,
               // Goldener Workflow: Live-Blender and its quality fill the left – the name moves right
-              GW_LIVE_BAUSTEINE.includes(block.kind) && "left-auto text-right"
+              GW_LIVE_BAUSTEINE.includes(block.kind) && "left-auto text-right",
+              // bigger, „Blender“ bold (Hendrik 21.11.2026)
+              block.kind === "blendermodell" && !block.name && "text-[17px]"
             )}
           >
             {block.name ??
               (block.kind === "blendermodell" ? (
                 // Hendrik 19.11.2026: „Personen“ moved into the header, „Blender“ in orange
                 <>
-                  Personen-<span className="text-[#e87d0d]">Blender</span>-Modell
+                  Personen-
+                  <span className="font-extrabold text-[#e87d0d]">Blender</span>
+                  -Modell
                 </>
               ) : (
                 spec.title
@@ -5501,15 +5510,15 @@ function BlockCard({
               </span>
             ) : null}
           </>
-        ) : block.kind === "lichtstufen" &&
-          (block.status === "running" || block.result?.bilder?.length) ? (
-          // the four light stages side by side, also while they come
+        ) : block.kind === "lichtstufen" ? (
+          // the four light stages side by side, also while they come – before the first run (or
+          // after a change cleared them) grey places show what will come (Hendrik 21.11.2026)
           <>
             <LightStagesGrid
               images={block.result?.bilder ?? []}
               renders={block.result?.modell?.bilder.map((b) => b.url)}
               krea={
-                block.status === "running"
+                block.status === "running" || !block.result?.bilder?.length
                   ? kreaOfRealismus(block.realismus ?? 0)
                   : (block.result?.krea ?? 0)
               }
@@ -5517,7 +5526,7 @@ function BlockCard({
               vergleich={block.vergleich ?? "uebereinander"}
               kiName={
                 block.status === "running"
-                  ? LICHT_KIS[block.lichtKi ?? "flux"].name
+                  ? LICHT_KIS[block.lichtKi ?? LICHT_KI_STANDARD].name
                   : lichtKiName(block.result?.kiKey)
               }
             />

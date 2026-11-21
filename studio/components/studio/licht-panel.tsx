@@ -1523,7 +1523,15 @@ type LiveLauf = {
   laeuft: boolean
   text?: string
   fehler?: string
+  /** Blender's samples of the picture being rendered („7 von 16“) */
+  fortschritt?: LiveFortschritt
 }
+
+/** Blender's samples (live_fortschritt in blender/modell_aufnahmen.py, Hendrik 21.11.2026): x of y,
+    `je` the seconds one sample took in the last picture with the same settings (EEVEE reports only
+    the 1st, every 25th and the last sample – in between the circle counts on with it), `seit` when
+    x came in here. */
+type LiveFortschritt = { x: number; y: number; je?: number; seit: number }
 
 /** What one tile's live window shows. */
 type LiveKachel = {
@@ -1539,6 +1547,7 @@ type LiveKachel = {
   laeuft: boolean
   text?: string
   fehler?: string
+  fortschritt?: LiveFortschritt
   ansicht: LiveAnsicht
   onAnsicht: (ansicht: LiveAnsicht) => void
 }
@@ -1905,7 +1914,8 @@ function useLiveBlender({
     rolle: LichtRolle,
     istMeiner: () => boolean,
     schritt: (text: string) => void,
-    teileFuer: string | null
+    teileFuer: string | null,
+    proben: (f: { x: number; y: number; je?: number }) => void
   ): Promise<string | null> {
     for (let versuch = 0; versuch < 3; versuch++) {
       let id = sitzung.current?.fuer === sitzungKey ? sitzung.current.id : null
@@ -1955,6 +1965,7 @@ function useLiveBlender({
           schritt?: string
           bild?: { nummer: number; url: string }
           fehler?: { nummer?: number; text?: string } | string
+          fortschritt?: { nummer: number; x: number; y: number; je?: number }
         }
         if (typeof st.fehler === "string") {
           sitzung.current = null
@@ -1979,6 +1990,8 @@ function useLiveBlender({
           setSitzungStand(null)
           break
         }
+        // a newer order may be waiting behind this one: only the samples of this picture
+        if (st.fortschritt?.nummer === o.nummer) proben(st.fortschritt)
         schritt(st.status === "bereit" ? "rendert" : (st.schritt ?? "startet"))
       }
     }
@@ -2008,12 +2021,19 @@ function useLiveBlender({
         const istMeiner = () => lauf.current === meiner
         const schritt = (text: string) =>
           setStand((alt) => (alt?.fuer === key ? { ...alt, text } : alt))
+        const proben = ({ x, y, je }: { x: number; y: number; je?: number }) =>
+          setStand((alt) => {
+            if (alt?.fuer !== key) return alt
+            const f = alt.fortschritt
+            if (f && f.x === x && f.y === y) return alt
+            return { ...alt, fortschritt: { x, y, je, seit: Date.now() } }
+          })
         setStand({ fuer: key, laeuft: true, text: "wartet auf Blender" })
         void (async () => {
           try {
             const url = einzeln.current
               ? await einzelBild(auftrag, istMeiner, schritt)
-              : await sitzungBild(rolle, istMeiner, schritt, teileFuer)
+              : await sitzungBild(rolle, istMeiner, schritt, teileFuer, proben)
             if (!istMeiner() || !url) return
             lauf.current = null
             setBilder((b) => ({ ...b, [rolle]: { url, fuer: key } }))
@@ -2072,6 +2092,7 @@ function useLiveBlender({
       laeuft: istAktiv && !!meins?.laeuft,
       text: istAktiv ? meins?.text : undefined,
       fehler: istAktiv ? meins?.fehler : undefined,
+      fortschritt: istAktiv ? meins?.fortschritt : undefined,
     }
   }
 }
@@ -2119,15 +2140,11 @@ function LiveFenster({ rolle, live }: { rolle: LichtRolle; live: LiveKachel }) {
         </p>
       ) : null}
       {live.aktiv && !live.aktuell && !live.fehler && live.modell ? (
-        <span
-          className="absolute top-1.5 right-1.5 flex items-center gap-1 rounded-full bg-black/60 py-0.5 pr-2 pl-1 text-[10px] font-semibold text-[#f0a050]"
-          title={
-            live.text ? `Blender: ${live.text}` : "Gleich rendert Blender neu"
-          }
-        >
-          <Loader2 className="size-3.5 animate-spin" />
-          {live.laeuft ? "rendert" : "gleich"}
-        </span>
+        <LiveKreis
+          laeuft={live.laeuft}
+          text={live.text}
+          fortschritt={live.fortschritt}
+        />
       ) : null}
       {/* under the mouse: how to look at the figure */}
       {/* over the whole width, big (Hendrik 19.11.2026); only under the mouse – or for the keyboard
@@ -2151,6 +2168,99 @@ function LiveFenster({ rolle, live }: { rolle: LichtRolle; live: LiveKachel }) {
           </button>
         ))}
       </div>
+    </div>
+  )
+}
+
+/** While Blender renders (Hendrik 21.11.2026): an orange circle in the middle of the live window
+    that fills with the samples, „7 von 16“ under it. Before the first sample (waiting for the card,
+    Blender opening the figure, preparing the scene) a turning arc with the step under it. „Gleich“ –
+    a change waits to be rendered – a calm circle without a number. EEVEE reports few samples: in
+    between the circle counts on at the speed of the last picture, never up to the end. */
+function LiveKreis({
+  laeuft,
+  text,
+  fortschritt,
+}: {
+  laeuft: boolean
+  text?: string
+  fortschritt?: LiveFortschritt
+}) {
+  const [jetzt, setJetzt] = useState(() => Date.now())
+  const zaehlt = laeuft && !!fortschritt?.je && fortschritt.x < fortschritt.y
+  useEffect(() => {
+    if (!zaehlt) return
+    const uhr = window.setInterval(() => setJetzt(Date.now()), 100)
+    return () => window.clearInterval(uhr)
+  }, [zaehlt])
+  const f = laeuft ? fortschritt : undefined
+  const x = f
+    ? zaehlt && f.je
+      ? Math.min(
+          f.y - 1,
+          f.x + Math.floor(Math.max(0, jetzt - f.seit) / (f.je * 1000))
+        )
+      : f.x
+    : 0
+  const R = 20
+  const U = 2 * Math.PI * R
+  const unten = f
+    ? `${x} von ${f.y}`
+    : laeuft
+      ? text === "rendert" || !text
+        ? "bereitet vor"
+        : text
+      : null
+  return (
+    <div
+      className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 p-2"
+      title={
+        laeuft
+          ? `Blender: ${f ? `Sample ${x} von ${f.y}` : (text ?? "rendert")}`
+          : "Gleich rendert Blender neu"
+      }
+    >
+      <svg
+        viewBox="0 0 52 52"
+        className={cn(
+          "size-12 -rotate-90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]",
+          laeuft && !f && "animate-spin motion-reduce:animate-none"
+        )}
+      >
+        <circle cx="26" cy="26" r={R + 4} fill="rgba(0,0,0,0.5)" />
+        <circle
+          cx="26"
+          cy="26"
+          r={R}
+          fill="none"
+          stroke="rgba(255,255,255,0.22)"
+          strokeWidth="4"
+        />
+        {laeuft ? (
+          <circle
+            cx="26"
+            cy="26"
+            r={R}
+            fill="none"
+            stroke="#e87d0d"
+            strokeWidth="4"
+            strokeLinecap="round"
+            strokeDasharray={U}
+            strokeDashoffset={f ? U * (1 - Math.min(1, x / f.y)) : U * 0.72}
+            style={{ transition: "stroke-dashoffset 300ms ease-out" }}
+          />
+        ) : null}
+      </svg>
+      {unten ? (
+        <span
+          className={cn(
+            "max-w-full truncate rounded-full bg-black/60 px-2 py-0.5 font-semibold text-[#f0a050]",
+            f ? "text-[13px] tabular-nums" : "text-[11px]"
+          )}
+        >
+          {unten}
+        </span>
+      ) : null}
     </div>
   )
 }

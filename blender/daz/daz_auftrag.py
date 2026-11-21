@@ -83,12 +83,26 @@ def stand(datei, **werte):
 THREADS = "8"
 
 
-def blender(argumente, protokoll):
+def blender(argumente, protokoll, fortschritt=None):
+    """fortschritt(x, y): daz_render.py meldet „FORTSCHRITT 7 16“ – die Samples des Bilds (21.11.2026)."""
     umgebung = dict(os.environ, OCIO=OCIO)
     argumente = [THREADS if a == "8" and i and argumente[i - 1] == "--threads" else a for i, a in enumerate(argumente)]
     with open(protokoll, "w", encoding="utf-8") as fh:
-        return subprocess.run(["blender", "--background", *argumente], stdout=fh, stderr=subprocess.STDOUT,
-                              env=umgebung, check=False).returncode
+        if fortschritt is None:
+            return subprocess.run(["blender", "--background", *argumente], stdout=fh, stderr=subprocess.STDOUT,
+                                  env=umgebung, check=False).returncode
+        proc = subprocess.Popen(["blender", "--background", *argumente], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, env=umgebung, text=True, encoding="utf-8",
+                                errors="replace", bufsize=1)
+        for zeile in proc.stdout:
+            fh.write(zeile)
+            if zeile.startswith("FORTSCHRITT "):
+                try:
+                    x, y = (int(z) for z in zeile.split()[1:3])
+                    fortschritt(x, y)
+                except (ValueError, OSError):
+                    pass
+        return proc.wait()
 
 
 # Hausregel „geschmackvoll“ (19.11.2026): eine Figur trägt immer Kleidung für Oberkörper UND Hüfte – ein Body, Kleid oder
@@ -336,10 +350,13 @@ def main():
             start_datei = figur if fremd else raum
         else:
             start_datei = figur
-        stand(stand_datei, stand="render", text="Blender zeichnet die Vorschau …" if vorschau else "Blender rendert das Bild …")
+        text = "Blender zeichnet die Vorschau …" if vorschau else "Blender rendert das Bild …"
+        stand(stand_datei, stand="render", text=text)
         os.makedirs(os.path.dirname(a["ausgabe"]), exist_ok=True)
+        # „… Sample 7 von 16“: das Studio zeigt die Zahlen unter dem Kreis (goldener-workflow.tsx, Fortschritt)
         code = blender([start_datei, "--threads", "8", "--python", os.path.join(HIER, "daz_render.py"), "--",
-                        a["ausgabe"], *opt], protokoll)
+                        a["ausgabe"], *opt], protokoll,
+                       fortschritt=lambda x, y: stand(stand_datei, stand="render", text=f"{text} Sample {x} von {y}"))
         if code != 0 or not os.path.isfile(a["ausgabe"]):
             raise RuntimeError("Blender hat kein Bild geliefert: " + letzte_zeilen(protokoll))
         stand(stand_datei, stand="fertig", text="Fertig.", bild=a["ausgabe"], figur=figur)

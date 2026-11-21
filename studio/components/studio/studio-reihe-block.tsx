@@ -147,7 +147,7 @@ function RealismusRegler({
       className="flex flex-col"
       title={
         ki
-          ? `Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht ${LICHT_KIS[ki].name} aus jedem Bild ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert, damit sich nur die Variante unterscheidet.${ki === "flux" ? " Danach kommt das Licht aus Blender zurück aufs Foto." : ` Krea 2 geht dabei höchstens bis ${krea || "zur Obergrenze der Reihe"}.`}${naehe && ki === "flux" ? ` Jetzt: Nähe „${naehe}“.` : ""}`
+          ? `Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht ${LICHT_KIS[ki].name} aus jedem Bild ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert, damit sich nur die Variante unterscheidet.${ki !== "krea" ? " Danach kommt das Licht aus Blender zurück aufs Foto." : ` Krea 2 geht dabei höchstens bis ${krea || "zur Obergrenze der Reihe"}.`}${naehe && ki !== "krea" ? ` Jetzt: Nähe „${naehe}“.` : ""}`
           : "Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht Krea 2 aus jedem Bild ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert, damit sich nur die Variante unterscheidet. Stärker = realistischer, weicht aber etwas mehr ab."
       }
     >
@@ -231,12 +231,13 @@ function Picture({
           />
         </a>
       ) : (
-        <div className="flex size-full items-center justify-center rounded-[5px] border border-dashed border-white/10 bg-zinc-950">
+        // still empty (never run, or the result is outdated): a grey stock picture where the render
+        // will go, so the block shows what will come (Hendrik 21.11.2026)
+        <div className="flex size-full items-center justify-center rounded-[5px] bg-zinc-700">
           {working ? (
             <Loader2 className="size-4 animate-spin text-primary/70" />
           ) : (
-            // still empty: a faint picture where the render will go
-            <ImageIcon aria-hidden className="size-5 text-white/15" />
+            <ImageIcon aria-hidden className="size-6 text-white/25" />
           )}
         </div>
       )}
@@ -312,7 +313,9 @@ export function ReiheGrid({
       ? lichtWahlVon(block).lichtKi
       : lichtKiName(block.result?.kiKey) === LICHT_KIS.krea.name
         ? "krea"
-        : "flux"
+        : lichtKiName(block.result?.kiKey) === LICHT_KIS.flux2.name
+          ? "flux2"
+          : "flux"
     : "krea"
   const kiName = !wieLicht
     ? `Krea 2 · ${krea}`
