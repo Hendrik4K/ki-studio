@@ -19,6 +19,8 @@ auftrag.json (vom Studio geschrieben):
   koerper      {"groesse": -1…1, "beine": 0…1, "schultern": 0…1, "oberkoerper": 0…1} oder leer
   schichten    {Kleidungs-.duf: 0…4} – Schicht je Stück, nur wo sie vom Vorschlag abweicht (daz_bibliothek.py)
   abstand_mm   Abstand der Kleidungsschichten in mm (0–5), leer: Standard 2
+  stoff        {Kleidungs-.duf: {hell, satt, glanz, abstand, formen}} – Stoff-Regler je Stück (Kleiderschrank K3,
+               daz_stoff.py); nur sie anders: die Figur entsteht schnell aus der schon gebauten (öffnen, setzen, speichern)
                – alles Aussehen wird in die Figur eingebacken (eigene .blend je Wahl); ungültige Werte fallen weg
   raum         Pfad der vorbereiteten Raum-.blend – leer: Fotostudio mit Hohlkehle
   ort [x, y], drehung, hoehe                    Figur
@@ -48,7 +50,8 @@ BRAUEN_FARBE = {"blond": "Blond", "hellblond": "Blond", "dunkelblond": "Brown", 
                 "rot": "Red", "grau": "Grey"}
 BOOT_FIX = "data/Chrryt/Number 08 Outfit/CHT Number 08 Body/Morphs/Chrryt/Number 08 Outfit/CHTBodyBootFix.dsf"
 KERN = ("figur", "kleidung", "haar", "haarfarbe", "kleidung_farbe", "augen", "naegel",  # was eine gebaute Figur ausmacht
-        "brauen", "lippen", "makeup", "lidstrich", "kopf", "koerper", "schichten", "abstand_mm")
+        "brauen", "lippen", "makeup", "lidstrich", "kopf", "koerper", "schichten", "abstand_mm", "stoff",
+        "brauenform", "feinregler")  # K4 (21.11.2026): Brauen-Stil, Feinregler (daz_feinregler.py)
 AUSSEHEN = os.path.join(HIER, "aussehen.json")
 START = time.time()
 
@@ -177,7 +180,7 @@ def aussehen_von(auftrag):
     Regler werden auf ihren Bereich begrenzt. Leer → {} (die Figur bleibt wie bisher, gleicher Zwischenspeicher)."""
     liste = aussehen_liste()
     fertig = {}
-    for art in ("brauen", "lippen", "makeup", "lidstrich"):
+    for art in ("brauen", "lippen", "makeup", "lidstrich", "brauenform"):
         wert = auftrag.get(art)
         if isinstance(wert, str) and any(e.get("id") == wert for e in liste.get(art, [])):
             fertig[art] = wert
@@ -198,6 +201,10 @@ def aussehen_von(auftrag):
                 regler[e["id"]] = w
         if regler:
             fertig[art] = regler
+    from daz_feinregler import werte_von
+    fein = werte_von(auftrag.get("feinregler"))  # K4: Lippenfülle, Glanz, Hautstruktur, Wangenröte
+    if fein:
+        fertig["feinregler"] = fein
     return fertig
 
 
@@ -238,6 +245,10 @@ def rezept_von(auftrag):
         rezept["naegel"] = "#" + nagel
     rezept.update(aussehen_von(auftrag))  # Brauen, Lippen, Make-up, Lidstrich, Kopf, Körper – nur was gewählt ist
     rezept.update(schichten_von(auftrag, kleidung))  # Schicht je Stück und Abstand – nur was vom Vorschlag abweicht
+    from daz_stoff import stoff_von
+    stoff = stoff_von(auftrag.get("stoff"), kleidung)  # Stoff-Regler je Stück (K3) – nur was nicht neutral ist
+    if stoff:
+        rezept["stoff"] = stoff
     farbe = auftrag.get("haarfarbe")
     if farbe and rezept["haar"]:
         rezept["haarfarbe"] = farbe
@@ -254,18 +265,28 @@ def figur_datei(auftrag, stand_datei, protokoll):
     rezept = rezept_von(auftrag)
     # schon gebaute Figuren: jede .blend hat ihr Rezept daneben – gleiche Auswahl, gleiche Datei
     kern = json.dumps({k: rezept.get(k) for k in KERN}, sort_keys=True)
+    ohne_stoff = json.dumps({k: rezept.get(k) for k in KERN if k != "stoff"}, sort_keys=True)
+    basis = None  # eine gebaute Figur, die sich nur in den Stoff-Reglern unterscheidet (K3)
     for datei in sorted(os.listdir(BLENDER)):
         if datei.endswith(".rezept.json") and os.path.isfile(os.path.join(BLENDER, datei[:-12] + ".blend")):
             with open(os.path.join(BLENDER, datei), encoding="utf-8") as fh:
                 alt = json.load(fh)
             if json.dumps({k: alt.get(k) for k in KERN}, sort_keys=True) == kern:
                 return os.path.join(BLENDER, datei[:-12] + ".blend")
+            if basis is None and json.dumps({k: alt.get(k) for k in KERN if k != "stoff"}, sort_keys=True) == ohne_stoff:
+                basis = os.path.join(BLENDER, datei[:-12] + ".blend")
     name = "gw-" + "".join(c for c in rezept["name"] if c.isalnum())[:24] + "-" + hashlib.sha1(kern.encode()).hexdigest()[:8]
     ziel = os.path.join(BLENDER, name + ".blend")
     rezept_pfad = os.path.join(BLENDER, name + ".rezept.json")
-    stand(stand_datei, stand="figur", text="Die Figur wird einmalig für Blender gebaut – das dauert ein paar Minuten.")
     with open(rezept_pfad, "w", encoding="utf-8") as fh:
         json.dump(rezept, fh, ensure_ascii=False, indent=1)
+    if basis:  # nur die Stoff-Regler anders: die gebaute Figur öffnen, Regler setzen, neu speichern (statt Minuten)
+        stand(stand_datei, stand="figur", text="Die Stoff-Regler kommen in die Figur …")
+        code = blender([basis, "--threads", "8", "--python", os.path.join(HIER, "daz_stoff.py"), "--", "anwenden",
+                        rezept_pfad, ziel], protokoll)
+        if code == 0 and os.path.isfile(ziel):
+            return ziel
+    stand(stand_datei, stand="figur", text="Die Figur wird einmalig für Blender gebaut – das dauert ein paar Minuten.")
     code = blender(["--threads", "8", "--python", os.path.join(HIER, "daz_figur.py"), "--", rezept_pfad, ziel], protokoll)
     if code != 0 or not os.path.isfile(ziel):
         os.remove(rezept_pfad)
@@ -319,8 +340,11 @@ def main():
                 + (["augen=" + str(a["augen"])] if a.get("augen") else []) \
                 + (["naegel=" + str(a["naegel"])] if a.get("naegel") else [])
             os.makedirs(os.path.dirname(a["ausgabe"]), exist_ok=True)
+            # K4 (21.11.2026): die Samples als Fortschritt – der Ladekreis im Kleiderschrank zeigt sie
             code = blender([figur, "--threads", "8", "--python", os.path.join(HIER, "daz_render.py"), "--",
-                            a["ausgabe"], *opt], protokoll)
+                            a["ausgabe"], *opt], protokoll,
+                           fortschritt=lambda x, y: stand(stand_datei, stand="render", figur=datei,
+                                                          text=f"Blender zeichnet das Vorlagenbild … Sample {x} von {y}"))
             if code != 0 or not os.path.isfile(a["ausgabe"]):
                 raise RuntimeError("Blender hat kein Bild geliefert: " + letzte_zeilen(protokoll))
             stand(stand_datei, stand="fertig", text="Fertig.", bild=a["ausgabe"], figur=datei)

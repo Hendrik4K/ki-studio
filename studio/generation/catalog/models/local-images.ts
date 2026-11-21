@@ -214,11 +214,13 @@ type ToolSpec = {
 /** Image tools of the bridge (path "<local|labor>/tool/<id>"). In the prompt, @Bild1 is the
     source image and @Bild2, @Bild3 … the further reference images. */
 const TOOLS: ToolSpec[] = [
-  // Reihenfolge = Reihenfolge der Werkzeugleiste (19.11.2026: Charakter-Sheet direkt neben „Bild“)
+  // Reihenfolge = Reihenfolge der Werkzeugleiste (Hendrik 21.11.2026: Bild erzeugen, Charakter-Sheet,
+  // Fashion-Sheet, der Rest, dann Hochskalieren, Hintergrund entfernen und ganz rechts Bild bearbeiten)
   {
     id: "charakter",
     title: "Charakter-Sheet",
-    hint: "Ein bis vier Bilder der Figur als Vorlage – ergibt in einem Bild ein Blatt mit der Figur von allen Seiten. Unter „Stil“: Ansichten + Gesicht, Turnaround (5 Ansichten) oder Modellblatt (mit Köpfen). Das ausführliche Blatt mit Gesicht, Händen und Nahaufnahmen gibt es als Workflow „Charakter-Sheet“.",
+    // kein Erklärtext unter der Leiste (Hendrik 21.11.2026: die Ablagefelder erklären es)
+    hint: "",
     // FLUX.2 Klein nimmt laut Black Forest Labs bis zu 4 Vorlagen
     roles: { reference: 4 },
     requiredRoles: ["reference"],
@@ -241,50 +243,6 @@ const TOOLS: ToolSpec[] = [
       },
       ...EDIT_SETTINGS,
     },
-  },
-  {
-    id: "bearbeiten",
-    title: "Bild bearbeiten",
-    hint: "Oben links ein Bild hinzufügen oder eines deiner Bilder anklicken, dann unten beschreiben, was sich ändern soll.",
-    // FLUX.2 Klein nimmt bis zu 4 Bilder: das zu bearbeitende und drei Vorlagen (@Bild2 … @Bild4)
-    roles: { source: 1, reference: 3 },
-    requiredRoles: ["source"],
-    requirePrompt: true,
-    engines: EDIT_ENGINES,
-    laborEngine: QWEN_EDIT,
-    settings: EDIT_SETTINGS,
-  },
-  {
-    id: "hintergrund",
-    title: "Hintergrund tauschen",
-    hint: "Bild hinzufügen und den neuen Hintergrund beschreiben – die Person oder das Motiv bleibt gleich.",
-    roles: { source: 1, reference: 1 },
-    requiredRoles: ["source"],
-    requirePrompt: true,
-    engines: EDIT_ENGINES,
-    laborEngine: QWEN_EDIT,
-    settings: EDIT_SETTINGS,
-  },
-  {
-    id: "person",
-    title: "Person tauschen",
-    hint: "Quelle = das Bild mit der Szene, Vorlage = ein Foto der neuen Person. Pose, Licht und Hintergrund bleiben.",
-    roles: { source: 1, reference: 1 },
-    requiredRoles: ["source", "reference"],
-    requirePrompt: false,
-    engines: EDIT_ENGINES,
-    laborEngine: QWEN_EDIT,
-    settings: EDIT_SETTINGS,
-  },
-  {
-    id: "freistellen",
-    title: "Hintergrund entfernen",
-    hint: "Bild als Quelle hinzufügen – ergibt ein PNG mit durchsichtigem Hintergrund.",
-    roles: { source: 1 },
-    requiredRoles: ["source"],
-    requirePrompt: false,
-    engines: [BIREFNET, LUCIDA],
-    settings: {},
   },
   {
     id: "fashion",
@@ -315,6 +273,28 @@ const TOOLS: ToolSpec[] = [
       },
       ...EDIT_SETTINGS,
     },
+  },
+  {
+    id: "hintergrund",
+    title: "Hintergrund tauschen",
+    hint: "Bild hinzufügen und den neuen Hintergrund beschreiben – die Person oder das Motiv bleibt gleich.",
+    roles: { source: 1, reference: 1 },
+    requiredRoles: ["source"],
+    requirePrompt: true,
+    engines: EDIT_ENGINES,
+    laborEngine: QWEN_EDIT,
+    settings: EDIT_SETTINGS,
+  },
+  {
+    id: "person",
+    title: "Person tauschen",
+    hint: "Quelle = das Bild mit der Szene, Vorlage = ein Foto der neuen Person. Pose, Licht und Hintergrund bleiben.",
+    roles: { source: 1, reference: 1 },
+    requiredRoles: ["source", "reference"],
+    requirePrompt: false,
+    engines: EDIT_ENGINES,
+    laborEngine: QWEN_EDIT,
+    settings: EDIT_SETTINGS,
   },
   {
     // Fashion-Pipeline: the 3D output (e.g. from CLO 3D) sets everything, the AI only makes it a
@@ -352,18 +332,6 @@ const TOOLS: ToolSpec[] = [
     },
   },
   {
-    id: "hochskalieren",
-    title: "Hochskalieren",
-    hint: "Bild hinzufügen und den Faktor wählen. Das Modell entscheidet den Stil: UltraSharp für Grafiken und KI-Bilder, RealESRGAN für echte Fotos, SeedVR2 ergänzt Details per KI.",
-    roles: { source: 1 },
-    requiredRoles: ["source"],
-    requirePrompt: false,
-    engines: [ULTRASHARP, REALESRGAN, SEEDVR2],
-    settings: {
-      factor: { type: "enum", values: ["2x", "4x"], default: "2x" },
-    },
-  },
-  {
     // Charakter-Workflow (Werkstatt, components/studio/charakter-workflow.tsx): ein Feld des Blatts
     // für sich – so lässt sich jedes Feld einzeln neu würfeln. Nicht in der Werkzeugleiste.
     // Texte und Felder: CHARAKTER_KACHELN in comfy-bruecke.py
@@ -398,6 +366,40 @@ const TOOLS: ToolSpec[] = [
       },
       ...EDIT_SETTINGS,
     },
+  },
+  {
+    id: "hochskalieren",
+    title: "Hochskalieren",
+    hint: "Bild hinzufügen und den Faktor wählen. Das Modell entscheidet den Stil: UltraSharp für Grafiken und KI-Bilder, RealESRGAN für echte Fotos, SeedVR2 ergänzt Details per KI.",
+    roles: { source: 1 },
+    requiredRoles: ["source"],
+    requirePrompt: false,
+    engines: [ULTRASHARP, REALESRGAN, SEEDVR2],
+    settings: {
+      factor: { type: "enum", values: ["2x", "4x"], default: "2x" },
+    },
+  },
+  {
+    id: "freistellen",
+    title: "Hintergrund entfernen",
+    hint: "Bild als Quelle hinzufügen – ergibt ein PNG mit durchsichtigem Hintergrund.",
+    roles: { source: 1 },
+    requiredRoles: ["source"],
+    requirePrompt: false,
+    engines: [BIREFNET, LUCIDA],
+    settings: {},
+  },
+  {
+    id: "bearbeiten",
+    title: "Bild bearbeiten",
+    hint: "Oben links ein Bild hinzufügen oder eines deiner Bilder anklicken, dann unten beschreiben, was sich ändern soll.",
+    // FLUX.2 Klein nimmt bis zu 4 Bilder: das zu bearbeitende und drei Vorlagen (@Bild2 … @Bild4)
+    roles: { source: 1, reference: 3 },
+    requiredRoles: ["source"],
+    requirePrompt: true,
+    engines: EDIT_ENGINES,
+    laborEngine: QWEN_EDIT,
+    settings: EDIT_SETTINGS,
   },
 ]
 

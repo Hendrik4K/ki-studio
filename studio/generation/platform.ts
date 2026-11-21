@@ -534,6 +534,14 @@ export function createPlatformClient(options: PlatformClientOptions) {
         ? send("POST", "/local/tool-prompts", change)
         : send("GET", "/local/tool-prompts")
     },
+    /** Local bridge only: own styles of Charakter-Sheet and Fashion (name, prompt, last pictures)
+        and the hidden built-in ones; with a change `{ werkzeug, aktion, … }` it saves, deletes,
+        hides or brings back – see change_tool_styles in the bridge. */
+    async toolStyles(change?: Record<string, unknown>): Promise<unknown> {
+      return change
+        ? send("POST", "/local/tool-styles", change)
+        : send("GET", "/local/tool-styles")
+    },
     /** Local bridge only: its waiting list – the running job with its estimated progress
         and the ones waiting behind it. */
     async queue(): Promise<unknown> {

@@ -1590,12 +1590,84 @@ def live_fortschritt(*args):
                                         **({"je": round(je, 4)} if je else {})}))
 
 
+DAZ_ORDNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "daz")
+
+
+def live_gedreht(vorne, drehung):
+    """vorne um drehung Grad im Uhrzeigersinn (von oben) gedreht – wie „winkel“ in kamera_setzen."""
+    w = math.radians(float(drehung or 0) % 360)
+    rechts = Vector((vorne.y, -vorne.x, 0))
+    return (vorne * math.cos(w) + rechts * math.sin(w)).normalized()
+
+
+def live_stoff(stoff, vorher):
+    """Kleiderschrank (K3, Hendrik 21.11.2026): die Stoff-Regler je Stück auf die Figur der Live-Sitzung
+    (daz/daz_stoff.py: Farbe, Glanz, Abstand, eigene Formen) – nur wenn sie sich geändert haben; danach die Shrinkwrap-
+    Abstände des Kleidungs-Netzes nachziehen. Gibt den neuen Stand (zum Vergleich beim nächsten Auftrag)."""
+    jetzt = json.dumps(stoff, sort_keys=True)
+    if jetzt == vorher:
+        return vorher
+    if DAZ_ORDNER not in sys.path:
+        sys.path.insert(0, DAZ_ORDNER)
+    from daz_stoff import stoff_anwenden
+    stoff_anwenden(stoff, log=lambda *t: melden("[modell] " + " ".join(map(str, t))), netz=True)
+    return jetzt
+
+
+def live_kamera_kleid(wahl, unten, oben, vorne, seiten):
+    """Kleiderschrank (K3, Hendrik 21.11.2026): die Kamera auf die ganze Figur ({"art": "ganz"}) oder nah auf ein
+    getragenes Stück ({"art": "teil", "teil": Kleidungs-.duf}: eingepasst in seinen Begrenzungsrahmen nach der Pose,
+    etwas von oben). "drehung" (Grad): die Kamera kreist im Uhrzeigersinn um die Figur. Trägt die gebaute Figur das
+    Stück nicht, zeigt sie die ganze Figur. Gibt (Kamera, Hinweis oder None)."""
+    vorne_d = live_gedreht(vorne, wahl.get("drehung"))
+    netze, hinweis = [], None
+    if wahl.get("art") == "teil" and wahl.get("teil"):
+        if DAZ_ORDNER not in sys.path:
+            sys.path.insert(0, DAZ_ORDNER)
+        from daz_stoff import stueck_objekte
+        netze = [o for o in stueck_objekte(str(wahl["teil"])) if gerendert(o)]
+        if not netze:
+            hinweis = "Die gebaute Figur trägt dieses Stück noch nicht – „Anpassung anzeigen“ zieht es ihr an."
+    if not netze:
+        return kamera_setzen({"winkel": 0, "hoehe": "auge", "abstand": "ganz"}, unten, oben, vorne_d, seiten), hinweis
+    dg = bpy.context.evaluated_depsgraph_get()
+    ecken = [ev.matrix_world @ Vector(c) for o in netze for ev in [o.evaluated_get(dg)] for c in ev.bound_box]
+    mitte = sum(ecken, Vector()) / len(ecken)
+    rechts = Vector((vorne_d.y, -vorne_d.x, 0))
+    groesse = oben.z - unten.z
+    breite = max(e.dot(rechts) for e in ecken) - min(e.dot(rechts) for e in ecken)
+    hoehe = max(e.z for e in ecken) - min(e.z for e in ecken)
+    tiefe = max(e.dot(vorne_d) for e in ecken) - min(e.dot(vorne_d) for e in ecken)
+    spanne_h = max(hoehe, 0.12 * groesse) * 1.18  # etwas Luft; ein kleines Stück wird nicht riesig
+    spanne_b = max(breite, 0.12 * groesse) * 1.18
+    daten = bpy.data.cameras.new("KI-Studio Kamera")
+    daten.lens = 70
+    daten.sensor_fit = "VERTICAL" if seiten <= 1 else "HORIZONTAL"
+    daten.sensor_height = daten.sensor_width = 36.0
+    halb = math.atan(18.0 / daten.lens)
+    halb_v = halb if seiten <= 1 else math.atan(math.tan(halb) / seiten)
+    halb_h = math.atan(math.tan(halb) * seiten) if seiten <= 1 else halb
+    abstand = max((spanne_h / 2) / math.tan(halb_v), (spanne_b / 2) / math.tan(halb_h)) + tiefe / 2
+    neigung = math.radians(8.0)
+    kamera = bpy.data.objects.new("KI-Studio Kamera", daten)
+    kamera.location = mitte + (vorne_d * math.cos(neigung) + Vector((0, 0, math.sin(neigung)))) * abstand
+    kamera.rotation_euler = (mitte - kamera.location).to_track_quat("-Z", "Y").to_euler()
+    daten.clip_start = abstand * 0.01
+    daten.clip_end = max(abstand * 20, 60 * groesse / 1.7)
+    szene.collection.objects.link(kamera)
+    szene.camera = kamera
+    return kamera, hinweis
+
+
 def live_sitzung(auftrag):
     """Live-Blender im Licht-Studio (Hendrik 19.11.2026, docs/live-blender-plan.md): die Figur wird EINMAL geladen,
     dann liest Blender Aufträge zeilenweise von stdin – {"nummer", "lichter", "licht", "ansicht", "aufloesung",
     "samples"} oder {"ende": true} – und rendert je eins. Cycles mit „Persistent Data“: die Figur bleibt zwischen den
     Bildern auf der Grafikkarte, nur die Lampen kommen neu. Meldet „BEREIT …“, je Bild „BILD {json}“ oder
-    „FEHLER {json}“, am Schluss „ENDE“. Die Kamera: das Gesicht von vorne auf Augenhöhe, mit Blick in sie."""
+    „FEHLER {json}“, am Schluss „ENDE“. Die Kamera: das Gesicht von vorne auf Augenhöhe, mit Blick in sie.
+    Kleiderschrank (K3, 21.11.2026), nur wenn im Auftrag: "kamera" {"art": "ganz"|"teil", "teil": Kleidungs-.duf,
+    "drehung": Grad} statt des Gesichts (live_kamera_kleid; die Lampen drehen mit), "stoff" die Stoff-Regler je Stück
+    (live_stoff) – BILD meldet dann ggf. einen "hinweis"."""
     texturen_reparieren()
     ausblenden = teile_ausblenden(auftrag.get("ausblenden") or [])
     for name, farbe in (auftrag.get("farben") or {}).items():
@@ -1631,6 +1703,7 @@ def live_sitzung(auftrag):
     multires = [(m, m.render_levels) for o in szene.objects if o.type == "MESH"
                 for m in o.modifiers if m.type == "MULTIRES"]
     kamera, seiten = None, None
+    kamera_fuer, stoff_fuer, hinweis = None, None, None  # Kleiderschrank (K3): Kamera-Wahl und Stoff-Regler
     teile_fuer, teile_dateien = None, {}  # wofür die Lampen-Teile zuletzt gerendert wurden (ohne Helligkeit)
     global LIVE_WIEDER
     LIVE_WIEDER = True
@@ -1666,20 +1739,33 @@ def live_sitzung(auftrag):
             LICHT_PLAN.update(befehl_.get("lichter") or {})
             licht = befehl_.get("licht") if befehl_.get("licht") in LICHTER else "stufe1"
             szene.render.engine = engine
+            # Kleiderschrank (K3): ganze Figur oder ein Stück, gedreht – die Lampen drehen mit; ohne "kamera" wie
+            # bisher das Gesicht mit den Lampen dafür
+            wahl = befehl_.get("kamera") if isinstance(befehl_.get("kamera"), dict) else None
+            if isinstance(befehl_.get("stoff"), dict):
+                stoff_fuer = live_stoff(befehl_["stoff"], stoff_fuer)
             LIVE_BENUTZT.clear()
-            licht_setzen(licht, u_auf, o_auf, vorne, merker)
+            if wahl:
+                licht_setzen(licht, unten, oben, live_gedreht(vorne, wahl.get("drehung")), merker)
+            else:
+                licht_setzen(licht, u_auf, o_auf, vorne, merker)
             for obj in list(szene.objects):  # Lampen, die diese Stufe nicht hat, kommen weg
                 if obj.name.startswith("KI-Studio Licht") and obj.name not in LIVE_BENUTZT:
                     bpy.data.objects.remove(obj, do_unlink=True)
             ansicht_setzen(befehl_.get("ansicht"))  # "flach" schaltet für dieses Bild auf Workbench
-            if seiten != aufl[0] / aufl[1]:  # neue Seitenverhältnisse: eine neue Kamera
+            wahl_key = json.dumps(wahl, sort_keys=True) if wahl else None
+            if seiten != aufl[0] / aufl[1] or kamera_fuer != wahl_key:  # neue Seitenverhältnisse/Wahl: neue Kamera
                 if kamera is not None:
                     augenkontakt(kamera, False)
                     bpy.data.objects.remove(kamera, do_unlink=True)
                 seiten = aufl[0] / aufl[1]
-                kamera = kamera_setzen(aufnahme, u_auf, o_auf, vorne, seiten)
-                if auftrag.get("augenkontakt", True):
-                    augenkontakt(kamera, True)
+                kamera_fuer = wahl_key
+                if wahl:
+                    kamera, hinweis = live_kamera_kleid(wahl, unten, oben, vorne, seiten)
+                else:
+                    kamera, hinweis = kamera_setzen(aufnahme, u_auf, o_auf, vorne, seiten), None
+                    if auftrag.get("augenkontakt", True):
+                        augenkontakt(kamera, True)
             nummer = int(befehl_.get("nummer") or 0)
             ziel = os.path.join(ordner, f"live-{nummer:05d}.png")
             szene.render.filepath = ziel
@@ -1692,7 +1778,8 @@ def live_sitzung(auftrag):
             alt = os.path.join(ordner, f"live-{nummer - 5:05d}.png")  # nur die letzten Bilder behalten
             if nummer > 5 and os.path.exists(alt):
                 os.remove(alt)
-            melden("BILD " + json.dumps({"nummer": nummer, "datei": ziel, "sekunden": round(time.time() - start, 2)}))
+            melden("BILD " + json.dumps({"nummer": nummer, "datei": ziel, "sekunden": round(time.time() - start, 2),
+                                         **({"hinweis": hinweis} if hinweis else {})}))
             # die Lampen einzeln – nur wenn sich mehr als die Helligkeit geändert hat (die rechnet das Studio)
             if befehl_.get("teile") and engine == "BLENDER_EEVEE" and befehl_.get("ansicht") in (None, "textur", "clay"):
                 fuer = json.dumps([licht, aufl, samples, befehl_.get("ansicht"),

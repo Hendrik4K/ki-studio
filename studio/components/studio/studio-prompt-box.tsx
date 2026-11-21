@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -1540,7 +1541,7 @@ function PictureUse({
       <span className="text-q-body-sm-medium whitespace-nowrap text-foreground">
         {use.title}
       </span>
-      <span className="text-q-caption-sm-regular whitespace-nowrap text-q-text-secondary">
+      <span className="text-q-caption-sm-regular whitespace-nowrap text-primary">
         {use.detail}
       </span>
     </div>
@@ -1878,7 +1879,8 @@ function MediaInputs({
               >
                 Max. {max}
               </span>
-              <span className="text-q-caption-sm-regular whitespace-nowrap text-q-text-secondary">
+              {/* green, so one feels invited to use the free places (Hendrik 21.11.2026) */}
+              <span className="text-q-caption-sm-regular whitespace-nowrap text-primary">
                 {noun} · {count}/{max}
               </span>
             </span>
@@ -1949,6 +1951,41 @@ export function StudioPromptBox({
   const [panelArea, setPanelArea] = useState<string | null>(null)
   const panelOpen = panelArea === workArea
   const fieldRef = useRef<HTMLTextAreaElement>(null)
+  // Generate ends where the light field ends, however many rows of settings run under the
+  // field (Hendrik 21.11.2026): measured, as the settings wrap on narrow windows.
+  const lightFieldRef = useRef<HTMLDivElement>(null)
+  const generateColumnRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const light = lightFieldRef.current
+    const column = generateColumnRef.current
+    if (!light || !column) return
+    const align = () => {
+      const stacked = window.matchMedia("(max-width: 640px)").matches
+      const below =
+        column.getBoundingClientRect().bottom -
+        light.getBoundingClientRect().bottom
+      column.style.paddingBottom = stacked ? "" : `${Math.max(0, below)}px`
+    }
+    align()
+    const watch = new ResizeObserver(align)
+    watch.observe(light)
+    if (column.parentElement) watch.observe(column.parentElement)
+    return () => watch.disconnect()
+  }, [])
+  // The field grows with its text instead of scrolling: from the fourth line on it grows upwards,
+  // smoothly (Hendrik 21.11.2026). Measured at "auto", then animated from the old height.
+  useLayoutEffect(() => {
+    const field = fieldRef.current
+    if (!field) return
+    const before = field.getBoundingClientRect().height
+    field.style.transition = "none"
+    field.style.height = "auto"
+    const target = field.scrollHeight + (field.offsetHeight - field.clientHeight)
+    field.style.height = `${before}px`
+    void field.offsetHeight
+    field.style.transition = ""
+    field.style.height = `${target}px`
+  }, [prompt])
   // The picture strip on top: open by default; the wedge above Generate folds it away, and it
   // opens again by itself as soon as a picture comes in (Professor-Feedback 20.11.2026).
   const strip = hasStrip(model, inputMode)
@@ -2298,7 +2335,10 @@ export function StudioPromptBox({
             </div>
           ) : null}
           {/* the only light area of the box: where one types */}
-          <div className="rounded-xl bg-white/[0.08] px-1.5 py-1 transition-colors focus-within:bg-white/[0.1]">
+          <div
+            ref={lightFieldRef}
+            className="rounded-xl bg-white/[0.08] px-1.5 py-1 transition-colors focus-within:bg-white/[0.1]"
+          >
             <div className="relative">
               {colored ? (
                 <MentionHighlight text={prompt} scrollTop={fieldScroll} />
@@ -2574,7 +2614,10 @@ export function StudioPromptBox({
         }}
       />
       {/* Generate at the bottom; above it, top right, the wedge that folds the picture strip */}
-      <div className="relative flex shrink-0 flex-col items-end gap-1.5 self-stretch max-sm:w-full">
+      <div
+        ref={generateColumnRef}
+        className="relative flex shrink-0 flex-col items-end gap-1.5 self-stretch max-sm:w-full"
+      >
         {strip ? (
           <StripWedge
             open={stripOpen}
@@ -2583,13 +2626,22 @@ export function StudioPromptBox({
           />
         ) : null}
         <PromptBox.Generate
+          // its bottom on the light field's bottom: the settings row (28 px + 4 px gap) runs
+          // under the field only (Hendrik 21.11.2026)
           className="mt-auto"
           cost={generating ? undefined : cost}
           onClick={generating ? onCancel : onGenerate}
           disabled={canceling || (!generating && generateDisabled)}
           title={!generating && generateDisabled ? disabledReason : undefined}
         >
-          {canceling ? "Cancelling…" : generating ? "Cancel" : "Generate"}
+          {canceling ? (
+            // the label fills the button's width; the long word gets a smaller size
+            <span className="text-[0.62em]">Cancelling…</span>
+          ) : generating ? (
+            "Cancel"
+          ) : (
+            "Generate"
+          )}
         </PromptBox.Generate>
       </div>
       {aside != null ? (

@@ -16,12 +16,17 @@ Das Rezept (JSON) nennt Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/
                      Materialnamen tragen (optional; ohne: die Farbe, mit der das Stück geliefert wird)
   brauen             Augenbrauenfarbe, id aus aussehen.json („brauen“) – ersetzt die an die Haarfarbe gekoppelte (optional)
   lippen, makeup, lidstrich   ids aus aussehen.json – Make-up-Schichten übereinander auf dem Kopf (optional)
+  brauenform         Brauen-Stil, id aus aussehen.json („brauenform“) – ersetzt die Brauen der Figur (optional)
+  feinregler         {"lippenfuelle", "lippenglanz", "naegelglanz", "hautstruktur", "wangenroete": Wert} – siehe
+                     daz_feinregler.py (optional)
   kopf               Kopf-Mischung {"kat": 0…1, "amala": …, "laura": …} (optional)
   koerper            {"groesse": -1…1, "beine": 0…1, "schultern": 0…1, "oberkoerper": 0…1} (optional) – mit Skelett
   schichten          {Kleidungs-.duf: 0…4} – Schicht je Stück (0 Unterwäsche … 4 außen); fehlt ein Stück: Vorschlag aus
                      dem Namen (daz_bibliothek.schicht_vorschlag). Importiert wird von innen nach außen (optional)
   abstand_mm         Abstand der Schichten in mm (0–5, Standard 2): jedes Stück wird um Schicht-Faktor × Abstand von
                      der Haut weg aufgebläht – mit der Form „Expand All“ des Herstellers (optional)
+  stoff              {Kleidungs-.duf: {hell, satt, glanz, abstand, formen}} – Stoff-Regler je Stück aus dem
+                     Kleiderschrank, siehe daz_stoff.py (optional)
   gelenkkorrekturen  true/false – Genesis-9-JCMs für natürliche Gelenke, auch für Finger und Zehen, dazu die
                      eigenen Korrekturen des Charakters (z. B. Eight: CHTCBS…/CHTMCM…) (Standard: true)
 
@@ -40,6 +45,7 @@ from daz_gemeinsam import (ABSTAND_STANDARD, INHALT, abstand_setzen, aktiv, argu
                            fusspose_anwenden, fusspose_aus_kleidung, importer, log, naegel_setzen, pfad_in_bibliothek,
                            schicht_vorschlag, schminke_setzen, treiber_merken, treiber_wiederherstellen)
 import daz_materialien  # noqa: E402
+import daz_feinregler  # noqa: E402  (Kleiderschrank K4)
 
 SETTINGS, API, MORPHING = importer()
 GS, LS = SETTINGS.GS, SETTINGS.LS
@@ -318,6 +324,10 @@ def main():
     figur_pfad = pfad_in_bibliothek(rezept["figur"])
     figur_duf = duf_laden(figur_pfad)
     teile, mat_presets = nachladeteile(figur_duf)
+    form = aussehen_eintrag("brauenform", rezept.get("brauenform"))  # K4: ein anderer Brauen-Stil statt der eigenen
+    if form and pfad_in_bibliothek(form["preset"]):
+        teile = [t for t in teile if "eyebrows" not in t.lower()] + [form["preset"]]
+        log("Brauenform:", form["name"])
     log("Nachladeteile:", [os.path.basename(t) for t in teile])
 
     # ignoreFingers=False: auch die Finger- und Zehen-JCMs (Importer-Standard lässt sie weg → flache Knöchel)
@@ -350,6 +360,8 @@ def main():
             neu_teil = importiere(pfad, rig)
             if rel in schichten:
                 stuecke.append((rel, [o for o in neu_teil if o.type == "MESH"]))
+                for o in stuecke[-1][1]:  # welches Stück das Netz ist – für die Stoff-Regler (daz_stoff.py, K3)
+                    o["ki_kleidung"] = rel
         else:
             log("FEHLT in der Bibliothek:", rel)
 
@@ -426,8 +438,11 @@ def main():
 
     # Kopf-Mischung, Größe und Proportionen: Formen fest einbacken, Skelett mitführen (nach dem Haar – das hängt am
     # Kopfknochen und wandert so mit)
-    if rezept.get("kopf") or rezept.get("koerper"):
+    lippenform = daz_feinregler.formen(rezept.get("feinregler"))  # K4: Lippenfülle
+    if rezept.get("kopf") or rezept.get("koerper") or lippenform:
         werte, skala = formen_werte(rezept.get("kopf"), rezept.get("koerper"))
+        for form_name, w in lippenform.items():
+            werte[form_name] = max(-1.0, min(1.0, werte.get(form_name, 0.0) + w))
         log("Formen:", werte, "Skala", skala)
         formen_einbacken(rig, body, werte, skala, log=log)
 
@@ -497,8 +512,13 @@ def main():
         log("Nagellack", rezept["naegel"], "auf", naegel_setzen(rig, body, rezept["naegel"]))
     schichten = [e["preset"] for e in (aussehen_eintrag(art, rezept.get(art)) for art in ("makeup", "lippen", "lidstrich"))
                  if e]
+    rouge = daz_feinregler.rouge_preset(rezept.get("feinregler"), schichten)  # K4: Wangenröte ohne eigenes Rouge
+    if rouge:
+        schichten.insert(0, rouge)
     if schichten:
         log("Make-up:", schminke_setzen(rig, body, schichten))
+    if rezept.get("feinregler"):  # K4: Lippen- und Nagelglanz, Hautstruktur, Wangenröte
+        log("Feinregler:", daz_feinregler.anwenden(rig, body, rezept["feinregler"], log=log, rouge_eigen=bool(rouge)))
     if netz_korrigiert:  # nur dann stehen die Knochen falsch (bei Kat misst das 7 %, obwohl die Knochen stimmen)
         log("Knochen gegen Augen-Netz, Faktor:", knochen_an_netz(rig, log=log))
     if daz_massstab:  # ganze Figur gleichmäßig: Körper, Kleidung und Haar hängen am Skelett
@@ -507,6 +527,9 @@ def main():
     rig.name = rezept.get("name", rig.name)
     rig["ki_studio_rezept"] = json.dumps(rezept, ensure_ascii=False)
     rig["ki_studio_koerper"] = body.name
+    if rezept.get("stoff"):  # Stoff-Regler je Stück (Kleiderschrank K3): Farbe, Glanz, Abstand, eigene Formen
+        from daz_stoff import stoff_anwenden
+        stoff_anwenden(rezept["stoff"], log=log)
     os.makedirs(os.path.dirname(os.path.abspath(ausgabe)), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=ausgabe, compress=True)
     log("Gespeichert:", ausgabe)

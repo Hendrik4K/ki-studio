@@ -1361,7 +1361,13 @@ export type FlowBlock = {
   /** Figur (Charakter-Sheet) „Beschreiben“ and KI-Bild: pictures that go with the words as Vorlagen (a face, a dress …) */
   referenzen?: string[]
   /** Nahaufnahmen (Charakter-Sheet): the ready prompt the fields follow („Wie Vorlage“ if not set) */
-  vorlage?: "Wie Vorlage" | "Fotorealistisch"
+  vorlage?:
+    | "Wie Vorlage"
+    | "Fotorealistisch"
+    | "Anime"
+    | "3D-Animationsfilm"
+    | "Comic"
+    | "Aquarell-Skizze"
   /** Nahaufnahmen: the fields switched off (ids of CHARAKTER_KACHELN) */
   felderAus?: string[]
   /** Nahaufnahmen: a field rolled anew with the dice keeps its own random value */

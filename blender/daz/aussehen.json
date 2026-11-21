@@ -1,59 +1,68 @@
 {
- "_hinweis": "Auswahl für das Aussehen der DAZ-Figuren (Genesis 9). Wird beim Figurbau fest eingebacken (daz_figur.py). Lippen, Make-up und Lidstrich liegen übereinander (Reihenfolge: Make-up, Lippen, Lidstrich); „preset“ darf eine Liste sein (ein Set aus mehreren Presets). Eight-Einträge aus dem Eight-Paket (Chrryt), Amelia-Einträge aus der Amelia 9 HD Makeup Collection (DAZ-Layered-Image, Genesis-9-Grund-UV – passt auf Eight). Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/DAZ/Inhalte.",
+ "_hinweis": "Auswahl für das Aussehen der DAZ-Figuren (Genesis 9). Wird beim Figurbau fest eingebacken (daz_figur.py). Lippen, Make-up und Lidstrich liegen übereinander (Reihenfolge: Make-up, Lippen, Lidstrich); „preset“ darf eine Liste sein (ein Set aus mehreren Presets). Eight-Einträge aus dem Eight-Paket (Chrryt), Amelia-Einträge aus der Amelia 9 HD Makeup Collection (DAZ-Layered-Image, Genesis-9-Grund-UV – passt auf Eight). Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/DAZ/Inhalte. K4 (21.11.2026): „bild“ = Vorschaubild unter Bibliothek/DAZ/Vorschau/aussehen; „brauenform“ = Brauen-Stil (ersetzt die Brauen der Figur); „naegel“ = Nagellack-Farben (id = #rrggbb); „feinregler“ = Regler fürs Aussehen (bereich lippen/naegel/haut), id → Wert, fest eingebacken (daz_feinregler.py).",
  "brauen": [
   {
    "id": "schwarz",
    "name": "Schwarz",
    "farbe": "#040303",
-   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Black.duf"
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Black.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauen-schwarz.jpg"
   },
   {
    "id": "braun",
    "name": "Braun",
    "farbe": "#2f241f",
-   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Brown.duf"
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Brown.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauen-braun.jpg"
   },
   {
    "id": "blond",
    "name": "Blond",
    "farbe": "#866245",
-   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Blond.duf"
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Blond.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauen-blond.jpg"
   },
   {
    "id": "rot",
    "name": "Rot",
    "farbe": "#653c27",
-   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Red.duf"
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Red.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauen-rot.jpg"
   },
   {
    "id": "grau",
    "name": "Grau",
    "farbe": "#6a5c55",
-   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Grey.duf"
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Grey.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauen-grau.jpg"
   },
   {
    "id": "weiss",
    "name": "Weiß",
    "farbe": "#8c8277",
-   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color White.duf"
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color White.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauen-weiss.jpg"
   },
   {
    "id": "dunkelblau",
    "name": "Dunkelblau",
    "farbe": "#00002a",
-   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Dark Blue.duf"
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Dark Blue.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauen-dunkelblau.jpg"
   },
   {
    "id": "fuchsia",
    "name": "Fuchsia",
    "farbe": "#6c0036",
-   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Fuchsia.duf"
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Fuchsia.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauen-fuchsia.jpg"
   },
   {
    "id": "neonblau",
    "name": "Neonblau",
    "farbe": "#095171",
-   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Neon Blue.duf"
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color Neon Blue.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauen-neonblau.jpg"
   }
  ],
  "lippen": [
@@ -61,19 +70,22 @@
    "id": "pfirsich",
    "name": "Pfirsich",
    "farbe": "#bf5157",
-   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Lips Peach.duf"
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Lips Peach.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-pfirsich.jpg"
   },
   {
    "id": "beige",
    "name": "Beige",
    "farbe": "#a45345",
-   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Lips Biege.duf"
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Lips Biege.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-beige.jpg"
   },
   {
    "id": "blau",
    "name": "Blau",
    "farbe": "#3b646c",
-   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Lips Blue.duf"
+   "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Lips Blue.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-blau.jpg"
   },
   {
    "id": "ame01",
@@ -83,7 +95,8 @@
    "preset": [
     "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Lips.duf",
     "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Lips-Glossy.duf"
-   ]
+   ],
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-ame01.jpg"
   },
   {
    "id": "ame02",
@@ -93,7 +106,8 @@
    "preset": [
     "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Lips.duf",
     "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Lips-Glossy.duf"
-   ]
+   ],
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-ame02.jpg"
   },
   {
    "id": "ame03",
@@ -103,7 +117,8 @@
    "preset": [
     "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Lips.duf",
     "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Lips-Glossy.duf"
-   ]
+   ],
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-ame03.jpg"
   },
   {
    "id": "ame04",
@@ -113,7 +128,8 @@
    "preset": [
     "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Lips.duf",
     "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Lips-Glossy.duf"
-   ]
+   ],
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-ame04.jpg"
   },
   {
    "id": "ame05",
@@ -123,7 +139,8 @@
    "preset": [
     "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Lips.duf",
     "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Lips-Glossy.duf"
-   ]
+   ],
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-ame05.jpg"
   }
  ],
  "makeup": [
@@ -399,6 +416,198 @@
    "max": 1,
    "morph": "body_bs_ProportionTorsoLength",
    "faktor": 1.5
+  }
+ ],
+ "brauenform": [
+  {
+   "id": "card01",
+   "name": "Form 1",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 01/G9 Eyebrows Card Style 01.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-01.jpg"
+  },
+  {
+   "id": "card02",
+   "name": "Form 2",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 02/G9 Eyebrows Card Style 02.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-02.jpg"
+  },
+  {
+   "id": "card03",
+   "name": "Form 3",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 03/G9 Eyebrows Card Style 03.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-03.jpg"
+  },
+  {
+   "id": "card04",
+   "name": "Form 4",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 04/G9 Eyebrows Card Style 04.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-04.jpg"
+  },
+  {
+   "id": "card05",
+   "name": "Form 5",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 05/G9 Eyebrows Card Style 05.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-05.jpg"
+  },
+  {
+   "id": "card06",
+   "name": "Form 6",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 06/G9 Eyebrows Card Style 06.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-06.jpg"
+  },
+  {
+   "id": "card07",
+   "name": "Form 7",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 07/G9 Eyebrows Card Style 07.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-07.jpg"
+  },
+  {
+   "id": "card08",
+   "name": "Form 8",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 08/G9 Eyebrows Card Style 08.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-08.jpg"
+  },
+  {
+   "id": "card09",
+   "name": "Form 9",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 09/G9 Eyebrows Card Style 09.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-09.jpg"
+  },
+  {
+   "id": "card10",
+   "name": "Form 10",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 10/G9 Eyebrows Card Style 10.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-10.jpg"
+  },
+  {
+   "id": "card11",
+   "name": "Form 11",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 11/G9 Eyebrows Card Style 11.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-11.jpg"
+  },
+  {
+   "id": "card12",
+   "name": "Form 12",
+   "preset": "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Style 12/G9 Eyebrows Card Style 12.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/brauenform-12.jpg"
+  }
+ ],
+ "naegel": [
+  {
+   "id": "#b0141e",
+   "name": "Rot",
+   "farbe": "#b0141e",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/nagel-b0141e.jpg"
+  },
+  {
+   "id": "#7a0c1c",
+   "name": "Kirsche",
+   "farbe": "#7a0c1c",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/nagel-7a0c1c.jpg"
+  },
+  {
+   "id": "#4e0c1a",
+   "name": "Bordeaux",
+   "farbe": "#4e0c1a",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/nagel-4e0c1a.jpg"
+  },
+  {
+   "id": "#e58ea0",
+   "name": "Rosé",
+   "farbe": "#e58ea0",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/nagel-e58ea0.jpg"
+  },
+  {
+   "id": "#d81b7a",
+   "name": "Pink",
+   "farbe": "#d81b7a",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/nagel-d81b7a.jpg"
+  },
+  {
+   "id": "#d6a08b",
+   "name": "Nude",
+   "farbe": "#d6a08b",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/nagel-d6a08b.jpg"
+  },
+  {
+   "id": "#f2efe8",
+   "name": "Weiß",
+   "farbe": "#f2efe8",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/nagel-f2efe8.jpg"
+  },
+  {
+   "id": "#141414",
+   "name": "Schwarz",
+   "farbe": "#141414",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/nagel-141414.jpg"
+  },
+  {
+   "id": "#1f4fa8",
+   "name": "Blau",
+   "farbe": "#1f4fa8",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/nagel-1f4fa8.jpg"
+  },
+  {
+   "id": "#c9a24a",
+   "name": "Gold",
+   "farbe": "#c9a24a",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/nagel-c9a24a.jpg"
+  },
+  {
+   "id": "#b8bcc4",
+   "name": "Silber",
+   "farbe": "#b8bcc4",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/nagel-b8bcc4.jpg"
+  }
+ ],
+ "feinregler": [
+  {
+   "id": "lippenfuelle",
+   "name": "Lippenfülle",
+   "bereich": "lippen",
+   "min": -1,
+   "max": 1,
+   "morphs": {
+    "head_bs_AsymmetryLipUpperThicknessLeft": 0.7,
+    "head_bs_AsymmetryLipUpperThicknessRight": 0.7,
+    "head_bs_AsymmetryLipLowerThicknessLeft": 0.7,
+    "head_bs_AsymmetryLipLowerThicknessRight": 0.7
+   },
+   "hinweis": "Genesis-9-Grundformen (Head Asymmetry, Lippendicke oben/unten, beide Seiten gleich) – passen auf jede Genesis-9-Figur; Eight bringt selbst keine Lippenform mit."
+  },
+  {
+   "id": "lippenglanz",
+   "name": "matt ↔ glänzend",
+   "bereich": "lippen",
+   "min": -1,
+   "max": 1,
+   "maske": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Lips-Glossy.duf",
+   "hinweis": "Die Lippen-Maske des Amelia-Lipgloss (Genesis-9-Grund-UV): −1 matt (raue Lippen ohne Glanz), +1 nasser Glanz (Klarlack)."
+  },
+  {
+   "id": "naegelglanz",
+   "name": "matt ↔ glänzend",
+   "bereich": "naegel",
+   "min": -1,
+   "max": 1,
+   "hinweis": "Finger- und Fußnägel (mit oder ohne Lack): −1 matt, +1 Hochglanz."
+  },
+  {
+   "id": "hautstruktur",
+   "name": "glatt ↔ Poren",
+   "bereich": "haut",
+   "min": -1,
+   "max": 1,
+   "hinweis": "Stärke der Haut-Feinstruktur (Normal- und Detail-Normal-Map von Kopf, Körper, Armen, Beinen): −1 glatt, +1 doppelt so viel Poren-Relief. Pigmente oder Unreinheiten gibt es in der Bibliothek nicht (keine Genesis-9-Sommersprossen-/Hautdetail-Ebenen)."
+  },
+  {
+   "id": "wangenroete",
+   "name": "Wangenröte",
+   "bereich": "haut",
+   "min": 0,
+   "max": 1,
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Blush.duf",
+   "hinweis": "Das Rouge Amelia 03 (Layered Image) in seiner Stärke; trägt das Make-up schon ein Rouge, wird dessen Stärke geregelt."
   }
  ]
 }

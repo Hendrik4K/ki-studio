@@ -6,7 +6,8 @@ Reines Python (kein Blender nötig):
   python3 ~/ki-studio/blender/daz/daz_bibliothek.py ausgabe.json [ordner …]
 
 Ohne Ordner wird ~/ki-studio/Bibliothek/DAZ/Inhalte gelesen. Die Liste ist die Grundlage für den
-„Goldenen Workflow“ im Studio; Vorschaubilder sind die, die DAZ neben jede Datei legt (.tip.png / .png).
+„Goldenen Workflow“ im Studio; Vorschaubilder sind die, die DAZ neben jede Datei legt (.tip.png / .png) – bei Kleidung
+das Bild an der grauen Puppe (Vorschau/kleidung, kleidung_vorschau.py), sobald es gerendert ist.
 Für Räume mit vorbereiteter Blender-Datei (~/ki-studio/Bibliothek/DAZ/Blender/<Name>.json) kommen die Zimmer dazu.
 """
 import gzip
@@ -155,6 +156,23 @@ def bild_von(pfad):
     return None
 
 
+# Kleidung an der grauen Puppe (kleidung_vorschau.py, 21.11.2026): liegt ein solches Bild vor, zeigt die Kachel es statt
+# des DAZ-Produktbilds (das oft oben/unten abgeschnitten ist); sonst bleibt das DAZ-Bild.
+KLEIDUNG_VORSCHAU = os.path.expanduser("~/ki-studio/Bibliothek/DAZ/Vorschau/kleidung")
+
+
+def kleidung_vorschau_name(rel):
+    """„People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf“ → „daz-originals-base-clothing-g9-base-shirt.jpg“."""
+    rel = rel.replace("\\", "/")
+    rel = rel.split("/Clothing/", 1)[-1][:-4] if rel.lower().endswith(".duf") else rel
+    return re.sub(r"[^a-z0-9]+", "-", rel.lower()).strip("-") + ".jpg"
+
+
+def kleidung_bild(rel, bild):
+    puppe = os.path.join(KLEIDUNG_VORSCHAU, kleidung_vorschau_name(rel))
+    return puppe if os.path.isfile(puppe) else bild
+
+
 # Kürzel einzelner Produkte → lesbare Namen (Hendrik, 20.11.2026). Sets behalten „Set“ im Namen – daran erkennt das
 # Studio sie (istSet in blender-modelle-daz.tsx) und bietet nur die Einzelteile an.
 NAMEN = [(r"^CHH Shoes 0?(\d+)$", r"High Heels \1"),
@@ -271,6 +289,7 @@ def lesen(wurzel):
                 passt = lambda ordner: ordner == basis  # noqa: E731
             alle = [dict(v) for ordner, liste in varianten.items() if passt(ordner) for v in liste]
             if art == "kleidung":
+                eintrag["bild"] = kleidung_bild(eintrag["id"], eintrag["bild"])  # an der Puppe, wenn gerendert
                 eintrag["schicht"] = schicht_vorschlag(eintrag["id"])
                 geschwister = [os.path.basename(e["id"])[:-4] for e in funde[art] if os.path.dirname(e["id"]) == basis]
                 farben = farben_von(os.path.basename(eintrag["id"])[:-4], alle, geschwister)

@@ -254,6 +254,7 @@ function pruefen(roh: Record<string, unknown>, alt?: Vorlage): Vorlage {
               : {}),
             ...aussehenVon(daz),
             ...schichtenVon(daz),
+            ...stoffVon(daz),
             ...(typeof daz.naegel === "string" &&
             /^#[0-9a-f]{6}$/i.test(daz.naegel)
               ? { naegel: daz.naegel }
@@ -358,6 +359,48 @@ function schichtenVon(daz: Record<string, unknown>) {
   if (typeof daz.abstand === "number" && Number.isFinite(daz.abstand))
     raus.abstand = Math.round(Math.max(0, Math.min(5, daz.abstand)) * 2) / 2
   return raus
+}
+
+/** The fabric sliders of a DAZ Vorlage (Kleiderschrank K3): per piece worn brightness, colour strength, gloss,
+    extra distance and the piece's own shapes – numbers in their bounds, short ids, nothing neutral.
+    blender/daz/daz_stoff.py checks them again (and only takes shapes the piece really has). */
+const STOFF_GRENZEN: Record<string, [number, number]> = {
+  hell: [-0.5, 0.5],
+  satt: [-1, 1],
+  glanz: [-1, 1],
+  abstand: [-2, 6],
+}
+function stoffVon(daz: Record<string, unknown>) {
+  if (!daz.stoff || typeof daz.stoff !== "object") return {}
+  const kleidung = texte(daz.kleidung, 40)
+  const zahl = (w: unknown, lo: number, hi: number) =>
+    typeof w === "number" && Number.isFinite(w)
+      ? Math.round(Math.max(lo, Math.min(hi, w)) * 100) / 100
+      : 0
+  const stoff: Record<string, Record<string, unknown>> = {}
+  for (const [stueck, roh] of Object.entries(
+    daz.stoff as Record<string, unknown>
+  )) {
+    if (!kleidung.includes(stueck) || !roh || typeof roh !== "object") continue
+    const werte = roh as Record<string, unknown>
+    const eins: Record<string, unknown> = {}
+    for (const [feld, [lo, hi]] of Object.entries(STOFF_GRENZEN)) {
+      const w = zahl(werte[feld], lo, hi)
+      if (w) eins[feld] = w
+    }
+    if (werte.formen && typeof werte.formen === "object") {
+      const formen = Object.fromEntries(
+        Object.entries(werte.formen as Record<string, unknown>)
+          .filter(([id]) => id.length <= 80)
+          .slice(0, 16)
+          .map(([id, w]) => [id, zahl(w, -1, 1)] as const)
+          .filter(([, w]) => w !== 0)
+      )
+      if (Object.keys(formen).length) eins.formen = formen
+    }
+    if (Object.keys(eins).length) stoff[stueck] = eins
+  }
+  return Object.keys(stoff).length ? { stoff } : {}
 }
 
 export async function GET(request: Request): Promise<Response> {

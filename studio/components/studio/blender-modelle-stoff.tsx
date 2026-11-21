@@ -1,0 +1,811 @@
+"use client"
+
+/* eslint-disable @next/next/no-img-element -- the bridge's own renders */
+
+import { useEffect, useRef, useState } from "react"
+import type { PointerEvent as ReactPointerEvent } from "react"
+import { create } from "zustand"
+import { persist } from "zustand/middleware"
+import { ChevronRight, Loader2, RotateCcw, RotateCw, Shirt } from "lucide-react"
+
+import {
+  endLiveBlender,
+  loadLiveBlender,
+  orderLiveBlender,
+  startLiveBlender,
+} from "@/generation/actions"
+import type { DazStoff, VorlageDaz } from "@/lib/studio/blender-vorlagen"
+import type { GwBibliothek, GwEintrag } from "@/lib/studio/goldener-workflow"
+import { cn } from "@/lib/utils"
+import { ZugeschnittenBild } from "./blender-modelle-daz"
+
+/*
+ * Kleiderschrank K3 (Hendrik 21.11.2026): under the person's picture a menu of the pieces worn – a small
+ * picture, the name, an arrow. Folded out: sliders for the fabric of that piece (blender/daz/daz_stoff.py):
+ * brightness, colour strength, gloss, distance from the skin and the shapes the piece brings itself (wider,
+ * looser, sleeves …). With Live-Render on, the picture turns into a close-up of the piece from a Live-Blender
+ * session (the bridge's queue, docs/live-blender-plan.md) – every slider shows at once; „Schnell | Normal | Fein“
+ * in the picture picks how it is drawn, the mouse (or the dial) turns the camera round the piece.
+ */
+
+/** how the close-up is drawn: EEVEE with few samples (fast), more samples, or Cycles (≥ 32 samples) */
+export type NahModus = "schnell" | "normal" | "fein"
+export const NAH_MODI: {
+  id: NahModus
+  name: string
+  groesse: [number, number]
+  samples: number
+  titel: string
+}[] = [
+  {
+    id: "schnell",
+    name: "Schnell",
+    groesse: [400, 500],
+    samples: 4,
+    titel: "EEVEE mit wenigen Durchgängen – ein paar Sekunden",
+  },
+  {
+    id: "normal",
+    name: "Normal",
+    groesse: [512, 640],
+    samples: 16,
+    titel: "EEVEE, glatter – etwas länger",
+  },
+  {
+    id: "fein",
+    name: "Fein",
+    groesse: [512, 640],
+    samples: 32,
+    titel: "Cycles mit echtem Licht – dauert am längsten",
+  },
+]
+
+/** the render mode of the close-up – kept in this browser */
+export const useNahModus = create<{
+  modus: NahModus
+  setModus: (modus: NahModus) => void
+}>()(
+  persist(
+    (set) => ({ modus: "schnell", setModus: (modus) => set({ modus }) }),
+    {
+      name: "ki.kleiderschrank-nah-modus",
+    }
+  )
+)
+
+/* ---------- the shapes of a piece ---------- */
+
+type StoffForm = {
+  id: string
+  name: string
+  original: string
+  min: number
+  max: number
+}
+
+const formenLager = new Map<string, StoffForm[] | "fehler">()
+const formenWarten = new Map<string, Promise<void>>()
+
+/** The piece's own shapes for its sliders (app/api/goldener-workflow ?stoff=) – once per piece. */
+function useStoffFormen(
+  stueck: string | null
+): StoffForm[] | "laedt" | "fehler" {
+  const [, neu] = useState(0)
+  useEffect(() => {
+    if (!stueck || formenLager.has(stueck)) return
+    let aktiv = true
+    const warten =
+      formenWarten.get(stueck) ??
+      fetch(`/api/goldener-workflow?stoff=${encodeURIComponent(stueck)}`, {
+        cache: "no-store",
+      })
+        .then((r) => r.json())
+        .then((d: { formen?: StoffForm[] }) => {
+          formenLager.set(stueck, Array.isArray(d.formen) ? d.formen : "fehler")
+        })
+        .catch(() => {
+          formenLager.set(stueck, "fehler")
+        })
+        .finally(() => formenWarten.delete(stueck))
+    formenWarten.set(stueck, warten)
+    void warten.then(() => aktiv && neu((n) => n + 1))
+    return () => {
+      aktiv = false
+    }
+  }, [stueck])
+  if (!stueck) return []
+  return formenLager.get(stueck) ?? "laedt"
+}
+
+/* ---------- the menu ---------- */
+
+/** the picture of a piece in the colour it is worn in (as in DazAnziehen) */
+function stueckBild(k: GwEintrag, wert: VorlageDaz): string | null {
+  const liste = k.varianten ?? []
+  const teil = liste[0]?.teil ?? ""
+  const standard = liste.find((f) => (f.teil ?? "") === teil && f.standard)?.id
+  const gewaehlt = wert.kleidungFarbe[k.id]?.[teil] ?? standard
+  if (!gewaehlt || gewaehlt === standard) return k.bild
+  return liste.find((f) => f.id === gewaehlt)?.bild ?? k.bild
+}
+
+const prozent = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)} %`
+
+/** One slider: name, the range, the value – a double click goes back to 0. Also the sliders of the looks
+    (nail polish, lips, skin – Kleiderschrank K4, blender-modelle-daz.tsx). */
+export function Regler({
+  name,
+  titel,
+  wert,
+  min,
+  max,
+  schritt,
+  anzeige,
+  onChange,
+}: {
+  name: string
+  titel?: string
+  wert: number
+  min: number
+  max: number
+  schritt: number
+  anzeige: (v: number) => string
+  onChange: (v: number) => void
+}) {
+  return (
+    <label
+      title={titel ? `${titel} – Doppelklick: zurück` : "Doppelklick: zurück"}
+      className="flex items-center gap-2 text-[11px] text-foreground"
+    >
+      <span className="w-[7.25rem] shrink-0 truncate text-[10.5px]">
+        {name}
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={schritt}
+        value={wert}
+        onChange={(e) => onChange(Number(e.target.value))}
+        onDoubleClick={() => onChange(0)}
+        className="min-w-0 flex-1 accent-[#e87d0d]"
+      />
+      <span
+        className={cn(
+          "w-12 shrink-0 text-right text-[10.5px] tabular-nums",
+          wert ? "text-[#f0a050]" : "text-q-text-tertiary"
+        )}
+      >
+        {anzeige(wert)}
+      </span>
+    </label>
+  )
+}
+
+/** a piece's sliders without the neutral ones – undefined when nothing is left */
+function bereinigt(s: DazStoff): DazStoff | undefined {
+  const raus: DazStoff = {}
+  for (const feld of ["hell", "satt", "glanz", "abstand"] as const)
+    if (s[feld]) raus[feld] = s[feld]
+  const formen = Object.fromEntries(
+    Object.entries(s.formen ?? {}).filter(([, v]) => v)
+  )
+  if (Object.keys(formen).length) raus.formen = formen
+  return Object.keys(raus).length ? raus : undefined
+}
+
+/** The sliders of one piece, folded out under its line. */
+function StoffRegler({
+  stueck,
+  wert,
+  onChange,
+}: {
+  stueck: string
+  wert: DazStoff
+  onChange: (wert: DazStoff) => void
+}) {
+  const formen = useStoffFormen(stueck)
+  const setze = (patch: Partial<DazStoff>) => onChange({ ...wert, ...patch })
+  const formSetzen = (id: string, v: number) =>
+    setze({ formen: { ...wert.formen, [id]: v } })
+  const angepasst = !!bereinigt(wert)
+  return (
+    <div className="flex flex-col gap-1.5 px-1 pt-1.5 pb-2">
+      <Regler
+        name="Helligkeit"
+        titel="Die Stofffarbe heller oder dunkler"
+        wert={wert.hell ?? 0}
+        min={-0.5}
+        max={0.5}
+        schritt={0.05}
+        anzeige={prozent}
+        onChange={(hell) => setze({ hell })}
+      />
+      <Regler
+        name="Farbstärke"
+        titel="Kräftigere oder blassere Farbe (ganz links grau)"
+        wert={wert.satt ?? 0}
+        min={-1}
+        max={1}
+        schritt={0.05}
+        anzeige={prozent}
+        onChange={(satt) => setze({ satt })}
+      />
+      <Regler
+        name="Glanz"
+        titel="Matt (minus) oder glänzend (plus)"
+        wert={wert.glanz ?? 0}
+        min={-1}
+        max={1}
+        schritt={0.05}
+        anzeige={prozent}
+        onChange={(glanz) => setze({ glanz })}
+      />
+      <Regler
+        name="Abstand"
+        titel="Wie weit der Stoff zusätzlich von der Haut bzw. der Schicht darunter absteht – wie dickerer Stoff"
+        wert={wert.abstand ?? 0}
+        min={-2}
+        max={6}
+        schritt={0.5}
+        anzeige={(v) =>
+          `${v > 0 ? "+" : ""}${v.toLocaleString("de-DE", { minimumFractionDigits: 1 })} mm`
+        }
+        onChange={(abstand) => setze({ abstand })}
+      />
+      {formen === "laedt" ? (
+        <span className="flex items-center gap-1.5 text-[10px] text-q-text-tertiary">
+          <Loader2 className="size-3 animate-spin text-[#e87d0d]" />
+          Die Formen des Stücks werden gelesen …
+        </span>
+      ) : formen === "fehler" ? (
+        <span className="text-[10px] text-red-300">
+          Die Formen des Stücks ließen sich nicht lesen.
+        </span>
+      ) : formen.length ? (
+        <div className="mt-0.5 flex flex-col gap-1 border-t border-white/8 pt-1.5">
+          <span className="text-[10px] font-semibold tracking-wide text-[#f0a050] uppercase">
+            Sitz und Weite
+          </span>
+          {formen.map((f) => (
+            <Regler
+              key={f.id}
+              name={f.name}
+              titel={`Eigene Form des Stücks: „${f.original}“`}
+              wert={wert.formen?.[f.id] ?? 0}
+              min={f.min}
+              max={f.max}
+              schritt={0.05}
+              anzeige={prozent}
+              onChange={(v) => formSetzen(f.id, v)}
+            />
+          ))}
+        </div>
+      ) : null}
+      {angepasst ? (
+        <button
+          type="button"
+          onClick={() => onChange({})}
+          className="self-end rounded-md border border-white/10 px-2 py-0.5 text-[11px] text-q-text-secondary hover:border-[#e87d0d]/60 hover:text-foreground"
+        >
+          Alles wie geliefert
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * The pieces worn, one line each (K3 Punkt 10): a small picture, the name and an arrow; one piece folds out at a
+ * time – its sliders below. Changes go into the Vorlage (daz.stoff) and are baked into the figure when it is built.
+ */
+export function StoffMenue({
+  bib,
+  wert,
+  onChange,
+  offen,
+  onOffen,
+  live,
+}: {
+  bib: GwBibliothek
+  wert: VorlageDaz
+  onChange: (wert: VorlageDaz) => void
+  /** the piece folded out (its .duf) */
+  offen: string | null
+  onOffen: (stueck: string | null) => void
+  /** Live-Render is on: a piece folded out shows its close-up */
+  live: boolean
+}) {
+  const stuecke = wert.kleidung
+    .map((id) => bib.kleidung.find((k) => k.id === id))
+    .filter((k): k is GwEintrag => !!k)
+  if (!stuecke.length) return null
+  const stoffSetzen = (id: string, s: DazStoff) => {
+    const neu = { ...wert.stoff }
+    const sauber = bereinigt(s)
+    if (sauber) neu[id] = sauber
+    else delete neu[id]
+    onChange({ ...wert, stoff: Object.keys(neu).length ? neu : undefined })
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="flex items-center gap-1.5 text-[12px] font-semibold text-white">
+        <Shirt aria-hidden className="size-4" />
+        Angezogen
+      </span>
+      <div className="flex flex-col overflow-hidden rounded-xl border border-white/8 bg-black/20">
+        {stuecke.map((k) => {
+          const auf = offen === k.id
+          const bild = stueckBild(k, wert)
+          const angepasst = !!wert.stoff?.[k.id]
+          return (
+            <div
+              key={k.id}
+              className={cn(
+                "flex flex-col border-b border-white/6 last:border-b-0",
+                auf && "bg-[#e87d0d]/[0.07]"
+              )}
+            >
+              <button
+                type="button"
+                aria-expanded={auf}
+                onClick={() => onOffen(auf ? null : k.id)}
+                title={
+                  auf
+                    ? "Zuklappen"
+                    : `Den Stoff von „${k.name}“ einstellen${live ? " – das Bild zeigt das Stück nah" : ""}`
+                }
+                className="group/zeile flex items-center gap-2 px-1.5 py-1 text-left transition-colors hover:bg-white/[0.04]"
+              >
+                <span className="flex h-10 w-8 shrink-0 items-center justify-center overflow-hidden rounded bg-black/40">
+                  {bild ? (
+                    <ZugeschnittenBild
+                      src={bild}
+                      className="size-full object-contain"
+                    />
+                  ) : (
+                    <Shirt className="size-4 text-q-text-tertiary" />
+                  )}
+                </span>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate text-[12px]",
+                    auf ? "font-semibold text-white" : "text-foreground"
+                  )}
+                >
+                  {k.name}
+                </span>
+                {angepasst ? (
+                  <span
+                    title="Stoff angepasst"
+                    className="size-1.5 shrink-0 rounded-full bg-[#f0a050]"
+                  />
+                ) : null}
+                <ChevronRight
+                  aria-hidden
+                  className={cn(
+                    "size-4 shrink-0 text-q-text-secondary transition-transform duration-300 ease-out group-hover/zeile:text-foreground motion-reduce:transition-none",
+                    auf && "rotate-90 text-[#e87d0d]"
+                  )}
+                />
+              </button>
+              <div
+                inert={!auf}
+                className={cn(
+                  "grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none",
+                  auf
+                    ? "grid-rows-[1fr] opacity-100"
+                    : "grid-rows-[0fr] opacity-0"
+                )}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  {auf ? (
+                    <StoffRegler
+                      stueck={k.id}
+                      wert={wert.stoff?.[k.id] ?? {}}
+                      onChange={(s) => stoffSetzen(k.id, s)}
+                    />
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      {offen && !live ? (
+        <span className="text-[10px] leading-snug text-q-text-tertiary">
+          Mit „Live-Render“ zeigt das Bild das Stück nah und jede Änderung
+          sofort; sonst rendert „Anpassung anzeigen“ sie gesammelt.
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+/* ---------- the close-up (Live-Blender) ---------- */
+
+const warte = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+export type NahWahl = {
+  art: "ganz" | "teil"
+  teil?: string
+  drehung: number
+  modus: NahModus
+}
+
+export type NahStand = {
+  bild?: string
+  /** the picture shows exactly what is asked for now */
+  aktuell: boolean
+  laeuft: boolean
+  text?: string
+  fehler?: string
+  /** Blender's note, e.g. the built figure does not wear the piece yet */
+  hinweis?: string
+}
+
+/**
+ * One Live-Blender session for the Kleiderschrank's figure (the bridge, modell_aufnahmen.py „live“): opened the first
+ * time a close-up is wanted, every change orders one picture – a newer order replaces one not yet begun. It ends when
+ * it is not wanted any more (switched off, another figure, the page closed); the bridge ends it itself after a while
+ * without orders or when another job waits for the graphics card.
+ */
+export function useNahbild({
+  an,
+  figur,
+  wahl,
+  stoff,
+}: {
+  an: boolean
+  figur: { pfad: string; blend: string; dazPose?: string } | null
+  wahl: NahWahl | null
+  stoff: Record<string, DazStoff> | undefined
+}): NahStand {
+  const sitzungAuftrag =
+    an && figur?.blend
+      ? {
+          pfad: figur.pfad,
+          blend: figur.blend,
+          ...(figur.dazPose ? { daz_pose: figur.dazPose } : {}),
+        }
+      : null
+  const sitzungKey = sitzungAuftrag ? JSON.stringify(sitzungAuftrag) : ""
+  const modus = NAH_MODI.find((m) => m.id === wahl?.modus) ?? NAH_MODI[0]
+  const bestellung =
+    sitzungAuftrag && wahl
+      ? {
+          licht: "stufe3",
+          ansicht: "textur",
+          groesse: modus.groesse,
+          samples: modus.samples,
+          kamera: {
+            art: wahl.art,
+            drehung: Math.round(wahl.drehung),
+            ...(wahl.art === "teil" && wahl.teil ? { teil: wahl.teil } : {}),
+          },
+          stoff: stoff ?? {},
+        }
+      : null
+  const key = bestellung ? `${sitzungKey}|${JSON.stringify(bestellung)}` : ""
+
+  const [bild, setBild] = useState<{
+    url: string
+    fuer: string
+    sitzung: string
+    hinweis?: string
+  } | null>(null)
+  const [stand, setStand] = useState<{
+    fuer: string
+    laeuft: boolean
+    text?: string
+    fehler?: string
+  } | null>(null)
+  const sitzung = useRef<{ id: string; fuer: string } | null>(null)
+  const startet = useRef<{ fuer: string; warten: Promise<string> } | null>(null)
+  const lauf = useRef<{ fuer: string } | null>(null)
+
+  const beenden = () => {
+    const alt = sitzung.current
+    sitzung.current = null
+    startet.current = null
+    if (alt) void endLiveBlender(alt.id).catch(() => undefined)
+  }
+
+  /** the session for this figure – started once, a second order waits for the same start */
+  async function sitzungHolen(
+    auftrag: NonNullable<typeof sitzungAuftrag>,
+    fuer: string
+  ): Promise<string> {
+    if (sitzung.current?.fuer === fuer) return sitzung.current.id
+    if (startet.current?.fuer === fuer) return startet.current.warten
+    beenden()
+    const warten = (async () => {
+      const r = (await startLiveBlender(auftrag)) as {
+        id?: string
+        fehler?: string
+      }
+      if (!r?.id)
+        throw new Error(r?.fehler ?? "Live-Blender konnte nicht starten.")
+      if (startet.current?.fuer === fuer) {
+        sitzung.current = { id: r.id, fuer }
+        startet.current = null
+      } else void endLiveBlender(r.id).catch(() => undefined)
+      return r.id
+    })()
+    startet.current = { fuer, warten }
+    try {
+      return await warten
+    } catch (caught) {
+      if (startet.current?.warten === warten) startet.current = null
+      throw caught
+    }
+  }
+
+  useEffect(() => {
+    if (!sitzungAuftrag || !bestellung || bild?.fuer === key) return
+    if (lauf.current?.fuer === key) return
+    const auftrag = sitzungAuftrag
+    const fuer = sitzungKey
+    const order = bestellung
+    // a slider being dragged: only its last value is ordered
+    const t = window.setTimeout(() => {
+      const meiner = { fuer: key }
+      lauf.current = meiner
+      const istMeiner = () => lauf.current === meiner
+      const zeigen = (text: string) =>
+        setStand((alt) =>
+          alt?.fuer === key && alt.text === text
+            ? alt
+            : { fuer: key, laeuft: true, text }
+        )
+      zeigen("wartet auf Blender")
+      void (async () => {
+        try {
+          for (let versuch = 0; versuch < 3; versuch++) {
+            if (!sitzung.current) zeigen("Blender öffnet die Figur …")
+            const id = await sitzungHolen(auftrag, fuer)
+            if (!istMeiner()) return
+            const o = (await orderLiveBlender(id, order)) as {
+              nummer?: number
+              fehler?: string
+            }
+            if (!o?.nummer) {
+              // the session is over (another job came first, a pause, the bridge restarted): a new one
+              if (sitzung.current?.id === id) sitzung.current = null
+              continue
+            }
+            for (;;) {
+              await warte(400)
+              if (!istMeiner()) return
+              const st = (await loadLiveBlender(id)) as {
+                status?: string
+                schritt?: string
+                bild?: { nummer: number; url: string; hinweis?: string }
+                fehler?: { nummer?: number; text?: string } | string
+                fortschritt?: { nummer: number; x: number; y: number }
+              }
+              if (!istMeiner()) return
+              if (typeof st.fehler === "string") {
+                if (sitzung.current?.id === id) sitzung.current = null
+                break
+              }
+              if (st.fehler && st.fehler.nummer === o.nummer)
+                throw new Error(
+                  st.fehler.text ?? "Blender hat kein Bild geliefert."
+                )
+              if (st.bild && st.bild.nummer >= o.nummer) {
+                lauf.current = null
+                setBild({
+                  url: st.bild.url,
+                  fuer: key,
+                  sitzung: fuer,
+                  hinweis: st.bild.hinweis,
+                })
+                setStand(null)
+                return
+              }
+              if (st.status === "fehler") {
+                if (sitzung.current?.id === id) sitzung.current = null
+                throw new Error(st.schritt ?? "Blender ist gescheitert.")
+              }
+              if (st.status === "ende") {
+                if (sitzung.current?.id === id) sitzung.current = null
+                break
+              }
+              const f =
+                st.fortschritt?.nummer === o.nummer ? st.fortschritt : null
+              zeigen(
+                st.status === "bereit"
+                  ? f
+                    ? `rendert – ${f.x} von ${f.y}`
+                    : "rendert …"
+                  : (st.schritt ?? "Blender öffnet die Figur …")
+              )
+            }
+          }
+          throw new Error("Live-Blender konnte nicht starten.")
+        } catch (caught) {
+          if (!istMeiner()) return
+          lauf.current = null
+          setStand({
+            fuer: key,
+            laeuft: false,
+            fehler: caught instanceof Error ? caught.message : String(caught),
+          })
+        }
+      })()
+    }, 250)
+    return () => window.clearTimeout(t)
+    // the order is its key
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+
+  // not wanted any more (switched off) or another figure: the session ends, the card is free at once
+  useEffect(() => {
+    if (
+      !sitzungKey ||
+      (sitzung.current && sitzung.current.fuer !== sitzungKey)
+    ) {
+      lauf.current = null
+      beenden()
+    }
+  }, [sitzungKey])
+  useEffect(
+    () => () => {
+      lauf.current = null
+      beenden()
+    },
+    []
+  )
+
+  const meins = stand?.fuer === key ? stand : null
+  // a picture of another figure is not shown
+  const passend = bild && bild.sitzung === sitzungKey ? bild : null
+  return {
+    bild: passend?.url,
+    aktuell: !!passend && passend.fuer === key,
+    laeuft: !!meins?.laeuft,
+    text: meins?.text,
+    fehler: meins?.fehler,
+    hinweis: passend?.hinweis,
+  }
+}
+
+/**
+ * The close-up in place of the Vorlage's picture: „Schnell | Normal | Fein“ top left, „Zurücksetzen“ top right once
+ * the view is turned; under the mouse a dial at the bottom turns the camera round the piece (dragging the picture
+ * sideways does the same).
+ */
+export function NahBild({
+  stand,
+  titel,
+  modus,
+  onModus,
+  drehung,
+  onDrehung,
+}: {
+  stand: NahStand
+  /** what is shown: the piece's name, or „Ganze Figur“ */
+  titel: string
+  modus: NahModus
+  onModus: (modus: NahModus) => void
+  drehung: number
+  onDrehung: (drehung: number) => void
+}) {
+  const zug = useRef<{ x: number; start: number; id: number } | null>(null)
+  const runden = (g: number) => (((Math.round(g / 5) * 5) % 360) + 360) % 360
+  const halten = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button,input"))
+      return
+    zug.current = { x: e.clientX, start: drehung, id: e.pointerId }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const ziehen = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const z = zug.current
+    if (!z || z.id !== e.pointerId) return
+    // a whole picture width turns the camera about half way round
+    const breite = e.currentTarget.getBoundingClientRect().width || 300
+    onDrehung(runden(z.start - ((e.clientX - z.x) / breite) * 180))
+  }
+  const los = () => {
+    zug.current = null
+  }
+  return (
+    <div
+      onPointerDown={halten}
+      onPointerMove={ziehen}
+      onPointerUp={los}
+      onPointerCancel={los}
+      className="group/nah relative aspect-[4/5] w-full cursor-grab touch-none overflow-hidden rounded-lg bg-black/40 select-none active:cursor-grabbing"
+    >
+      {stand.bild ? (
+        <img
+          key={stand.bild}
+          src={stand.bild}
+          alt={`Nahbild: ${titel}`}
+          draggable={false}
+          className={cn(
+            "absolute inset-0 size-full animate-in object-cover transition-opacity duration-300 fade-in",
+            !stand.aktuell && "opacity-60"
+          )}
+        />
+      ) : (
+        <span className="absolute inset-0 flex items-center justify-center px-6 text-center text-[11px] text-q-text-tertiary">
+          {stand.fehler ? "" : "Das Nahbild wird vorbereitet …"}
+        </span>
+      )}
+
+      {/* the render mode, always there */}
+      <div className="absolute top-2 left-2 flex overflow-hidden rounded-md border border-white/15 bg-black/70 text-[10px] backdrop-blur-sm">
+        {NAH_MODI.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            aria-pressed={modus === m.id}
+            onClick={() => onModus(m.id)}
+            title={m.titel}
+            className={cn(
+              "px-1.5 py-0.5 transition-colors",
+              modus === m.id
+                ? "bg-[#f5b56a] font-bold text-black"
+                : "text-white/75 hover:bg-white/10 hover:text-white"
+            )}
+          >
+            {m.name}
+          </button>
+        ))}
+      </div>
+      {drehung ? (
+        <button
+          type="button"
+          onClick={() => onDrehung(0)}
+          title="Wieder von vorne"
+          className="absolute top-2 right-2 flex animate-in items-center gap-1 rounded-md border border-white/15 bg-black/70 px-1.5 py-0.5 text-[10px] text-white backdrop-blur-sm duration-200 fade-in hover:bg-[#e87d0d] hover:text-black"
+        >
+          <RotateCcw className="size-3" />
+          Zurücksetzen
+        </button>
+      ) : null}
+
+      {stand.hinweis ? (
+        <span className="absolute inset-x-2 top-9 rounded-md bg-black/80 px-2 py-1 text-center text-[10px] leading-snug text-[#f0c090]">
+          {stand.hinweis}
+        </span>
+      ) : null}
+
+      {/* bottom: what is shown and how far it is; under the mouse the dial */}
+      <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2 pt-6 pb-1.5">
+        <label className="flex items-center gap-1.5 text-[10px] text-white opacity-0 transition-opacity duration-200 group-focus-within/nah:opacity-100 group-hover/nah:opacity-100">
+          <RotateCw aria-hidden className="size-3.5 shrink-0" />
+          <input
+            type="range"
+            min={0}
+            max={355}
+            step={5}
+            value={drehung}
+            onChange={(e) => onDrehung(Number(e.target.value))}
+            aria-label="Die Kamera um das Teil drehen"
+            className="min-w-0 flex-1 accent-[#e87d0d]"
+          />
+          <span className="w-8 shrink-0 text-right tabular-nums">
+            {drehung}°
+          </span>
+        </label>
+        <div className="flex min-h-4 items-center gap-1.5 text-[10px]">
+          <span className="truncate font-semibold text-white">{titel}</span>
+          {stand.laeuft ? (
+            <span className="ml-auto flex shrink-0 items-center gap-1 text-[#f0c090]">
+              <Loader2 className="size-3 animate-spin" />
+              {stand.text}
+            </span>
+          ) : null}
+        </div>
+        {stand.fehler ? (
+          <span className="text-[10px] leading-snug text-red-300">
+            {stand.fehler}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  )
+}

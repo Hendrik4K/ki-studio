@@ -234,7 +234,7 @@ export function ToolBar({
     <div className="flex flex-col gap-2">
       <ToolPills entries={entries} />
       {/* a locked tool explains itself large in the feed (LockedTool) */}
-      {active.tool && showHint && !lockReason(active, cardGb) ? (
+      {active.tool?.hint && showHint && !lockReason(active, cardGb) ? (
         <p className="px-1 text-xs text-muted-foreground">{active.tool.hint}</p>
       ) : null}
     </div>

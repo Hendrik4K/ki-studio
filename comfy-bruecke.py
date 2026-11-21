@@ -1996,6 +1996,63 @@ TOOL_PROMPT_PRESETS = {
                  "species, face, hair, skin or fur colors, body proportions, accessories and outfit exactly as in "
                  "image 1 – do not redesign it – but render everything real (real skin or real fur, real fabric, real "
                  "leather and metal), no illustration, no cartoon, no 3D render look",
+    },
+        # Stile mit Beispielbildern (Hendrik 21.11.2026): gleicher Aufbau wie „Fotorealistisch“ – {stil} = Aufbau des
+        # Blatts, "figur" für „Blatt mit Details“ und den Workflow Charakter-Sheet. Keine Marken- oder Studionamen.
+        {
+        "name": "Anime", "bild": "/beispiele/stile/charakter/anime-1.webp",
+        "text": "Professional character reference sheet of the same character as in image 1, redrawn as a Japanese "
+                "anime character design. Keep its species, face, hair, colors, body proportions, accessories and "
+                "outfit exactly as in image 1 – do not redesign it – but render it in clean anime style: crisp thin "
+                "line art, cel shading with two-tone shadows, large expressive eyes, flat vivid colors, no photo, no 3D "
+                "render look. {stil} Every detail identical in all views, the hairstyle the same from every side. Plain "
+                "white background instead of the background of image 1. No text, no labels, no frames. {prompt}",
+        "figur": "exactly the same character as in image 1, redrawn as a Japanese anime character design – keep its "
+                 "species, face, hair, colors, body proportions, accessories and outfit exactly as in image 1 – do not "
+                 "redesign it – but render it in clean anime style (crisp thin line art, cel shading with two-tone "
+                 "shadows, large expressive eyes, flat vivid colors), no photo, no 3D render look",
+    }, {
+        "name": "3D-Animationsfilm", "bild": "/beispiele/stile/charakter/3d-film-1.webp",
+        "text": "Professional character reference sheet of the same character as in image 1, recreated as a lovable "
+                "character from a modern 3D animated feature film. Keep its species, face, hair, colors, body "
+                "proportions, accessories and outfit exactly as in image 1 – do not redesign it – but render it as a "
+                "polished cinematic CG character: soft rounded stylized shapes, slightly larger head and expressive "
+                "eyes, smooth soft skin or soft fluffy fur, rich fabric textures, warm soft studio lighting, no photo, "
+                "no flat drawing. {stil} Every detail identical in all views, the hairstyle the same from every side. "
+                "Plain light grey studio background instead of the background of image 1. No text, no labels, no "
+                "frames. {prompt}",
+        "figur": "exactly the same character as in image 1, recreated as a lovable character from a modern 3D animated "
+                 "feature film – keep its species, face, hair, colors, body proportions, accessories and outfit "
+                 "exactly as in image 1 – do not redesign it – but render it as a polished cinematic CG character (soft "
+                 "rounded stylized shapes, slightly larger head and expressive eyes, smooth soft skin or soft fluffy "
+                 "fur, rich fabric textures), no photo, no flat drawing",
+    }, {
+        "name": "Comic", "bild": "/beispiele/stile/charakter/comic-1.webp",
+        "text": "Professional character reference sheet of the same character as in image 1, redrawn as a classic comic "
+                "book character. Keep its species, face, hair, colors, body proportions, accessories and outfit "
+                "exactly as in image 1 – do not redesign it – but render it in comic style: bold black ink outlines "
+                "with varied line weight, ink hatching in the shadows, flat areas of bright color without gradients, "
+                "no photo, no 3D render look. {stil} Every detail identical in all views, the hairstyle the same from "
+                "every side. Plain white background instead of the background of image 1. No text, no speech "
+                "bubbles, no labels, no frames. {prompt}",
+        "figur": "exactly the same character as in image 1, redrawn as a classic comic book character – keep its "
+                 "species, face, hair, colors, body proportions, accessories and outfit exactly as in image 1 – do not "
+                 "redesign it – but render it in comic style (bold black ink outlines with varied line weight, ink "
+                 "hatching in the shadows, flat areas of bright color), no photo, no 3D render look",
+    }, {
+        "name": "Aquarell-Skizze", "bild": "/beispiele/stile/charakter/aquarell-1.webp",
+        "text": "Concept art sheet of the same character as in image 1, painted as a loose watercolor sketch on a page "
+                "of an artist's sketchbook. Keep its species, face, hair, colors, body proportions, accessories and "
+                "outfit exactly as in image 1 – do not redesign it – but render it hand-made: a light pencil "
+                "underdrawing with a few visible construction lines, soft transparent watercolor washes in the "
+                "character's colors, gentle color bleeds, some areas left unpainted, visible paper texture, no photo, "
+                "no 3D render look. {stil} Every detail identical in all views. Off-white watercolor paper instead of "
+                "the background of image 1. No text, no handwriting, no labels, no frames. {prompt}",
+        "figur": "exactly the same character as in image 1, painted as a loose watercolor concept sketch – keep its "
+                 "species, face, hair, colors, body proportions, accessories and outfit exactly as in image 1 – do not "
+                 "redesign it – but render it hand-made (light pencil underdrawing, soft transparent watercolor washes "
+                 "in the character's colors, some areas left unpainted, visible paper texture), no photo, no 3D render "
+                 "look",
     }],
     "fashion": [{
         # „different, neutral model“ befolgt FLUX nicht (es bleibt die Person aus image 1) – daher der Name
@@ -2008,6 +2065,51 @@ TOOL_PROMPT_PRESETS = {
                 "head to shoes, once seen from the front and once from behind, side by side. Plain light grey studio "
                 "background, soft even light, true colors, real fabric texture, sharp detail. No text, no labels. "
                 "{prompt}",
+    },
+        # Stile mit Beispielbildern (Hendrik 21.11.2026): ganze Prompts ohne {stil} – die Einstellung „Stil“ ändert an
+        # ihnen nichts (wie bei „Getragen“). Der Anfang ist derselbe wie beim Standard, damit nichts erfunden wird.
+        {
+        "name": "Flat-Lay", "bild": "/beispiele/stile/fashion/flatlay-1.webp",
+        "text": "Take exactly the clothes the person in image 1 is wearing: the same garments with the same colors, "
+                "fabrics, textures, patterns, prints, buttons, zips, pockets, collars and lengths, true to image 1. "
+                "Include every visible piece – outer layer, the garment underneath, trousers or skirt, shoes and bag – "
+                "and add nothing that is not in image 1. Show them without the person as a styled flat lay "
+                "photograph seen from directly above: every piece appears exactly once, laid out flat and neatly "
+                "arranged as a complete outfit on a plain warm off-white background, front side up, with small even "
+                "gaps, not overlapping, each one complete and fully visible, the shoes as a pair. Soft daylight from "
+                "above, gentle realistic shadows, true colors, real fabric texture with natural folds, sharp detail. "
+                "No text, no labels. {prompt}",
+    }, {
+        "name": "Unsichtbare Puppe", "bild": "/beispiele/stile/fashion/ghost-1.webp",
+        "text": "Take exactly the clothes the person in image 1 is wearing: the same garments with the same colors, "
+                "fabrics, textures, patterns, prints, buttons, zips, pockets, collars and lengths, true to image 1. "
+                "Include every visible piece – outer layer, the garment underneath, trousers or skirt and shoes – and "
+                "add nothing that is not in image 1. Show them as one professional online shop product photograph in "
+                "the invisible mannequin (ghost mannequin) technique: the complete outfit keeps its worn "
+                "three-dimensional shape as if worn by an invisible body, layered exactly as in image 1, hollow neck "
+                "opening and hollow sleeves, no visible mannequin, no body, no face, no skin, the shoes as a pair "
+                "below. Front view, centered, on a pure white background, soft shadowless studio light, true colors, "
+                "crisp fabric detail. No text, no labels. {prompt}",
+    }, {
+        "name": "Technische Zeichnung", "bild": "/beispiele/stile/fashion/technisch-1.webp",
+        "text": "Take exactly the clothes the person in image 1 is wearing: the same garments with the same cut, "
+                "seams, buttons, zips, pockets, collars, pleats and lengths, true to image 1. Include every visible "
+                "piece – outer layer, the garment underneath, trousers or skirt and shoes – and add nothing that is "
+                "not in image 1. Show them without the person as fashion technical flat drawings: every garment drawn "
+                "flat and symmetrical, front view and back view side by side, neatly arranged in rows, black clean "
+                "line art only with thin even outlines, dashed lines for topstitching, all seams, darts, pockets, "
+                "buttons and zips clearly drawn, no color, no shading, no texture, pure white background. No text, no "
+                "labels, no measurements. {prompt}",
+    }, {
+        "name": "Modezeichnung", "bild": "/beispiele/stile/fashion/modezeichnung-1.webp",
+        "text": "Take exactly the clothes the person in image 1 is wearing: the same garments with the same colors, "
+                "patterns, prints, buttons, pockets, collars and lengths, true to image 1, and add nothing that is not "
+                "in image 1. Show them as a fashion design illustration: the complete outfit worn by an elongated, "
+                "elegant fashion sketch figure with a simplified face, in a confident walking pose, full body from "
+                "head to shoes, drawn by hand with alcohol markers and a fine liner – loose confident ink outlines, "
+                "visible marker strokes, the true colors and patterns of the garments, a few white highlights, on "
+                "white marker paper with generous empty space. Hand-drawn illustration, not a photo. No text, no "
+                "labels. {prompt}",
     }],
 }
 # „Nähe zur 3D-Ansicht“ beim Veredeln: mit wie viel Rauschen FLUX.2 Klein aus der 3D-Ansicht startet (1 = ganz
@@ -2073,6 +2175,140 @@ def change_tool_prompt(body):
             json.dump(own, fh, ensure_ascii=False, indent=1)
         os.replace(tmp, TOOL_PROMPT_FILE)
     return tool_prompts_info()
+
+
+# Eigene Stile (Hendrik 21.11.2026): Charakter-Sheet und Fashion – Name + Prompt-Text, gespeichert neben
+# werkzeug-prompts.json. Gewählt wird ein Stil wie jede Vorlage: sein Text wird der Werkzeug-Prompt. Die letzten drei
+# damit erzeugten Bilder werden seine Beispielbilder. Mitgelieferte Stile (TOOL_PROMPT_PRESETS) werden nur
+# ausgeblendet, nie gelöscht – „Ausgeblendete wiederherstellen“ holt sie zurück. „Standard“ bleibt immer sichtbar.
+STYLE_TOOLS = ("charakter", "fashion")
+TOOL_STYLE_FILE = os.path.join(STUDIO_DIR, "werkzeug-stile.json")
+tool_style_lock = threading.Lock()
+style_jobs = {}  # Auftrag → (Werkzeug, Stil-ID): sein Ergebnis wird Beispielbild des eigenen Stils
+
+
+def load_tool_styles():
+    """{Werkzeug: {"eigene": [{id, name, text, bilder, erstellt}], "ausgeblendet": [Name]}} – Kaputtes fällt weg."""
+    try:
+        with open(TOOL_STYLE_FILE) as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        data = {}
+    result = {}
+    for tool in STYLE_TOOLS:
+        entry = data.get(tool) if isinstance(data, dict) and isinstance(data.get(tool), dict) else {}
+        own = [s for s in entry.get("eigene") or [] if isinstance(s, dict) and isinstance(s.get("id"), str)
+               and isinstance(s.get("name"), str) and isinstance(s.get("text"), str) and s["text"].strip()]
+        for style in own:
+            style["bilder"] = [u for u in style.get("bilder") or [] if isinstance(u, str)][:3]
+        hidden = [n for n in entry.get("ausgeblendet") or [] if isinstance(n, str)]
+        result[tool] = {"eigene": own, "ausgeblendet": hidden}
+    return result
+
+
+def write_tool_styles(data):
+    tmp = TOOL_STYLE_FILE + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, TOOL_STYLE_FILE)
+
+
+def tool_styles_info():
+    """Für das Studio: eigene Stile (nur Beispielbilder, die es noch gibt) und ausgeblendete mitgelieferte."""
+    with tool_style_lock:
+        data = load_tool_styles()
+    for entry in data.values():
+        for style in entry["eigene"]:
+            style["bilder"] = [u for u in style["bilder"] if url_to_path(u)]
+    return data
+
+
+def change_tool_styles(body):
+    """aktion: "speichern" (name, text – gleicher Name überschreibt den eigenen Stil), "loeschen" (id),
+    "ausblenden" (name eines mitgelieferten Stils), "wiederherstellen" (alle ausgeblendeten zurück)."""
+    tool = str(body.get("werkzeug") or "")
+    if tool not in STYLE_TOOLS:
+        raise ValueError("Dieses Werkzeug hat keine Stile.")
+    action = str(body.get("aktion") or "")
+    builtin = ["Standard"] + [p["name"] for p in TOOL_PROMPT_PRESETS.get(tool, [])]
+    with tool_style_lock:
+        data = load_tool_styles()
+        entry = data[tool]
+        if action == "speichern":
+            name = re.sub(r"\s+", " ", str(body.get("name") or "")).strip()[:40]
+            text = str(body.get("text") or "").strip()
+            if not name:
+                raise ValueError("Bitte gib dem Stil einen Namen.")
+            if not text:
+                raise ValueError("Der Prompt ist leer – es gibt nichts zu speichern.")
+            if len(text) > 8000:
+                raise ValueError("Der Prompt ist zu lang (höchstens 8000 Zeichen).")
+            if name.casefold() in (n.casefold() for n in builtin):
+                raise ValueError(f"„{name}“ ist ein mitgelieferter Stil – bitte wähle einen anderen Namen.")
+            texts = [("Standard", TOOL_PROMPTS[tool])] + [(p["name"], p["text"]) for p in TOOL_PROMPT_PRESETS.get(tool, [])]
+            twin = next((n for n, t in texts if t.strip() == text), None)
+            if twin:
+                raise ValueError(f"Dieser Text ist schon der Stil „{twin}“ – ändere ihn erst, dann kannst du ihn speichern.")
+            same = next((s for s in entry["eigene"] if s["name"].casefold() == name.casefold()), None)
+            if same:
+                if same["text"].strip() != text:
+                    same.update(text=text, bilder=[])  # anderer Text: die alten Beispiele passen nicht mehr
+                same["name"] = name
+            else:
+                if len(entry["eigene"]) >= 40:
+                    raise ValueError("Es gibt schon 40 eigene Stile – bitte lösche zuerst einen.")
+                entry["eigene"].append({"id": "eigen-" + uuid.uuid4().hex[:10], "name": name, "text": text,
+                                        "bilder": [], "erstellt": time.strftime("%Y-%m-%d %H:%M:%S")})
+        elif action == "loeschen":
+            style_id = str(body.get("id") or "")
+            if not any(s["id"] == style_id for s in entry["eigene"]):
+                raise ValueError("Diesen Stil gibt es nicht (mehr).")
+            entry["eigene"] = [s for s in entry["eigene"] if s["id"] != style_id]
+        elif action == "ausblenden":
+            name = str(body.get("name") or "")
+            if name == "Standard":
+                raise ValueError("„Standard“ bleibt immer da – er ist der Weg zurück.")
+            if name not in builtin:
+                raise ValueError("Diesen mitgelieferten Stil gibt es nicht.")
+            if name not in entry["ausgeblendet"]:
+                entry["ausgeblendet"].append(name)
+        elif action == "wiederherstellen":
+            entry["ausgeblendet"] = []
+        else:
+            raise ValueError("Unbekannte Aktion für die Stile.")
+        write_tool_styles(data)
+    return tool_styles_info()
+
+
+def note_style_job(request_id, model):
+    """Beim Einreihen: ist der Werkzeug-Prompt gerade ein eigener Stil, wird das Ergebnis dessen Beispielbild."""
+    tool = model.rsplit("/tool/", 1)[1] if model.startswith("local/tool/") else None
+    if tool not in STYLE_TOOLS:
+        return
+    text = tool_prompt(tool).strip()
+    with tool_style_lock:
+        own = load_tool_styles()[tool]["eigene"]
+    match = next((s for s in own if s["text"].strip() == text), None)
+    if match:
+        style_jobs[request_id] = (tool, match["id"])
+
+
+def remember_style_images(request_id, urls):
+    """Fertig: das neue Bild vorne, höchstens drei. Nur einmal je Auftrag (das Studio fragt mehrfach)."""
+    job = style_jobs.pop(request_id, None)
+    if not job or not urls:
+        return
+    tool, style_id = job
+    try:
+        with tool_style_lock:
+            data = load_tool_styles()
+            style = next((s for s in data[tool]["eigene"] if s["id"] == style_id), None)
+            if style:
+                # gelöschte Bilder (Papierkorb) machen Platz
+                style["bilder"] = ([urls[0]] + [u for u in style["bilder"] if u != urls[0] and url_to_path(u)])[:3]
+                write_tool_styles(data)
+    except OSError as err:  # ein Beispielbild darf das Ergebnis nie aufhalten
+        print(f"[bruecke] Stil-Beispiel nicht gespeichert: {err}", flush=True)
 
 
 TOOL_SIZES = {"16:9": (1344, 768), "1:1": (1024, 1024), "4:3": (1152, 896), "3:4": (896, 1152)}
@@ -6414,6 +6650,10 @@ def enqueue_render(model, body, build):
     sofort im Studio ankommen und nicht erst, wenn er dran ist."""
     build(dict(body, _vorschau=True))
     request_id = str(uuid.uuid4())
+    try:
+        note_style_job(request_id, model)  # eigener Stil des Werkzeugs: Ergebnis wird sein Beispielbild
+    except (OSError, ValueError, KeyError):
+        pass
     with render_lock:
         render_queue.append({"id": request_id, "model": model, "body": body, "build": build})
         render_lock.notify_all()
@@ -6643,6 +6883,8 @@ def status_of(request_id):
         videos = [f for f in files if f.get("filename", "").endswith(VIDEO_EXTENSIONS)]
         if videos:
             return {"request_id": request_id, "status": "completed", "video": {"url": file_url(videos[0])}}
+        if request_id in style_jobs:
+            remember_style_images(request_id, [file_url(f) for f in files])
         return {"request_id": request_id, "status": "completed",
                 "images": [{"url": file_url(f)} for f in files]}
     queue = call("GET", "/queue") or {}
@@ -11333,6 +11575,19 @@ def live_bild(sid, data):
         auftrag["lichter"] = lichter
     if data.get("teile"):  # danach jede Lampe einzeln: die Helligkeit mischt das Studio selbst (live_teile)
         auftrag["teile"] = True
+    # Kleiderschrank (K3, 21.11.2026): Kamera auf die ganze Figur oder nah auf ein Stück (gedreht) und die Stoff-Regler
+    # je Stück – Blender prüft die Werte selbst noch einmal (blender/daz/daz_stoff.py)
+    kamera = data.get("kamera")
+    if isinstance(kamera, dict) and kamera.get("art") in ("ganz", "teil"):
+        try:
+            drehung = round(float(kamera.get("drehung") or 0) % 360, 1)
+        except (TypeError, ValueError):
+            drehung = 0.0
+        auftrag["kamera"] = {"art": kamera["art"], "drehung": drehung,
+                             **({"teil": str(kamera.get("teil"))[:400]} if kamera["art"] == "teil" else {})}
+    stoff = data.get("stoff")
+    if isinstance(stoff, dict) and len(json.dumps(stoff)) <= 20000:
+        auftrag["stoff"] = {str(k)[:400]: v for k, v in list(stoff.items())[:40] if isinstance(v, dict)}
     with state["bedingung"]:
         state["nummer"] += 1
         auftrag["nummer"] = state["nummer"]
@@ -11395,7 +11650,8 @@ def live_laufen(sid, blend, out):
                         with bedingung:
                             state["bild"] = {"nummer": b["nummer"], "sekunden": b["sekunden"],
                                              "url": file_url({"subfolder": rel,
-                                                              "filename": os.path.basename(b["datei"])})}
+                                                              "filename": os.path.basename(b["datei"])}),
+                                             **({"hinweis": str(b["hinweis"])[:300]} if b.get("hinweis") else {})}
                             state["rendert"] = None
                             state["fortschritt"] = None
                             bedingung.notify_all()
@@ -12673,6 +12929,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, result_info(unquote(query.get("url", "")))))
         if path == "/local/tool-prompts":
             return self.send_json(200, tool_prompts_info())
+        if path == "/local/tool-styles":
+            return self.guarded(lambda: self.send_json(200, tool_styles_info()))
         if path == "/local/projekte":
             return self.guarded(lambda: self.send_json(200, list_projects()))
         parts = path.strip("/").split("/")
@@ -12767,6 +13025,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, change_translation(self.read_body())))
         if path == "/local/tool-prompts":
             return self.guarded(lambda: self.send_json(200, change_tool_prompt(self.read_body())))
+        if path == "/local/tool-styles":
+            return self.guarded(lambda: self.send_json(200, change_tool_styles(self.read_body())))
         if path == "/local/show":
             return self.guarded(lambda: self.send_json(200, show_result(self.read_body().get("url"))))
         if path == "/local/fabric":

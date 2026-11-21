@@ -35,6 +35,11 @@ export type VorlageDaz = {
   lippen?: string
   makeup?: string
   lidstrich?: string
+  /** eyebrow style (Kleiderschrank K4): id from blender/daz/aussehen.json „brauenform“, none = the figure's own */
+  brauenform?: string
+  /** fine sliders of the looks (K4): lip fullness and gloss, nail gloss, skin structure, blush – id → value, only
+      what is not 0 (blender/daz/daz_feinregler.py) */
+  feinregler?: Record<string, number>
   /** head blends of other Genesis 9 figures, id → 0…1 */
   kopf?: Record<string, number>
   /** height (−1…1) and proportions (0…1), id → value */
@@ -44,6 +49,19 @@ export type VorlageDaz = {
   schichten?: Record<string, number>
   /** distance of the layers in mm (0…5), none = GW_ABSTAND_STANDARD */
   abstand?: number
+  /** fabric sliders per piece worn (Kleiderschrank K3, Hendrik 21.11.2026): piece → its sliders, only what
+      differs from neutral – baked into the figure (blender/daz/daz_stoff.py) */
+  stoff?: Record<string, DazStoff>
+}
+
+/** The fabric sliders of one piece (blender/daz/daz_stoff.py): brightness −0.5…0.5, colour strength −1…1,
+    gloss −1 (matt) … 1, extra distance −2…6 mm, the piece's own shapes (id → value). 0 = as delivered. */
+export type DazStoff = {
+  hell?: number
+  satt?: number
+  glanz?: number
+  abstand?: number
+  formen?: Record<string, number>
 }
 
 export type BlenderVorlage = {

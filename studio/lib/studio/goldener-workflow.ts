@@ -403,17 +403,28 @@ export function gwFigurAuftrag(
     lidstrich?: string
     kopf?: Record<string, number>
     koerper?: Record<string, number>
+    /** eyebrow style and the fine sliders of the looks (Kleiderschrank K4, blender/daz/daz_feinregler.py) */
+    brauenform?: string
+    feinregler?: Record<string, number>
     /** layers that differ from the suggestion (piece → 0–4) and the distance in mm (none = 2) */
     schichten?: Record<string, number>
     abstand?: number
+    /** fabric sliders per piece worn (Kleiderschrank K3) – baked into the figure (blender/daz/daz_stoff.py) */
+    stoff?: Record<string, Record<string, unknown>>
   },
   standard: Set<string> = new Set()
 ) {
   const schichten = Object.fromEntries(
     Object.entries(a.schichten ?? {}).filter(([k]) => a.kleidung.includes(k))
   )
+  const stoff = Object.fromEntries(
+    Object.entries(a.stoff ?? {}).filter(
+      ([k, v]) => a.kleidung.includes(k) && Object.keys(v).length > 0
+    )
+  )
   return {
     ...(Object.keys(schichten).length ? { schichten } : {}),
+    ...(Object.keys(stoff).length ? { stoff } : {}),
     ...(a.abstand !== undefined && a.abstand !== GW_ABSTAND_STANDARD
       ? { abstand_mm: a.abstand }
       : {}),
@@ -425,6 +436,8 @@ export function gwFigurAuftrag(
     ...(a.lidstrich ? { lidstrich: a.lidstrich } : {}),
     ...(a.kopf && Object.values(a.kopf).some(Boolean) ? { kopf: a.kopf } : {}),
     ...(a.koerper && Object.values(a.koerper).some(Boolean) ? { koerper: a.koerper } : {}),
+    ...(a.brauenform ? { brauenform: a.brauenform } : {}),
+    ...(a.feinregler && Object.values(a.feinregler).some(Boolean) ? { feinregler: a.feinregler } : {}),
     figur: a.figur,
     kleidung: a.kleidung,
     kleidung_farbe: a.kleidung

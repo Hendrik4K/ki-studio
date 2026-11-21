@@ -12,11 +12,12 @@ import {
   PROF_JACKE,
 } from "@/lib/studio/professorin-kleidung"
 import {
-  AufdeckenAuge,
+  ArchivZeile,
   Kachel,
   KLAPP_MS,
   LADEN_MS,
   Leiste,
+  TeileKasten,
 } from "./blender-modelle-daz"
 import { teilBild } from "./blender-model-block"
 import { useFsk18Fest } from "./fsk18"
@@ -283,7 +284,14 @@ export function TeileAnziehen({
   ) : null
 
   const sichtbar = stuecke.filter((o) => !versteckt.includes(versteckId(o)))
-  const zahlVersteckt = stuecke.length - sichtbar.length
+  // the archive: this model's pieces hidden with the eye
+  const archiv = stuecke
+    .filter((o) => versteckt.includes(versteckId(o)))
+    .map((o) => ({
+      id: versteckId(o),
+      name: titel(o),
+      bild: farbBild(check, o.name, undefined),
+    }))
 
   if (!stuecke.length)
     return (
@@ -294,7 +302,7 @@ export function TeileAnziehen({
     )
 
   return (
-    <div className="flex flex-col gap-2">
+    <div data-kleidung-anker className="flex flex-col gap-2">
       {/* the open piece's name, big – otherwise the section's title */}
       {offenStueck ? (
         <span
@@ -339,60 +347,55 @@ export function TeileAnziehen({
         </p>
       ) : null}
 
-      {/* one list of everything */}
-      <div className="flex flex-wrap items-start gap-2">
-        {sichtbar.map((o) => {
-          const an = getragen(o)
-          const halten = laedt?.id === o.name
-          const mit = partner(o)
-          // Hendrik 21.11.2026: like Eight – „Ausziehen“ only where the piece may come off; the bikini
-          // bottom has no bar at all (no „Ausziehen“, no eye) and no note
-          return (
-            <Kachel
-              key={o.name}
-              eintrag={{
-                id: o.name,
-                name: titel(o),
-                bild: farbBild(check, o.name, an ? farbeVon(o) : undefined),
-              }}
-              an={an}
-              offen={offen === o.name}
-              gedimmt={!moeglich(o)}
-              hinweis={
-                mit && !moeglich(o) ? `nur mit ${titel(mit)}` : undefined
-              }
-              laedt={halten && laedt.schritt === "balken"}
-              altBild={halten && laedt.schritt === "balken" ? laedt.bild : null}
-              neu={neuDa.includes(versteckId(o))}
-              onClick={() => umschalten(o)}
-              onAusziehen={ablegbar(o) ? () => ausziehen(o) : undefined}
-              onAusblenden={o.immer_an ? undefined : () => ausblenden(o)}
-            />
-          )
-        })}
-        {zahlVersteckt ? (
-          // the same tile as Eight's: a big light grey eye with the count, „Alles aufdecken“ below
-          <button
-            type="button"
-            onClick={() => {
-              const zurueck = versteckt.filter((id) =>
-                stuecke.some((o) => versteckId(o) === id)
-              )
-              setNeuDa(zurueck)
-              verstecke(versteckt.filter((id) => !zurueck.includes(id)))
-            }}
-            title="Alle ausgeblendeten Teile wieder zeigen"
-            className="group/auge flex w-32 shrink-0 animate-in flex-col overflow-hidden rounded-lg border border-dashed border-white/25 bg-white/[0.02] text-left text-[#bdbdbd] transition-all duration-300 fade-in hover:border-white/45 hover:bg-white/[0.06] hover:text-[#e6e6e6]"
-          >
-            <span className="flex aspect-[4/5] w-full items-center justify-center">
-              <AufdeckenAuge zahl={zahlVersteckt} />
-            </span>
-            <span className="truncate px-1.5 py-1 text-[11px] leading-tight">
-              Alles aufdecken
-            </span>
-          </button>
-        ) : null}
-      </div>
+      {/* one list of everything – it scrolls on its own under the strip */}
+      <TeileKasten>
+        <div className="flex flex-wrap items-start gap-2">
+          {sichtbar.map((o) => {
+            const an = getragen(o)
+            const halten = laedt?.id === o.name
+            const mit = partner(o)
+            // Hendrik 21.11.2026: like Eight – „Ausziehen“ only where the piece may come off; the bikini
+            // bottom has no bar at all (no „Ausziehen“, no eye) and no note
+            return (
+              <Kachel
+                key={o.name}
+                eintrag={{
+                  id: o.name,
+                  name: titel(o),
+                  bild: farbBild(check, o.name, an ? farbeVon(o) : undefined),
+                }}
+                an={an}
+                offen={offen === o.name}
+                gedimmt={!moeglich(o)}
+                hinweis={
+                  mit && !moeglich(o) ? `nur mit ${titel(mit)}` : undefined
+                }
+                laedt={halten && laedt.schritt === "balken"}
+                altBild={
+                  halten && laedt.schritt === "balken" ? laedt.bild : null
+                }
+                neu={neuDa.includes(versteckId(o))}
+                onClick={() => umschalten(o)}
+                onAusziehen={ablegbar(o) ? () => ausziehen(o) : undefined}
+                onAusblenden={o.immer_an ? undefined : () => ausblenden(o)}
+              />
+            )
+          })}
+        </div>
+      </TeileKasten>
+      {/* under the list, never scrolling with it: the archive (as with Eight) */}
+      <ArchivZeile
+        eintraege={archiv}
+        onZurueck={(id) => {
+          setNeuDa([id])
+          verstecke(versteckt.filter((x) => x !== id))
+        }}
+        onAlle={() => {
+          const zurueck = archiv.map((e) => e.id)
+          setNeuDa(zurueck)
+          verstecke(versteckt.filter((id) => !zurueck.includes(id)))
+        }}
+      />
       {stuecke.some((o) => o.nur_mit) ? (
         <p className="text-[10px] leading-snug text-q-text-tertiary">
           {stuecke

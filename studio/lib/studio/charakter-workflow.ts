@@ -24,7 +24,14 @@ export const FELDER = [
 export type FeldId = (typeof FELDER)[number]["id"]
 
 /** The ready prompts at the Charakter-Sheet's pencil (TOOL_PROMPT_PRESETS) – the fields follow them. */
-export const VORLAGEN = ["Wie Vorlage", "Fotorealistisch"] as const
+export const VORLAGEN = [
+  "Wie Vorlage",
+  "Fotorealistisch",
+  "Anime",
+  "3D-Animationsfilm",
+  "Comic",
+  "Aquarell-Skizze",
+] as const
 export type Vorlage = (typeof VORLAGEN)[number]
 
 /** The prompt help's little fields: each adds a part to the person, all may stay empty. */

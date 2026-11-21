@@ -40,6 +40,9 @@ const AUSSEHEN_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "aussehen
 const MIMIK_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "mimik")
 /** HDRI environments (21.11.2026): <id>.jpg and <id>-2k.hdr from blender/daz/hdri_vorschau.py */
 const HDRI_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "hdri")
+/** the clothes on the grey mannequin (21.11.2026): <name>.jpg from blender/daz/kleidung_vorschau.py –
+    daz_bibliothek.py puts them in `bild` instead of DAZ's product picture once they exist */
+const KLEIDUNG_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "kleidung")
 /** the bought HDRI packs by their folder under Runtime/Textures – others are named by their folder */
 const HDRI_PAKETE: Record<string, string> = {
   "DimensionTheory/IrayHDRs": "Iray HDR Outdoor Environments",
@@ -93,6 +96,8 @@ type Auftrag = {
 const lager = globalThis as unknown as {
   gwAuftraege?: Map<string, Auftrag>
   gwBibliothek?: { ordner: string; daten: unknown; zeit: number }
+  /** Kleiderschrank K3: the shapes of a piece for its fabric sliders (daz_stoff.py formen) */
+  gwStoffFormen?: Map<string, unknown>
 }
 const auftraege = (lager.gwAuftraege ??= new Map<string, Auftrag>())
 
@@ -175,7 +180,7 @@ async function erlaubt(datei: string): Promise<string | null> {
   } catch {
     return null
   }
-  for (const wurzel of [...(await ordnerListe()), AUSGABE, ARBEIT, RAEUME, VORLAGEN, AUGEN_BILDER, AUSSEHEN_BILDER, MIMIK_BILDER, HDRI_BILDER]) {
+  for (const wurzel of [...(await ordnerListe()), AUSGABE, ARBEIT, RAEUME, VORLAGEN, AUGEN_BILDER, AUSSEHEN_BILDER, MIMIK_BILDER, HDRI_BILDER, KLEIDUNG_BILDER]) {
     const basis = await fs.realpath(wurzel).catch(() => null)
     if (basis && echt.startsWith(basis + path.sep)) return echt
   }
@@ -208,6 +213,40 @@ export async function GET(request: Request): Promise<Response> {
       { fest: SCHUTZ_FEST },
       { headers: { "Cache-Control": "no-store" } }
     )
+  // Kleiderschrank K3: the piece's own shapes for its fabric sliders (blender/daz/daz_stoff.py „formen“) – ids,
+  // names and bounds only, kept while the server runs
+  const stoffStueck = frage.get("stoff")
+  if (stoffStueck) {
+    if (stoffStueck.length > 400 || !stoffStueck.toLowerCase().endsWith(".duf"))
+      return failure(400, "Unbekanntes Kleidungsstück.")
+    const formen = (lager.gwStoffFormen ??= new Map<string, unknown>())
+    if (!formen.has(stoffStueck)) {
+      const liste = await new Promise<unknown>((fertig) => {
+        let aus = ""
+        const kind = spawn(
+          "python3",
+          [path.join(SKRIPTE, "daz_stoff.py"), "formen", stoffStueck],
+          { stdio: ["ignore", "pipe", "ignore"] }
+        )
+        kind.stdout.on("data", (teil: Buffer) => (aus += teil.toString()))
+        kind.on("error", () => fertig(null))
+        kind.on("close", () => {
+          try {
+            fertig(JSON.parse(aus) as unknown)
+          } catch {
+            fertig(null)
+          }
+        })
+      })
+      if (!Array.isArray(liste))
+        return failure(500, "Die Formen des Stücks ließen sich nicht lesen.")
+      formen.set(stoffStueck, liste)
+    }
+    return NextResponse.json(
+      { formen: formen.get(stoffStueck) },
+      { headers: { "Cache-Control": "no-store" } }
+    )
+  }
   // the looks (blender/daz/aussehen.json): only what the choice shows – files and morphs stay here
   if (frage.get("aussehen")) {
     try {
@@ -222,8 +261,9 @@ export async function GET(request: Request): Promise<Response> {
             id: String(e.id ?? ""),
             name: String(e.name ?? e.id ?? ""),
           }
-          // gruppe: the make-up rows (Eight, Amelia …), glanz: glossy lips (21.11.2026)
-          for (const feld of ["farbe", "min", "max", "bild", "gruppe", "glanz"])
+          // gruppe: the make-up rows (Eight, Amelia …), glanz: glossy lips (21.11.2026), bereich: where a
+          // fine slider (feinregler) belongs – lips, nails, skin (Kleiderschrank K4)
+          for (const feld of ["farbe", "min", "max", "bild", "gruppe", "glanz", "bereich"])
             if (e[feld] !== undefined) eintrag[feld] = e[feld]
           bildAdresse(eintrag)
           return eintrag

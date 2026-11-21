@@ -53,6 +53,19 @@ import type { MyProjectsProject } from "./my-projects"
 import { ProjectActions, ProjectCreateModal } from "./project-dialogs"
 import { AddEntryButton, AddEntryDialog, EntryIcon } from "./workshop-entries"
 
+/** The sidebar's scroll bar only while it scrolls (Hendrik 21.11.2026): not even on hover.
+    While it shows, the rows move in a little; afterwards they get the full width again. */
+const scrollEnds = new WeakMap<HTMLElement, number>()
+function showScrollbarBriefly(event: { currentTarget: HTMLElement }) {
+  const list = event.currentTarget
+  list.dataset.scrolling = ""
+  window.clearTimeout(scrollEnds.get(list))
+  scrollEnds.set(
+    list,
+    window.setTimeout(() => delete list.dataset.scrolling, 900)
+  )
+}
+
 /**
  * StudioSidebar — the projects-first left rail: Home, All Generations, one
  * group of workspaces per machine (this PC, the lab PC "kiste"), then the
@@ -642,7 +655,10 @@ export function StudioSidebar({
         </div>
       )}
 
-      <nav className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+      <nav
+        onScroll={showScrollbarBriefly}
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pl-0 transition-[padding] duration-300 [scrollbar-width:none] data-[scrolling]:pl-1.5 data-[scrolling]:[scrollbar-color:rgba(255,255,255,0.25)_transparent] data-[scrolling]:[scrollbar-width:thin]"
+      >
         <div className="flex flex-col gap-0.5">
           <Row
             collapsed={collapsed}

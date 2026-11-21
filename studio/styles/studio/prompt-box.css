@@ -14,7 +14,7 @@
 @utility q-prompt-box {
   /* Figma literals with no --hf-space-* equivalent — documented, overridable. */
   --q-prompt-box-rail-width: 4.375rem; /* 70px */
-  --q-prompt-box-generate-width: 7rem; /* 112px */
+  --q-prompt-box-generate-width: 8rem; /* 128px (Hendrik 21.11.2026: großes GENERATE) */
 
   position: relative;
   display: flex;
@@ -329,7 +329,9 @@
 }
 
 @utility q-prompt-box-field {
-  --q-prompt-box-field-min-height: var(--hf-space-1200);
+  /* three lines high from the start, then it grows with the text (height set by
+     studio-prompt-box.tsx, animated here) – no scrolling until 45 % of the window */
+  --q-prompt-box-field-min-height: calc(3lh + 2 * var(--hf-space-100));
 
   flex: 1 1 auto;
   width: 100%;
@@ -341,6 +343,8 @@
   outline: none;
   resize: none;
   overflow: hidden;
+  max-height: 45vh;
+  transition: height 220ms cubic-bezier(0.23, 1, 0.32, 1);
   color: var(--hf-color-text-primary);
   @apply text-q-body-sm-regular;
 
@@ -547,10 +551,15 @@
   align-items: center;
   justify-content: center;
   align-self: flex-end;
-  gap: var(--hf-space-150);
-  height: var(--hf-space-2000);
+  gap: var(--hf-space-100);
+  /* exactly as high as the light field at three lines: 3 lines + the field's padding + the
+     light area's padding (Hendrik 21.11.2026) */
+  height: calc(
+    3 * var(--hf-type-line-height-500) + 2 * var(--hf-space-100) + var(--hf-space-200)
+  );
   width: var(--q-prompt-box-generate-width);
-  padding: var(--hf-space-500) var(--hf-space-500) var(--hf-space-600);
+  padding: var(--hf-space-200) var(--hf-space-200) var(--hf-space-300);
+  container-type: inline-size;
   overflow: clip;
   border-radius: var(--hf-radius-300);
   /* Branded CTA fill — no gradient token exists for this marketing lime sheen. */
@@ -593,11 +602,15 @@
 @utility q-prompt-box-generate-label {
   text-transform: uppercase;
   text-align: center;
+  white-space: nowrap;
   font-family: var(--hf-type-family-grotesk);
-  font-size: var(--hf-type-size-100);
+  /* fat and across the whole button: "GENERATE" fills its width (Hendrik 21.11.2026) */
+  font-size: 15.5cqi;
   font-weight: var(--hf-type-weight-bold);
-  line-height: var(--hf-type-line-height-100);
-  letter-spacing: var(--hf-type-letter-spacing-none);
+  line-height: 1;
+  letter-spacing: 0.01em;
+  -webkit-text-stroke: 0.6px currentColor;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 @utility q-prompt-box-generate-meta {
@@ -658,6 +671,9 @@
     width: 100%;
     height: 3rem;
     padding: var(--hf-space-300);
+  }
+  .q-prompt-box-generate-label {
+    font-size: 1.25rem;
   }
 }
 
