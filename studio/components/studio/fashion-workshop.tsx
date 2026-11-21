@@ -15,6 +15,7 @@ import type {
 import { createPortal } from "react-dom"
 import {
   Aperture,
+  ArrowLeft,
   Blocks,
   Box,
   Camera,
@@ -193,7 +194,7 @@ import {
   Fsk18Sticker,
   useFsk18Zu,
 } from "./fsk18"
-import { useBlenderVorlagen } from "@/lib/studio/blender-vorlagen"
+import { useBlenderVorlagen, zeigtHaut } from "@/lib/studio/blender-vorlagen"
 import {
   LightStagesEditor,
   LICHT_PROMPT,
@@ -4079,7 +4080,9 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
   const vorlagenListe = useBlenderVorlagen((s) => s.vorlagen)
   const flowFsk18 = flow.blocks.some((b) => {
     const id = b.modell?.vorlage
-    return !!id && dazFsk18(vorlagenListe.find((v) => v.id === id)?.daz)
+    const v = id ? vorlagenListe.find((x) => x.id === id) : undefined
+    // die Professorin without jacket or trousers counts too (lib/studio/blender-vorlagen.ts zeigtHaut)
+    return !!v && (dazFsk18(v.daz) || zeigtHaut(v))
   })
   const byId = new Map(flow.blocks.map((b) => [b.id, b]))
   const outPoint = (b: FlowBlock) => ({
@@ -4160,7 +4163,21 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       <div className="flex h-10 shrink-0 items-center gap-3 whitespace-nowrap">
         {/* which workflow is open is chosen in the sidebar, right under Home */}
         <div className="flex w-48 shrink-0">
-          {folded ? (
+          {/* Professor 21.11.2026: with the projects open, „Zurück zum Ablauf“ stands right here,
+              exactly as wide and high as „Bausteine“ – closing them, „Bausteine“ is back, no jump */}
+          {folded && showProjects ? (
+            <button
+              type="button"
+              onClick={() => setShowProjects(false)}
+              title="Zurück zum Ablauf"
+              className="flex h-[30px] w-full items-center justify-between gap-1.5 rounded-full border border-primary/50 bg-black/40 px-3 text-[11px] leading-none font-semibold tracking-wide text-foreground uppercase backdrop-blur-md transition-colors hover:border-primary hover:text-primary"
+            >
+              <span className="flex items-center gap-1.5">
+                <ArrowLeft className="size-3.5" />
+                Zurück zum Ablauf
+              </span>
+            </button>
+          ) : folded ? (
             <button
               type="button"
               onClick={() => fold(false)}
@@ -4185,7 +4202,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         >
           {entry?.title ?? "Fashion-Werkstatt"}
         </h1>
-<div className="flex shrink-0 items-center gap-2">
+        {/* Professor 21.11.2026: on the projects page only the title stays – no start, no reset */}
+        <div className={cn("flex shrink-0 items-center gap-2", showProjects && "hidden")}>
           {running ? (
             <button
               type="button"
@@ -4237,10 +4255,10 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             Ablauf“ on the projects page. This gap keeps „Zurücksetzen“ on the right. */}
         <div className="min-w-0 flex-1" />
         {/* Hendrik 19.11.2026: „Zurücksetzen“ in the top row, „Rückgängig“ in the canvas */}
-        {entry ? (
+        {entry && !showProjects ? (
           <button
             type="button"
-            disabled={running || showProjects}
+            disabled={running}
             onClick={() => {
               remember()
               setPaused(null)
@@ -4292,7 +4310,6 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             <ProjectsView
               projects={projects}
               onDelete={(id) => void removeProject(id)}
-              onClose={() => setShowProjects(false)}
             />
           ) : null}
           <div
@@ -4616,7 +4633,21 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
               carrying && "select-none"
             )}
           >
-            {/* the whole heading folds the list – word, gap and arrow */}
+            {/* the whole heading folds the list – word, gap and arrow. With the projects open it is
+                „Zurück zum Ablauf“, in the very same place and size (Professor 21.11.2026) */}
+            {showProjects ? (
+              <button
+                type="button"
+                onClick={() => setShowProjects(false)}
+                title="Zurück zum Ablauf"
+                className="-mx-0.5 flex shrink-0 items-center gap-2 rounded-lg bg-white/[0.06] pt-1 pr-1.5 pb-1.5 pl-2.5 text-foreground transition-colors hover:bg-primary/15 hover:text-primary"
+              >
+                <ArrowLeft className="size-4" />
+                <span className="text-xs font-medium tracking-wide uppercase">
+                  Zurück zum Ablauf
+                </span>
+              </button>
+            ) : (
             <button
               type="button"
               onClick={() => fold(true)}
@@ -4629,6 +4660,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
               </span>
               <ChevronDown className="size-4" />
             </button>
+            )}
             {[...BLOCK_ORDER, ...RETIRED_BLOCKS]
               .filter(
                 (kind) =>

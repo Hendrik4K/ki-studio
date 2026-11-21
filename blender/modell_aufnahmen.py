@@ -167,15 +167,41 @@ def immer_an(obj):
 
 
 def pflicht_an(ausblenden):
-    """ki_pflicht_ohne „A,B“ (professorin_teilen.py, 20.11.2026): ein Stück, das nur abgelegt werden darf, solange A
-    und B es bedecken (das Bikini-Oberteil der Professorin unter Jacke und Bluse). Fehlt eines davon (ausgeblendet
-    oder nicht in der Datei), bleibt es an. Gibt die Ausblend-Liste ohne solche Stücke."""
+    """ki_pflicht_ohne „A,B“ (professorin_teilen.py): ein Stück, das nur abgelegt werden darf, solange A und B getragen
+    werden. Bei der Professorin (21.11.2026) gegenseitig: Bikini-Oberteil nur mit Jacke ablegbar, Jacke nur mit
+    Bikini-Oberteil – oben bleibt immer eins an; sind beide in der Liste, bleiben beide an. Fehlt eines davon
+    (ausgeblendet oder nicht in der Datei), bleibt es an. Gibt die Ausblend-Liste ohne solche Stücke."""
     bleibt = set()
     for o in szene.objects:
         namen = [n for n in str(o.get("ki_pflicht_ohne") or "").split(",") if n]
         if namen and any(n not in szene.objects or n in ausblenden for n in namen):
             bleibt.add(o.name)
     return {n for n in ausblenden if n not in bleibt}
+
+
+def ausblend_regeln(liste):
+    """Was wirklich ausgeblendet wird – die Inhaltsregel gilt hier, egal was das Studio schickt: „immer an“ (das
+    Bikini-Unterteil, Unterwäsche) nie; „pflicht ohne“ (pflicht_an) nur, solange das Bedeckende getragen wird; ein
+    Stück, das nur mit einem anderen wirkt (ki_nur_mit: der Blusen-Einsatz unter der Jacke), geht mit ihm."""
+    aus = {n for n in liste if not (n in szene.objects and immer_an(szene.objects[n]))}
+    aus = pflicht_an(aus)
+    aus |= {o.name for o in szene.objects if o.get("ki_nur_mit") in aus and not immer_an(o)}
+    return aus
+
+
+def teile_ausblenden(liste):
+    """Abgelegte Stücke für Ansicht UND Render aus (hide_viewport + hide_render – Hendrik 21.11.2026), Rig-Griffe und
+    Gesichts-Regler nie ins Bild; die Formvarianten der inneren Stücke danach (unter_formen). Nur in der geöffneten
+    Kopie im Speicher – die Datei wird nie gespeichert. Gibt die Ausblend-Liste nach den Regeln."""
+    aus = ausblend_regeln(liste)
+    for obj in szene.objects:
+        if obj.name in aus:
+            obj.hide_render = True
+            obj.hide_viewport = True
+        elif rolle(obj) == "steuerung" and obj.type in ("FONT", "CURVE", "MESH"):
+            obj.hide_render = True
+    unter_formen(aus)
+    return aus
 
 
 FARBE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -1061,6 +1087,32 @@ def daz_pose_setzen(rel):
     return True
 
 
+def daz_kleidung_netz():
+    """DAZ-Figuren nach Pose, Mimik und Ausblenden (21.11.2026, Kleidung Stufe B/C, daz_gemeinsam.kleidung_netz):
+    Shrinkwrap „Außen“ hält eng anliegende Kleidung über der Haut; Haut ganz unter blickdichter, eng anliegender
+    Kleidung wird ausgeblendet – nur unter Stücken, die gerendert werden. Dazu die Haut der DAZ-Original-Figuren
+    (Matt: Iray-Weg des Importers) auf Subsurface wie bei Eight (daz_materialien.haut_reparieren). Nur Figuren aus der
+    DAZ-Strecke (ki_studio_koerper). Ein Fehler hält das Bild nie auf."""
+    rig, _ = daz_figur()
+    body = szene.objects.get(rig.get("ki_studio_koerper", "")) if rig is not None else None
+    if body is None:
+        return False
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "daz"))
+    try:
+        from daz_gemeinsam import importer, kleidung_netz
+        importer()
+        if bpy.context.object and bpy.context.object.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        log = lambda *t: melden("[modell] " + " ".join(map(str, t)))  # noqa: E731
+        from daz_materialien import haut_reparieren
+        haut_reparieren(body, log=log)
+        kleidung_netz(rig, body, sichtbar=gerendert, log=log)
+        return True
+    except Exception as fehler:  # noqa: BLE001
+        melden(f"[modell] Kleidungs-Netz übersprungen: {fehler!r}")
+        return False
+
+
 def mimik_setzen(mid):
     """Ein Gesichtsausdruck aus blender/daz/mimik.json (Hendrik 20.11.2026, wie mimik=<id> in daz_render.py): die
     FACS-Regler der DAZ-Figur laden, ihre Formen auf Brauen, Wimpern und Tränenfilm übertragen (eigene Netze, sonst
@@ -1209,18 +1261,9 @@ def szene_sichern(ziel, kamera):
 
 
 def aufnahmen_rendern(auftrag):
-    ausblenden = set(auftrag.get("ausblenden") or [])
     repariert, fehlt = texturen_reparieren()
-    ausblenden = {n for n in ausblenden if not (n in szene.objects and immer_an(szene.objects[n]))}
-    # ein Stück, das nur mit einem anderen wirkt (ki_nur_mit: der Blusen-Einsatz unter der Jacke), geht mit ihm
-    ausblenden |= {o.name for o in szene.objects if o.get("ki_nur_mit") in ausblenden and not immer_an(o)}
-    ausblenden = pflicht_an(ausblenden)
-    for obj in szene.objects:
-        if obj.name in ausblenden:
-            obj.hide_render = True
-        elif rolle(obj) == "steuerung" and obj.type in ("FONT", "CURVE", "MESH"):
-            obj.hide_render = True  # Rig-Griffe und Gesichts-Regler gehören nie ins Bild
-    unter_formen(ausblenden)
+    # abgelegte Stücke aus (Regeln: ausblend_regeln) – Rig-Griffe und Gesichts-Regler gehören nie ins Bild
+    ausblenden = teile_ausblenden(auftrag.get("ausblenden") or [])
     # Farben der Vorlage: {Objektname: "#rrggbb"} – nur Farben, die das Stück selbst anbietet (ki_farben)
     for name, farbe in (auftrag.get("farben") or {}).items():
         obj = szene.objects.get(name)
@@ -1234,6 +1277,7 @@ def aufnahmen_rendern(auftrag):
     if auftrag.get("daz_pose") and daz_pose_setzen(auftrag["daz_pose"]):  # DAZ-Figuren: Pose, neu vermessen
         unten, oben, vorne = figur_rahmen(ausblenden)
     mimik_setzen(auftrag.get("mimik"))  # DAZ-Figuren: Gesichtsausdruck (mimik.json)
+    daz_kleidung_netz()  # DAZ-Figuren: Kleidung über der Haut halten, verdeckte Haut ausblenden (21.11.2026)
     raum = None
     if auftrag.get("raum"):  # Professor-Studios: Raum anhängen, Figur in echter Größe an den Stellplatz
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1429,17 +1473,8 @@ def live_sitzung(auftrag):
     "samples"} oder {"ende": true} – und rendert je eins. Cycles mit „Persistent Data“: die Figur bleibt zwischen den
     Bildern auf der Grafikkarte, nur die Lampen kommen neu. Meldet „BEREIT …“, je Bild „BILD {json}“ oder
     „FEHLER {json}“, am Schluss „ENDE“. Die Kamera: das Gesicht von vorne auf Augenhöhe, mit Blick in sie."""
-    ausblenden = set(auftrag.get("ausblenden") or [])
     texturen_reparieren()
-    ausblenden = {n for n in ausblenden if not (n in szene.objects and immer_an(szene.objects[n]))}
-    ausblenden |= {o.name for o in szene.objects if o.get("ki_nur_mit") in ausblenden and not immer_an(o)}
-    ausblenden = pflicht_an(ausblenden)
-    for obj in szene.objects:
-        if obj.name in ausblenden:
-            obj.hide_render = True
-        elif rolle(obj) == "steuerung" and obj.type in ("FONT", "CURVE", "MESH"):
-            obj.hide_render = True
-    unter_formen(ausblenden)
+    ausblenden = teile_ausblenden(auftrag.get("ausblenden") or [])
     for name, farbe in (auftrag.get("farben") or {}).items():
         obj = szene.objects.get(name)
         if obj is not None and any(f["farbe"] == str(farbe).lower() for f in stueck_farben(obj)):
@@ -1451,6 +1486,7 @@ def live_sitzung(auftrag):
     if auftrag.get("daz_pose") and daz_pose_setzen(auftrag["daz_pose"]):
         unten, oben, vorne = figur_rahmen(ausblenden)
     mimik_setzen(auftrag.get("mimik"))  # DAZ-Figuren: Gesichtsausdruck (mimik.json)
+    daz_kleidung_netz()  # DAZ-Figuren: Kleidung über der Haut halten, verdeckte Haut ausblenden (21.11.2026)
     aufloesung = [int(x) for x in (auftrag.get("aufloesung") or [640, 512])][:2]
     geraet = render_einrichten(aufloesung, "fein", auftrag.get("gpu", True))  # Cycles (Karte oder Prozessor)
     szene.render.use_persistent_data = True

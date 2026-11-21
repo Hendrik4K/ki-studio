@@ -2,8 +2,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { ReactNode } from "react"
-import { Download, FileArchive, Folder, FolderOpen, X } from "lucide-react"
+import { Download, FileArchive, Folder, FolderOpen } from "lucide-react"
 
 import { listProjects, projectAction } from "@/generation/actions"
 import {
@@ -151,14 +150,19 @@ function TileStyles() {
   )
 }
 
-/** „ZIP | Ordner“ – as high as the word beside it: how a project's files come down. */
+/** „ZIP | Ordner“: how a project's files come down – the default for every project's download
+    tile. Small beside a word, or `big` (Professor 21.11.2026: on the projects page as high and
+    bold as „Ordner öffnen“ beside it). */
 export function PackSwitch({
   className,
   onBar = false,
+  big = false,
 }: {
   className?: string
   /** on the green bar of the result card: dark track and thumb */
   onBar?: boolean
+  /** as high and bold as the round buttons beside it */
+  big?: boolean
 }) {
   const packen = useFashionFlows((s) => s.packen)
   const setPacken = useFashionFlows((s) => s.setPacken)
@@ -168,32 +172,41 @@ export function PackSwitch({
       type="button"
       role="switch"
       aria-checked={folder}
-      aria-label="Dateien als normaler Ordner statt als ZIP"
+      aria-label="Herunterladen als normaler Ordner statt als ZIP"
       title={
         folder
-          ? "Ordner: neue Ergebnisse liegen als normaler Ordner unter Workflows – zum ZIP umschalten"
-          : "ZIP: neue Ergebnisse liegen gepackt unter Workflows – zum normalen Ordner umschalten"
+          ? "Herunterladen als Ordner (für alle Projekte) – zum ZIP umschalten"
+          : "Herunterladen als ZIP (für alle Projekte) – zum Ordner umschalten"
       }
       onClick={() => setPacken(folder ? "zip" : "ordner")}
       className={cn(
-        "relative grid h-[18px] shrink-0 grid-cols-2 items-center rounded-full border p-px text-[10px] leading-none font-semibold tracking-[0.08em] uppercase",
-        onBar
-          ? "h-[22px] border-black/30 bg-black/15"
-          : "border-white/15 bg-white/[0.04]",
+        "relative grid shrink-0 grid-cols-2 items-center rounded-full border",
+        big
+          ? "h-8 border-white/25 bg-white/10 p-0.5 text-q-body-sm-medium leading-none font-semibold"
+          : "h-[18px] p-px text-[10px] leading-none font-semibold tracking-[0.08em] uppercase",
+        big
+          ? null
+          : onBar
+            ? "h-[22px] border-black/30 bg-black/15"
+            : "border-white/15 bg-white/[0.04]",
         className
       )}
     >
       <span
         aria-hidden
         className={cn(
-          "absolute inset-y-px left-px w-[calc(50%-1px)] rounded-full transition-transform duration-200",
+          "absolute rounded-full transition-transform duration-200",
+          big
+            ? "inset-y-0.5 left-0.5 w-[calc(50%-2px)]"
+            : "inset-y-px left-px w-[calc(50%-1px)]",
           onBar ? "bg-black" : "bg-primary/90",
           folder && "translate-x-full"
         )}
       />
       <span
         className={cn(
-          "relative px-2 transition-colors",
+          "relative transition-colors",
+          big ? "px-3.5" : "px-2",
           folder
             ? onBar
               ? "text-black/60"
@@ -207,7 +220,8 @@ export function PackSwitch({
       </span>
       <span
         className={cn(
-          "relative px-2 transition-colors",
+          "relative transition-colors",
+          big ? "px-3.5" : "px-2",
           folder
             ? onBar
               ? "text-primary"
@@ -543,34 +557,6 @@ function CoverTile({ project, slideshow }: { project: Project; slideshow: boolea
   )
 }
 
-/** ZIP | Ordner as the head of the download tile: the chosen one green. */
-function PackTab({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean
-  onClick: () => void
-  children: ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      onClick={onClick}
-      className={cn(
-        "flex flex-1 items-center justify-center text-sm font-bold transition-colors focus-visible:outline-none",
-        active
-          ? "bg-primary text-black"
-          : "bg-white/[0.07] text-q-text-tertiary hover:bg-white/[0.12] hover:text-foreground"
-      )}
-    >
-      {children}
-    </button>
-  )
-}
-
 function ZipTile({ project }: { project: Project }) {
   const folder = useFashionFlows((s) => s.packen === "ordner")
   const [busy, setBusy] = useState(false)
@@ -596,23 +582,10 @@ function ZipTile({ project }: { project: Project }) {
   }
   return (
     <div className="wp-tile relative isolate flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10">
-      <div
-        role="radiogroup"
-        aria-label="Dateien als ZIP oder als normaler Ordner"
-        className="relative z-10 flex h-8 shrink-0"
-      >
-        <PackTab
-          active={!folder}
-          onClick={() => useFashionFlows.getState().setPacken("zip")}
-        >
-          ZIP
-        </PackTab>
-        <PackTab
-          active={folder}
-          onClick={() => useFashionFlows.getState().setPacken("ordner")}
-        >
-          Ordner
-        </PackTab>
+      {/* only what the switch („ZIP | Ordner“) sets right now – no second choice here
+          (Professor 21.11.2026) */}
+      <div className="relative z-10 flex h-8 shrink-0 items-center justify-center bg-primary px-2 text-sm font-bold text-black">
+        {folder ? "Ordner" : "ZIP"}
       </div>
       <button
         type="button"
@@ -623,7 +596,7 @@ function ZipTile({ project }: { project: Project }) {
             ? `Als Ordner in Downloads: ${project.titel}`
             : `ZIP herunterladen: ${project.titel}`
         }
-        className="relative flex aspect-[4/5] w-full cursor-pointer flex-col items-center justify-center gap-2.5 p-3 text-center focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
+        className="relative -mt-px flex aspect-[4/5] w-full cursor-pointer flex-col items-center justify-center gap-2.5 p-3 text-center focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
       >
         <PackIcon
           className={cn("size-10 text-primary", busy && "wp-spin")}
@@ -657,7 +630,9 @@ function ZipTile({ project }: { project: Project }) {
 }
 
 /** „Ergebnisse löschen“ – [Ja]. A click asks „Sicher?“: where „Ja“ was stands „Nein“ now, a new
-    „Ja“ left of it; only that second „Ja“ deletes (the files go to the trash). */
+    „Ja“ left of it; only that second „Ja“ deletes (the files go to the trash).
+    Professor 21.11.2026: the buttons are grey boxes almost the colour of the card; with the mouse
+    on the row their frame and letters glow red, right on a button it turns red with black letters. */
 function DeleteRow({
   label,
   onConfirm,
@@ -672,10 +647,10 @@ function DeleteRow({
     const timer = window.setTimeout(() => setAsking(false), 8000)
     return () => window.clearTimeout(timer)
   }, [asking])
-  const yes =
-    "h-7 shrink-0 rounded-lg border-2 border-red-500 bg-neutral-100 px-4 text-sm font-bold text-black transition-colors hover:bg-red-500 focus-visible:bg-red-500 focus-visible:outline-none"
+  const answer =
+    "h-7 shrink-0 rounded-lg border border-white/10 bg-white/[0.06] px-4 text-sm font-bold text-q-text-secondary transition-[color,background-color,border-color,box-shadow] duration-200 group-hover/del:border-red-500 group-hover/del:text-red-400 group-hover/del:shadow-[0_0_10px_rgba(239,68,68,0.45)] hover:!bg-red-500 hover:!text-black focus-visible:border-red-500 focus-visible:bg-red-500 focus-visible:text-black focus-visible:outline-none"
   return (
-    <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] py-1.5 pr-1.5 pl-3">
+    <div className="group/del flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] py-1.5 pr-1.5 pl-3">
       <span
         className={cn(
           "min-w-0 flex-1 truncate text-q-body-sm-medium",
@@ -692,7 +667,7 @@ function DeleteRow({
             onConfirm()
           }}
           title="Ja, löschen – die Dateien kommen in den Papierkorb"
-          className={yes}
+          className={answer}
         >
           Ja
         </button>
@@ -701,11 +676,7 @@ function DeleteRow({
         type="button"
         onClick={() => setAsking((now) => !now)}
         title={asking ? "Nicht löschen" : undefined}
-        className={
-          asking
-            ? "h-7 shrink-0 rounded-lg border-2 border-white/25 px-4 text-sm font-bold text-foreground transition-colors hover:bg-white/10 focus-visible:bg-white/10 focus-visible:outline-none"
-            : yes
-        }
+        className={answer}
       >
         {asking ? "Nein" : "Ja"}
       </button>
@@ -979,44 +950,33 @@ export function RecentProjects({
 export function ProjectsView({
   projects,
   onDelete,
-  onClose,
 }: {
   projects: Project[]
   onDelete: (id: string) => void
-  onClose: () => void
+  /** kept for older callers – back is „Zurück zum Ablauf“ where „Bausteine“ is */
+  onClose?: () => void
 }) {
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02]">
+      {/* Professor 21.11.2026: the heading plain, no count and path; „Zurück zum Ablauf“ is where
+          „Bausteine“ is (fashion-workshop.tsx), right: „Ordner öffnen“ and the download default */}
       <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
-        <div className="flex min-w-0 flex-col">
-          <span className="text-q-body-md-medium font-semibold text-foreground">
-            Workflow-Projekte
-          </span>
-          <span className="truncate text-q-caption-sm-regular text-q-text-tertiary">
-            {projects.length === 1 ? "1 Projekt" : `${projects.length} Projekte`}{" "}
-            – {projects[0]?.ordner ?? "~/ki-studio/Ergebnisse/Workflows"}
-          </span>
-        </div>
+        <span className="min-w-0 truncate text-q-body-md-medium text-q-text-secondary">
+          Workflow-Projekte
+        </span>
         <div className="ml-auto flex items-center gap-2">
-          <PackSwitch className="mr-1" />
           {projects[0] ? (
             <button
               type="button"
               onClick={() => show(projects[0]!, "pdf")}
-              className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-q-body-sm-medium whitespace-nowrap text-foreground hover:bg-white/15"
+              title={projects[0].ordner ?? undefined}
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 text-q-body-sm-medium font-semibold whitespace-nowrap text-foreground hover:bg-white/15"
             >
               <FolderOpen className="size-4" />
               Ordner öffnen
             </button>
           ) : null}
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex shrink-0 items-center gap-1.5 rounded-full border border-red-400/50 bg-red-500/15 px-3 py-1.5 text-q-body-sm-medium whitespace-nowrap text-red-200 hover:bg-red-500/25"
-          >
-            <X className="size-4" />
-            Zurück zum Ablauf
-          </button>
+          <PackSwitch big />
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">

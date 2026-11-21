@@ -820,7 +820,7 @@ export function BlenderModelle() {
       </header>
       <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
         {/* the persons */}
-        <aside className="flex w-56 shrink-0 flex-col gap-2 overflow-y-auto pr-1">
+        <DezenteSpalte className="flex w-56 shrink-0 flex-col gap-2 pr-2">
           <h2 className="text-[20px] leading-tight font-black text-white">
             Personen
           </h2>
@@ -936,7 +936,7 @@ export function BlenderModelle() {
             „Blender/Personen“ legen) – es bekommt hier seine Standard-Vorlage.
             Eine Person ohne Vorlage erscheint in keinem Baustein.
           </p>
-        </aside>
+        </DezenteSpalte>
 
         {gewaehlt ? (
           <section className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
@@ -973,7 +973,7 @@ export function BlenderModelle() {
                         {/* without a picture of its own: the person's photo only while it wears everything */}
                         {(v.vorschau ??
                         (v.ausblenden.length ? undefined : gewaehlt.bild)) ? (
-                          <Fsk18 an={dazFsk18(v.daz)} klein>
+                          <Fsk18 an={dazFsk18(v.daz) || zeigtHaut(v)} klein>
                             <NoFab
                               an={zeigtHaut(v)}
                               schluessel={v.vorschau ?? gewaehlt.bild ?? v.id}
@@ -1082,7 +1082,11 @@ export function BlenderModelle() {
                       <Fsk18
                         an={
                           dazFsk18(entwurf.daz) ||
-                          (!!gespeichert && dazFsk18(gespeichert.daz))
+                          zeigtHaut(entwurf) ||
+                          (!!gespeichert && dazFsk18(gespeichert.daz)) ||
+                          (bild !== passend &&
+                            !!gespeichert &&
+                            zeigtHaut(gespeichert))
                         }
                       >
                         <NoFab
@@ -1457,6 +1461,85 @@ function KleidGross({ bild, sichtbar }: { bild: string; sichtbar: boolean }) {
 
 /** The Vorlagen in one row: when it is full it scrolls sideways – with the wheel and by swiping, no
     thick bar (Hendrik 20.11.2026). */
+/** how long the column's bar takes to fade out, and how long it stays after the last scroll */
+const BALKEN_AUS_MS = 600
+const BALKEN_NACH_MS = 700
+
+/** The persons column (Hendrik 21.11.2026): no lasting scrollbar – only while the mouse is in the
+    column or it scrolls, a slim orange bar shows along its right edge (on a fine orange line), then
+    fades out softly. Wheel and swipe scroll as before. */
+function DezenteSpalte({
+  className,
+  children,
+}: {
+  className?: string
+  children: ReactNode
+}) {
+  const box = useRef<HTMLElement>(null)
+  const [maus, setMaus] = useState(false)
+  const [rollt, setRollt] = useState(false)
+  const [lage, setLage] = useState<{ top: number; hoehe: number } | null>(null)
+  const timer = useRef(0)
+  const messen = () => {
+    const el = box.current
+    if (!el) return
+    const { scrollTop, scrollHeight, clientHeight } = el
+    if (scrollHeight <= clientHeight + 1) {
+      setLage(null)
+      return
+    }
+    const hoehe = Math.max(28, (clientHeight * clientHeight) / scrollHeight)
+    const top =
+      (scrollTop / (scrollHeight - clientHeight)) * (clientHeight - hoehe)
+    setLage({ top, hoehe })
+  }
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const sichtbar = (maus || rollt) && !!lage
+  return (
+    <div className="relative flex min-h-0 shrink-0">
+      <aside
+        ref={box}
+        className={cn(
+          "min-h-0 [scrollbar-width:none] overflow-y-auto [&::-webkit-scrollbar]:hidden",
+          className
+        )}
+        onPointerEnter={() => {
+          messen()
+          setMaus(true)
+        }}
+        onPointerLeave={() => setMaus(false)}
+        onScroll={() => {
+          messen()
+          setRollt(true)
+          window.clearTimeout(timer.current)
+          timer.current = window.setTimeout(
+            () => setRollt(false),
+            BALKEN_NACH_MS
+          )
+        }}
+      >
+        {children}
+      </aside>
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-y-0 right-0 w-[3px] ease-out"
+        style={{
+          opacity: sichtbar ? 1 : 0,
+          transition: `opacity ${sichtbar ? 150 : BALKEN_AUS_MS}ms`,
+        }}
+      >
+        <span className="absolute inset-y-0 right-px w-px bg-[#e87d0d]/25" />
+        {lage ? (
+          <span
+            className="absolute right-0 w-[3px] rounded-full bg-[#e87d0d]/80"
+            style={{ top: lage.top, height: lage.hoehe }}
+          />
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
 function WaagerechteReihe({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {

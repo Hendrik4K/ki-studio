@@ -365,3 +365,73 @@ def haar_material(farbe="blond"):
     hb.inputs["Random Roughness"].default_value = 0.15
     nt.links.new(hb.outputs[0], out.inputs["Surface"])
     return mat
+
+
+# --- Haut der DAZ-Original-Figuren (Matt u. a.), 21.11.2026
+# Bei Matt (Genesis 9 Masculine) baut der Importer die Haut über den „Iray“-Weg: 85 % der Oberfläche sind ein reiner
+# Durchscheinen-Shader („DAZ Translucent“, Farbe = das blasse _SSS_-Bild), Subsurface steht auf 0, das Hautbild
+# (_D_) trägt nur 15 % bei → blass und grau, ohne Hautzeichnung. Grund: seine Hautwerte erkennt unsere Importer-Fassung
+# nicht als „volumetrische Haut“ (isVoluSkinMaterial), bei Eight schon – obwohl beide in DAZ dieselben Werte haben
+# (Translucency 0,85, Transmitted Color 0,98/0,48/0,35, Abstand 0,1). Die neue Fassung („Volume Skin Color“, PR #127)
+# rechnet diese Haut anders um; ohne Update stellen wir hier auf Eights Aufbau um: Principled mit Subsurface
+# (Random Walk Skin, Gewicht = Durchscheinen-Anteil, Radius und Maßstab wie bei Eight, weil die DAZ-Werte gleich sind),
+# Grundfarbe = Hautbild, zu 35 % gemischt mit dem _SSS_-Bild hoch 3,5 (so mischt der Importer bei Eight, dort 85 %).
+# Gemessen an der Wange gegen DAZs eigene Vorschaubilder (Eight trifft ihres in unserem Licht: 0,82 gegen 0,81):
+#   Ty 185/129/114 (DAZ 183/128/107, vorher 138/85/75), Matt 186/136/122 (DAZ 195/155/142, vorher 129/83/73),
+#   Amala 140/83/70 (DAZ 127/75/63, vorher 82/51/46). Nur Hautbild (0) war für Amala zu hell/orange, 0,85 für Matt zu
+# dunkel. Eights Materialien haben keinen „DAZ Translucent“ vor einem Principled ohne Subsurface und bleiben unberührt.
+# Wirkt beim Rendern, ohne Neubau.
+HAUT_RADIUS = (1.0, 0.212, 0.107)  # Eight (aus derselben Transmitted Color berechnet)
+HAUT_MASSSTAB = 0.0019
+HAUT_MISCHUNG = 0.35  # Anteil des _SSS_-Bilds (hoch 3,5) in der Grundfarbe (Importer bei Eight: 0,85; 0 = nur Hautbild)
+
+
+def haut_reparieren(body, log=print, mischung=None):
+    """Haut-Materialien auf dem Iray-Weg (DAZ Translucent + Principled ohne Subsurface) auf Subsurface umstellen.
+    Gibt die Namen der umgestellten Materialien zurück (schon umgestellte zählen nicht noch einmal)."""
+    mischung = HAUT_MISCHUNG if mischung is None else mischung
+    fertig = []
+    for slot in body.material_slots:
+        m = slot.material
+        if not (m and m.use_nodes and m.node_tree) or m.get("ki_haut_sss"):
+            continue
+        nt = m.node_tree
+        for tr in [n for n in nt.nodes if n.type == "GROUP" and n.node_tree and "Translucent" in n.node_tree.name]:
+            ein = tr.inputs.get("BSDF")
+            p = ein.links[0].from_node if ein is not None and ein.links else None
+            fac = tr.inputs.get("Fac")
+            farbe = tr.inputs.get("Color")
+            bild = farbe.links[0].from_node if farbe is not None and farbe.links else None
+            if (p is None or p.type != "BSDF_PRINCIPLED" or fac is None or fac.is_linked or fac.default_value < 0.3
+                    or p.inputs["Subsurface Weight"].is_linked or p.inputs["Subsurface Weight"].default_value > 0.01
+                    or bild is None or bild.type != "TEX_IMAGE" or not bild.image
+                    or "_sss" not in bild.image.name.lower()):
+                continue
+            gewicht = fac.default_value
+            for l in list(tr.outputs["BSDF"].links):  # Durchscheinen-Gruppe überbrücken
+                nt.links.new(p.outputs["BSDF"], l.to_socket)
+            nt.nodes.remove(tr)
+            p.subsurface_method = "RANDOM_WALK_SKIN"
+            p.inputs["Subsurface Weight"].default_value = gewicht
+            p.inputs["Subsurface Radius"].default_value = HAUT_RADIUS
+            p.inputs["Subsurface Scale"].default_value = HAUT_MASSSTAB
+            for name, wert in (("Subsurface IOR", 1.4), ("Subsurface Anisotropy", 0.8)):
+                if name in p.inputs:
+                    p.inputs[name].default_value = wert
+            basis = p.inputs["Base Color"]
+            if mischung > 0 and basis.is_linked:  # wie der Importer bei Eight: Hautbild mit SSS-Bild^3,5 mischen
+                gamma = nt.nodes.new("ShaderNodeGamma")
+                gamma.inputs["Gamma"].default_value = 3.5
+                nt.links.new(bild.outputs["Color"], gamma.inputs["Color"])
+                mix = nt.nodes.new("ShaderNodeMix")
+                mix.data_type = "RGBA"
+                mix.inputs[0].default_value = mischung
+                nt.links.new(basis.links[0].from_socket, mix.inputs[6])
+                nt.links.new(gamma.outputs["Color"], mix.inputs[7])
+                nt.links.new(mix.outputs[2], basis)
+            m["ki_haut_sss"] = 1
+            fertig.append(m.name)
+            break
+    if fertig:
+        log("Haut auf Subsurface umgestellt (Iray-Weg des Importers):", ", ".join(fertig))
+    return fertig

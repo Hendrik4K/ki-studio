@@ -6,6 +6,7 @@ import path from "node:path"
 import { NextResponse } from "next/server"
 
 import { failure, readBody } from "@/generation/local-route"
+import { profAusblenden } from "@/lib/studio/professorin-kleidung"
 
 /**
  * „Blender-Modelle“: the Vorlagen (dressed persons) of this PC – see lib/studio/blender-vorlagen.ts.
@@ -48,21 +49,19 @@ const PROF_TEILE = "ProfessionalGirl-Teile.blend"
 const PROF_ALT = "/Professor – FemaleBase/FemapleBase(AutoRig).blend"
 /** what a FemaleBase Vorlage („Bikini“, clothes off) leaves out – the trousers stay on */
 const PROF_KLEIDUNG = ["Blouse_Geo", "Jacket_Geo", "Shoes_Geo"]
-/** always worn (Inhaltsregel, 19.11.2026): the bikini, and the trousers over its string bottom – a
-    Vorlage that took them off wears them again */
-const PROF_IMMER = ["BraPanty_Geo", "Panty_Geo", "Pants_Geo"]
-/** the bikini top (20.11.2026, in two pieces since): off only under jacket and blouse */
-const PROF_BH = "Bra_Geo"
-const PROF_BH_DECKT = ["Jacket_Geo", "Blouse_Geo"]
-/** The Professorin's choice in her derived file: always-worn pieces never left out, the bikini top
-    back on when jacket or blouse is off; the colour of the old one-piece bikini goes to both pieces. */
+/** the always-worn bikini (the old one-piece and its bottom) – never left out of an old Vorlage */
+const PROF_IMMER = ["BraPanty_Geo", "Panty_Geo"]
+/** FSK-18-Schutz fixed (the Professor's copy, kiste) – the same as app/api/goldener-workflow */
+const SCHUTZ_FEST =
+  Boolean(process.env.KI_ZUGANG) || process.env.KI_SCHUTZ_FEST === "1"
+/** The Professorin's choice in her derived file, after the rules (lib/studio/professorin-kleidung.ts,
+    21.11.2026): the bikini bottom never left out, the bikini top and the jacket never both, with the
+    protection fixed jacket and trousers on; the colour of the old one-piece bikini goes to both pieces. */
 function profAuswahl(v: { ausblenden?: unknown; farben?: unknown }): {
   ausblenden: string[]
   farben: Record<string, string> | undefined
 } {
-  let ausblenden = texte(v.ausblenden).filter((n) => !PROF_IMMER.includes(n))
-  if (PROF_BH_DECKT.some((n) => ausblenden.includes(n)))
-    ausblenden = ausblenden.filter((n) => n !== PROF_BH)
+  const ausblenden = profAusblenden(texte(v.ausblenden), SCHUTZ_FEST)
   const farben: Record<string, string> = { ...farbenLesen(v.farben) }
   const bikini = farben.BraPanty_Geo
   delete farben.BraPanty_Geo
@@ -404,7 +403,8 @@ export async function POST(request: Request): Promise<Response> {
         )
           return NextResponse.json({ vorlagen })
         const alt = vorlagen.find((v) => v.id === roh.id)
-        const vorlage = pruefen(roh, alt)
+        // die Professorin: her rules hold for what is saved too (and Blender keeps to them again)
+        const vorlage = professorin([pruefen(roh, alt)])[0]
         if (aktion === "standard") vorlage.standard = true
         else if (alt?.standard) vorlage.standard = true
         const neu = alt

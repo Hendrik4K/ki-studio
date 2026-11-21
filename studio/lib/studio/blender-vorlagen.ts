@@ -4,6 +4,7 @@ import { create } from "zustand"
 
 import { useFashionFlows } from "@/lib/studio/fashion-flow"
 import type { FlowBlock, ModelChoice } from "@/lib/studio/fashion-flow"
+import { profBedeckung } from "@/lib/studio/professorin-kleidung"
 
 /**
  * „Blender-Modelle“ (Hendrik 19.11.2026): a person dressed once – clothes, colours, hair, standard
@@ -101,9 +102,11 @@ export const istProfessorin = (person: string) =>
   person.endsWith(PROFESSORIN.anzug)
 
 /** Does the Vorlage's picture show uncovered skin? Die Professorin without her jacket (bikini top,
-    bare midriff) – the picture then waits behind the „NO FAB!“ penguin (components/studio/no-fab.tsx). */
+    bare midriff) or without her trousers (the bikini bottom) – as strict as Eight's FSK 18 (a bikini is
+    underwear and does not count, lib/studio/professorin-kleidung.ts): the picture waits behind the
+    „NO FAB!“ penguin (components/studio/no-fab.tsx) and, while the protection is on, the „18“ sticker. */
 export const zeigtHaut = (v: { person: string; ausblenden: string[] }) =>
-  istProfessorin(v.person) && v.ausblenden.includes("Jacket_Geo")
+  istProfessorin(v.person) && profBedeckung(v.ausblenden).length > 0
 
 /** The file a person's Vorlagen render: for the Professorin the derived file with the suit in pieces,
     otherwise the library's own. */
@@ -122,10 +125,22 @@ export function auswahlSchluessel(
     BlenderVorlage,
     "blend" | "ausblenden" | "farben" | "pose" | "dazPose"
   >,
-  stuecke: { name: string; immer_an?: boolean; nur_mit?: string }[] = []
+  stuecke: {
+    name: string
+    immer_an?: boolean
+    nur_mit?: string
+    pflicht_ohne?: string[]
+  }[] = []
 ): string {
   const aus = new Set(v.ausblenden)
   for (const s of stuecke) if (s.immer_an) aus.delete(s.name)
+  // a piece that must stay on while what covers it is off (the bikini top without the jacket)
+  const bleibt = stuecke.filter((s) =>
+    s.pflicht_ohne?.some(
+      (n) => aus.has(n) || !stuecke.some((x) => x.name === n)
+    )
+  )
+  for (const s of bleibt) aus.delete(s.name)
   for (const s of stuecke)
     if (s.nur_mit && aus.has(s.nur_mit) && !s.immer_an) aus.add(s.name)
   const farben = Object.entries(v.farben ?? {})

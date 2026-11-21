@@ -4,14 +4,66 @@
     {
       "name": "studio",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--dir", "/home/hendrik/ki-studio/studio", "dev"],
+      "runtimeArgs": [
+        "--dir",
+        "/home/hendrik/ki-studio/studio",
+        "dev"
+      ],
       "port": 3000
     },
     {
       "name": "studio-test-3010",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--dir", "/home/hendrik/ki-studio/studio", "exec", "next", "dev", "-p", "3010", "-H", "127.0.0.1"],
+      "runtimeArgs": [
+        "--dir",
+        "/home/hendrik/ki-studio/studio",
+        "exec",
+        "next",
+        "dev",
+        "-p",
+        "3010",
+        "-H",
+        "127.0.0.1"
+      ],
       "port": 3010
+    },
+    {
+      "name": "studio-test-3017",
+      "runtimeExecutable": "nice",
+      "runtimeArgs": [
+        "-n",
+        "15",
+        "pnpm",
+        "--dir",
+        "/home/hendrik/ki-studio/studio",
+        "exec",
+        "next",
+        "dev",
+        "-p",
+        "3017",
+        "-H",
+        "127.0.0.1"
+      ],
+      "port": 3017
+    },
+    {
+      "name": "studio-test-3016",
+      "runtimeExecutable": "nice",
+      "runtimeArgs": [
+        "-n",
+        "15",
+        "pnpm",
+        "--dir",
+        "/home/hendrik/ki-studio/studio",
+        "exec",
+        "next",
+        "dev",
+        "-p",
+        "3016",
+        "-H",
+        "127.0.0.1"
+      ],
+      "port": 3016
     }
   ]
 }

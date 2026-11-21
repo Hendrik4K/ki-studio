@@ -174,8 +174,9 @@ export function lichtNotiz(block: FlowBlock): string {
   ].join("\n")
 }
 
-/** In the Lichtstufen' header, right of the name: the AI for the photos as a slide switch between
-    Krea 2 (left) and FLUX 3 Klein (right) – Professor 20.11.2026. */
+/** In the Lichtstufen' header, right of the name: the AI for the photos as a segmented switch –
+    both names in one rounded box, a green pill slides under the chosen one (black text on it), the
+    other stays readable (Professor 20.11.2026, Hendrik 21.11.2026: „wirkt wie Ein- und Ausschalter“). */
 export function LichtKiSchalter({
   block,
   disabled,
@@ -186,45 +187,47 @@ export function LichtKiSchalter({
   onPatch: (patch: Partial<FlowBlock>) => void
 }) {
   const ki = block.lichtKi ?? "flux"
-  const wort = (k: LichtKi, text: string) => (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={() => onPatch({ lichtKi: k })}
-      title={`${LICHT_KIS[k].name} macht die Fotos`}
-      className={cn(
-        "text-[12px] font-bold whitespace-nowrap transition-colors disabled:opacity-50",
-        ki === k ? "text-primary" : "text-q-text-tertiary hover:text-foreground"
-      )}
-    >
-      {text}
-    </button>
-  )
+  const wahl: [LichtKi, string][] = [
+    ["krea", "Krea 2"],
+    ["flux", "FLUX 3 Klein"],
+  ]
   return (
     // the header moves the block: the switch only switches
     <div
-      className="relative z-10 flex items-center gap-2"
+      role="radiogroup"
+      aria-label="KI für die Fotos"
+      className={cn(
+        "relative z-10 grid shrink-0 grid-cols-2 rounded-lg border border-white/15 bg-white/[0.06] p-0.5",
+        disabled && "opacity-50"
+      )}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      {wort("krea", "Krea 2")}
-      <button
-        type="button"
-        role="switch"
-        aria-checked={ki === "flux"}
-        aria-label={`KI für die Fotos: ${LICHT_KIS[ki].name}`}
-        disabled={disabled}
-        onClick={() => onPatch({ lichtKi: ki === "flux" ? "krea" : "flux" })}
-        title="Welche KI die Fotos macht: links Krea 2, rechts FLUX 3 Klein"
-        className="relative h-5 w-9 shrink-0 rounded-full border border-white/20 bg-white/[0.08] transition-colors disabled:opacity-50"
-      >
-        <span
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-primary shadow transition-transform duration-300 ease-out",
+          ki === "flux" && "translate-x-full"
+        )}
+      />
+      {wahl.map(([k, text]) => (
+        <button
+          key={k}
+          type="button"
+          role="radio"
+          aria-checked={ki === k}
+          disabled={disabled}
+          onClick={() => onPatch({ lichtKi: k })}
+          title={`${LICHT_KIS[k].name} macht die Fotos`}
           className={cn(
-            "absolute top-0.5 size-3.5 rounded-full bg-primary shadow transition-[left]",
-            ki === "flux" ? "left-[18px]" : "left-0.5"
+            "relative h-5 px-2.5 text-[11px] font-bold whitespace-nowrap transition-colors duration-300",
+            ki === k
+              ? "text-black"
+              : "text-q-text-secondary hover:text-foreground"
           )}
-        />
-      </button>
-      {wort("flux", "FLUX 3 Klein")}
+        >
+          {text}
+        </button>
+      ))}
     </div>
   )
 }
@@ -489,7 +492,7 @@ export function FormatZeile({
                 "relative text-[9px] leading-none transition-colors",
                 art === a
                   ? "font-semibold text-foreground"
-                  : "text-q-text-tertiary hover:text-foreground"
+                  : "text-q-text-secondary hover:text-foreground"
               )}
             >
               {ARTEN[a]}

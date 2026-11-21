@@ -18,6 +18,10 @@ import { statusFault } from "./status-fault"
 import type { StatusResult } from "./platform"
 import { toPlatform } from "./to-platform"
 import { desktopErlaubt } from "../lib/studio/zugang-anfrage"
+import {
+  istProfessorinDatei,
+  profAusblenden,
+} from "../lib/studio/professorin-kleidung"
 
 /** KI-Kiste (Studio auf dem Labor-PC): Ordner zeigen, Blender öffnen, Ordner wählen … öffnen etwas auf dem
     Bildschirm von kiste – aus der Fernansicht oder dem Zuschauerfenster nicht (auf Hendriks PC immer erlaubt). */
@@ -645,6 +649,24 @@ function bodyOf(body: unknown): Record<string, unknown> {
   return body as Record<string, unknown>
 }
 
+/** FSK-18-Schutz fixed (the Professor's copy, kiste) – the same as app/api/goldener-workflow */
+const SCHUTZ_FEST =
+  Boolean(process.env.KI_ZUGANG) || process.env.KI_SCHUTZ_FEST === "1"
+
+/** Die Professorin (21.11.2026): what she leaves out follows her rules before Blender gets it – the
+    bikini bottom stays, the bikini top or the jacket stays, with the protection fixed also jacket and
+    trousers (lib/studio/professorin-kleidung.ts). Blender keeps to the same rules again. */
+function mitKleidungsRegeln(
+  body: Record<string, unknown>
+): Record<string, unknown> {
+  if (!istProfessorinDatei(body.blend) || !Array.isArray(body.ausblenden))
+    return body
+  const liste = body.ausblenden.filter(
+    (n): n is string => typeof n === "string"
+  )
+  return { ...body, ausblenden: profAusblenden(liste, SCHUTZ_FEST) }
+}
+
 /** The bridge's own words come back as `{ fehler }` – a thrown error would reach the browser masked. */
 async function said(work: () => Promise<unknown>): Promise<unknown> {
   try {
@@ -700,7 +722,7 @@ export async function chooseBlenderModelFolder(
 export async function startBlenderModel(body: unknown): Promise<unknown> {
   return said(async () => {
     await nurVorOrt()
-    return (await localClient()).modelRender(bodyOf(body))
+    return (await localClient()).modelRender(mitKleidungsRegeln(bodyOf(body)))
   })
 }
 
@@ -724,7 +746,7 @@ export async function cancelBlenderModel(id: unknown): Promise<unknown> {
 export async function openSceneCopy(body: unknown): Promise<unknown> {
   return said(async () => {
     await nurVorOrt()
-    return (await localClient()).sceneCopyOpen(bodyOf(body))
+    return (await localClient()).sceneCopyOpen(mitKleidungsRegeln(bodyOf(body)))
   })
 }
 
@@ -736,7 +758,7 @@ export async function loadSceneCopyState(): Promise<unknown> {
 export async function startLiveBlender(body: unknown): Promise<unknown> {
   return said(async () => {
     await nurVorOrt()
-    return (await localClient()).liveStart(bodyOf(body))
+    return (await localClient()).liveStart(mitKleidungsRegeln(bodyOf(body)))
   })
 }
 

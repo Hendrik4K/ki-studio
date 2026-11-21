@@ -1,14 +1,29 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Eye, Footprints, Glasses, Shirt } from "lucide-react"
+import { Footprints, Glasses, Shirt } from "lucide-react"
 
 import type { ModelCheck } from "@/lib/studio/fashion-flow"
-import { Kachel, KLAPP_MS, LADEN_MS, Leiste } from "./blender-modelle-daz"
+import {
+  istProfessorinDatei,
+  profAusblenden,
+  profBedeckung,
+  PROF_HOSE,
+  PROF_JACKE,
+} from "@/lib/studio/professorin-kleidung"
+import {
+  AufdeckenAuge,
+  Kachel,
+  KLAPP_MS,
+  LADEN_MS,
+  Leiste,
+} from "./blender-modelle-daz"
 import { teilBild } from "./blender-model-block"
+import { useFsk18Fest } from "./fsk18"
 
-/** a piece as Blender read it – pflicht_ohne (20.11.2026, modell_aufnahmen.py): it may only come off
-    while these pieces cover it (the Professorin's bikini top under jacket and blouse) */
+/** a piece as Blender read it – pflicht_ohne (modell_aufnahmen.py): it may only come off while these
+    pieces are worn (the Professorin, 21.11.2026: the bikini top only under the jacket, the jacket only
+    over the bikini top – one of them always stays on) */
 type Stueck = ModelCheck["objekte"][number] & { pflicht_ohne?: string[] }
 
 /** What a Vorlage of a Blender model wears: the pieces left out and the pieces' colours. */
@@ -61,16 +76,18 @@ const titelKlasse =
   "flex h-8 items-center text-[22px] leading-none font-black tracking-wide text-[#e87d0d] uppercase"
 
 /**
- * Dressing a Blender model for a Vorlage (Hendrik 19.11.2026) – the same handling as Eight's
- * clothes (DazAnziehen): one list of the pieces; clicking a piece shows its colours in the strip
- * above, the list never shifts. What he does not like he hides with the eye; „Alles aufdecken“
- * brings it all back. Glasses and jewellery are bigger tiles.
+ * Dressing a Blender model for a Vorlage – the same handling as Eight's clothes (DazAnziehen, Hendrik
+ * 21.11.2026): one list of the pieces; a click on a piece not worn puts it on (its colours open in the
+ * strip above), a click on a worn piece opens its colours, „Ausziehen“ (the shirt in the bar under the
+ * picture) takes it off – a piece taken off stays in the list and can be chosen again. The eye hides a
+ * tile; „Alles aufdecken“ brings it all back.
  *
  * The .blend says more about its pieces (ki_* properties, e.g. die Professorin from
- * blender/professorin_teilen.py): a German name, up to three colours, „immer an“ (the bikini bottom
- * and her trousers – they can not be taken off, only coloured), „pflicht ohne“ (the bikini top comes off
- * only under jacket and blouse) and „nur mit“ (her blouse is an insert under the jacket: without the
- * jacket it is not worn). Blender keeps to the same rules when rendering.
+ * blender/professorin_teilen.py): a German name, up to three colours, „immer an“ (the bikini bottom:
+ * no „Ausziehen“, no eye, no note), „pflicht ohne“ (bikini top and jacket: the last of them has no
+ * „Ausziehen“) and „nur mit“ (her blouse is an insert under the jacket: without the jacket it is not
+ * worn). With the FSK-18-Schutz fixed her jacket and trousers stay on too (as strict as Eight). Blender
+ * keeps to the same rules when rendering (modell_aufnahmen.py), the server when saving.
  */
 export function TeileAnziehen({
   check,
@@ -105,6 +122,15 @@ export function TeileAnziehen({
     o.pflicht_ohne.some((n) => !traegt(n, ausblenden))
   const getragen = (o: Stueck) =>
     !!o.immer_an || pflicht(o) || (!aus.has(o.name) && moeglich(o))
+  // die Professorin: with the protection fixed jacket and trousers stay on (lib/studio/professorin-kleidung.ts)
+  const fest = useFsk18Fest()
+  const prof = istProfessorinDatei(datei)
+  const festAn = (o: Stueck) =>
+    prof && fest && (o.name === PROF_JACKE || o.name === PROF_HOSE)
+  /** can be taken off now – the bikini bottom never, the last of bikini top and jacket not */
+  const ablegbar = (o: Stueck) =>
+    getragen(o) && !o.immer_an && !pflicht(o) && !festAn(o)
+  const fehlt = prof ? profBedeckung(wert.ausblenden) : []
   const farbeVon = (o: Stueck) =>
     o.farben?.some((f) => f.farbe === wert.farben?.[o.name])
       ? wert.farben?.[o.name]
@@ -145,23 +171,25 @@ export function TeileAnziehen({
     return () => clearTimeout(t)
   }, [laedt])
 
-  // a piece that must stay on (pflicht) is never in the list of pieces left out – taking off the
-  // jacket puts the bikini top back on
+  // a piece that must stay on (pflicht) is never in the list of pieces left out; die Professorin's
+  // rules once more (the same the server and Blender keep to)
   const setze = (patch: Partial<TeileWert>) => {
     const neu = { ...wert, ...patch }
     const liste = new Set(neu.ausblenden)
+    const erlaubt = neu.ausblenden.filter((n) => {
+      const o = stuecke.find((x) => x.name === n)
+      return !o || !pflicht(o, liste)
+    })
     onChange({
       ...neu,
-      ausblenden: neu.ausblenden.filter((n) => {
-        const o = stuecke.find((x) => x.name === n)
-        return !o || !pflicht(o, liste)
-      }),
+      ausblenden: prof ? profAusblenden(erlaubt, fest) : erlaubt,
     })
   }
   const ohne = (liste: string[], ...namen: string[]) =>
     liste.filter((n) => !namen.includes(n))
 
-  // on: worn, its colours in the strip – off: the tick goes. Always worn: only its colours.
+  // as with Eight: a worn piece opens its colours (without colours a click takes it off, where it
+  // may come off) – „Ausziehen“ takes it off; a piece not worn is put on
   const umschalten = (o: Stueck) => {
     if (laedt) return
     if (offen === o.name) {
@@ -169,13 +197,12 @@ export function TeileAnziehen({
       return
     }
     const hatFarben = !!o.farben?.length
-    if (o.immer_an || pflicht(o)) {
-      setOffen(hatFarben ? o.name : null)
-      return
-    }
     if (getragen(o)) {
-      setze({ ausblenden: [...aus, o.name].sort() })
-      setOffen(null)
+      if (hatFarben) setOffen(o.name)
+      else if (ablegbar(o)) {
+        setze({ ausblenden: [...aus, o.name].sort() })
+        setOffen(null)
+      }
       return
     }
     // worn again – a piece that only works with another brings that one along (blouse → jacket)
@@ -186,13 +213,27 @@ export function TeileAnziehen({
     setOffen(hatFarben ? o.name : null)
   }
 
+  /** „Ausziehen“: the piece taken off – it stays in the list, a click puts it on again */
+  const ausziehen = (o: Stueck) => {
+    if (laedt || !ablegbar(o)) return
+    setze({ ausblenden: [...aus, o.name].sort() })
+    if (offen === o.name) setOffen(null)
+  }
+
   const ausblenden = (o: Stueck) => {
     if (laedt) return
-    if (!o.immer_an && !pflicht(o) && !aus.has(o.name))
-      setze({ ausblenden: [...aus, o.name].sort() })
+    if (ablegbar(o)) setze({ ausblenden: [...aus, o.name].sort() })
     if (offen === o.name) setOffen(null)
     verstecke([...versteckt, versteckId(o)])
   }
+
+  // „Alles aufdecken“: the pieces that come back fade in
+  const [neuDa, setNeuDa] = useState<string[]>([])
+  useEffect(() => {
+    if (!neuDa.length) return
+    const t = window.setTimeout(() => setNeuDa([]), 600)
+    return () => clearTimeout(t)
+  }, [neuDa])
 
   /** a colour picked: the same one only closes; another one – bar, strip empties, new picture */
   const farbeWaehlen = (o: Stueck, farbe: string | undefined) => {
@@ -287,17 +328,25 @@ export function TeileAnziehen({
         )}
       </Leiste>
 
+      {/* as strict as Eight's FSK 18: a bikini does not count as clothes for the upper body or the hips */}
+      {fehlt.length && !fest ? (
+        <p className="flex items-center gap-2 rounded-lg border border-[#d7262e]/50 bg-[#d7262e]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#ffb0b0]">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-[5px] border-2 border-white bg-[#d7262e] text-[11px] font-black text-white">
+            18
+          </span>
+          Ohne Kleidung für {fehlt.join(" und ")}: Die Bilder dieser Figur sind
+          abgedeckt, solange der FSK-18-Schutz an ist.
+        </p>
+      ) : null}
+
       {/* one list of everything */}
       <div className="flex flex-wrap items-start gap-2">
         {sichtbar.map((o) => {
           const an = getragen(o)
           const halten = laedt?.id === o.name
           const mit = partner(o)
-          // Hendrik 20.11.2026: every piece the same size (glasses and chain too); an always-worn piece
-          // (the bikini bottom) has no „take off“ and no note
-          const bedeckt = o.pflicht_ohne
-            ?.map((n) => stuecke.find((x) => x.name === n))
-            .filter((x): x is Stueck => !!x)
+          // Hendrik 21.11.2026: like Eight – „Ausziehen“ only where the piece may come off; the bikini
+          // bottom has no bar at all (no „Ausziehen“, no eye) and no note
           return (
             <Kachel
               key={o.name}
@@ -310,36 +359,36 @@ export function TeileAnziehen({
               offen={offen === o.name}
               gedimmt={!moeglich(o)}
               hinweis={
-                mit && !moeglich(o)
-                  ? `nur mit ${titel(mit)}`
-                  : pflicht(o) && bedeckt?.length
-                    ? `nur mit ${bedeckt.map(titel).join(" + ")} ablegbar`
-                    : undefined
+                mit && !moeglich(o) ? `nur mit ${titel(mit)}` : undefined
               }
               laedt={halten && laedt.schritt === "balken"}
               altBild={halten && laedt.schritt === "balken" ? laedt.bild : null}
+              neu={neuDa.includes(versteckId(o))}
               onClick={() => umschalten(o)}
+              onAusziehen={ablegbar(o) ? () => ausziehen(o) : undefined}
               onAusblenden={o.immer_an ? undefined : () => ausblenden(o)}
             />
           )
         })}
         {zahlVersteckt ? (
+          // the same tile as Eight's: a big light grey eye with the count, „Alles aufdecken“ below
           <button
             type="button"
-            onClick={() =>
-              verstecke(
-                versteckt.filter(
-                  (id) => !stuecke.some((o) => versteckId(o) === id)
-                )
+            onClick={() => {
+              const zurueck = versteckt.filter((id) =>
+                stuecke.some((o) => versteckId(o) === id)
               )
-            }
+              setNeuDa(zurueck)
+              verstecke(versteckt.filter((id) => !zurueck.includes(id)))
+            }}
             title="Alle ausgeblendeten Teile wieder zeigen"
-            className="flex aspect-[4/5] w-32 shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#e87d0d]/50 bg-[#e87d0d]/[0.06] text-[12px] text-foreground transition-colors hover:border-[#e87d0d] hover:bg-[#e87d0d]/15"
+            className="group/auge flex w-32 shrink-0 animate-in flex-col overflow-hidden rounded-lg border border-dashed border-white/25 bg-white/[0.02] text-left text-[#bdbdbd] transition-all duration-300 fade-in hover:border-white/45 hover:bg-white/[0.06] hover:text-[#e6e6e6]"
           >
-            <Eye className="size-6 text-[#f0a050]" />
-            Alles aufdecken
-            <span className="rounded-full bg-[#e87d0d] px-2 py-0.5 text-[11px] font-bold text-black">
-              {zahlVersteckt}
+            <span className="flex aspect-[4/5] w-full items-center justify-center">
+              <AufdeckenAuge zahl={zahlVersteckt} />
+            </span>
+            <span className="truncate px-1.5 py-1 text-[11px] leading-tight">
+              Alles aufdecken
             </span>
           </button>
         ) : null}

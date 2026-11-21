@@ -44,6 +44,19 @@ import daz_materialien  # noqa: E402
 SETTINGS, API, MORPHING = importer()
 GS, LS = SETTINGS.GS, SETTINGS.LS
 
+# Importer-Fehler (morphing.py, CustomMorphLoader.findPropGroup): getattr(self.obj, "DazFacs") statt
+# getattr(dazRna(self.obj), …) → Fabrices Charakterform verweist auf FACS-Formen und der Import bricht ab (21.11.2026).
+_prop_gruppe_finden = MORPHING.CustomMorphLoader.findPropGroup
+
+
+def _prop_gruppe(self, prop, asset):
+    if self.obj is not None and self.morphset != "Custom":
+        return getattr(MORPHING.dazRna(self.obj), "Daz%s" % self.morphset)
+    return _prop_gruppe_finden(self, prop, asset)
+
+
+MORPHING.CustomMorphLoader.findPropGroup = _prop_gruppe
+
 
 def importiere(pfad, aktives=None, **opt):
     vorher = set(bpy.data.objects)
@@ -99,6 +112,101 @@ def eigene_korrekturen(figur_duf):
     return funde
 
 
+def charakter_praefixe(figur_duf):
+    """„Fabrice_“ aus dem Regler „Fabrice_figure_ctrl_Character“ der Charakter-Datei."""
+    return [m["url"].split("#")[-1][:-len("figure_ctrl_Character")] for m in figur_duf.get("scene", {}).get("modifiers", [])
+            if m.get("url", "").endswith("_figure_ctrl_Character")]
+
+
+def charakterformen(figur_duf):
+    """DAZ-Original-Figuren (Amala, Kat, Laura, Fabrice, Matt, Ty): der Importer legt nur den Regler
+    „<Name>_figure_ctrl_Character“ an, nicht die Formen <Name>_body_bs_body / <Name>_head_bs_Head (die hängen per Formel
+    in der eigenen Datei am Regler) → ohne sie sieht die Figur aus wie die Grundfigur. Gesucht wird im Ordner des Reglers.
+    Aus der Hülle des Kleidungs-Shootings übernommen (21.11.2026)."""
+    from urllib.parse import unquote
+    funde = {}
+    for m in figur_duf.get("scene", {}).get("modifiers", []):
+        url = unquote(m.get("url", "").split("#")[0])
+        if not url.endswith("_figure_ctrl_Character.dsf"):
+            continue
+        praefix = os.path.basename(url)[:-len("figure_ctrl_Character.dsf")]
+        pfad = pfad_in_bibliothek(os.path.dirname(url))
+        if pfad and os.path.isdir(pfad):
+            dateien = sorted(f for f in os.listdir(pfad)
+                             if f.lower().endswith(".dsf") and f.startswith(praefix) and "_bs_" in f)
+            if dateien:
+                funde.setdefault(pfad, []).extend(dateien)
+    return funde
+
+
+def charakterformen_an(rig, figur_duf):
+    """Die mitgeladenen Charakterformen auf 1 stellen (DAZ: die Figur steht mit voller Charakterform da)."""
+    an = []
+    for p in charakter_praefixe(figur_duf):
+        for k in list(rig.keys()):
+            if k.startswith(p) and "_bs_" in k and not k.endswith("(fin)"):
+                rig[k] = 1.0
+                an.append(k)
+    bpy.context.view_layer.update()
+    return an
+
+
+def haut_farbbild(body, log=print):
+    """Haut grau: ohne DAZs PBRSkin-Shader lässt der Importer die Farbtextur (…_D_…) weg. Sie liegt neben der
+    Streutextur (…_SSS_…) – in jedes Haut-Material an „Base Color“ stecken. (Die Skin-MAT-Vorlage über
+    import_daz_materials zu laden zerstört die Material-Plätze des Körpers.) Aus der Hülle des Kleidungs-Shootings."""
+    for slot in body.material_slots:
+        m = slot.material
+        if not (m and m.use_nodes):
+            continue
+        nt = m.node_tree
+        bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        sss = next((n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image and "_SSS_" in n.image.filepath), None)
+        if not bsdf or not sss or bsdf.inputs["Base Color"].is_linked:
+            continue
+        pfad = bpy.path.abspath(sss.image.filepath.replace("_SSS_", "_D_"))
+        if not os.path.isfile(pfad):
+            log("Haut-Farbbild fehlt:", pfad)
+            continue
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(pfad, check_existing=True)
+        tex.location = (sss.location.x, sss.location.y + 300)
+        if sss.inputs["Vector"].is_linked:  # gleiche UV-Kachel wie die Streutextur
+            nt.links.new(sss.inputs["Vector"].links[0].from_socket, tex.inputs["Vector"])
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        log("Haut-Farbbild:", m.name, "←", os.path.basename(pfad))
+
+
+def knochen_an_netz(rig, log=print):
+    """Figuren mit eigener Größe: stehen die Knochen um mehr als 2 % neben dem Netz (Maß: Augenknochen gegen Mitte
+    des Augen-Netzes), alle Knochen um den Fußboden zurückskalieren – sonst schwenken die Augen beim Blick in die
+    Kamera aus dem Kopf. Am Knochen hängende Teile (Haar) bleiben, wo sie sind. Aus der Hülle des Kleidungs-Shootings."""
+    augen = next((o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("Genesis 9 Eyes")), None)
+    if not augen or "l_eye" not in rig.data.bones:
+        return None
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = augen.evaluated_get(dg)
+    me = ev.to_mesh()
+    z = sum((augen.matrix_world @ v.co).z for v in me.vertices) / len(me.vertices)
+    ev.to_mesh_clear()
+    f = z / (rig.matrix_world @ rig.data.bones["l_eye"].head_local).z
+    if abs(f - 1) < 0.02:
+        return round(f, 3)
+    am_knochen = [(o, o.matrix_world.copy()) for o in bpy.data.objects if o.parent == rig and o.parent_type == "BONE"]
+    aktiv(rig)
+    bpy.ops.object.mode_set(mode="EDIT")
+    for eb in rig.data.edit_bones:
+        eb.head *= f
+        eb.tail *= f
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.view_layer.update()
+    for o, welt in am_knochen:
+        o.matrix_world = welt
+    bpy.context.view_layer.update()
+    log("Knochen um Faktor %.3f an das Netz angepasst" % f)
+    return round(f, 3)
+
+
 def regler_aus_datei(figur_duf):
     """Werte der Charakter-Regler (z. B. CTRLCHTEight = 1) aus den Modifikatoren der Charakter-Datei."""
     werte = {}
@@ -122,6 +230,24 @@ def regler_setzen(rig, werte):
                     rig[k] = wert
                     gesetzt.append((k, wert))
     return gesetzt
+
+
+def massstab_festhalten(rig):
+    """Manche Charaktere (Fabrice: „General Scale“ +6 %) vergrößern in DAZ die ganze Figur. Der Importer macht daraus
+    Treiber auf den Maßstab des Skeletts – damit kommen zwei seiner Schritte nicht klar: merge_rigs vergrößert den
+    Körper ein zweites Mal (1,06² statt 1,06), make_hair setzt die Regler auf 0 → Maßstab Y = 0 → „matrix does not
+    have an inverse“ (21.11.2026). Darum: Treiber entfernen, bei Maßstab 1 bauen wie jede andere Figur und den Wert
+    erst am Ende fest aufs Skelett legen. Gibt den DAZ-Maßstab zurück (None, wenn das Skelett keine solchen Treiber hat)."""
+    treiber = [fc for fc in (rig.animation_data.drivers if rig.animation_data else []) if fc.data_path == "scale"]
+    if not treiber:
+        return None
+    bpy.context.view_layer.update()
+    massstab = tuple(rig.scale)
+    for fc in list(treiber):
+        rig.driver_remove("scale", fc.array_index)
+    rig.scale = (1.0, 1.0, 1.0)
+    bpy.context.view_layer.update()
+    return massstab
 
 
 def zusatzform(ob, dsf_pfad, wert):
@@ -198,6 +324,13 @@ def main():
     neu = importiere(figur_pfad, useJcms=jcms, useFeminine=jcms, ignoreFingers=False)
     rig = next(o for o in neu if o.type == "ARMATURE")
     body = next(o for o in neu if o.type == "MESH" and o.parent == rig)
+    daz_massstab = massstab_festhalten(rig)
+    if daz_massstab:
+        log("Figuren-Maßstab aus DAZ (General Scale), erst am Ende aufs Skelett:", daz_massstab)
+    for ordner, dateien in charakterformen(figur_duf).items():  # Amala, Fabrice …: Körper- und Kopfform
+        aktiv(rig)
+        r = bpy.ops.daz.import_custom_morphs(directory=ordner, files=[{"name": f} for f in dateien])
+        log("Charakterformen:", dateien, r, "an:", charakterformen_an(rig, figur_duf))
     if jcms:  # eigene Korrekturen des Charakters, vor dem Übertragen auf die Kleidung
         for ordner, dateien in eigene_korrekturen(figur_duf).items():
             aktiv(rig)
@@ -232,6 +365,16 @@ def main():
         s in o.name for s in ("Eyes", "Mouth", "Eyelashes", "Tear", "Eyebrows"))]
     rest = [o for o in bpy.data.objects if o.type == "MESH" and o != body and o not in gesicht
             and len(o.data.polygons) > 0]
+    # Figuren mit eigener Größe: landet die Größe beim Zusammenlegen der Skelette zusätzlich im Körper-Netz, überträgt
+    # der Importer keine Formen („Apply object transformations first“) → Körper-Netz auf 1, die Größe trägt das Skelett
+    netz_korrigiert = any(abs(v - 1) > 1e-4 for v in body.scale)
+    if netz_korrigiert:
+        log("Körper-Netz-Größe", tuple(round(v, 3) for v in body.scale), "→ 1")
+        if body.animation_data:
+            for fc in [f for f in body.animation_data.drivers if f.data_path == "scale"]:
+                body.animation_data.drivers.remove(fc)
+        body.scale = (1, 1, 1)
+        bpy.context.view_layer.update()
     MORPHING.transferShapesToMeshes(bpy.context, body, gesicht, figurform, useDrivers=True, useOverwrite=False)
     MORPHING.transferShapesToMeshes(bpy.context, body, rest, alle_formen, useDrivers=True, useOverwrite=False)
     log("Formen übertragen:", len(figurform), "aufs Gesicht,", len(alle_formen), "auf", len(rest), "Kleidungsteile")
@@ -303,6 +446,7 @@ def main():
                  and "Eyebrows" not in o.name]
         aktiv(body if body in ziele else ziele[0], ziele)
         bpy.ops.daz.import_daz_materials(directory=os.path.dirname(pfad), files=[{"name": os.path.basename(pfad)}])
+    haut_farbbild(body, log=log)
     presets = [p for p in (pfad_in_bibliothek(x) for x in mat_presets) if p]
     for teil in teile:  # die Standard-MAT-Presets der Nachladeteile als Rückfall
         mat = pfad_in_bibliothek(teil.replace(".duf", " MAT.duf"))
@@ -355,6 +499,11 @@ def main():
                  if e]
     if schichten:
         log("Make-up:", schminke_setzen(rig, body, schichten))
+    if netz_korrigiert:  # nur dann stehen die Knochen falsch (bei Kat misst das 7 %, obwohl die Knochen stimmen)
+        log("Knochen gegen Augen-Netz, Faktor:", knochen_an_netz(rig, log=log))
+    if daz_massstab:  # ganze Figur gleichmäßig: Körper, Kleidung und Haar hängen am Skelett
+        rig.scale = tuple(s * m for s, m in zip(rig.scale, daz_massstab))
+        log("Skelett-Maßstab:", tuple(round(s, 4) for s in rig.scale))
     rig.name = rezept.get("name", rig.name)
     rig["ki_studio_rezept"] = json.dumps(rezept, ensure_ascii=False)
     rig["ki_studio_koerper"] = body.name

@@ -721,8 +721,9 @@ def _neue_form(ob, name, verschiebung):
 
 
 def _ausgewertet_punkte(ob):
-    """Weltkoordinaten der Punkte nach Formen und Skelett, ohne Unterteilung (gleiche Reihenfolge wie das Netz)."""
-    subs = [(m, m.show_viewport) for m in ob.modifiers if m.type == "SUBSURF"]
+    """Weltkoordinaten der Punkte nach Formen und Skelett, ohne Unterteilung (gleiche Reihenfolge wie das Netz).
+    Die Haut-Maske (Stufe C) ist dabei aus, sonst fehlen Punkte."""
+    subs = [(m, m.show_viewport) for m in ob.modifiers if m.type in ("SUBSURF", "MULTIRES", "MASK")]
     for m, _s in subs:
         m.show_viewport = False
     ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -797,4 +798,492 @@ def abstand_setzen(stuecke, body, schichten, abstand_mm, log=log, eigene=()):
                                                                                 sk.value))
     for b in bericht:
         log("Abstand:", b)
+    return bericht
+
+
+# --- Sicherheitsnetz nach der Pose (Stufe B) und verdeckte Haut ausblenden (Stufe C), 21.11.2026
+# Stufe B: Jedes Kleidungsstück bekommt hinter dem Skelett einen Shrinkwrap „Außen“ auf den Körper (Abstand = sein
+#   Schicht-Abstand aus Stufe A) und, wo es über einem inneren Stück liegt, einen auf dieses Stück (halber Abstand je
+#   Schicht dazwischen). „Außen“ schiebt nur Punkte, die zu tief liegen – Falten bleiben. Wirken darf er nur dort, wo
+#   das Stück schon in Ruhehaltung eng anliegt (Gewichtsgruppe aus der Abstandsmessung, weicher Übergang), und dort,
+#   wo es nach der Pose wirklich in der Haut steckt (plus 3 Ringe Übergang): Rocksaum, Mantelschöße und weite Ärmel
+#   behalten ihren Fall, nur ein Saum, in den sich z. B. beim Knien der Oberschenkel schiebt, wird hinausgeschoben.
+#   Gleiche Schicht (zwei Unterteile, Hose und Stiefel): außen bleibt, was in Ruhehaltung außen liegt.
+#   Ein leichtes Corrective Smooth glättet die Knautschzonen – VOR dem Shrinkwrap, nicht dahinter: gemessen zieht ein
+#   Glätten dahinter die hinausgeschobenen Säume wieder hinein (kniend, bis 6 cm tief gezählt: Angie 28 → 88 Punkte
+#   in der Haut, Bluse bis 5,2 cm; Wikinger 9 → 58), auch mit einem zweiten Shrinkwrap dahinter.
+#   Reihenfolge: Skelett → Glätten → Netz Haut → Netz über … → Unterteilung.
+# Stufe C: Körperpunkte, die in Ruhehaltung ganz unter blickdichter, eng anliegender Kleidung liegen, blendet ein
+#   Mask-Modifikator aus (um 2 Ringe verkleinert, damit an Säumen nichts aufgeht). Nie: Gesicht, Hände, Füße und Haut
+#   unter durchscheinendem Stoff (Spitze, Chiffon, Netz, Angie-Bluse). Wer unsicher ist, bleibt sichtbar.
+# Die Shrinkwraps zielen auf unsichtbare Kopien („KI Kollision …“: gleiches Netz, ohne Maske, eine Stufe Unterteilung),
+# sonst hätte der Körper dort Löcher, wo die Maske Haut wegnimmt. Alles wirkt beim Rendern/Posen, ohne Neubau.
+NETZ_STAND = 3  # erhöhen, wenn sich die Berechnung der Gruppen ändert – dann werden sie neu gemessen
+NETZ_HAUT_MM = (10.0, 25.0)  # Ruhehaltung: bis 1 cm von der Haut voll geschützt, ab 2,5 cm frei
+NETZ_STOFF_MM = (6.0, 15.0)  # Kleidung auf Kleidung: bis 6 mm über dem inneren Stück voll, ab 1,5 cm frei
+NETZ_POSE_TIEFE = 0.06  # m: so tief darf ein Stück nach der Pose in der Haut stecken, um noch erkannt zu werden
+NETZ_GLAETTEN = (0.5, 3)
+NETZ_STOFF_POSE = False  # Pose-Gewicht auch für Kleidung über Kleidung (gemessen schlechter, siehe _pose_gewichte)  # Corrective Smooth: Stärke, Durchgänge
+MASKE_TIEFE_MM = 12.0  # „eng anliegend“: blickdichter Stoff höchstens so weit über der Haut
+MASKE_RINGE = 2  # die bedeckte Fläche um so viele Punkt-Ringe verkleinern
+NICHT_KLEIDUNG = re.compile(r"hair|haar|beard|bart|brow|lash|eye|tear|mouth|teeth|tongue|kollision", re.I)
+DURCHSCHEINEND = re.compile(r"lace|spitze|chiffon|sheer|fishnet|netz|tull|tüll|organza|voile|gauze|mesh ?net|"
+                            r"transparent|see.?through|glass|crochet|häkel", re.I)
+DURCHSCHEINEND_STUECKE = re.compile(r"angie ?top|bralette|lingerie|stocking|strumpf|tights", re.I)
+# Körperstellen, die nie ausgeblendet werden (Knochen-Gruppen, Genesis 9 „l_hand“, Genesis 8 „lHand“)
+FREI_KNOCHEN = ("head", "eye", "brow", "centerbrow", "lip", "cheek", "chin", "nostril", "nose", "nasolabial", "jaw",
+                "lowerjaw", "upperjaw", "lowerteeth", "upperteeth", "teeth", "tongue", "ear", "squint",
+                "infraorbital", "hand", "carpal", "thumb", "index", "mid", "ring", "pinky", "foot", "toe",
+                "metatarsal", "bigtoe")
+KI_MODS = ("KI Netz", "KI Glätten", "KI Haut")
+
+
+def _ki_mod(m):
+    return m.name.startswith(KI_MODS)
+
+
+def _punkte_normalen(ob):
+    """Wie _ausgewertet_punkte, dazu die Punkt-Normalen (Welt)."""
+    aus = [(m, m.show_viewport) for m in ob.modifiers if m.type in ("SUBSURF", "MULTIRES", "MASK")]
+    for m, _s in aus:
+        m.show_viewport = False
+    ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    me = ev.to_mesh()
+    rot = ob.matrix_world.to_3x3()
+    pts = [ob.matrix_world @ v.co for v in me.vertices]
+    nrm = [(rot @ v.normal).normalized() for v in me.vertices]
+    ev.to_mesh_clear()
+    for m, s in aus:
+        m.show_viewport = s
+    return pts, nrm
+
+
+def blickdicht(mat):
+    """Ist ein Material sicher blickdicht? Im Zweifel nein (dann bleibt die Haut darunter sichtbar)."""
+    if mat is None or DURCHSCHEINEND.search(mat.name):
+        return False
+    if not mat.use_nodes or not mat.node_tree:
+        return True
+    for n in mat.node_tree.nodes:
+        if n.type in ("BSDF_TRANSPARENT", "BSDF_TRANSLUCENT", "BSDF_REFRACTION", "BSDF_GLASS"):
+            return False
+        if n.type == "BSDF_PRINCIPLED":
+            a, t = n.inputs.get("Alpha"), n.inputs.get("Transmission Weight")
+            if a is not None and (a.is_linked or a.default_value < 0.99):
+                return False
+            if t is not None and (t.is_linked or t.default_value > 0.01):
+                return False
+        if n.type == "GROUP" and n.node_tree:
+            f = n.inputs.get("Fac")
+            # DAZ-Gruppen des Importers: „DAZ Transparent“ (Fac = Deckkraft), „DAZ Translucent“ (Fac = Durchleuchten)
+            if any(t in n.node_tree.name for t in ("Transparent", "Ray Clip", "Refraction", "Glass")):
+                if f is None or f.is_linked or f.default_value < 0.99:
+                    return False
+            if "Translucent" in n.node_tree.name and f is not None and (f.is_linked or f.default_value > 0.3):
+                return False
+    return True
+
+
+def kleidung_stuecke(rig, body):
+    """Die Kleidungsstücke an der Figur: Netze mit Skelett-Modifikator am Rig, ohne Körper, Gesicht, Haar und
+    Kleinteile an einem Stück (Reißverschluss, Niete)."""
+    return [o for o in bpy.context.scene.objects
+            if o.type == "MESH" and o is not body and o.data.polygons and not o.get("ki_kollision")
+            and not (o.parent and o.parent.type == "MESH") and not NICHT_KLEIDUNG.search(o.name)
+            and any(m.type == "ARMATURE" and m.object == rig for m in o.modifiers)]
+
+
+def _schicht_von(ob):
+    try:
+        return max(0, min(4, int(ob.get("ki_schicht", schicht_vorschlag(ob.name + ".duf")))))
+    except (TypeError, ValueError):
+        return 2
+
+
+def _abstand_von(rig, ob):
+    """Schicht-Abstand eines Stücks in mm (aus Stufe A an der Figur, sonst Schicht-Faktor × Regler „Abstand“)."""
+    try:
+        if ob.get("ki_abstand_mm") is not None:
+            return float(ob["ki_abstand_mm"])
+        return SCHICHT_FAKTOR[_schicht_von(ob)] * float(rig.get("ki_abstand_mm", ABSTAND_STANDARD))
+    except (TypeError, ValueError):
+        return 2.0
+
+
+def _gewicht(d, nah, fern):
+    """1 bis „nah“, dann linear auf 0 bei „fern“ (mm)."""
+    return 1.0 if d <= nah else 0.0 if d >= fern else (fern - d) / (fern - nah)
+
+
+def _gruppe_setzen(ob, name, gewichte):
+    """Gewichtsgruppe neu füllen: gewichte = {Punkt: Gewicht}."""
+    g = ob.vertex_groups.get(name)
+    if g is not None:
+        ob.vertex_groups.remove(g)
+    g = ob.vertex_groups.new(name=name)
+    stufen = {}
+    for i, w in gewichte.items():
+        if w > 0.001:
+            stufen.setdefault(round(w, 2), []).append(i)
+    for w, idx in stufen.items():
+        g.add(idx, w, "REPLACE")
+    return g
+
+
+def _gewichte_lesen(ob, name):
+    g = ob.vertex_groups.get(name)
+    if g is None:
+        return {}
+    gi = g.index
+    return {v.index: e.weight for v in ob.data.vertices for e in v.groups if e.group == gi}
+
+
+def _nachbarn(ob):
+    n = {}
+    for e in ob.data.edges:
+        a, b = e.vertices
+        n.setdefault(a, []).append(b)
+        n.setdefault(b, []).append(a)
+    return n
+
+
+def _gruppe_lesen(ob, name):
+    g = ob.vertex_groups.get(name)
+    if g is None:
+        return set()
+    gi = g.index
+    return {v.index for v in ob.data.vertices if any(e.group == gi and e.weight > 0.5 for e in v.groups)}
+
+
+def _an_stelle(ob, mod, index):
+    """Modifikator an Platz index schieben (ObjectModifiers.move gibt es in Blender 5.2 nicht)."""
+    if list(ob.modifiers).index(mod) != index:
+        with bpy.context.temp_override(object=ob, active_object=ob):
+            bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=index)
+
+
+def _nach_skelett(ob):
+    """Platz direkt hinter dem letzten Skelett-Modifikator."""
+    idx = [i for i, m in enumerate(ob.modifiers) if m.type == "ARMATURE"]
+    return idx[-1] + 1 if idx else 0
+
+
+def _kollision(ob, rig, body=False):
+    """Unsichtbare Kopie als Shrinkwrap-Ziel: gleiches Netz (Formen und Treiber gemeinsam), folgt dem Original per
+    Constraint (kein Kind des Rigs, damit sie in keiner Liste der Figur auftaucht). Ohne Maske, ohne HD; der Körper mit
+    einer Stufe Unterteilung, Kleidung ohne (wie gemessen wird)."""
+    kopie = next((o for o in bpy.data.objects if o.get("ki_kollision") == ob.name), None)
+    if kopie is None:
+        kopie = ob.copy()  # teilt ob.data
+        kopie.name = ("KI Kollision " + ob.name)[:63]
+        for c in ob.users_collection:
+            c.objects.link(kopie)
+        kopie.parent = None
+        for k in list(kopie.keys()):
+            del kopie[k]
+        kopie["ki_kollision"] = ob.name
+        for c in list(kopie.constraints):
+            kopie.constraints.remove(c)
+        c = kopie.constraints.new("COPY_TRANSFORMS")
+        c.target = ob
+    for m in list(kopie.modifiers):
+        if m.type not in ("ARMATURE",) and not (m.name in ("KI Glätten", "KI Netz Haut") and not body):
+            kopie.modifiers.remove(m)
+    if body and not any(m.type == "SUBSURF" for m in kopie.modifiers):
+        s = kopie.modifiers.new("Subsurf", "SUBSURF")
+        s.levels = s.render_levels = 1
+    kopie.hide_render = True
+    try:
+        kopie.hide_set(True)
+    except RuntimeError:
+        pass
+    return kopie
+
+
+def _rand_flaechen(ob):
+    """Flächen am Rand eines Stücks (Saum, Ausschnitt): dort ist „innen/außen“ unsicher."""
+    zaehl = {}
+    for p in ob.data.polygons:
+        for k in p.edge_keys:
+            zaehl[k] = zaehl.get(k, 0) + 1
+    kante = {v for k, z in zaehl.items() if z == 1 for v in k}
+    return {p.index for p in ob.data.polygons if kante.intersection(p.vertices)}
+
+
+def _ringe(gew, tief, nachbarn):
+    """Volle Wirkung auf „tief“, 3 Ringe weicher Übergang (0,75 / 0,5 / 0,25), sonst das größere Gewicht."""
+    gesehen, ring = set(tief), set(tief)
+    for i in tief:
+        gew[i] = 1.0
+    for w in (0.75, 0.5, 0.25):
+        ring = {n for v in ring for n in nachbarn.get(v, ())} - gesehen
+        gesehen |= ring
+        for i in ring:
+            gew[i] = max(gew.get(i, 0.0), w)
+    return gew
+
+
+def _einblenden(objekte):
+    """Für die Messung einblenden: Mit hide_viewport (Live-Blender blendet abgelegte Stücke so aus) wertet Blender ein
+    Objekt nicht aus, es käme ohne Skelett und Formen. Gibt die Objekte zurück, die danach wieder aus müssen."""
+    weg = [o for o in objekte if o.hide_viewport]
+    for o in weg:
+        o.hide_viewport = False
+    return weg
+
+
+def _ruhe_messen(rig, body, stuecke, log=log):
+    """In Ruhehaltung (ohne KI-Modifikatoren) messen und als Gewichtsgruppen speichern (einmal je Figur):
+    Kleidung „KI Netz Ruhe“ und „KI Ruhe über <Stück>“, Körper „KI bedeckt <Stück>“."""
+    from mathutils.bvhtree import BVHTree
+    alt = rig.data.pose_position
+    aus = [(m, m.show_viewport) for o in stuecke + [body] for m in o.modifiers if _ki_mod(m)]
+    for m, _s in aus:
+        m.show_viewport = False
+    versteckt = _einblenden(stuecke + [body])
+    rig.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    try:
+        bp, bn = _punkte_normalen(body)
+        haut = BVHTree.FromPolygons(bp, [tuple(p.vertices) for p in body.data.polygons])
+        ruhe = {o.name: _punkte_normalen(o) for o in stuecke}
+        baeume = {o.name: BVHTree.FromPolygons(ruhe[o.name][0], [tuple(p.vertices) for p in o.data.polygons])
+                  for o in stuecke}
+        # 1) Kleidung an der Haut
+        for o in stuecke:
+            gew = {}
+            for i, p in enumerate(ruhe[o.name][0]):
+                ort, _n, _f, d = haut.find_nearest(p, NETZ_HAUT_MM[1] / 1000)
+                if ort is not None:
+                    gew[i] = _gewicht(d * 1000, *NETZ_HAUT_MM)
+            _gruppe_setzen(o, "KI Netz Ruhe", gew)
+        # 2) Kleidung über Kleidung: höhere Schicht außen; gleiche Schicht: wer in Ruhe deutlich außen liegt
+        for a in stuecke:
+            paare = []
+            for g in [g for g in a.vertex_groups if g.name.startswith(("KI Netz über ", "KI Ruhe über "))]:
+                a.vertex_groups.remove(g)
+            for b in stuecke:
+                if b is a or _schicht_von(b) > _schicht_von(a):
+                    continue
+                aussen_min = 0.001 if _schicht_von(b) == _schicht_von(a) else -0.002
+                bpts, bnrm = ruhe[b.name]
+                # Normalen des inneren Stücks müssen nach außen zeigen, sonst schöbe „Außen“ nach innen
+                probe = bpts[::max(1, len(bpts) // 400)]
+                richt = []
+                for p, n in zip(probe, bnrm[::max(1, len(bpts) // 400)]):
+                    t = haut.find_nearest(p, 0.03)
+                    if t[0] is not None:
+                        richt.append(n.dot(t[1]))
+                if not richt or sum(richt) / len(richt) < 0.3:
+                    continue
+                rand = _rand_flaechen(b)
+                gew = {}
+                for i, p in enumerate(ruhe[a.name][0]):
+                    ort, n, f, d = baeume[b.name].find_nearest(p, NETZ_STOFF_MM[1] / 1000)
+                    if ort is None or f in rand or (p - ort).dot(n) < aussen_min:
+                        continue
+                    gew[i] = _gewicht(d * 1000, *NETZ_STOFF_MM)
+                if sum(1 for w in gew.values() if w > 0.5) >= max(20, 0.01 * len(a.data.vertices)):
+                    _gruppe_setzen(a, ("KI Ruhe über " + b.name)[:63], gew)
+                    paare.append(b.name)
+            a["ki_netz_paare"] = json.dumps(paare, ensure_ascii=False)
+            a["ki_netz_stand"] = NETZ_STAND
+        # 3) Haut unter blickdichter, eng anliegender Kleidung (je Stück, noch nicht verkleinert)
+        frei = set()
+        gruppen = {g.index for g in body.vertex_groups
+                   if re.sub(r"^(?:[lr]_|[lr](?=[A-Z]))", "", g.name).lower().startswith(FREI_KNOCHEN)}
+        for v in body.data.vertices:
+            if any(e.group in gruppen and e.weight > 0.02 for e in v.groups):
+                frei.add(v.index)
+        for g in [g for g in body.vertex_groups if g.name.startswith("KI bedeckt ")]:
+            body.vertex_groups.remove(g)
+        tiefe = MASKE_TIEFE_MM / 1000
+        for o in stuecke:
+            if DURCHSCHEINEND_STUECKE.search(o.name) or DURCHSCHEINEND.search(o.name.replace(" Mesh", "")):
+                continue
+            dicht = [blickdicht(o.material_slots[p.material_index].material if p.material_index < len(
+                o.material_slots) else None) for p in o.data.polygons]
+            if not any(dicht):
+                continue
+            bedeckt = {}
+            for i, (p, n) in enumerate(zip(bp, bn)):
+                if i in frei:
+                    continue
+                ort, fn, f, _d = baeume[o.name].ray_cast(p + n * 0.0002, n, tiefe)
+                if ort is not None and dicht[f] and abs(fn.dot(n)) > 0.25:
+                    bedeckt[i] = 1.0
+            if bedeckt:
+                _gruppe_setzen(body, ("KI bedeckt " + o.name)[:63], bedeckt)
+        body["ki_netz_stand"] = NETZ_STAND
+        body["ki_netz_frei"] = len(frei)
+    finally:
+        rig.data.pose_position = alt
+        for m, s in aus:
+            m.show_viewport = s
+        for o in versteckt:
+            o.hide_viewport = True
+        bpy.context.view_layer.update()
+
+
+def _pose_gewichte(body, stuecke):
+    """„KI Netz Haut“ = Ruhe-Gewicht, dazu volle Wirkung, wo das Stück nach der Pose in der Haut steckt (bis 6 cm
+    tief – beim Knien steckt ein Saum auch mal 4–5 cm im Oberschenkel), mit 3 Ringen Übergang (0,75 / 0,5 / 0,25).
+    „KI Netz über <Stück>“ = Ruhe-Gewicht. Gemessen ohne KI-Modifikatoren."""
+    from mathutils.bvhtree import BVHTree
+    aus = [(m, m.show_viewport) for o in stuecke + [body] for m in o.modifiers if _ki_mod(m)]
+    for m, _s in aus:
+        m.show_viewport = False
+    versteckt = _einblenden(stuecke + [body])
+    bpy.context.view_layer.update()
+    gesamt = 0
+    try:
+        bp = _ausgewertet_punkte(body)
+        haut = BVHTree.FromPolygons(bp, [tuple(p.vertices) for p in body.data.polygons])
+        posiert = {o.name: _ausgewertet_punkte(o) for o in stuecke}
+        for o in stuecke:
+            tief = set()
+            for i, p in enumerate(posiert[o.name]):
+                ort, n, _f, _d = haut.find_nearest(p, NETZ_POSE_TIEFE)
+                if ort is not None and (p - ort).dot(n) < 0.0005:
+                    tief.add(i)
+            gesamt += len(tief)
+            nachbarn = _nachbarn(o)
+            _gruppe_setzen(o, "KI Netz Haut", _ringe(_gewichte_lesen(o, "KI Netz Ruhe"), tief, nachbarn))
+            # Kleidung über Kleidung: nur das Ruhe-Gewicht. Ein Pose-Gewicht wie bei der Haut wurde gemessen und
+            # verworfen (21.11.2026): gleiche Schichten schieben sich dann gegenseitig hinaus („Bockspringen“),
+            # Sunshine kniend 3055 → 5246 Schnitte, Arbeitskleidung 205 → 263.
+            if not NETZ_STOFF_POSE:
+                for g in [g.name for g in o.vertex_groups if g.name.startswith("KI Ruhe über ")]:
+                    _gruppe_setzen(o, "KI Netz über " + g[len("KI Ruhe über "):], _gewichte_lesen(o, g))
+                continue
+            try:
+                paare = json.loads(o.get("ki_netz_paare") or "[]")
+            except ValueError:
+                paare = []
+            for bname in paare:
+                b = bpy.context.scene.objects.get(bname)
+                if b is None or bname not in posiert:
+                    continue
+                baum = BVHTree.FromPolygons(posiert[bname], [tuple(p.vertices) for p in b.data.polygons])
+                rand = _rand_flaechen(b)
+                tief = set()
+                for i, p in enumerate(posiert[o.name]):
+                    ort, n, f, _d = baum.find_nearest(p, NETZ_STOFF_MM[1] / 1000)
+                    if ort is not None and f not in rand and (p - ort).dot(n) < 0.0005:
+                        tief.add(i)
+                _gruppe_setzen(o, ("KI Netz über " + bname)[:63],
+                               _ringe(_gewichte_lesen(o, ("KI Ruhe über " + bname)[:63]), tief, nachbarn))
+    finally:
+        for m, s in aus:
+            m.show_viewport = s
+        for o in versteckt:
+            o.hide_viewport = True
+        bpy.context.view_layer.update()
+    return gesamt
+
+
+def kleidung_netz(rig, body, sichtbar=None, netz=True, maske=True, log=log):
+    """Stufe B und C einrichten oder auf den Stand bringen (nach jeder Pose aufrufen; mehrfach aufrufbar).
+    sichtbar(o): wird o gerendert? (Standard: nicht hide_render) – ausgeblendete Stücke schützen und verdecken nichts.
+    Gibt einen kurzen Bericht (dict) zurück."""
+    sichtbar = sichtbar or (lambda o: not o.hide_render)
+    stuecke = kleidung_stuecke(rig, body)
+    bericht = {"stuecke": len(stuecke), "netz": [], "maske_punkte": 0}
+    if not stuecke:
+        return bericht
+    if any(o.get("ki_netz_stand") != NETZ_STAND for o in stuecke + [body]) or any(
+            o.vertex_groups.get("KI Netz Ruhe") is None for o in stuecke):
+        _ruhe_messen(rig, body, stuecke, log=log)
+    if netz:
+        bericht["tief_nach_pose"] = _pose_gewichte(body, stuecke)
+    koerper_ziel = _kollision(body, rig, body=True)
+    ziele = {}
+    for o in stuecke:
+        # Shrinkwrap auf die Haut
+        sw = o.modifiers.get("KI Netz Haut") or o.modifiers.new("KI Netz Haut", "SHRINKWRAP")
+        sw.wrap_method, sw.wrap_mode, sw.target = "NEAREST_SURFACEPOINT", "OUTSIDE", koerper_ziel
+        sw.vertex_group = "KI Netz Haut"
+        sw.offset = max(0.5, _abstand_von(rig, o)) / 1000
+        sw.show_viewport = sw.show_render = bool(netz)
+        # leichtes Corrective Smooth direkt hinter dem Skelett, auf den geschützten Stellen
+        cs = o.modifiers.get("KI Glätten") or o.modifiers.new("KI Glätten", "CORRECTIVE_SMOOTH")
+        cs.factor, cs.iterations = NETZ_GLAETTEN
+        cs.smooth_type, cs.rest_source, cs.use_pin_boundary = "LENGTH_WEIGHTED", "ORCO", True
+        cs.vertex_group = "KI Netz Haut"
+        cs.show_viewport = cs.show_render = bool(netz)
+        stelle = _nach_skelett(o)
+        _an_stelle(o, cs, stelle)
+        stelle += 1
+        _an_stelle(o, sw, stelle)
+        # Shrinkwrap auf innere Stücke darunter (nur sichtbare)
+        try:
+            paare = json.loads(o.get("ki_netz_paare") or "[]")
+        except ValueError:
+            paare = []
+        namen = set()
+        for bname in paare:
+            b = bpy.context.scene.objects.get(bname)
+            gname = ("KI Netz über " + bname)[:63]
+            if b is None or o.vertex_groups.get(gname) is None:
+                continue
+            if bname not in ziele:
+                ziele[bname] = _kollision(b, rig)
+            m = o.modifiers.get(gname) or o.modifiers.new(gname, "SHRINKWRAP")
+            m.wrap_method, m.wrap_mode, m.target, m.vertex_group = "NEAREST_SURFACEPOINT", "OUTSIDE", ziele[bname], gname
+            m.offset = max(1.0, _abstand_von(rig, o) - _abstand_von(rig, b)) / 1000
+            m.show_viewport = m.show_render = bool(netz) and sichtbar(b)
+            stelle += 1
+            _an_stelle(o, m, stelle)
+            namen.add(gname)
+            if m.show_render:
+                bericht["netz"].append("%s über %s %.1f mm" % (o.name, bname, m.offset * 1000))
+        for m in [m for m in o.modifiers if m.name.startswith("KI Netz über ") and m.name not in namen]:
+            o.modifiers.remove(m)
+        if o.modifiers.get("KI Netz Haut 2"):  # Zwischenstand vom 21.11.2026 (Glätten dahinter): weg damit
+            o.modifiers.remove(o.modifiers["KI Netz Haut 2"])
+        if netz:
+            bericht["netz"].append("%s: Haut %.1f mm" % (o.name, sw.offset * 1000))
+    # Kollisions-Kopien der Kleidung brauchen den Haut-Shrinkwrap mit (sie zeigen, wo das Stück wirklich liegt)
+    for bname, kopie in ziele.items():
+        b = bpy.context.scene.objects.get(bname)
+        stelle = _nach_skelett(kopie)
+        for name, typ, felder in (("KI Glätten", "CORRECTIVE_SMOOTH", ("factor", "iterations", "smooth_type",
+                                                                         "rest_source", "use_pin_boundary",
+                                                                         "vertex_group")),
+                                  ("KI Netz Haut", "SHRINKWRAP", ("wrap_method", "wrap_mode", "target",
+                                                                  "vertex_group", "offset"))):
+            q = b.modifiers.get(name) if b is not None else None
+            if q is None:
+                continue
+            m = kopie.modifiers.get(name) or kopie.modifiers.new(name, typ)
+            for feld in felder:
+                setattr(m, feld, getattr(q, feld))
+            m.show_viewport = m.show_render = bool(netz)
+            _an_stelle(kopie, m, stelle)
+            stelle += 1
+    # Stufe C: Maske aus allen sichtbaren, blickdichten Stücken, um MASKE_RINGE verkleinert
+    bedeckt = set()
+    if maske:
+        for o in stuecke:
+            if sichtbar(o):
+                bedeckt |= _gruppe_lesen(body, ("KI bedeckt " + o.name)[:63])
+        if bedeckt:
+            nachbarn = _nachbarn(body)
+            for _r in range(MASKE_RINGE):
+                bedeckt = {v for v in bedeckt if all(n in bedeckt for n in nachbarn.get(v, ()))}
+    _gruppe_setzen(body, "KI verdeckt", {i: 1.0 for i in bedeckt})
+    mk = body.modifiers.get("KI Haut verdeckt") or body.modifiers.new("KI Haut verdeckt", "MASK")
+    mk.mode, mk.vertex_group, mk.invert_vertex_group, mk.threshold = "VERTEX_GROUP", "KI verdeckt", True, 0.5
+    mk.show_viewport = mk.show_render = bool(maske and bedeckt)
+    # vor die Unterteilung (spart Rechenzeit); mit HD (Multires) dahinter, Multires verträgt keine Maske davor
+    andere = [m for m in body.modifiers if m is not mk]
+    sub = [i for i, m in enumerate(andere) if m.type == "SUBSURF"]
+    if sub and not any(m.type == "MULTIRES" for m in andere):
+        _an_stelle(body, mk, sub[0])
+    else:
+        _an_stelle(body, mk, len(andere))
+    bericht["maske_punkte"] = len(bedeckt)
+    bpy.context.view_layer.update()
+    log("Kleidungs-Netz: %d Stücke, %d Shrinkwraps, Haut ausgeblendet: %d Punkte"
+        % (len(stuecke), len(bericht["netz"]), len(bedeckt)))
     return bericht

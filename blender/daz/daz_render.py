@@ -16,6 +16,10 @@ Raum-Modus (Blender öffnet die Raum-.blend, figur=<Figur.blend> kommt dazu) –
   augen=<01–16>                                      Augenfarbe (Genesis-9-Iris, siehe augen.json); leer = wie die Figur
   naegel=#rrggbb                                     Nagellack auf Finger- und Fußnägeln; leer = natürlich
   blende=<f-Zahl>                                    Schärfentiefe wie ein Foto: scharf auf die Augen, davor und dahinter unscharf
+  netz=0 haut_maske=0                                Sicherheitsnetz gegen durchstechende Kleidung bzw. das Ausblenden
+                                                     verdeckter Haut abschalten (Standard: beides an, 21.11.2026)
+  haut=0 [haut_mischung=0.85]                        Haut der DAZ-Original-Figuren (Matt) NICHT auf Subsurface umstellen
+                                                     bzw. das SSS-Bild in die Grundfarbe mischen (daz_materialien.py)
 
 GPU nur über die Warteschlange der Brücke (dann mit gpu=1) – nie direkt nebenher.
 """
@@ -81,7 +85,7 @@ if _fuss:
 
 def ausgewertet(ob):
     """Punkte nach Pose und Formen, ohne Unterteilung (gleiche Reihenfolge wie das Original-Mesh)."""
-    subs = [m for m in ob.modifiers if m.type == "SUBSURF"]
+    subs = [m for m in ob.modifiers if m.type in ("SUBSURF", "MASK")]
     zust = [(m, m.show_viewport) for m in subs]
     for m in subs:
         m.show_viewport = False
@@ -431,6 +435,24 @@ if OPT.get("blende"):  # Schärfentiefe: scharf auf die Augen (Mitte der Augenkn
     cd.dof.aperture_fstop = max(0.5, float(OPT["blende"]))
     cd.dof.focus_distance = (kam.location - fokus).length
     log("Schärfentiefe: f/%.1f, scharf in %.2f m" % (cd.dof.aperture_fstop, cd.dof.focus_distance))
+
+# Haut der DAZ-Original-Figuren (Matt: blass und grau, Iray-Weg des Importers) auf Subsurface wie bei Eight (21.11.2026)
+if OPT.get("haut", "1") != "0":
+    from daz_materialien import haut_reparieren  # noqa: E402
+    try:
+        haut_reparieren(body, log=log, mischung=float(OPT["haut_mischung"]) if OPT.get("haut_mischung") else None)
+    except Exception as fehler:  # noqa: BLE001
+        log("Haut-Umstellung übersprungen:", repr(fehler))
+
+# Kleidung nach der Pose (21.11.2026, Stufe B/C): Shrinkwrap „Außen“ hält eng anliegende Kleidung über der Haut, Haut
+# ganz unter blickdichter, eng anliegender Kleidung wird ausgeblendet (daz_gemeinsam.kleidung_netz). Nie bildentscheidend:
+# geht etwas schief, wird ohne gerendert.
+if OPT.get("netz", "1") != "0" or OPT.get("haut_maske", "1") != "0":
+    from daz_gemeinsam import kleidung_netz  # noqa: E402
+    try:
+        kleidung_netz(rig, body, netz=OPT.get("netz", "1") != "0", maske=OPT.get("haut_maske", "1") != "0", log=log)
+    except Exception as fehler:  # noqa: BLE001
+        log("Kleidungs-Netz übersprungen:", repr(fehler))
 
 geraet = cycles_einrichten(scene, samples=int(OPT.get("samples", 64)), gpu=OPT.get("gpu") == "1")
 # Haare aus vielen durchsichtigen Flächen (z. B. ein Pony): mit zu wenigen Durchgängen wird die Stelle schwarz

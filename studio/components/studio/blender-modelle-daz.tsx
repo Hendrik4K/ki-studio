@@ -884,8 +884,8 @@ function KeineHaareSchild() {
   )
 }
 
-/** „Alles aufdecken“: a big light grey eye, the count in its middle */
-function AufdeckenAuge({ zahl }: { zahl: number }) {
+/** „Alles aufdecken“: a big light grey eye, the count in its middle (also the Professorin's pieces) */
+export function AufdeckenAuge({ zahl }: { zahl: number }) {
   // the eye of „Ausblenden“ (lucide) without its slash – the count in the pupil (Hendrik 19.11.2026)
   return (
     <svg

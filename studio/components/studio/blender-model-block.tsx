@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { PointerEvent, ReactNode, RefObject } from "react"
 import {
   Check,
@@ -109,178 +109,96 @@ export function useMimikName(id?: string): string | undefined {
   return id ? (liste.find((m) => m.id === id)?.name ?? id) : undefined
 }
 
-/** The face of a DAZ figure: a tab per group (Mode, Verspielt, Gefühle, Animation), under it a strip
-    of small portraits – four in view, the outer ones fading to the edge where more follow; moved by
-    the mouse wheel or by pulling, no scrollbar; a click chooses (Professor 20.11.2026). Its own
-    switch "Gesichtsausdruck" in the block, under "Pose"; switched off, the figure keeps its own face. */
+/** The faces in the shape of poses (the id as `pfad`), so the pose parts show them: PosenReiter,
+    PosenWahl, PoseGross – no mirrored pairs, so no L/R (Hendrik 21.11.2026). */
+function mimikAlsPose(m: DazMimik): DazPose {
+  return { gruppe: m.gruppe, name: m.name, pfad: m.id, bild: m.bild }
+}
+/** The faces as poses (loaded once). */
+export function useMimikAlsPosen(): DazPose[] {
+  const liste = useMimikListe((s) => s.liste)
+  useEffect(mimikLaden, [])
+  return useMemo(() => liste.map(mimikAlsPose), [liste])
+}
+/** The group shown: the one clicked, else the chosen face's, else the first. */
+export function mimikGruppe(
+  posen: DazPose[],
+  gewaehlt?: string,
+  wahl?: string | null
+): string {
+  return (
+    wahl ??
+    posen.find((p) => p.pfad === gewaehlt)?.gruppe ??
+    posen[0]?.gruppe ??
+    ""
+  )
+}
+
+/** The face of a DAZ figure, built like the poses (Hendrik 21.11.2026): the groups (Mode, Verspielt,
+    Gefühle, Animation, Flirt) as tabs in the block's header (`PosenReiter gross`), on the left the
+    big portrait with its name above and its description under it – the face under the mouse, else
+    the chosen one –, on the right the small portraits with their names, three side by side
+    (`PosenWahl quer`); a click chooses. No L/R: faces have no mirrored side. Its own switch
+    "Gesichtsausdruck" in the block, under "Pose"; switched off, the figure keeps its own face. */
 export function MimikWahl({
   gewaehlt,
+  gruppe,
   disabled,
+  onGruppe,
   onWahl,
 }: {
   gewaehlt?: string
+  gruppe: string
   disabled?: boolean
+  onGruppe: (gruppe: string) => void
   onWahl: (id: string) => void
 }) {
   const liste = useMimikListe((s) => s.liste)
-  useEffect(mimikLaden, [])
-  const gruppen = [...new Set(liste.map((m) => m.gruppe))]
-  const gewaehlteM = liste.find((m) => m.id === gewaehlt)
-  const [gruppeWahl, setGruppe] = useState<string | null>(null)
-  const gruppe = gruppeWahl ?? gewaehlteM?.gruppe ?? gruppen[0]
-  const zeigen = liste.filter((m) => m.gruppe === gruppe)
-  const leiste = useRef<HTMLDivElement>(null)
-  // more to the left / to the right: that side fades out
-  const [rand, setRand] = useState<[boolean, boolean]>([false, false])
-  // pulled rather than clicked: the click at its end chooses nothing
-  const gezogen = useRef(false)
-
-  const randMessen = () => {
-    const el = leiste.current
-    if (!el) return
-    const links = el.scrollLeft > 1
-    const rechts = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
-    setRand((alt) =>
-      alt[0] === links && alt[1] === rechts ? alt : [links, rechts]
-    )
+  const posen = useMimikAlsPosen()
+  // the face under the mouse – kept a moment after the mouse leaves a tile, so moving across the
+  // gaps between tiles does not flicker back to the chosen one (as with the poses)
+  const [unter, setUnter] = useState<DazPose | null>(null)
+  const weg = useRef(0)
+  const hover = (p: DazPose | null) => {
+    window.clearTimeout(weg.current)
+    if (p) setUnter(p)
+    else weg.current = window.setTimeout(() => setUnter(null), 160)
   }
-  // a new group: from its start, or with the chosen face in view
-  useLayoutEffect(() => {
-    const el = leiste.current
-    if (!el) return
-    const kachel = el.querySelector<HTMLElement>('[aria-pressed="true"]')
-    el.scrollLeft = kachel
-      ? kachel.offsetLeft - (el.clientWidth - kachel.offsetWidth) / 2
-      : 0
-    randMessen()
-    // only when the group (or the list) changes – a click must not jump the strip
-  }, [gruppe, liste.length])
-  // the wheel moves the strip sideways – not the canvas (it zooms otherwise); React's wheel is passive
-  useEffect(() => {
-    const el = leiste.current
-    if (!el) return
-    const rad = (event: WheelEvent) => {
-      event.preventDefault()
-      event.stopPropagation()
-      const zeilen =
-        event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1
-      el.scrollLeft +=
-        (Math.abs(event.deltaX) > Math.abs(event.deltaY)
-          ? event.deltaX
-          : event.deltaY) * zeilen
-    }
-    el.addEventListener("wheel", rad, { passive: false })
-    return () => el.removeEventListener("wheel", rad)
-  }, [liste.length])
+  useEffect(() => () => window.clearTimeout(weg.current), [])
 
-  function wischen(event: PointerEvent<HTMLDivElement>) {
-    // the canvas would pan otherwise
-    event.stopPropagation()
-    const el = leiste.current
-    if (event.button !== 0 || !el) return
-    gezogen.current = false
-    const start = event.clientX
-    const basis = el.scrollLeft
-    const bewegen = (e: globalThis.PointerEvent) => {
-      const dx = e.clientX - start
-      if (Math.abs(dx) > 4) gezogen.current = true
-      if (gezogen.current) el.scrollLeft = basis - dx
-    }
-    const loslassen = () => {
-      window.removeEventListener("pointermove", bewegen)
-      window.removeEventListener("pointerup", loslassen)
-      window.removeEventListener("pointercancel", loslassen)
-    }
-    window.addEventListener("pointermove", bewegen)
-    window.addEventListener("pointerup", loslassen)
-    window.addEventListener("pointercancel", loslassen)
-  }
-
-  if (!liste.length)
+  if (!posen.length)
     return (
-      <span className="px-0.5 text-[11px] text-q-text-tertiary">
+      <span className="flex items-center gap-1.5 px-0.5 text-[11px] text-q-text-tertiary">
+        <Loader2 className="size-3 animate-spin" />
         Die Ausdrücke werden geladen …
       </span>
     )
-  // the outer tiles fade over a third of their width (four tiles in view, 8 px apart)
-  const weich = "calc((100% - 24px) / 12)"
-  const maske = `linear-gradient(to right, ${rand[0] ? "transparent" : "#000"} 0, #000 ${weich}, #000 calc(100% - ${weich}), ${rand[1] ? "transparent" : "#000"} 100%)`
+  const gross = unter ?? posen.find((p) => p.pfad === gewaehlt) ?? null
+  const text = gross ? liste.find((m) => m.id === gross.pfad)?.text : undefined
   return (
-    <>
-      <div className="grid grid-flow-col gap-1 self-center rounded-xl border border-white/10 bg-black/20 p-0.5">
-        {gruppen.map((g) => (
-          <button
-            key={g}
-            type="button"
-            onClick={() => setGruppe(g)}
-            className={cn(
-              "rounded-lg px-3 py-1 text-[13px] font-bold transition-colors",
-              g === gruppe
-                ? "bg-[#e87d0d] text-white"
-                : "text-q-text-secondary hover:text-foreground"
-            )}
-          >
-            {g}
-          </button>
-        ))}
-      </div>
-      <div
-        ref={leiste}
-        onPointerDown={wischen}
-        onScroll={randMessen}
-        className="relative flex touch-none [scrollbar-width:none] gap-2 overflow-x-auto overscroll-contain select-none [&::-webkit-scrollbar]:hidden"
-        style={{ maskImage: maske, WebkitMaskImage: maske }}
-      >
-        {zeigen.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            aria-pressed={m.id === gewaehlt}
-            disabled={disabled}
-            title={m.text}
-            onClick={() => {
-              if (!gezogen.current) onWahl(m.id)
-            }}
-            className={cn(
-              "flex w-[calc((100%-24px)/4)] shrink-0 flex-col overflow-hidden rounded-lg border text-left transition-colors disabled:opacity-50",
-              m.id === gewaehlt
-                ? "border-[#e87d0d] bg-[#e87d0d]/15"
-                : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
-            )}
-          >
-            {m.bild ? (
-              // eslint-disable-next-line @next/next/no-img-element -- the bridge's own preview
-              <img
-                src={m.bild}
-                alt=""
-                draggable={false}
-                className="aspect-square w-full bg-black/30 object-cover"
-              />
-            ) : (
-              <span className="flex aspect-square w-full items-center justify-center bg-black/30 text-[9px] text-q-text-tertiary">
-                kein Bild
-              </span>
-            )}
-            <span
-              className={cn(
-                "truncate px-1.5 py-1 text-[11px] leading-tight",
-                m.id === gewaehlt ? "text-foreground" : "text-q-text-secondary"
-              )}
-            >
-              {m.name}
-            </span>
-          </button>
-        ))}
-      </div>
-      {gewaehlteM ? (
-        <span className="px-0.5 text-[10px] leading-tight text-q-text-tertiary">
-          <span className="font-semibold text-[#f0a050]">
-            {gewaehlteM.name}:
-          </span>{" "}
-          {gewaehlteM.text}
+    <div className="flex gap-3">
+      <div className="flex w-[286px] shrink-0 flex-col gap-3">
+        <PoseGross
+          pose={gross}
+          posen={posen}
+          leer="eigenes Gesicht"
+          ohneBild="kein Bild"
+        />
+        <span className="min-h-[2lh] px-1 text-center text-[12px] leading-snug text-q-text-secondary">
+          {text}
         </span>
-      ) : null}
-    </>
+      </div>
+      <PosenWahl
+        quer
+        posen={posen}
+        gewaehlt={gewaehlt}
+        gruppe={gruppe}
+        disabled={disabled}
+        onGruppe={onGruppe}
+        onHover={hover}
+        onWahl={onWahl}
+      />
+    </div>
   )
 }
 
@@ -841,12 +759,16 @@ export function PosenReiter({
   gruppe,
   breit,
   gross,
+  eng,
   onGruppe,
 }: {
-  posen: DazPose[]
+  /** the poses – or anything else in groups (the faces) */
+  posen: { gruppe: string }[]
   gruppe: string
   breit?: boolean
   gross?: boolean
+  /** with `gross`: many groups (the five of the faces) – a little smaller, so they fit the header */
+  eng?: boolean
   onGruppe: (gruppe: string) => void
 }) {
   const gruppen = [...new Set(posen.map((p) => p.gruppe))]
@@ -866,7 +788,9 @@ export function PosenReiter({
           className={cn(
             "rounded-md transition-colors",
             gross
-              ? "rounded-lg px-4 py-1 text-[15px] font-bold"
+              ? eng
+                ? "rounded-lg px-2.5 py-1 text-[14px] font-bold"
+                : "rounded-lg px-4 py-1 text-[15px] font-bold"
               : breit
                 ? "py-1.5 text-[14px] font-semibold"
                 : "py-0.5 text-[11px]",
@@ -990,12 +914,15 @@ export function PoseGross({
   posen,
   groesse = "size-[286px]",
   leer = "wie im Modell",
+  ohneBild = "Grundhaltung",
 }: {
   pose: DazPose | null
   posen: DazPose[]
   groesse?: string
   /** the name shown without a pose */
   leer?: string
+  /** on the card where there is no picture */
+  ohneBild?: string
 }) {
   return (
     <>
@@ -1013,9 +940,7 @@ export function PoseGross({
           posen={posen}
           flaeche="rounded-lg border border-white/10 bg-[#161616]"
           leer={
-            <span className="text-[12px] text-q-text-tertiary">
-              Grundhaltung
-            </span>
+            <span className="text-[12px] text-q-text-tertiary">{ohneBild}</span>
           }
         />
       </div>
@@ -1257,7 +1182,7 @@ function VorlagenLeiste({
             )}
           >
             {bild ? (
-              <Fsk18 an={dazFsk18(v.daz)} klein>
+              <Fsk18 an={dazFsk18(v.daz) || zeigtHaut(v)} klein>
                 <NoFab an={zeigtHaut(v)} schluessel={bild} klein>
                   {/* eslint-disable-next-line @next/next/no-img-element -- the Vorlage's own picture */}
                   <img
@@ -1329,6 +1254,9 @@ export function BlenderModelInput({
   const [posenGruppe, setPosenGruppe] = useState<string | null>(null)
   // the chosen face's name, for the line in the block
   const mimikName = useMimikName(choice?.mimik)
+  // the faces in the pose parts, and the group shown in the Gesichtsausdruck block
+  const mimikPosen = useMimikAlsPosen()
+  const [mimikWahl, setMimikWahl] = useState<string | null>(null)
   // the pose under the mouse, shown big in the Pose block – kept a moment after the mouse leaves a
   // tile, so moving across the gaps between tiles does not flicker back to the chosen one
   const [poseUnter, setPoseUnter] = useState<DazPose | null>(null)
@@ -1630,8 +1558,7 @@ export function BlenderModelInput({
       knoten[id] = [0, y]
       geaendert = true
     }
-    if (geaendert)
-      onPatch({ modell: { ...choice, knoten, knotenLage: 2 } })
+    if (geaendert) onPatch({ modell: { ...choice, knoten, knotenLage: 2 } })
   })
 
   /** „Ordner öffnen“ while choosing a Vorlage: „Blender-Modelle“ opens with the person – and a way back */
@@ -1836,6 +1763,7 @@ export function BlenderModelInput({
   const aus = new Set<ModelGroup>(choice.aus ?? [])
   const poseAn = !!(choice.pose || choice.dazPose)
   const mimikAn = !!check.daz && !!choice.mimik
+  const mimikGruppeJetzt = mimikGruppe(mimikPosen, choice.mimik, mimikWahl)
   const posenGruppeJetzt =
     posenGruppe ??
     posen.find((p) => p.pfad === choice.dazPose)?.gruppe ??
@@ -2165,8 +2093,26 @@ export function BlenderModelInput({
               <Knoten
                 id="mimik"
                 titel="Gesichtsausdruck"
-                // four portraits side by side (Professor 20.11.2026)
-                breite="w-[460px]"
+                // built like the Pose block: the groups over the big portrait, the small ones beside it
+                // (Hendrik 21.11.2026)
+                breite="w-max"
+                kopfLinks={
+                  mimikPosen.length
+                    ? {
+                        // five groups: wider than the big portrait under them
+                        breite: "w-[384px] pl-2",
+                        inhalt: (
+                          <PosenReiter
+                            gross
+                            eng
+                            posen={mimikPosen}
+                            gruppe={mimikGruppeJetzt}
+                            onGruppe={setMimikWahl}
+                          />
+                        ),
+                      }
+                    : undefined
+                }
                 versatz={versatzVon("mimik")}
                 onVersatz={(v) => verschieben("mimik", v)}
                 kette={{
@@ -2177,7 +2123,9 @@ export function BlenderModelInput({
               >
                 <MimikWahl
                   gewaehlt={choice.mimik}
+                  gruppe={mimikGruppeJetzt}
                   disabled={disabled}
+                  onGruppe={setMimikWahl}
                   onWahl={(mimik) => set({ mimik })}
                 />
               </Knoten>
