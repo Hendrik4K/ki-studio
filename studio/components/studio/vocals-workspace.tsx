@@ -8,6 +8,7 @@ import {
   Download,
   FolderOpen,
   FolderClosed,
+  ImagePlus,
   Info,
   Loader2,
   MessageCircle,
@@ -43,14 +44,20 @@ import {
   watchVocals,
   type VocalsJob,
 } from "@/lib/studio/vocals-job"
+import type { RunRecord } from "@/lib/studio/history"
 import type { AssetLibraryItem } from "@/lib/studio/uploads"
 import { nominalGb, useSystem } from "@/lib/studio/use-system"
 import { cn } from "@/lib/utils"
 
-import type { ModelEntry } from "@/generation/catalog"
+import { MODELS } from "@/generation/catalog"
+import type {
+  GenerationPlane,
+  MediaItem,
+  ModelEntry,
+} from "@/generation/catalog"
 
+import { GenerationTile } from "./generation-card"
 import { LanguageFlag } from "./language-flags"
-import { LockedTool } from "./locked-tool"
 import { SelectionBar, SelectMark, SelectToggle } from "./selection-bar"
 import {
   FitRing,
@@ -69,10 +76,76 @@ import { useDropTarget } from "./tool-stage"
  * description (and a speaking style), "Stimme klonen" takes it from a few seconds of sound;
  * tempo, brightness and liveliness like in the big voice tools. Voices worth keeping go into
  * "Meine Stimmen", every recording lands under Ergebnisse/KI-Vocals. "Audio zu Text" goes the
- * other way (speech-to-text.tsx). "Video sprechen lassen" needs a bigger card and shows a lock here.
+ * other way (speech-to-text.tsx). "Video sprechen lassen" (first tab) uses the very same voice,
+ * text and dials: the speech is made here, then Wan 2.2 S2V on the lab PC kiste moves the
+ * person's lips to it (the Video tool "labor-tool-sprechen"); the clip lands in Video too.
  */
 
 type Tool = "sprechen" | "klonen" | "text" | "video"
+
+/** Video sprechen lassen: where the voice comes from – described (or Chatterbox's own), a
+    cloned sample, or a recording already made in Vocals */
+type VoiceSource = "gestalten" | "klonen" | "aufnahme"
+
+/** The Video tool that does the lip sync: Wan 2.2 S2V 14B on kiste (bridge: speak_workflow). */
+const LIP_MODEL = "labor-tool-sprechen"
+/** Missing here when the lab PC is paused (or on KI-Kiste, until it is set up there). */
+const LIP_READY = MODELS.some((model) => model.id === LIP_MODEL)
+/** Wan 2.2 S2V makes one stretch of 77 frames – a little under 5 seconds. */
+const LIP_SECONDS = 4.8
+
+/** A voice being spoken for a video: once it is there, the video is started with it. Kept
+    outside the page, so it still goes on when another page is open meanwhile. */
+type LipOrder = { image: MediaItem; resolution: string }
+const lipOrders = new Map<string, LipOrder>()
+let lipSubmit: ((plane: GenerationPlane) => Promise<unknown>) | null = null
+let lipFail: ((message: string) => void) | null = null
+let lipWatching = false
+
+function lipPlane(order: LipOrder, audioUrl: string): GenerationPlane {
+  return {
+    model: LIP_MODEL,
+    // empty: the bridge's own scene ("The person talks naturally and looks into the camera.")
+    prompt: { text: "" },
+    media: {
+      reference: [order.image],
+      audio: [
+        {
+          id: `audio-${audioUrl}`,
+          url: audioUrl,
+          role: "audio",
+          kind: "audio",
+        },
+      ],
+    },
+    settings: { resolution: order.resolution },
+  }
+}
+
+function startLip(order: LipOrder, audioUrl: string) {
+  if (!lipSubmit) return
+  void lipSubmit(lipPlane(order, audioUrl)).catch((caught: unknown) =>
+    lipFail?.(
+      `Video sprechen lassen: ${caught instanceof Error ? caught.message : String(caught)}`
+    )
+  )
+}
+
+/** Once: a finished voice that was ordered for a video starts that video. */
+function watchLipOrders() {
+  if (lipWatching) return
+  lipWatching = true
+  useVocalsJob.subscribe((state, before) => {
+    const ended = state.ended
+    if (!ended || ended.count === before.ended?.count) return
+    const order = lipOrders.get(ended.job.id)
+    if (!order) return
+    lipOrders.delete(ended.job.id)
+    // failed or stopped: the page says why (its own subscription), no video
+    const url = ended.job.ergebnis?.url
+    if (ended.job.status === "completed" && url) startLip(order, url)
+  })
+}
 
 type Recording = {
   id: string
@@ -203,9 +276,6 @@ export function punctuate(text: string): string {
     .join(" ")
 }
 
-/** Video sprechen lassen: Wan 2.2 S2V (14B) – only on a card with this much memory. */
-const VIDEO_VRAM = 24
-
 function seconds(value: number) {
   return value < 60
     ? `${value.toLocaleString("de-DE", { maximumFractionDigits: 1 })} s`
@@ -214,10 +284,36 @@ function seconds(value: number) {
 
 export function VocalsWorkspace({
   upload,
+  onLipSync,
+  runs = [],
+  onCancelRun,
+  onRemoveRun,
 }: {
   upload: (file: File) => Promise<AssetLibraryItem>
+  /** Video sprechen lassen: starts the lip-sync video (the studio's runs – it shows in Video too) */
+  onLipSync?: (plane: GenerationPlane) => Promise<unknown>
+  /** the studio's runs: the lip-sync videos among them are listed under Video sprechen lassen */
+  runs?: RunRecord[]
+  onCancelRun?: (id: string) => Promise<boolean>
+  onRemoveRun?: (id: string) => void
 }) {
-  const [tool, setTool] = useState<Tool>("sprechen")
+  // Video sprechen lassen comes first – and opens first where it can compute
+  const [tool, setTool] = useState<Tool>(
+    LIP_READY && onLipSync ? "video" : "sprechen"
+  )
+  const [voiceSource, setVoiceSource] = useState<VoiceSource>("gestalten")
+  // the person: a photo, or the first frame of a video (S2V starts from one picture)
+  const [person, setPerson] = useState<{
+    url: string
+    name: string
+    fromVideo: boolean
+  } | null>(null)
+  const [resolution, setResolution] = useState("480p")
+  // Fertige Aufnahme: one already made in Vocals speaks in the video
+  const [takeId, setTakeId] = useState<string | null>(null)
+  useEffect(() => {
+    lipSubmit = onLipSync ?? null
+  }, [onLipSync])
   const [engine, setEngine] = useState<Engine>("qwen")
   // Chatterbox: how strongly it acts (exaggeration) and how tight it speaks (cfg_weight)
   const [feeling, setFeeling] = useState(0.5)
@@ -379,9 +475,14 @@ export function VocalsWorkspace({
       // storage blocked: only for now
     }
   }
-  const system = useSystem()
-  const cardGb = system?.gpu ? nominalGb(system.gpu.vram[1]) : null
-  const videoLocked = cardGb != null && cardGb < VIDEO_VRAM
+  // a video that could not be started says why here (while the page is open)
+  useEffect(() => {
+    watchLipOrders()
+    lipFail = setError
+    return () => {
+      lipFail = null
+    }
+  }, [])
 
   const refresh = useCallback(async () => {
     try {
@@ -425,24 +526,57 @@ export function VocalsWorkspace({
   // each tool shows its own: Sprache erzeugen what was spoken with a made-up voice, Stimme klonen
   // what was spoken with a cloned one (also a kept cloned voice used under Sprache erzeugen)
   const cloned = tool === "klonen"
+  const video = tool === "video"
+  // Video sprechen lassen with a sample speaks like Stimme klonen
+  const cloning = cloned || (video && voiceSource === "klonen")
+  // the menus of the tool whose voice it is: Sprache erzeugen or Stimme klonen
+  const voiceTool: Tool = cloning ? "klonen" : "sprechen"
   const listed = recordings.filter((r) => (r.modus === "klonen") === cloned)
-  const speaking = jobs.filter(
-    (job) => job.art !== "text" && (job.art === "klonen") === cloned
+  // under Video sprechen lassen: the voices being spoken for a video
+  const speaking = jobs.filter((job) =>
+    video
+      ? lipOrders.has(job.id)
+      : job.art !== "text" && (job.art === "klonen") === cloned
   )
   const running = speaking.length > 0
   const shown = recordings.find((r) => r.id === infoId) ?? null
+  const take = recordings.find((r) => r.id === takeId) ?? null
+  const lipRuns = runs.filter((r) => r.modelId === LIP_MODEL)
   // a further text can be started while one is spoken: the bridge queues it
-  const ready =
-    text.trim().length > 0 &&
-    (tool === "sprechen" || (tool === "klonen" && !!sample))
+  const ready = video
+    ? LIP_READY &&
+      !!onLipSync &&
+      !!person &&
+      (voiceSource === "aufnahme"
+        ? !!take
+        : text.trim().length > 0 && (voiceSource !== "klonen" || !!sample))
+    : text.trim().length > 0 &&
+      (tool === "sprechen" || (tool === "klonen" && !!sample))
 
   const speak = () => {
     if (!ready) return
     setError(null)
+    const order: LipOrder | null =
+      video && person
+        ? {
+            image: {
+              id: `person-${person.url}`,
+              url: person.url,
+              role: "reference",
+              kind: "image",
+              name: person.name,
+            },
+            resolution,
+          }
+        : null
+    // a recording that is already there goes straight to the video
+    if (order && voiceSource === "aufnahme") {
+      if (take) startLip(order, take.url)
+      return
+    }
     // the punctuation goes into the field first, so one sees what is spoken
     const spoken = autoPunct ? punctuate(text) : text
     if (spoken !== text) setText(spoken)
-    const cloning = tool === "klonen"
     startVocals({
       modus: cloning ? "klonen" : "gestalten",
       text: spoken,
@@ -460,14 +594,17 @@ export function VocalsWorkspace({
       vorlage_url: cloning ? sample?.url : undefined,
       vorlage_text: cloning ? sampleText : undefined,
     })
-      .then((answer) =>
+      .then((answer) => {
+        const id = (answer as { id: string }).id
+        // once the voice is there, the video starts with it (watchLipOrders)
+        if (order) lipOrders.set(id, order)
         watchVocals(
-          (answer as { id: string }).id,
+          id,
           `${engine}-${cloning ? "klonen" : "sprechen"}`,
           spoken.length,
           cloning ? "klonen" : "sprache"
         )
-      )
+      })
       .catch((caught: unknown) =>
         setError(caught instanceof Error ? caught.message : String(caught))
       )
@@ -476,7 +613,7 @@ export function VocalsWorkspace({
   const saveVoice = (name: string) =>
     changeVoices({
       name,
-      modus: tool === "klonen" ? "klonen" : "gestalten",
+      modus: cloning ? "klonen" : "gestalten",
       stimme: voice,
       stil: style,
       vorlage_url: sample?.url,
@@ -489,13 +626,16 @@ export function VocalsWorkspace({
         setError(caught instanceof Error ? caught.message : String(caught))
       )
 
+  // under Video sprechen lassen the voice is taken there, without leaving the tool
   const useVoice = (item: Voice) => {
     if (item.modus === "klonen" && item.vorlage_url) {
-      setTool("klonen")
+      if (video) setVoiceSource("klonen")
+      else setTool("klonen")
       setSample({ url: item.vorlage_url, name: item.name })
       setSampleText(item.vorlage_text ?? "")
     } else {
-      setTool("sprechen")
+      if (video) setVoiceSource("gestalten")
+      else setTool("sprechen")
       setEngine("qwen")
       showSlot(OWN, item.stimme ?? "")
       setStyle(item.stil ?? "")
@@ -516,7 +656,15 @@ export function VocalsWorkspace({
       .finally(() => void refresh())
   }
 
+  // Video sprechen lassen first, Sprache erzeugen second – both with the same voice menus
   const pills: ToolPill[] = [
+    {
+      key: "video",
+      active: tool === "video",
+      icon: MessageCircle,
+      label: "Video sprechen lassen",
+      onClick: () => setTool("video"),
+    },
     {
       key: "sprechen",
       active: tool === "sprechen",
@@ -538,14 +686,6 @@ export function VocalsWorkspace({
       label: "Audio zu Text",
       onClick: () => setTool("text"),
     },
-    {
-      key: "video",
-      active: tool === "video",
-      locked: videoLocked,
-      icon: MessageCircle,
-      label: "Video sprechen lassen",
-      onClick: () => setTool("video"),
-    },
   ]
 
   return (
@@ -557,19 +697,17 @@ export function VocalsWorkspace({
       <div className="flex min-w-0 items-center gap-4">
         <h1 className="flex min-w-0 flex-1 items-baseline gap-3 text-2xl font-bold tracking-tight text-foreground">
           Vocals
-          {tool !== "video" || !videoLocked ? (
-            <span className="truncate text-q-body-sm-regular font-normal tracking-normal text-q-text-secondary">
-              {tool === "sprechen"
-                ? engine === "chatterbox"
-                  ? "Text eingeben – Chatterbox spricht ihn mit seiner eingebauten Stimme, Gefühl und Sprechfluss stellst du ein."
-                  : "Text eingeben und die Stimme in Worten beschreiben – Qwen3-TTS spricht ihn mit genau dieser Stimme."
-                : tool === "klonen"
-                  ? "Ein paar Sekunden Ton oder Video einer Stimme hinzufügen – der Text wird mit dieser Stimme gesprochen."
-                  : tool === "text"
-                    ? "Eine Aufnahme hinzufügen oder einsprechen – Qwen3-ASR oder Whisper schreibt auf, was gesagt wird, auf Wunsch mit Untertiteln."
-                    : "Ein Foto oder Video und eine Sprachaufnahme – die Person spricht den Text lippensynchron."}
-            </span>
-          ) : null}
+          <span className="truncate text-q-body-sm-regular font-normal tracking-normal text-q-text-secondary">
+            {tool === "sprechen"
+              ? engine === "chatterbox"
+                ? "Text eingeben – Chatterbox spricht ihn mit seiner eingebauten Stimme, Gefühl und Sprechfluss stellst du ein."
+                : "Text eingeben und die Stimme in Worten beschreiben – Qwen3-TTS spricht ihn mit genau dieser Stimme."
+              : tool === "klonen"
+                ? "Ein paar Sekunden Ton oder Video einer Stimme hinzufügen – der Text wird mit dieser Stimme gesprochen."
+                : tool === "text"
+                  ? "Eine Aufnahme hinzufügen oder einsprechen – Qwen3-ASR oder Whisper schreibt auf, was gesagt wird, auf Wunsch mit Untertiteln."
+                  : "Foto oder Video der Person hinzufügen, Text und Stimme wählen – die Person spricht ihn lippensynchron."}
+          </span>
         </h1>
         {tool === "video" || tool === "text" ? null : selecting ? (
           <SelectionBar
@@ -608,14 +746,24 @@ export function VocalsWorkspace({
       {/* they reach under the window below (past the 16 px gap), fading away behind it */}
       <FadeScroll
         behind={UNDER_WINDOW}
-        fade={!shown}
-        className={cn(
-          "min-h-48 flex-1",
-          (tool === "video" || tool === "text") && "hidden"
-        )}
+        fade={video || !shown}
+        className={cn("min-h-48 flex-1", tool === "text" && "hidden")}
         style={{ marginBottom: -(16 + UNDER_WINDOW) }}
       >
-        <div className="flex flex-1 flex-col gap-2">
+        {video ? (
+          <LipVideos
+            voices={speaking}
+            progress={progress}
+            runs={lipRuns}
+            onStopVoice={(id) => {
+              lipOrders.delete(id)
+              stopVocals(id)
+            }}
+            onCancel={onCancelRun}
+            onRemove={onRemoveRun}
+          />
+        ) : null}
+        <div className={cn("flex flex-1 flex-col gap-2", video && "hidden")}>
           {shown
             ? null
             : [...speaking]
@@ -679,26 +827,6 @@ export function VocalsWorkspace({
       </FadeScroll>
       {tool === "text" ? (
         <SpeechToText upload={upload} />
-      ) : tool === "video" ? (
-        // nothing to make here: only the lock, in the middle of the free space
-        <div className="flex flex-1 items-center justify-center">
-          <LockedTool
-            model={
-              {
-                tool: {
-                  id: "video-sprechen",
-                  title: "Video sprechen lassen",
-                  hint: "Ein Foto oder Video und eine Sprachaufnahme – die Person spricht den Text lippensynchron, mit passender Mimik.",
-                },
-                info: {
-                  runsOn: "local",
-                  vramGb: VIDEO_VRAM,
-                  minVramGb: VIDEO_VRAM,
-                },
-              } as ModelEntry
-            }
-          />
-        </div>
       ) : (
         // one piece like the prompt dock with its gauges: on the left a lighter surface with
         // what is said, how it sounds and "Sprechen lassen"; on the right the dials in a dark
@@ -707,29 +835,53 @@ export function VocalsWorkspace({
           <div className="grid lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="relative z-10 flex min-w-0 flex-col gap-4 rounded-[21px] bg-white/[0.05] p-4 lg:shadow-[8px_0_18px_-8px_rgba(0,0,0,0.7)]">
               <div className="relative flex flex-1 flex-col gap-4">
-                <div className="relative flex flex-1 flex-col">
-                  <InfoOverlay
-                    open={infoOpen}
-                    clone={tool === "klonen"}
-                    engine={engine}
+                {video ? (
+                  // Video sprechen lassen: who speaks, and where the voice comes from –
+                  // below it the very menus of Sprache erzeugen and Stimme klonen
+                  <>
+                    <PersonField
+                      person={person}
+                      upload={upload}
+                      onPerson={setPerson}
+                      onError={setError}
+                    />
+                    <VoiceSourcePicker
+                      value={voiceSource}
+                      onChange={setVoiceSource}
+                    />
+                  </>
+                ) : null}
+                {video && voiceSource === "aufnahme" ? (
+                  <TakePicker
+                    recordings={recordings}
+                    value={takeId}
+                    onChange={setTakeId}
                   />
-                  <textarea
-                    value={text}
-                    onChange={(event) =>
-                      setText(event.target.value.slice(0, 5000))
-                    }
-                    placeholder="Was soll gesprochen werden? Satzzeichen machen Pausen, ein Ausrufezeichen macht es lebhafter."
-                    className="[field-sizing:content] min-h-[calc(4lh+1.5rem)] w-full flex-1 resize-none rounded-2xl border border-white/10 bg-black/25 px-4 py-3 pr-24 text-lg text-foreground outline-none placeholder:text-q-text-tertiary focus:border-primary/60"
-                  />
-                  <span className="absolute top-2.5 right-3 z-20 flex items-center gap-2">
-                    <span className="text-xs text-q-text-tertiary tabular-nums">
-                      {text.length} / 5000
+                ) : (
+                  <div className="relative flex flex-1 flex-col">
+                    <InfoOverlay
+                      open={infoOpen}
+                      clone={cloning}
+                      engine={engine}
+                    />
+                    <textarea
+                      value={text}
+                      onChange={(event) =>
+                        setText(event.target.value.slice(0, 5000))
+                      }
+                      placeholder="Was soll gesprochen werden? Satzzeichen machen Pausen, ein Ausrufezeichen macht es lebhafter."
+                      className="[field-sizing:content] min-h-[calc(4lh+1.5rem)] w-full flex-1 resize-none rounded-2xl border border-white/10 bg-black/25 px-4 py-3 pr-24 text-lg text-foreground outline-none placeholder:text-q-text-tertiary focus:border-primary/60"
+                    />
+                    <span className="absolute top-2.5 right-3 z-20 flex items-center gap-2">
+                      <span className="text-xs text-q-text-tertiary tabular-nums">
+                        {text.length} / 5000
+                      </span>
+                      <InfoButton open={infoOpen} onOpen={setInfoOpen} />
                     </span>
-                    <InfoButton open={infoOpen} onOpen={setInfoOpen} />
-                  </span>
-                </div>
+                  </div>
+                )}
 
-                {tool === "klonen" ? (
+                {video && voiceSource === "aufnahme" ? null : cloning ? (
                   <SampleField
                     sample={sample}
                     sampleText={sampleText}
@@ -748,7 +900,11 @@ export function VocalsWorkspace({
                 ) : engine === "chatterbox" ? (
                   // its own voice only; a cloned one is spoken under "Stimme klonen", where the
                   // samples and the archive are – Chatterbox stays chosen there
-                  <ChatterboxVoice onClone={() => setTool("klonen")} />
+                  <ChatterboxVoice
+                    onClone={() =>
+                      video ? setVoiceSource("klonen") : setTool("klonen")
+                    }
+                  />
                 ) : (
                   <VoiceBlock
                     preset={preset}
@@ -766,31 +922,70 @@ export function VocalsWorkspace({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
-                {/* anew per tool: the picker of the other tool would hand back its first model */}
-                <ModelPicker
-                  key={tool}
-                  tool={tool}
-                  engine={engine}
-                  onEngine={setEngine}
-                />
-                <LanguagePicker
-                  value={language}
-                  onChange={setLanguage}
-                  auto={engine === "qwen"}
-                />
+                {video && voiceSource === "aufnahme" ? null : (
+                  <>
+                    {/* anew per tool: the picker of the other tool would hand back its first model */}
+                    <ModelPicker
+                      key={voiceTool}
+                      tool={voiceTool}
+                      engine={engine}
+                      onEngine={setEngine}
+                    />
+                    <LanguagePicker
+                      value={language}
+                      onChange={setLanguage}
+                      auto={engine === "qwen"}
+                    />
+                  </>
+                )}
                 <div className="ml-auto flex items-center gap-2">
-                  <AutoPunctuation on={autoPunct} onChange={changeAutoPunct} />
-                  <button
-                    type="button"
-                    disabled={!ready}
-                    onClick={speak}
-                    className="flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-black hover:brightness-110 disabled:opacity-40"
-                  >
-                    <AudioLines className="size-4" />
-                    Sprechen lassen
-                  </button>
+                  {video && voiceSource === "aufnahme" ? null : (
+                    <AutoPunctuation
+                      on={autoPunct}
+                      onChange={changeAutoPunct}
+                    />
+                  )}
+                  {video && !(LIP_READY && onLipSync) ? (
+                    // no dead button: where the lip sync cannot compute yet it says so
+                    <span
+                      role="status"
+                      title="Video sprechen lassen rechnet mit Wan 2.2 S2V (14 Mrd. Parameter) auf dem Labor-PC kiste. Die Verbindung dorthin wird gerade eingerichtet – bis dahin kannst du Person, Text und Stimme schon vorbereiten."
+                      className="flex items-center gap-2 rounded-full border border-amber-300/40 bg-amber-400/10 px-4 py-2 text-sm font-semibold text-amber-200"
+                    >
+                      <Info className="size-4" />
+                      Rechnet auf der KI-Kiste – wird eingerichtet
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!ready}
+                      onClick={speak}
+                      title={
+                        video && !person
+                          ? "Erst ein Foto oder Video der Person hinzufügen"
+                          : undefined
+                      }
+                      className="flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-black hover:brightness-110 disabled:opacity-40"
+                    >
+                      {video ? (
+                        <MessageCircle className="size-4" />
+                      ) : (
+                        <AudioLines className="size-4" />
+                      )}
+                      {video ? "Video sprechen lassen" : "Sprechen lassen"}
+                    </button>
+                  )}
                 </div>
               </div>
+              {video ? (
+                <LipNote
+                  long={
+                    voiceSource === "aufnahme"
+                      ? (take?.sekunden ?? 0) > LIP_SECONDS + 0.3
+                      : text.trim().length > 80
+                  }
+                />
+              ) : null}
               {error ? (
                 <p className="text-sm text-red-300" role="alert">
                   {error}
@@ -801,72 +996,89 @@ export function VocalsWorkspace({
             {/* the drawer slides out once when the window appears, from under the surface */}
             <div className="overflow-hidden">
               <div className="flex h-full animate-[q-drawer-out_420ms_cubic-bezier(0.2,0.7,0.2,1)] flex-col justify-between gap-4 px-5 pt-4 pb-3 motion-reduce:animate-none">
-                {engine === "chatterbox" ? (
+                {video ? (
+                  <ResolutionPicker
+                    value={resolution}
+                    onChange={setResolution}
+                  />
+                ) : null}
+                {video && voiceSource === "aufnahme" ? (
+                  <p className="text-xs text-q-text-tertiary">
+                    Die Aufnahme bleibt, wie sie ist – Tempo, Helligkeit und
+                    Lebendigkeit hat sie schon beim Sprechen bekommen.
+                  </p>
+                ) : (
                   <>
+                    {engine === "chatterbox" ? (
+                      <>
+                        <Slider
+                          label="Gefühl"
+                          value={feeling}
+                          min={0.25}
+                          max={2}
+                          step={0.05}
+                          shown={feeling.toLocaleString("de-DE", {
+                            maximumFractionDigits: 2,
+                          })}
+                          left="nüchtern"
+                          right="übertrieben"
+                          onChange={setFeeling}
+                        />
+                        <Slider
+                          label="Sprechfluss"
+                          value={flow}
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          shown={flow.toLocaleString("de-DE", {
+                            maximumFractionDigits: 2,
+                          })}
+                          left="bedächtig"
+                          right="straff"
+                          onChange={setFlow}
+                        />
+                      </>
+                    ) : null}
                     <Slider
-                      label="Gefühl"
-                      value={feeling}
-                      min={0.25}
-                      max={2}
+                      label="Tempo"
+                      value={tempo}
+                      min={0.7}
+                      max={1.4}
                       step={0.05}
-                      shown={feeling.toLocaleString("de-DE", {
-                        maximumFractionDigits: 2,
-                      })}
-                      left="nüchtern"
-                      right="übertrieben"
-                      onChange={setFeeling}
+                      shown={`${tempo.toLocaleString("de-DE", { maximumFractionDigits: 2 })}×`}
+                      left="langsamer"
+                      right="schneller"
+                      onChange={setTempo}
                     />
                     <Slider
-                      label="Sprechfluss"
-                      value={flow}
-                      min={0}
-                      max={1}
+                      label="Helligkeit"
+                      value={brightness}
+                      min={-8}
+                      max={8}
+                      step={1}
+                      shown={`${brightness > 0 ? "+" : ""}${brightness} dB`}
+                      left="dunkler"
+                      right="heller"
+                      onChange={setBrightness}
+                    />
+                    <Slider
+                      label="Lebendigkeit"
+                      value={liveliness}
+                      min={0.5}
+                      max={1.2}
                       step={0.05}
-                      shown={flow.toLocaleString("de-DE", {
+                      shown={liveliness.toLocaleString("de-DE", {
                         maximumFractionDigits: 2,
                       })}
-                      left="bedächtig"
-                      right="straff"
-                      onChange={setFlow}
+                      left="gleichmäßig"
+                      right="lebendig"
+                      onChange={setLiveliness}
                     />
                   </>
-                ) : null}
-                <Slider
-                  label="Tempo"
-                  value={tempo}
-                  min={0.7}
-                  max={1.4}
-                  step={0.05}
-                  shown={`${tempo.toLocaleString("de-DE", { maximumFractionDigits: 2 })}×`}
-                  left="langsamer"
-                  right="schneller"
-                  onChange={setTempo}
-                />
-                <Slider
-                  label="Helligkeit"
-                  value={brightness}
-                  min={-8}
-                  max={8}
-                  step={1}
-                  shown={`${brightness > 0 ? "+" : ""}${brightness} dB`}
-                  left="dunkler"
-                  right="heller"
-                  onChange={setBrightness}
-                />
-                <Slider
-                  label="Lebendigkeit"
-                  value={liveliness}
-                  min={0.5}
-                  max={1.2}
-                  step={0.05}
-                  shown={liveliness.toLocaleString("de-DE", {
-                    maximumFractionDigits: 2,
-                  })}
-                  left="gleichmäßig"
-                  right="lebendig"
-                  onChange={setLiveliness}
-                />
-                {tool === "sprechen" && engine === "qwen" ? (
+                )}
+                {(tool === "sprechen" ||
+                  (video && voiceSource === "gestalten")) &&
+                engine === "qwen" ? (
                   <MyVoices
                     voices={voices.filter((v) => v.modus !== "klonen")}
                     canSave={!!voice.trim()}
@@ -880,6 +1092,451 @@ export function VocalsWorkspace({
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/** A still from a video (a little past the start – the very first frame is often black): Wan 2.2
+    S2V starts from one picture of the person. */
+async function videoStill(source: File | string): Promise<File> {
+  const local = typeof source !== "string"
+  const src = local ? URL.createObjectURL(source) : source
+  try {
+    const clip = document.createElement("video")
+    clip.muted = true
+    clip.playsInline = true
+    clip.preload = "auto"
+    // a clip from the studio itself lies with the bridge: only readable with its permission
+    if (!local) clip.crossOrigin = "anonymous"
+    await new Promise<void>((done, fail) => {
+      clip.onloadeddata = () => done()
+      clip.onerror = () => fail(new Error("Das Video ließ sich nicht öffnen."))
+      clip.src = src
+    })
+    await new Promise<void>((done) => {
+      clip.onseeked = () => done()
+      clip.currentTime = Math.min(0.5, (clip.duration || 1) / 2)
+    })
+    const canvas = document.createElement("canvas")
+    canvas.width = clip.videoWidth
+    canvas.height = clip.videoHeight
+    canvas.getContext("2d")?.drawImage(clip, 0, 0)
+    const blob = await new Promise<Blob | null>((done) =>
+      canvas.toBlob(done, "image/png")
+    )
+    if (!blob) throw new Error("Aus dem Video ließ sich kein Bild nehmen.")
+    const name = local
+      ? source.name
+      : decodeURIComponent(src.split("?")[0]!.split("/").pop() ?? "Video")
+    return new File([blob], `${name.replace(/\.\w+$/, "")} Standbild.png`, {
+      type: "image/png",
+    })
+  } finally {
+    if (local) URL.revokeObjectURL(src)
+  }
+}
+
+/** Video sprechen lassen: the person who speaks – a photo, or a video whose still is taken. */
+function PersonField({
+  person,
+  upload,
+  onPerson,
+  onError,
+}: {
+  person: { url: string; name: string; fromVideo: boolean } | null
+  upload: (file: File) => Promise<AssetLibraryItem>
+  onPerson: (
+    person: { url: string; name: string; fromVideo: boolean } | null
+  ) => void
+  onError: (message: string | null) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+
+  const take = (source: File | string, name: string) => {
+    setBusy(true)
+    onError(null)
+    const video =
+      typeof source === "string"
+        ? /\.(mp4|webm|mov)(\?|$)/i.test(source)
+        : source.type.startsWith("video/")
+    ;(async () => {
+      if (!video && typeof source === "string")
+        return onPerson({ url: source, name, fromVideo: false })
+      const file = video ? await videoStill(source) : (source as File)
+      const item = await upload(file)
+      onPerson({ url: item.src, name, fromVideo: video })
+    })()
+      .catch((caught: unknown) =>
+        onError(
+          caught instanceof Error && caught.name === "SecurityError"
+            ? "Aus diesem Video lässt sich kein Standbild nehmen – bitte die Videodatei selbst hinzufügen."
+            : caught instanceof Error
+              ? caught.message
+              : String(caught)
+        )
+      )
+      .finally(() => setBusy(false))
+  }
+
+  const drop = useDropTarget(
+    (files) => {
+      const file = files.find((f) => /^(image|video)\//.test(f.type))
+      if (file) take(file, file.name)
+      else onError("Bitte ein Foto oder Video der Person nehmen.")
+    },
+    // a picture or clip dragged out of the studio itself: its address is enough
+    (urls) => {
+      const url = urls.find((u) =>
+        /\.(png|jpe?g|webp|mp4|webm|mov)(\?|$)/i.test(u)
+      )
+      if (url)
+        take(url, decodeURIComponent(url.split("?")[0]!.split("/").pop()!))
+    }
+  )
+
+  return (
+    <div
+      {...drop.handlers}
+      className={cn(
+        "relative flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-white/15 p-3 transition-transform duration-200",
+        drop.armed && "scale-[1.01]"
+      )}
+    >
+      {drop.over || drop.armed ? (
+        <DropGlow over={drop.over} radius={12} label="Person hier ablegen" />
+      ) : null}
+      <span className="mr-1 shrink-0 text-sm font-semibold text-foreground">
+        Person
+      </span>
+      {person ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a local upload, shown as it is */}
+          <img
+            src={person.url}
+            alt={`Person: ${person.name}`}
+            className="h-16 w-auto max-w-28 rounded-lg object-cover"
+          />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-sm text-foreground">
+              {person.name}
+            </span>
+            <span className="text-xs text-q-text-tertiary">
+              {person.fromVideo
+                ? "Standbild aus dem Video – davon aus spricht die Person"
+                : "Davon aus spricht die Person"}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onPerson(null)}
+            title="Person entfernen"
+            aria-label="Person entfernen"
+            className={ROW_BUTTON}
+          >
+            <X className="size-4" />
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => input.current?.click()}
+            className={cn(
+              SAMPLE_BUTTON,
+              "border-white/15 text-foreground hover:bg-white/5"
+            )}
+          >
+            {busy ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <ImagePlus className="size-4" />
+            )}
+            Foto oder Video hochladen
+          </button>
+          <span className="min-w-0 flex-1 text-sm text-q-text-tertiary">
+            oder hierher ziehen – Gesicht gut sichtbar, am besten von vorn.
+          </span>
+        </>
+      )}
+      <input
+        ref={input}
+        type="file"
+        hidden
+        accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          if (file) take(file, file.name)
+          event.target.value = ""
+        }}
+      />
+    </div>
+  )
+}
+
+/** Video sprechen lassen: where the voice comes from – the menus of Sprache erzeugen, those of
+    Stimme klonen, or a recording that is already there. */
+function VoiceSourcePicker({
+  value,
+  onChange,
+}: {
+  value: VoiceSource
+  onChange: (value: VoiceSource) => void
+}) {
+  const options: { key: VoiceSource; label: string; icon: typeof Mic }[] = [
+    { key: "gestalten", label: "Stimme beschreiben", icon: AudioLines },
+    { key: "klonen", label: "Stimme klonen", icon: UserRoundPen },
+    { key: "aufnahme", label: "Fertige Aufnahme", icon: FolderOpen },
+  ]
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="mr-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        Gesprochen mit
+      </span>
+      {options.map(({ key, label, icon: Icon }) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={value === key}
+          onClick={() => onChange(key)}
+          className={cn(
+            SAMPLE_BUTTON,
+            value === key
+              ? "border-primary/60 bg-primary/10 text-primary"
+              : "border-white/15 text-q-text-secondary hover:bg-white/5 hover:text-foreground"
+          )}
+        >
+          <Icon className="size-3.5" />
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Fertige Aufnahme: one of the recordings of Sprache erzeugen or Stimme klonen speaks. */
+function TakePicker({
+  recordings,
+  value,
+  onChange,
+}: {
+  recordings: Recording[]
+  value: string | null
+  onChange: (id: string) => void
+}) {
+  if (!recordings.length)
+    return (
+      <p className="rounded-xl border border-white/10 bg-black/25 px-4 py-3 text-sm text-q-text-tertiary">
+        Noch keine Aufnahmen – unter „Sprache erzeugen“ oder „Stimme klonen“
+        entstehen sie, dann lassen sie sich hier wählen.
+      </p>
+    )
+  return (
+    <div className="flex max-h-56 [scrollbar-width:thin] flex-col gap-1 overflow-y-auto rounded-xl border border-white/10 bg-black/25 p-1.5">
+      {recordings.map((recording) => (
+        <div
+          key={recording.id}
+          className={cn(
+            "flex items-center gap-2 rounded-lg border py-1 pr-1 pl-1",
+            value === recording.id
+              ? "border-primary/60 bg-primary/[0.08]"
+              : "border-transparent"
+          )}
+        >
+          <button
+            type="button"
+            aria-pressed={value === recording.id}
+            onClick={() => onChange(recording.id)}
+            title="Diese Aufnahme spricht im Video"
+            className="flex min-w-0 flex-1 flex-col items-start rounded-md px-2 py-1 text-left hover:bg-white/5"
+          >
+            <span className="line-clamp-1 text-sm text-foreground">
+              {recording.text}
+            </span>
+            <span className="text-xs text-q-text-tertiary">
+              {speakerName(recording)} · {seconds(recording.sekunden)}
+              {recording.sekunden > LIP_SECONDS + 0.3
+                ? " · länger als das Video"
+                : ""}
+            </span>
+          </button>
+          <audio
+            src={recording.url}
+            controls
+            controlsList="nodownload noplaybackrate"
+            preload="metadata"
+            onPlay={pauseOthers}
+            className="h-9 w-56 shrink-0"
+          />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Below the buttons of Video sprechen lassen: where it computes and what comes out. */
+function LipNote({ long }: { long: boolean }) {
+  return (
+    <p className="text-xs text-q-text-tertiary">
+      Rechnet auf der KI-Kiste mit Wan 2.2 S2V (14 Mrd. Parameter): ein Video
+      von knapp 5 Sekunden, das dauert einige Minuten. Es erscheint oben und im
+      Bereich Video.
+      {long ? (
+        <span className="text-amber-200">
+          {" "}
+          Die Sprache ist länger als etwa 5 Sekunden – der Rest wird
+          abgeschnitten.
+        </span>
+      ) : null}
+    </p>
+  )
+}
+
+/** Video sprechen lassen in the drawer: how big the video becomes. */
+function ResolutionPicker({
+  value,
+  onChange,
+}: {
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field label="Auflösung">
+      <div className="flex gap-1.5">
+        {["480p", "720p"].map((option) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={value === option}
+            onClick={() => onChange(option)}
+            title={
+              option === "480p"
+                ? "Schneller – gut zum Ausprobieren"
+                : "Schärfer – rechnet etwa doppelt so lange"
+            }
+            className={cn(
+              "flex-1 rounded-full border px-3 py-1.5 text-sm transition-colors",
+              value === option
+                ? "border-primary/60 bg-primary/10 text-primary"
+                : "border-white/15 text-q-text-secondary hover:bg-white/5"
+            )}
+          >
+            {option}
+          </button>
+        ))}
+      </div>
+    </Field>
+  )
+}
+
+/** Video sprechen lassen: the voices being spoken for a video, then the videos themselves –
+    computing, failed or done (the same runs as in Video). */
+function LipVideos({
+  voices,
+  progress,
+  runs,
+  onStopVoice,
+  onCancel,
+  onRemove,
+}: {
+  voices: Job[]
+  progress: Record<string, number>
+  runs: RunRecord[]
+  onStopVoice: (id: string) => void
+  onCancel?: (id: string) => Promise<boolean>
+  /** a failed run only – it has no file */
+  onRemove?: (id: string) => void
+}) {
+  const corner =
+    "absolute top-2 right-2 z-10 flex size-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md hover:bg-red-500 hover:text-black"
+  return (
+    <div className="flex flex-1 flex-col gap-3">
+      {voices.map((job) => (
+        <PendingRecording
+          key={job.id}
+          job={job}
+          progress={progress[job.id] ?? 0}
+          onStop={() => onStopVoice(job.id)}
+        />
+      ))}
+      {runs.length === 0 && voices.length === 0 ? (
+        <p className="text-sm text-q-text-tertiary">
+          Noch keine sprechenden Videos – sie erscheinen hier und im Bereich
+          Video.
+        </p>
+      ) : null}
+      {runs.length ? (
+        <div className="flex flex-wrap gap-3 pb-6">
+          {runs.map((run) => {
+            const url = run.urls[0]
+            const height = 260
+            const style = {
+              height,
+              width: Math.round(height * (run.aspect || 1)),
+            }
+            if (run.status !== "completed" || !url)
+              return (
+                <div key={run.id} className="relative shrink-0" style={style}>
+                  <GenerationTile
+                    state={run.status === "running" ? "generating" : "failed"}
+                    generatingLabel="Lippen werden bewegt"
+                    failureLabel={run.error}
+                    className="size-full rounded-2xl"
+                  />
+                  {run.status === "running" && onCancel ? (
+                    <button
+                      type="button"
+                      onClick={() => void onCancel(run.id)}
+                      title="Abbrechen"
+                      aria-label="Video abbrechen"
+                      className={corner}
+                    >
+                      <X className="size-4" />
+                    </button>
+                  ) : run.status === "failed" && onRemove ? (
+                    <button
+                      type="button"
+                      onClick={() => onRemove(run.id)}
+                      title="Entfernen"
+                      aria-label="Fehlgeschlagenes Video entfernen"
+                      className={corner}
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  ) : null}
+                </div>
+              )
+            return (
+              <GenerationTile
+                key={run.id}
+                className="shrink-0 rounded-2xl bg-black"
+                style={style}
+                media={
+                  <video
+                    src={url}
+                    controls
+                    preload="metadata"
+                    className="absolute inset-0 size-full object-contain"
+                  />
+                }
+                actions={[
+                  {
+                    id: "folder",
+                    label: "Im Ordner zeigen",
+                    icon: FolderOpen,
+                    vorOrt: true,
+                    onSelect: () =>
+                      void showResultInFolder(url).catch(() => undefined),
+                  },
+                  // deleting (with its file, into the trash) is done in Video, like every clip
+                  { id: "download", label: "Herunterladen", icon: Download },
+                ]}
+              />
+            )
+          })}
+        </div>
+      ) : null}
     </div>
   )
 }

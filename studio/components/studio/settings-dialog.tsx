@@ -205,7 +205,21 @@ const SETTING_TEXT: Record<string, [label: string, hint?: string]> = {
   duration: ["Dauer", "Sekunden"],
   fps: [
     "Bilder pro Sekunde",
-    "fest – das Modell rechnet immer mit dieser Bildrate",
+    "mehr = flüssiger, aber langsamer · „fest“: das Modell rechnet immer mit dieser Bildrate",
+  ],
+  qualitaet: [
+    "Qualität",
+    "Schnell: 4 Schritte, der kürzeste Weg zu einem guten Video · Fein: 8 Schritte – feinere Details, rechnet etwa doppelt so lange",
+  ],
+  ton: ["Ton", "passender Ton zum Video (Geräusche, Stimmung)"],
+  kamera: [
+    "Kamera",
+    "Kamerafahrt, die das Video machen soll – wird dem Text als Anweisung angehängt",
+  ],
+  ziel: ["Zielgröße", "längere Seite: 1080p = 1920 Pixel, 1440p = 2560 Pixel"],
+  uebergang: [
+    "Übergang",
+    "Fortlaufend: jeder Abschnitt beginnt mit dem letzten Bild des vorigen · Neue Szene: aus Bild 1 entsteht für jeden Abschnitt ein neues Startbild mit derselben Person (harter Schnitt) · Personenbild: jeder Abschnitt beginnt mit Bild 1",
   ],
   preset: ["Art"],
   files: [

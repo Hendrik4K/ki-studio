@@ -24,6 +24,7 @@ import http.client
 import http.cookies
 import io
 import json
+import math
 import mimetypes
 import os
 import pathlib
@@ -510,13 +511,18 @@ def chain_status(request_id):
 # Welcher Lader welche Modellordner anbietet – so prüft die Brücke die Dateien auf dem Labor-PC
 LOADER_INPUTS = {"diffusion_models": ("UNETLoader", "unet_name"), "text_encoders": ("CLIPLoader", "clip_name"),
                  "vae": ("VAELoader", "vae_name"), "loras": ("LoraLoaderModelOnly", "lora_name"),
-                 "clip_vision": ("CLIPVisionLoader", "clip_name"), "checkpoints": ("CheckpointLoaderSimple", "ckpt_name")}
+                 "clip_vision": ("CLIPVisionLoader", "clip_name"), "checkpoints": ("CheckpointLoaderSimple", "ckpt_name"),
+                 "latent_upscale_models": ("LatentUpscaleModelLoader", "model_name")}
 
 
 def labor_files(folder):
     node, field = LOADER_INPUTS[folder]
     info = labor("GET", f"/object_info/{node}")
-    return set(info[node]["input"]["required"][field][0])
+    spec = info[node]["input"]["required"][field]
+    # alte Knoten: [[Dateien…], {…}]; neuere (z. B. LatentUpscaleModelLoader): ["COMBO", {"options": [Dateien…]}]
+    if isinstance(spec[0], list):
+        return set(spec[0])
+    return set((spec[1] if len(spec) > 1 else {}).get("options") or [])
 
 
 def require_files(files, label, on_labor=False):
@@ -839,6 +845,12 @@ WAN14_SIZES = {
     "720p": {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (960, 960)},
     "480p": {"16:9": (832, 480), "9:16": (480, 832), "1:1": (640, 640)},
 }
+# Qualitätsstufen im Studio („qualitaet“): Schritte mit dem 4-Schritt-LoRA und Shift. Shift 5 wie in der offiziellen
+# Vorlage (Tests auf kiste am 21.11.2026, siehe kiste-video-tests-2026-11-21.md); vorher fest 4 Schritte mit Shift 8.
+WAN14_QUALITAET = {
+    "Schnell": {"steps": 4, "shift": 5.0},
+    "Fein": {"steps": 8, "shift": 5.0},
+}
 
 
 PREVIEW_IMAGE = "vorschau:"
@@ -893,7 +905,7 @@ def wan_files(kind):
             for half in ("high", "low")}
 
 
-def wan_base(workflow, files, prompt, label):
+def wan_base(workflow, files, prompt, label, shift=8.0):
     """Text-Encoder, VAE, Prompt und die beiden Modellhälften (high/low noise) mit 4-Schritt-LoRA."""
     require_files([("diffusion_models", files["high"][0]), ("diffusion_models", files["low"][0]),
                    ("loras", files["high"][1]), ("loras", files["low"][1]),
@@ -908,19 +920,20 @@ def wan_base(workflow, files, prompt, label):
         workflow[f"{half}_unet"] = {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}}
         workflow[f"{half}_lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
             "model": [f"{half}_unet", 0], "lora_name": lora_name, "strength_model": 1.0}}
-        workflow[half] = {"class_type": "ModelSamplingSD3", "inputs": {"model": [f"{half}_lora", 0], "shift": 8.0}}
+        workflow[half] = {"class_type": "ModelSamplingSD3", "inputs": {"model": [f"{half}_lora", 0], "shift": shift}}
 
 
-def wan_sample(workflow, positive, negative, latent):
-    """Zwei Schritte mit der high-noise-Hälfte, zwei mit der low-noise-Hälfte; Bilder in "dec"."""
-    sampler = {"noise_seed": random.randint(0, 2**48), "steps": 4, "cfg": 1.0, "sampler_name": "euler",
+def wan_sample(workflow, positive, negative, latent, steps=4):
+    """Die Hälfte der Schritte mit der high-noise-Hälfte, den Rest mit der low-noise-Hälfte (Vorgabe 2 + 2);
+    Bilder in "dec"."""
+    sampler = {"noise_seed": random.randint(0, 2**48), "steps": steps, "cfg": 1.0, "sampler_name": "euler",
                "scheduler": "simple", "positive": positive, "negative": negative}
     workflow["sample_high"] = {"class_type": "KSamplerAdvanced", "inputs": {
         **sampler, "model": ["high", 0], "add_noise": "enable", "latent_image": latent,
-        "start_at_step": 0, "end_at_step": 2, "return_with_leftover_noise": "enable"}}
+        "start_at_step": 0, "end_at_step": steps // 2, "return_with_leftover_noise": "enable"}}
     workflow["sample_low"] = {"class_type": "KSamplerAdvanced", "inputs": {
         **sampler, "model": ["low", 0], "add_noise": "disable", "latent_image": ["sample_high", 0],
-        "start_at_step": 2, "end_at_step": 10000, "return_with_leftover_noise": "disable"}}
+        "start_at_step": steps // 2, "end_at_step": 10000, "return_with_leftover_noise": "disable"}}
     workflow["dec"] = {"class_type": "VAEDecode", "inputs": {"samples": ["sample_low", 0], "vae": ["vae", 0]}}
 
 
@@ -956,7 +969,8 @@ def wan14b_workflow(body, on_labor=True):
     if end and not start:
         raise ValueError("Für ein Endbild brauchst du auch ein Startbild.")
     workflow = {}
-    wan_base(workflow, wan_files("i2v" if start else "t2v"), prompt, "Wan 2.2 14B")
+    stufe = WAN14_QUALITAET.get(str(body.get("qualitaet"))) or WAN14_QUALITAET["Schnell"]
+    wan_base(workflow, wan_files("i2v" if start else "t2v"), prompt, "Wan 2.2 14B", stufe["shift"])
     sizes = WAN14_SIZES.get(str(body.get("resolution")), WAN14_SIZES["480p"])
     width, height = sizes.get(str(body.get("aspect_ratio")), sizes["16:9"])
     common = {"positive": ["pos", 0], "negative": ["neg", 0], "vae": ["vae", 0],
@@ -969,12 +983,384 @@ def wan14b_workflow(body, on_labor=True):
                 **common, "start_image": ["start", 0], "end_image": ["end", 0]}}
         else:
             workflow["frames"] = {"class_type": "WanImageToVideo", "inputs": {**common, "start_image": ["start", 0]}}
-        wan_sample(workflow, ["frames", 0], ["frames", 1], ["frames", 2])
+        wan_sample(workflow, ["frames", 0], ["frames", 1], ["frames", 2], stufe["steps"])
     else:
         workflow["latent"] = {"class_type": "EmptyHunyuanLatentVideo", "inputs": {
             "width": width, "height": height, "length": common["length"], "batch_size": 1}}
-        wan_sample(workflow, ["pos", 0], ["neg", 0], ["latent", 0])
+        wan_sample(workflow, ["pos", 0], ["neg", 0], ["latent", 0], stufe["steps"])
     return save_video(workflow, ["dec", 0], "wan14b")
+
+
+# LTX-2.5 22B destilliert (Lightricks) nach den offiziellen ComfyUI-Vorlagen „video_ltx2_5_t2v“/„…_i2v“: Stufe 1 in
+# halber Größe (8 Schritte), latent ×2 hochrechnen, Stufe 2 in voller Größe (3 Schritte); der Ton entsteht gleich mit.
+# Breite/Höhe Vielfache von 64 (die halbe Größe rechnet in 32er-Blöcken), Bildanzahl 8·n + 1.
+# Gemessen auf kiste (W7900, 21.11.2026): 720p, 5 s, 24 fps in etwa 2,5 Minuten mit ~25–30 GB Grafikspeicher.
+LTX25 = {"unet": "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
+         "clip": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
+         "vae": "ltx-2.5-video-vae-bf16.safetensors", "audio_vae": "ltx-2.5-audio-vae-bf16.safetensors",
+         "upscaler": "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"}
+LTX25_SIZES = {
+    "480p": {"16:9": (832, 448), "9:16": (448, 832), "1:1": (576, 576)},
+    "720p": {"16:9": (1280, 704), "9:16": (704, 1280), "1:1": (960, 960)},
+    "1080p": {"16:9": (1920, 1088), "9:16": (1088, 1920), "1:1": (1408, 1408)},
+}
+LTX25_SIGMAS = ("1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0",  # Stufe 1
+                "0.85, 0.7250, 0.4219, 0.0")  # Stufe 2
+# Mehr Schritte helfen dem destillierten Modell nicht: Stufe 2 mit 6 statt 3 Schritten wurde im Test (21.11.2026) weicher,
+# nicht schärfer. Feiner wird es mit 1080p – darum gibt es hier keine Qualitätsstufe, nur die Auflösung.
+LTX25_FPS = (24, 25, 30)
+LTX25_NEGATIVE = "pc game, console game, video game, cartoon, childish, ugly"
+# Kamerafahrt (Einstellung „Kamera“): LTX folgt Kamera-Anweisungen im Text gut – Kamera-LoRAs gibt es für LTX-2.5 auf
+# kiste nicht, darum ergänzt die Brücke den Prompt um einen Satz (englisch, nach der Übersetzung angehängt).
+LTX25_KAMERA = {
+    "Heranfahren": "The camera slowly and smoothly dollies in toward the subject.",
+    "Herausfahren": "The camera slowly and smoothly pulls back, revealing more of the surroundings.",
+    "Schwenk nach links": "The camera pans slowly and smoothly to the left.",
+    "Schwenk nach rechts": "The camera pans slowly and smoothly to the right.",
+    "Orbit": "The camera orbits slowly and smoothly around the subject in a wide arc, keeping it centered.",
+    "Kranfahrt nach oben": "The camera cranes up smoothly, rising high above the scene.",
+    "Kranfahrt nach unten": "The camera cranes down smoothly from above to eye level.",
+    "Kamerafahrt seitlich": "The camera tracks sideways alongside the subject in a smooth lateral dolly move.",
+    "Handkamera": "Handheld camera with subtle natural movement, documentary style.",
+    "Statisch": "Static locked-off camera, the camera does not move.",
+}
+
+
+def ltx25_workflow(body, on_labor=True):
+    """LTX-2.5: ohne Bild Text zu Video, mit Startbild Bild zu Video, mit Endbild (und optional Startbild) ein Clip
+    von A nach B (ltx25_flf_workflow) – mit passendem Ton (abschaltbar)."""
+    prompt = str(body.get("prompt") or "").strip()
+    if not prompt:
+        raise ValueError("Bitte beschreibe, was im Video passieren soll.")
+    require_files([("diffusion_models", LTX25["unet"]), ("text_encoders", LTX25["clip"]), ("vae", LTX25["vae"]),
+                   ("vae", LTX25["audio_vae"]), ("latent_upscale_models", LTX25["upscaler"])], "LTX-2.5", on_labor)
+    camera = LTX25_KAMERA.get(str(body.get("kamera") or ""), "")
+    if camera:
+        prompt = f"{prompt.rstrip('. ')}. {camera}"
+    start = body.get("start_image_url")
+    sizes = LTX25_SIZES.get(str(body.get("resolution")), LTX25_SIZES["720p"])
+    width, height = sizes.get(str(body.get("aspect_ratio")), sizes["16:9"])
+    try:
+        fps = int(float(str(body.get("fps") or 24).split()[0]))
+    except ValueError:
+        fps = 24
+    fps = fps if fps in LTX25_FPS else 24
+    seconds = max(1, min(int(body.get("duration") or 5), 10))
+    speech = None
+    if body.get("audio_url"):  # Sprechen lassen: die Länge kommt von der Aufnahme
+        speech, seconds = ltx25_speech(body["audio_url"], on_labor)
+    length = -(-seconds * fps // 8) * 8 + 1  # aufgerundet auf 8·n + 1
+    seed = seed_of(body)
+    workflow = {
+        "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": LTX25["unet"], "weight_dtype": "default"}},
+        "vvae": {"class_type": "VAELoader", "inputs": {"vae_name": LTX25["vae"]}},
+        "avae": {"class_type": "VAELoader", "inputs": {"vae_name": LTX25["audio_vae"]}},
+        "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": LTX25["clip"], "type": "ltxv", "device": "default"}},
+        "pos": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["clip", 0]}},
+        "neg": {"class_type": "CLIPTextEncode", "inputs": {"text": LTX25_NEGATIVE, "clip": ["clip", 0]}},
+        "cond": {"class_type": "LTXVConditioning", "inputs": {
+            "positive": ["pos", 0], "negative": ["neg", 0], "frame_rate": float(fps)}},
+        "alat": {"class_type": "LTXVEmptyLatentAudio", "inputs": {
+            "frames_number": length, "frame_rate": fps, "batch_size": 1, "audio_vae": ["avae", 0]}},
+        "vlat": {"class_type": "EmptyLTXVLatentVideo", "inputs": {
+            "width": width // 2, "height": height // 2, "length": length, "batch_size": 1}},
+        "guider": {"class_type": "LTXVDualCFGGuider", "inputs": {
+            "model": ["unet", 0], "positive": ["cond", 0], "negative": ["cond", 1], "video_cfg": 1.0, "audio_cfg": 1.0}},
+        "sampler": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler_ancestral"}},
+        "noise1": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
+        "sigmas1": {"class_type": "ManualSigmas", "inputs": {"sigmas": LTX25_SIGMAS[0]}},
+        "upmodel": {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": LTX25["upscaler"]}},
+        "noise2": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed + 1}},
+        "sigmas2": {"class_type": "ManualSigmas", "inputs": {"sigmas": LTX25_SIGMAS[1]}},
+    }
+    if speech:
+        # wie die Vorlage „video_ltx2_3_ia2v“: die Aufnahme als Ton-Latent, Rauschmaske 0 – sie bleibt, wie sie ist,
+        # und das Bild (Lippen, Mimik) richtet sich nach ihr; im fertigen Video die Originalaufnahme
+        workflow["aload"] = {"class_type": "LoadAudio", "inputs": {"audio": speech}}
+        workflow["aenc"] = {"class_type": "LTXVAudioVAEEncode", "inputs": {"audio": ["aload", 0], "audio_vae": ["avae", 0]}}
+        workflow["amask"] = {"class_type": "SolidMask", "inputs": {"value": 0.0, "width": width, "height": height}}
+        workflow["alat"] = {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["aenc", 0], "mask": ["amask", 0]}}
+    if body.get("end_image_url"):
+        return ltx25_flf_workflow(workflow, body, on_labor, start, width, height, fps)
+    video1 = ["vlat", 0]
+    if start:
+        workflow["start"] = {"class_type": "LoadImage", "inputs": {"image": upload_image(start, on_labor)}}
+        workflow["start_sized"] = {"class_type": "ImageScale", "inputs": {
+            "image": ["start", 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "center"}}
+        workflow["start_prep"] = {"class_type": "LTXVPreprocess", "inputs": {"image": ["start_sized", 0], "img_compression": 18}}
+        workflow["start1"] = {"class_type": "LTXVImgToVideoInplace", "inputs": {
+            "vae": ["vvae", 0], "image": ["start_prep", 0], "latent": video1, "strength": 0.7, "bypass": False}}
+        video1 = ["start1", 0]
+    workflow["av1"] = {"class_type": "LTXVConcatAVLatent", "inputs": {"video_latent": video1, "audio_latent": ["alat", 0]}}
+    workflow["sample1"] = {"class_type": "SamplerCustomAdvanced", "inputs": {
+        "noise": ["noise1", 0], "guider": ["guider", 0], "sampler": ["sampler", 0], "sigmas": ["sigmas1", 0],
+        "latent_image": ["av1", 0]}}
+    workflow["split1"] = {"class_type": "LTXVSeparateAVLatent", "inputs": {"av_latent": ["sample1", 0]}}
+    workflow["up"] = {"class_type": "LTXVLatentUpsampler", "inputs": {
+        "samples": ["split1", 0], "upscale_model": ["upmodel", 0], "vae": ["vvae", 0]}}
+    video2 = ["up", 0]
+    if start:
+        workflow["start2"] = {"class_type": "LTXVImgToVideoInplace", "inputs": {
+            "vae": ["vvae", 0], "image": ["start_prep", 0], "latent": video2, "strength": 1.0, "bypass": False}}
+        video2 = ["start2", 0]
+    workflow["av2"] = {"class_type": "LTXVConcatAVLatent", "inputs": {"video_latent": video2, "audio_latent": ["split1", 1]}}
+    workflow["sample2"] = {"class_type": "SamplerCustomAdvanced", "inputs": {
+        "noise": ["noise2", 0], "guider": ["guider", 0], "sampler": ["sampler", 0], "sigmas": ["sigmas2", 0],
+        "latent_image": ["av2", 0]}}
+    workflow["split2"] = {"class_type": "LTXVSeparateAVLatent", "inputs": {"av_latent": ["sample2", 0]}}
+    workflow["dec"] = {"class_type": "VAEDecodeTiled", "inputs": {
+        "samples": ["split2", 0], "vae": ["vvae", 0], "tile_size": 512, "overlap": 64, "temporal_size": 64,
+        "temporal_overlap": 8}}
+    audio = None
+    if speech:
+        audio = ["aload", 0]
+    elif body.get("ton") is not False:
+        workflow["adec"] = {"class_type": "LTXVAudioVAEDecode", "inputs": {"samples": ["split2", 1], "audio_vae": ["avae", 0]}}
+        audio = ["adec", 0]
+    return save_video(workflow, ["dec", 0], "ltx25_sprechen" if speech else "ltx25", fps=float(fps), audio=audio)
+
+
+def ltx25_speech(url, on_labor):
+    """Sprachaufnahme für LTX: auf ganze Sekunden (1–10) mit Stille aufgefüllt bzw. gekürzt, als WAV hochgeladen.
+    Gibt den Namen für LoadAudio und die Sekunden zurück."""
+    path = url_to_path(url)
+    if not path:
+        raise ValueError("Die Sprachaufnahme muss aus dem KI-Studio stammen (hochgeladen oder in Vocals erzeugt).")
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", path],
+                         capture_output=True, text=True, timeout=60)
+    try:
+        duration = float(json.loads(out.stdout)["format"]["duration"])
+    except (ValueError, KeyError):
+        raise ValueError("Die Sprachaufnahme lässt sich nicht lesen. Ist es eine normale WAV- oder MP3-Datei?") from None
+    seconds = max(1, min(math.ceil(duration), 10))
+    tmp = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"studio-sprache-{uuid.uuid4().hex[:8]}.wav")
+    try:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", path, "-vn", "-af", "apad", "-t", str(seconds),
+                        "-ar", "48000", "-ac", "2", tmp], check=True, capture_output=True, timeout=120)
+        return upload_file(tmp, on_labor, os.path.basename(tmp)), seconds
+    except subprocess.CalledProcessError as err:
+        raise ValueError("Die Sprachaufnahme ließ sich nicht umwandeln: " + err.stderr.decode(errors="replace")[-200:]) from None
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def ltx25_speak_workflow(body, on_labor=True):
+    """Sprechen lassen auf KI-Kiste (dort fehlt Wan 2.2 S2V): LTX-2.5 macht aus Porträt und Sprachaufnahme ein Video,
+    in dem die Person lippensynchron spricht – bis 10 Sekunden, Format nach dem Porträt."""
+    image = (body.get("reference_image_urls") or [None])[0]
+    aspect = "16:9"
+    path = url_to_path(image)
+    if path:
+        from PIL import Image
+        with Image.open(path) as im:
+            w, h = im.size
+        aspect = "9:16" if h > 1.2 * w else "16:9" if w > 1.2 * h else "1:1"
+    prompt = str(body.get("prompt") or "").strip() or (
+        "The person talks naturally and expressively to the camera, with clear lip movements matching the speech, "
+        "subtle head movements and natural blinking. The camera stays still.")
+    return ltx25_workflow({"prompt": prompt, "start_image_url": image, "audio_url": body.get("audio_url"),
+                           "resolution": body.get("resolution") or "720p", "aspect_ratio": aspect, "fps": 24,
+                           "seed": body.get("seed")}, on_labor)
+
+
+def ltx25_guide_image(workflow, key, url, on_labor, width, height):
+    """Bild für LTX: laden, mittig auf das Videoformat zuschneiden, wie in der Vorlage leicht komprimieren."""
+    workflow[key] = {"class_type": "LoadImage", "inputs": {"image": upload_image(url, on_labor)}}
+    workflow[f"{key}_sized"] = {"class_type": "ImageScale", "inputs": {
+        "image": [key, 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "center"}}
+    workflow[f"{key}_prep"] = {"class_type": "LTXVPreprocess", "inputs": {"image": [f"{key}_sized", 0], "img_compression": 18}}
+    return [f"{key}_prep", 0]
+
+
+def ltx25_flf_workflow(workflow, body, on_labor, start, width, height, fps):
+    """Start- und Endbild nach der offiziellen Vorlage „video_ltx2_5_flf2v“: eine Stufe in voller Größe (8 Schritte),
+    die Bilder als Führung (LTXVAddGuide) am ersten und letzten Bild, Stärke 0,7 – danach die Führung wieder
+    herausschneiden (LTXVCropGuides). Ohne Startbild führt nur das Endbild (das Video läuft auf das Bild zu)."""
+    for unused in ("upmodel", "noise2", "sigmas2"):
+        workflow.pop(unused, None)
+    workflow["vlat"]["inputs"].update(width=width, height=height)
+    cond = ["cond", 0], ["cond", 1], ["vlat", 0]
+    for key, url, frame in (("start", start, 0), ("end", body.get("end_image_url"), -1)):
+        if not url:
+            continue
+        image = ltx25_guide_image(workflow, key, url, on_labor, width, height)
+        workflow[f"guide_{key}"] = {"class_type": "LTXVAddGuide", "inputs": {
+            "positive": cond[0], "negative": cond[1], "vae": ["vvae", 0], "latent": cond[2], "image": image,
+            "frame_idx": frame, "strength": 0.7}}
+        cond = [f"guide_{key}", 0], [f"guide_{key}", 1], [f"guide_{key}", 2]
+    workflow["guider"]["inputs"].update(positive=cond[0], negative=cond[1])
+    workflow["av1"] = {"class_type": "LTXVConcatAVLatent", "inputs": {"video_latent": cond[2], "audio_latent": ["alat", 0]}}
+    workflow["sample1"] = {"class_type": "SamplerCustomAdvanced", "inputs": {
+        "noise": ["noise1", 0], "guider": ["guider", 0], "sampler": ["sampler", 0], "sigmas": ["sigmas1", 0],
+        "latent_image": ["av1", 0]}}
+    workflow["split1"] = {"class_type": "LTXVSeparateAVLatent", "inputs": {"av_latent": ["sample1", 0]}}
+    workflow["crop"] = {"class_type": "LTXVCropGuides", "inputs": {
+        "positive": cond[0], "negative": cond[1], "latent": ["split1", 0]}}
+    workflow["dec"] = {"class_type": "VAEDecodeTiled", "inputs": {
+        "samples": ["crop", 2], "vae": ["vvae", 0], "tile_size": 512, "overlap": 64, "temporal_size": 64,
+        "temporal_overlap": 8}}
+    audio = None
+    if "aload" in workflow:  # Sprechen lassen mit Endbild: die Originalaufnahme
+        audio = ["aload", 0]
+    elif body.get("ton") is not False:
+        workflow["adec"] = {"class_type": "LTXVAudioVAEDecode", "inputs": {"samples": ["split1", 1], "audio_vae": ["avae", 0]}}
+        audio = ["adec", 0]
+    return save_video(workflow, ["dec", 0], "ltx25_startende", fps=float(fps), audio=audio)
+
+
+# --- Storyboard (KI-Kiste): mehrere Abschnitte mit LTX-2.5, nacheinander gerechnet und mit ffmpeg zusammengesetzt -----
+# Jeder Abschnitt: eigener Text, eigene Dauer, optional eigenes Start- und Endbild. Hat ein Abschnitt kein Startbild,
+# entscheidet „Übergang“: „Fortlaufend“ – das letzte Bild des vorigen Abschnitts ist das nächste Startbild (gleiche
+# Person, eine durchgehende Szene); „Neue Szene“ – Qwen-Image-Edit 2511 malt aus dem Personenbild ein Startbild für
+# die neue Szene (gleiche Person, harter Schnitt); „Personenbild“ – jeder Abschnitt beginnt mit dem Personenbild.
+# Wie bei der Bilderkette ist jeder Abschnitt ein eigener ComfyUI-Auftrag mit frisch geladenem Modell.
+STORYBOARD_MAX, STORYBOARD_MAX_SECONDS = 8, 60
+STORYBOARD_UEBERGAENGE = ("Fortlaufend", "Neue Szene", "Personenbild")
+STORYBOARD_SZENE = ("Show exactly the same person as in image 1 – same face, hair, body shape and clothing – in a new "
+                    "scene: {prompt}. Photorealistic cinematic film still, natural light, the person clearly visible.")
+
+
+def storyboard_sections(body):
+    sections = [s for s in body.get("abschnitte") or [] if isinstance(s, dict) and str(s.get("prompt") or "").strip()]
+    if not sections:
+        raise ValueError("Bitte beschreibe mindestens einen Abschnitt – eine Zeile pro Abschnitt.")
+    if len(sections) > STORYBOARD_MAX:
+        raise ValueError(f"Höchstens {STORYBOARD_MAX} Abschnitte – bitte kürzen.")
+    total = sum(max(1, min(int(s.get("duration") or body.get("duration") or 5), 10)) for s in sections)
+    if total > STORYBOARD_MAX_SECONDS:
+        raise ValueError(f"Zusammen {total} Sekunden – höchstens {STORYBOARD_MAX_SECONDS} Sekunden gehen in einem Storyboard.")
+    return sections
+
+
+def storyboard_section_body(body, section, start):
+    return {"prompt": str(section.get("prompt")).strip(), "_uebersetzen": body.get("_uebersetzen"),
+            "duration": max(1, min(int(section.get("duration") or body.get("duration") or 5), 10)),
+            "resolution": body.get("resolution"), "aspect_ratio": body.get("aspect_ratio"), "fps": body.get("fps"),
+            "ton": body.get("ton"), "kamera": section.get("kamera") or body.get("kamera"),
+            "start_image_url": start, "end_image_url": section.get("end_image_url")}
+
+
+def storyboard_check(body, on_labor=True):
+    """Vorab (beim Einreihen): Abschnitte, Bilder und Modelldateien prüfen – wie ein Abschnitt gebaut würde."""
+    sections = storyboard_sections(body)
+    if str(body.get("uebergang")) == "Neue Szene" and not body.get("person_image_url"):
+        raise ValueError("Für „Neue Szene“ brauchst du ein Personenbild (Bild 1).")
+    first = sections[0].get("start_image_url") or body.get("person_image_url")
+    return ltx25_workflow({**storyboard_section_body(body, sections[0], first), "_vorschau": True}, on_labor)
+
+
+def comfy_run_file(job, workflow, label):
+    """Einen Auftrag an ComfyUI schicken, warten, Pfad der ersten Ausgabedatei zurück (None bei Abbruch)."""
+    comfy("POST", "/free", {"unload_models": True, "free_memory": True})
+    free_ollama_vram()
+    prompt_id = comfy("POST", "/prompt", {"prompt": numbered(workflow)})["prompt_id"]
+    with render_lock:
+        render_ids[job["id"]] = prompt_id
+    lost = [0]
+    while True:
+        entry = comfy_entry(prompt_id, lost)
+        if entry:
+            break
+        time.sleep(1)
+    if job["id"] in canceled:
+        return None
+    if (entry.get("status") or {}).get("status_str") != "success":
+        messages = (entry.get("status") or {}).get("messages", [])
+        detail = next((m[1].get("exception_message") for m in messages if m[0] == "execution_error"), None)
+        raise ValueError(f"{label}: ComfyUI-Fehler: {detail or 'unbekannt'}")
+    files = [item for node in (entry.get("outputs") or {}).values() for item in node.get("images", [])
+             if item.get("type") == "output"]
+    if not files:
+        raise ValueError(f"{label} kam ohne Ergebnis zurück.")
+    return os.path.join(OUTPUT_DIR, files[0].get("subfolder") or "", files[0]["filename"])
+
+
+def last_frame(video, out):
+    """Letztes Bild eines Videos als PNG (Startbild für den nächsten Abschnitt)."""
+    done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-sseof", "-0.5", "-i", video, "-update", "1", "-q:v", "1",
+                           out], capture_output=True, text=True, timeout=120)
+    if done.returncode != 0 or not os.path.exists(out):
+        raise ValueError("Das letzte Bild des Abschnitts ließ sich nicht holen: " + done.stderr[-200:])
+    return out
+
+
+def enqueue_storyboard(model, body):
+    sections = storyboard_sections(body)
+    kiste_bau(model, storyboard_check, dict(body, _vorschau=True))
+    request_id = str(uuid.uuid4())
+    chain_jobs[request_id] = {"status": "queued"}
+    with render_lock:
+        render_queue.append({"id": request_id, "model": model, "body": body,
+                             "run": lambda job: run_storyboard(job, sections)})
+        render_lock.notify_all()
+    return request_id
+
+
+def run_storyboard(job, sections):
+    state = chain_jobs[job["id"]]
+    body = job["body"]
+    person = body.get("person_image_url")
+    uebergang = str(body.get("uebergang") or "Fortlaufend")
+    work = os.path.join(OUTPUT_DIR, LABOR_SUBFOLDER, "storyboard", job["id"][:8])
+    os.makedirs(work, exist_ok=True)
+    seconds = sum(storyboard_section_body(body, s, None)["duration"] for s in sections)
+    with render_lock:  # grob: ~30 s je Videosekunde in 720p (gemessen 2,5 min für 5 s), dazu Szenenbilder
+        render_running.update(schaetzung=seconds * (30 if str(body.get("resolution")) != "1080p" else 130)
+                              + (60 * len(sections) if uebergang == "Neue Szene" else 0))
+    state["status"] = "in_progress"
+    pieces, previous = [], None
+    try:
+        for i, section in enumerate(sections):
+            if job["id"] in canceled:
+                state["status"] = "canceled"
+                return
+            kiste_comfy_bereit()
+            start = section.get("start_image_url")
+            if not start and previous and uebergang == "Fortlaufend":
+                start = pattern_link(previous)
+            elif not start and person and uebergang == "Neue Szene" and i > 0:
+                kiste_vram_warten("labor/tool/bearbeiten")
+                scene = {"prompt": STORYBOARD_SZENE.format(prompt=str(section.get("prompt")).strip()),
+                         "source_image_url": person, "_uebersetzen": body.get("_uebersetzen", True)}
+                still = comfy_run_file(job, edit_workflow("bearbeiten", scene, True), f"Szenenbild {i + 1}")
+                if not still:
+                    state["status"] = "canceled"
+                    return
+                start = pattern_link(still)
+            elif not start:
+                start = person
+            part = storyboard_section_body(body, section, start)
+            translate_prompt("labor/ltx-2.5", part)
+            kiste_vram_warten("labor/ltx-2.5")
+            started = time.time()
+            video = comfy_run_file(job, ltx25_workflow(part, True), f"Abschnitt {i + 1}")
+            if not video:
+                state["status"] = "canceled"
+                return
+            remember_duration(duration_key("labor/ltx-2.5", part), time.time() - started)
+            pieces.append(video)
+            previous = last_frame(video, os.path.join(work, f"ende-{i + 1}.png"))
+        out = os.path.join(OUTPUT_DIR, LABOR_SUBFOLDER, f"storyboard_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
+        if len(pieces) == 1:
+            shutil.copy2(pieces[0], out)
+        else:
+            sound = body.get("ton") is not False
+            streams = "".join(f"[{i}:v]" + (f"[{i}:a]" if sound else "") for i in range(len(pieces)))
+            args = ["ffmpeg", "-v", "error", "-y"]
+            for piece in pieces:
+                args += ["-i", piece]
+            args += ["-filter_complex", f"{streams}concat=n={len(pieces)}:v=1:a={1 if sound else 0}[v]"
+                     + ("[a]" if sound else ""), "-map", "[v]"] + (["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+                                                                    if sound else []) \
+                + ["-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", out]
+            done = subprocess.run(args, capture_output=True, text=True, timeout=900)
+            if done.returncode != 0 or not os.path.exists(out):
+                raise ValueError("ffmpeg konnte die Abschnitte nicht zusammenfügen: " + done.stderr[-300:])
+        state.update(status="completed", url=pattern_link(out))
+    except Exception as err:  # noqa: BLE001 – der Auftrag scheitert, die Warteschlange läuft weiter
+        state.update(status="failed", fehler=str(err)[:500])
+        print(f"[bruecke] Storyboard {job['id']} gescheitert: {err}", flush=True)
 
 
 # --- Video-Werkzeuge (Labor-PC) ---------------------------------------------------------
@@ -1046,6 +1432,8 @@ def speak_workflow(body, on_labor=True):
     image, audio_url = (body.get("reference_image_urls") or [None])[0], body.get("audio_url")
     if not image or not audio_url:
         raise ValueError("Für „Sprechen lassen“ brauchst du ein Bild der Person und eine Sprachaufnahme (WAV).")
+    if KI_KISTE and S2V["unet"] not in labor_files("diffusion_models"):
+        return ltx25_speak_workflow(body, on_labor)  # KI-Kiste: ohne Wan S2V mit LTX-2.5 (Bild + Ton → Video)
     require_files([("diffusion_models", S2V["unet"]), ("loras", S2V["lora"]), ("text_encoders", WAN_TE),
                    ("vae", WAN_VAE)], "Sprechen lassen", True)
     prompt = str(body.get("prompt") or "").strip() or "The person talks naturally and looks into the camera."
@@ -1399,8 +1787,48 @@ def clothing_workflow(body, on_labor=True):
     return save_video(workflow, ["dec", 0], "kleidung", fps=float(WAN_FPS), audio=audio)
 
 
+SEEDVR2_ZIEL = {"1080p": 1920, "1440p": 2560}  # längere Seite
+
+
+def video_sharpen_workflow(body, on_labor=True):
+    """Video schärfer machen: nach der Vorlage „SeedVR2 3B: Upscale Video“ – erst klassisch auf die Zielgröße, dann
+    ergänzt SeedVR2 in einem Schritt die Details; lange Videos in Zeitabschnitten, die in den freien Grafikspeicher
+    passen (SeedVR2TemporalChunk, je 21 Bilder). Ton und Bildrate bleiben."""
+    require_files([("diffusion_models", SEEDVR2_MODEL), ("vae", SEEDVR2_VAE)], "Video schärfer machen", on_labor)
+    workflow = {}
+    frames, audio, fps = load_video(workflow, body)
+    # Kacheln 256 statt 512 (Vorlage): der SeedVR2-VAE kodiert je Kachel alle Bilder auf einmal – mit 512 wollte er für
+    # 5 s in 1080p 28,7 GB am Stück (Test kiste 21.11.2026, CUDA out of memory)
+    tiles = {"tile_size": 256, "overlap": 64, "temporal_size": 16, "temporal_overlap": 4}
+    workflow.update({
+        "resize": {"class_type": "ResizeImageMaskNode", "inputs": {
+            "input": frames, "resize_type": "scale longer dimension",
+            "resize_type.longer_size": SEEDVR2_ZIEL.get(str(body.get("ziel")), 1920), "scale_method": "lanczos"}},
+        "pre": {"class_type": "SeedVR2Preprocess", "inputs": {"resized_images": ["resize", 0]}},
+        "vae": {"class_type": "VAELoader", "inputs": {"vae_name": SEEDVR2_VAE}},
+        "enc": {"class_type": "VAEEncodeTiled", "inputs": {"pixels": ["pre", 0], "vae": ["vae", 0], **tiles}},
+        "chunks": {"class_type": "SeedVR2TemporalChunk", "inputs": {
+            # feste Abschnitte à 21 Bilder statt „auto“: auto nimmt sich den ganzen freien Grafikspeicher – auf kiste
+            # sollen andere Konten daneben noch Platz haben
+            "latent": ["enc", 0], "temporal_overlap": 0, "chunking_mode": "manual",
+            "chunking_mode.frames_per_chunk": 21}},
+        "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": SEEDVR2_MODEL, "weight_dtype": "default"}},
+        "cond": {"class_type": "SeedVR2Conditioning", "inputs": {"model": ["unet", 0], "vae_conditioning": ["chunks", 0]}},
+        "sample": {"class_type": "KSampler", "inputs": {
+            "model": ["unet", 0], "positive": ["cond", 0], "negative": ["cond", 1], "latent_image": ["chunks", 0],
+            "seed": random.randint(0, 2**48), "steps": 1, "cfg": 1.0, "sampler_name": "euler",
+            "scheduler": "simple", "denoise": 1.0}},
+        "merge": {"class_type": "SeedVR2TemporalMerge", "inputs": {"latents": ["sample", 0], "temporal_overlap": ["chunks", 1]}},
+        "dec": {"class_type": "VAEDecodeTiled", "inputs": {"samples": ["merge", 0], "vae": ["vae", 0], **tiles}},
+        "post": {"class_type": "SeedVR2PostProcessing", "inputs": {
+            "images": ["dec", 0], "original_resized_images": ["resize", 0], "color_correction_method": "lab"}},
+    })
+    return save_video(workflow, ["post", 0], "geschaerft", fps=fps, audio=audio)
+
+
 VIDEO_TOOLS = {
     "verlaengern": ("Video verlängern", extend_workflow),
+    "schaerfer": ("Video schärfer machen", video_sharpen_workflow),
     "video-freistellen": ("Video-Hintergrund entfernen", video_cutout_workflow),
     "sprechen": ("Sprechen lassen", speak_workflow),
     "kamera": ("Kamerafahrt", camera_workflow),
@@ -2398,6 +2826,7 @@ LABOR_WORKFLOWS = {
     "labor/z-image-turbo": ("Z-Image-Turbo", "Bildmodell", zimage_workflow),
     "labor/qwen-image-2512": ("Qwen-Image 2512", "Bildmodell", qwen_image_workflow),
     "labor/wan-2.2-14b": ("Wan 2.2 14B", "Videomodell", wan14b_workflow),
+    "labor/ltx-2.5": ("LTX-2.5 22B", "Videomodell", ltx25_workflow),
     "labor/flux2-dev": ("FLUX.2 dev 32B", "Bildmodell", flux2_dev_workflow),
     "labor/blender": ("Text zu Blender", "Codemodell", blender_workflow),
     # „3D-Ansicht veredeln“ braucht FLUX.2 Klein mit Startbild – das große Labor-Bearbeitungsmodell kann das nicht
@@ -5742,7 +6171,9 @@ def life_sign():
 
 kiste_gestartet = {"zeit": 0.0}
 # so viel Grafikspeicher brauchen die großen Modelle auf kiste (GB, mit etwas Luft)
-KISTE_BEDARF_GB = {"labor/flux2-dev": 38, "labor/wan-2.2-14b": 30}
+KISTE_BEDARF_GB = {"labor/flux2-dev": 38, "labor/wan-2.2-14b": 30, "labor/ltx-2.5": 34,
+                   # gemessen 21.11.2026: Video freistellen (BiRefNet) 8,3 GB, Schärfer (SeedVR2, 5 s → 1080p) 24 GB
+                   "labor/tool/video-freistellen": 10, "labor/tool/schaerfer": 26}
 
 
 def kiste_comfy_starten():
@@ -5935,7 +6366,9 @@ def retry_edit(request_id, entry, files):
 # KI-Modell, lädt ComfyUI vorher die alten Modelle aus – sonst kann die 16-GB-Karte überlaufen.
 # Wie lange jedes Modell braucht, merkt sie sich (dauer.json) und schätzt daraus den Fortschritt.
 DURATION_FILE = os.path.join(STUDIO_DIR, "dauer.json")
-DEFAULT_SECONDS = {"image": 25, "video": 300, "chatgarment": 110, "kleidung3d": 70}
+DEFAULT_SECONDS = {"image": 25, "video": 300, "chatgarment": 110, "kleidung3d": 70,
+                   "labor/ltx-2.5": 150,  # kiste, 720p/5 s (21.11.2026); danach zählen die echten Läufe
+                   "labor/tool/video-freistellen": 120, "labor/tool/schaerfer": 620}  # kiste, 5-s-Video (21.11.2026)
 render_queue = []  # wartende Aufträge, der erste ist als nächster dran
 render_lock = threading.Condition()
 render_ids = {}  # Kennung im Studio → ComfyUI-Kennung, sobald abgeschickt
@@ -5944,7 +6377,11 @@ render_running = {"id": None, "model": None, "key": None, "start": 0.0, "schaetz
 
 
 def duration_key(model, body):
-    return f"{model}|{body.get('resolution') or ''}|{body.get('factor') or ''}"
+    key = f"{model}|{body.get('resolution') or ''}|{body.get('factor') or ''}"
+    # Videomodelle mit Qualitätsstufe (kiste): je Stufe, Länge und Bildrate eigene Zeiten – „Fein“ rechnet länger
+    if body.get("qualitaet"):
+        key += f"|{body.get('qualitaet')}|{body.get('duration') or ''}|{body.get('fps') or ''}"
+    return key
 
 
 def load_durations():
@@ -12464,6 +12901,11 @@ class Handler(BaseHTTPRequestHandler):
         if model in CODE_MODELS:
             return self.guarded(lambda: self.send_json(
                 200, {"request_id": submit_code(model, self.read_body()), "status": "queued"}))
+        if model == "labor/ltx-2.5-storyboard":  # mehrere Abschnitte nacheinander – nur auf KI-Kiste
+            if not KI_KISTE:
+                return self.fail(404, "Das Storyboard läuft nur im Studio auf KI-Kiste.")
+            return self.guarded(lambda: self.send_json(
+                200, {"request_id": enqueue_storyboard(model, self.read_body()), "status": "queued"}))
         if model in LABOR_WORKFLOWS and KI_KISTE:
             # kiste: die großen Modelle rechnen hier selbst – über die normale Warteschlange
             labor_bau = LABOR_WORKFLOWS[model][2]

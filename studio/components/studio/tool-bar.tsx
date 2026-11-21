@@ -9,6 +9,7 @@ import {
   Film,
   IdCard,
   ImagePlus,
+  LayoutList,
   Lock,
   ImageUpscale,
   MessageCircle,
@@ -41,6 +42,7 @@ export const TOOL_ICONS: Record<string, LucideIcon> = {
   veredeln: Camera,
   hochskalieren: ImageUpscale,
   verlaengern: FastForward,
+  schaerfer: ImageUpscale,
   "video-freistellen": Eraser,
   sprechen: MessageCircle,
   kamera: SwitchCamera,
@@ -48,6 +50,7 @@ export const TOOL_ICONS: Record<string, LucideIcon> = {
   "video-person": UserRoundPen,
   kleidung: Shirt,
   startend: Film,
+  storyboard: LayoutList,
   "video-hintergrund": ImagePlus,
 }
 

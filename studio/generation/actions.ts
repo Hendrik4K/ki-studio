@@ -85,8 +85,9 @@ export async function submitGeneration(plane: GenerationPlane) {
     settings: parseSettings(model, plane.settings),
   }
   const { path, body } = toPlatform(parsed)
-  // only the local bridge translates; the cloud would not know the field
-  const local = /^(local|auto)\//.test(path)
+  // only the local bridge translates; the cloud would not know the field.
+  // "labor/": on KI-Kiste the big models run in this very bridge (translate_prompt there)
+  const local = /^(local|auto|labor)\//.test(path)
   return createPlatformClient(await readCredentials()).submit(
     path,
     local
@@ -289,7 +290,9 @@ export async function startVocals(body: unknown): Promise<unknown> {
 }
 
 export async function loadVocalsStatus(id: unknown): Promise<unknown> {
-  return statusOrFault(async () => (await localClient()).vocalsStatus(requestId(id)))
+  return statusOrFault(async () =>
+    (await localClient()).vocalsStatus(requestId(id))
+  )
 }
 
 export async function cancelVocals(id: unknown): Promise<unknown> {
@@ -320,7 +323,9 @@ export async function startMusic(body: unknown): Promise<unknown> {
 }
 
 export async function loadMusicStatus(id: unknown): Promise<unknown> {
-  return statusOrFault(async () => (await localClient()).musicStatus(requestId(id)))
+  return statusOrFault(async () =>
+    (await localClient()).musicStatus(requestId(id))
+  )
 }
 
 export async function cancelMusic(id: unknown): Promise<unknown> {
@@ -435,7 +440,9 @@ export async function startThreeD(body: unknown): Promise<unknown> {
 }
 
 export async function loadThreeDStatus(id: unknown): Promise<unknown> {
-  return statusOrFault(async () => (await localClient()).threeDStatus(requestId(id)))
+  return statusOrFault(async () =>
+    (await localClient()).threeDStatus(requestId(id))
+  )
 }
 
 export async function cancelThreeD(id: unknown): Promise<unknown> {

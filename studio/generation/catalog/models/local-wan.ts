@@ -51,7 +51,8 @@ const localWan: ModelEntry = {
 }
 
 /** Wan 2.2 14B with the 4-step lightx2v LoRA on the lab PC "kiste" (W7900, 48 GB).
-    Text only → text to video; a start frame → image to video; start + end frame → a transition. */
+    Text only → text to video; a start frame → image to video; start + end frame → a transition.
+    "Qualität": Schnell = 4 steps, Fein = 8 steps (bridge: WAN14_QUALITAET, tests on kiste 21.11.2026). */
 const laborWan14b: ModelEntry = {
   id: "labor-wan-2.2-14b",
   surface: "video",
@@ -65,17 +66,102 @@ const laborWan14b: ModelEntry = {
       default: "16:9",
     },
     resolution: { type: "enum", values: ["480p", "720p"], default: "480p" },
+    qualitaet: {
+      type: "enum",
+      values: ["Schnell", "Fein"],
+      default: "Schnell",
+    },
     duration: { type: "range", min: 1, max: 5, default: 5, step: 1 },
+    // Wan 2.2 14B always makes 16 frames per second – shown, so one sees it is fixed
+    fps: { type: "enum", values: ["16 (fest)"], default: "16 (fest)" },
   },
   order: -2,
-  info: { runsOn: "labor", vramGb: 30, released: "Juli 2025" },
+  info: {
+    runsOn: "labor",
+    vramGb: 30,
+    released: "Juli 2025",
+    params: "14 Mrd. (zwei Hälften)",
+    strengths:
+      "Video aus Text, einem Startbild oder Start- und Endbild – 480p oder 720p, bis 5 Sekunden; Schnell mit 4, Fein mit 8 Schritten.",
+  },
   toPlatform: (plane) => ({
     path: "labor/wan-2.2-14b",
     body: {
       prompt: plane.prompt.text.trim(),
       aspect_ratio: plane.settings.aspectRatio,
       resolution: plane.settings.resolution,
+      qualitaet: plane.settings.qualitaet,
       duration: plane.settings.duration,
+      start_image_url: plane.media.start?.[0]?.url,
+      end_image_url: plane.media.end?.[0]?.url,
+    },
+  }),
+}
+
+/** Camera move for LTX-2.5: the bridge adds a matching sentence to the prompt (LTX25_KAMERA) –
+    there are no camera LoRAs for LTX-2.5 on kiste. */
+const LTX_KAMERA = {
+  type: "enum",
+  values: [
+    "Keine Vorgabe",
+    "Heranfahren",
+    "Herausfahren",
+    "Schwenk nach links",
+    "Schwenk nach rechts",
+    "Orbit",
+    "Kranfahrt nach oben",
+    "Kranfahrt nach unten",
+    "Kamerafahrt seitlich",
+    "Handkamera",
+    "Statisch",
+  ],
+  default: "Keine Vorgabe",
+} as const
+
+/** LTX-2.5 22B distilled (Lightricks) on the lab PC "kiste": text or a start frame to video, with
+    matching sound. Two stages (half size, then ×2) as in the official ComfyUI template – 720p/5 s
+    took about 2.5 minutes on the W7900 (bridge: ltx25_workflow). */
+const laborLtx25: ModelEntry = {
+  id: "labor-ltx-2.5",
+  surface: "video",
+  label: "LTX-2.5 22B (Labor)",
+  roles: { start: 1, end: 1 },
+  requirePrompt: true,
+  settings: {
+    aspectRatio: {
+      type: "enum",
+      values: ["16:9", "9:16", "1:1"],
+      default: "16:9",
+    },
+    resolution: {
+      type: "enum",
+      values: ["480p", "720p", "1080p"],
+      default: "720p",
+    },
+    duration: { type: "range", min: 1, max: 10, default: 5, step: 1 },
+    fps: { type: "enum", values: ["24", "25", "30"], default: "24" },
+    kamera: LTX_KAMERA,
+    ton: { type: "boolean", default: true },
+  },
+  order: -3,
+  icon: "ltx",
+  info: {
+    runsOn: "labor",
+    vramGb: 30,
+    params: "22 Mrd.",
+    strengths:
+      "Schnellster Weg zu gutem Video: 5 Sekunden in 720p in etwa 2½ Minuten, mit passendem Ton – aus Text, einem Startbild oder Start- und Endbild (Clip von A nach B), bis 10 Sekunden und 1080p.",
+  },
+  toPlatform: (plane) => ({
+    path: "labor/ltx-2.5",
+    body: {
+      prompt: plane.prompt.text.trim(),
+      aspect_ratio: plane.settings.aspectRatio,
+      resolution: plane.settings.resolution,
+      duration: plane.settings.duration,
+      fps: plane.settings.fps,
+      ton: plane.settings.ton,
+      kamera: plane.settings.kamera,
       start_image_url: plane.media.start?.[0]?.url,
       end_image_url: plane.media.end?.[0]?.url,
     },
@@ -161,9 +247,19 @@ const videoTools = [
     21
   ),
   videoTool(
+    "schaerfer",
+    "Schärfer machen",
+    "Video hinzufügen – SeedVR2 rechnet es auf 1080p (oder 1440p) hoch und ergänzt feine Details. Ton und Bildrate bleiben.",
+    { source: 1 },
+    ["source"],
+    false,
+    { ziel: { type: "enum", values: ["1080p", "1440p"], default: "1080p" } },
+    21
+  ),
+  videoTool(
     "sprechen",
     "Sprechen lassen",
-    "Ein Porträt und eine Sprachaufnahme (WAV) hinzufügen – die Person spricht lippensynchron, knapp 5 Sekunden.",
+    "Ein Porträt und eine Sprachaufnahme (WAV) hinzufügen – die Person spricht lippensynchron (Labor: knapp 5 Sekunden, KI-Kiste: bis 10 Sekunden).",
     { reference: 1, audio: 1 },
     ["reference", "audio"],
     false,
@@ -242,6 +338,116 @@ const videoTools = [
     26
   ),
 ]
+
+/** One storyboard section as the bridge takes it (enqueue_storyboard). */
+export type StoryboardSection = {
+  prompt: string
+  duration?: number
+  /** 1-based index into the reference pictures (Bild 1, Bild 2 …) */
+  start?: number
+  end?: number
+}
+
+const BILD = String.raw`@\s?Bild\s?(\d)`
+
+/** Storyboard text → sections: one line per section. In front an optional duration ("4s:",
+    "4 Sek. –"), then "@Bild2" right at the start = the section's start frame, "@Bild3" (or
+    "→ @Bild3") right at the end = its end frame. Other @Bild mentions are dropped. */
+export function storyboardSections(text: string): StoryboardSection[] {
+  return text
+    .split(/\n+/)
+    .map((line) => line.trim().replace(/^[-•*]\s*/, ""))
+    .filter(Boolean)
+    .map((line) => {
+      let rest = line
+      const section: StoryboardSection = { prompt: "" }
+      const time = /^\(?(\d{1,2})\s*(?:s|sek\.?|sekunden)\)?(?=[\s:–-]|$)\s*[:–-]?\s*/i.exec(rest)
+      if (time) {
+        section.duration = Math.max(1, Math.min(10, Number(time[1])))
+        rest = rest.slice(time[0].length)
+      }
+      const start = new RegExp(`^${BILD}\\s*[:–-]?\\s*`, "i").exec(rest)
+      if (start) {
+        section.start = Number(start[1])
+        rest = rest.slice(start[0].length)
+      }
+      const end = new RegExp(`\\s*(?:→|->|bis)?\\s*${BILD}\\s*[.!]?$`, "i").exec(rest)
+      if (end && end.index > 0) {
+        section.end = Number(end[1])
+        rest = rest.slice(0, end.index)
+      }
+      section.prompt = rest
+        .replace(new RegExp(BILD, "gi"), "")
+        .replace(/\s{2,}/g, " ")
+        .trim()
+      return section
+    })
+    .filter((section) => section.prompt)
+}
+
+/** Storyboard / Multishot on KI-Kiste: several sections with LTX-2.5, each with its own text,
+    duration and optional start/end frame, made one after another and joined by ffmpeg
+    (bridge: enqueue_storyboard). Bild 1 is the person – the same in every section. */
+const laborStoryboard: ModelEntry = {
+  id: "labor-tool-storyboard",
+  surface: "video",
+  label: "Storyboard (Labor)",
+  roles: { reference: 9 },
+  requirePrompt: true,
+  settings: {
+    uebergang: {
+      type: "enum",
+      values: ["Fortlaufend", "Neue Szene", "Personenbild"],
+      default: "Fortlaufend",
+    },
+    aspectRatio: {
+      type: "enum",
+      values: ["16:9", "9:16", "1:1"],
+      default: "16:9",
+    },
+    resolution: {
+      type: "enum",
+      values: ["480p", "720p", "1080p"],
+      default: "720p",
+    },
+    duration: { type: "range", min: 1, max: 10, default: 4, step: 1 },
+    fps: { type: "enum", values: ["24", "25", "30"], default: "24" },
+    kamera: LTX_KAMERA,
+    ton: { type: "boolean", default: true },
+  },
+  order: 19,
+  info: { runsOn: "labor", vramGb: 30, params: "22 Mrd." },
+  tool: {
+    id: "storyboard",
+    title: "Storyboard",
+    hint: "Eine Zeile pro Abschnitt, vorne die Dauer („4s: Sie betritt das Café“). Bild 1 ist die Person – in jedem Abschnitt dieselbe. Eigenes Startbild: @Bild2 an den Zeilenanfang, Endbild: @Bild3 ans Zeilenende.",
+    engine: "LTX-2.5 22B",
+  },
+  toPlatform: (plane) => {
+    const urls = (plane.media.reference ?? []).map((item) => item.url)
+    const pick = (n?: number) => (n ? urls[n - 1] : undefined)
+    return {
+      path: "labor/ltx-2.5-storyboard",
+      body: {
+        prompt: plane.prompt.text.trim(),
+        abschnitte: storyboardSections(plane.prompt.text).map((s) => ({
+          prompt: s.prompt,
+          duration: s.duration,
+          start_image_url: pick(s.start),
+          end_image_url: pick(s.end),
+        })),
+        person_image_url: urls[0],
+        uebergang: plane.settings.uebergang,
+        aspect_ratio: plane.settings.aspectRatio,
+        resolution: plane.settings.resolution,
+        duration: plane.settings.duration,
+        fps: plane.settings.fps,
+        kamera: plane.settings.kamera,
+        ton: plane.settings.ton,
+      },
+    }
+  },
+}
 
 /** Start- und Endframe on this PC: Wan 2.2 Fun Inpaint 5B makes the video between two pictures.
     More pictures make a chain – every end frame starts the next part (up to 10 pictures). */
@@ -347,7 +553,9 @@ const models = [
   localWan,
   localKeyframes,
   ...lockedTools,
+  laborLtx25,
   laborWan14b,
+  laborStoryboard,
   ...videoTools,
 ]
 export default models

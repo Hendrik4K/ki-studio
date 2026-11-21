@@ -27,7 +27,21 @@ const KISTE_OHNE = new Set([
   "local-devstral-small-2",
   "local-qwen3.6-coding",
 ])
-const KISTE_LABOR = new Set(["labor-wan-2.2-14b", "labor-flux2-dev"])
+const KISTE_LABOR = new Set([
+  "labor-wan-2.2-14b",
+  "labor-ltx-2.5",
+  "labor-flux2-dev",
+  // Video-Werkzeuge, deren Dateien auf kiste liegen (21.11.2026): Wan Animate 2, BiRefNet, Storyboard (LTX-2.5)
+  "labor-tool-bewegung",
+  "labor-tool-video-freistellen",
+  "labor-tool-schaerfer",
+  // Sprechen lassen: auf kiste fehlt Wan S2V – die Brücke nimmt dort LTX-2.5 (Bild + Ton → Video)
+  "labor-tool-sprechen",
+  "labor-tool-storyboard",
+])
+/** Nur im Studio auf KI-Kiste: das Storyboard rechnet in der Brücke von kiste selbst (mehrere Aufträge
+    nacheinander) – über den Tunnel vom PC aus geht das nicht. */
+const NUR_KI_KISTE = new Set(["labor-tool-storyboard"])
 
 function aufKiste(models: ModelEntry[]): ModelEntry[] {
   return models.flatMap((model): ModelEntry[] => {
@@ -63,10 +77,10 @@ export const MODELS: ModelEntry[] =
   process.env.NEXT_PUBLIC_KI_STANDORT === "ki-kiste"
     ? aufKiste(OWN_MODELS)
     : process.env.NEXT_PUBLIC_KI_STANDORT === "kiste"
-    ? OWN_MODELS.filter((m) => m.info?.runsOn === "labor")
+    ? OWN_MODELS.filter((m) => m.info?.runsOn === "labor" && !NUR_KI_KISTE.has(m.id))
     : process.env.NEXT_PUBLIC_LABOR_PAUSIERT === "1"
       ? OWN_MODELS.filter((m) => m.info?.runsOn !== "labor")
-      : OWN_MODELS
+      : OWN_MODELS.filter((m) => !NUR_KI_KISTE.has(m.id))
 
 /** Models the bridge set up by itself (see auto-models.ts) join the catalog at runtime:
     replaces the previous set; answers whether anything changed. */

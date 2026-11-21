@@ -1868,12 +1868,12 @@ export function StudioTemplate({
         ) : view.kind === "storage" ? (
           <StorageSettingsPage />
 
-        ) : (view.kind === "music" || view.kind === "vocals") && AUF_KISTE ? (
-          // KI-Kiste: Stimmen- und Musikmodelle kommen in einer späteren Runde
+        ) : view.kind === "music" && AUF_KISTE ? (
+          // KI-Kiste: die Musikmodelle kommen in einer späteren Runde; Vocals läuft dort seit 21.11.2026
           <div className="flex min-h-0 flex-1 flex-col px-4 pt-4">
             <ScreenEmptyState
               images={heroImages(galleryItems)}
-              title={`${view.kind === "music" ? "Musik" : "Vocals"} auf KI-Kiste: Einrichtung in Arbeit`}
+              title="Musik auf KI-Kiste: Einrichtung in Arbeit"
               description="Die Modelle dafür kommen in einer der nächsten Runden auf den Labor-PC. Bis dahin geht das im Studio auf deinem PC."
               className="flex-1"
             />
@@ -1881,7 +1881,14 @@ export function StudioTemplate({
         ) : view.kind === "music" ? (
           <MusicWorkspace upload={uploadAsset} />
         ) : view.kind === "vocals" ? (
-          <VocalsWorkspace upload={uploadAsset} />
+          <VocalsWorkspace
+            upload={uploadAsset}
+            // Video sprechen lassen: the lip-sync clip is a run like in Video (shows there too)
+            onLipSync={(plane) => runs.submit(plane, undefined, true)}
+            runs={runs.records}
+            onCancelRun={runs.cancel}
+            onRemoveRun={runs.remove}
+          />
         ) : view.kind === "fashion" ? null : view.kind === "home" ? (
           <HomeState
             title={headline}

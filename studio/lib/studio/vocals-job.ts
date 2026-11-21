@@ -18,6 +18,8 @@ export type VocalsJob = {
   /** which list of Vocals it waits in: "sprache" (Sprache erzeugen), "klonen" (Stimme klonen,
       also speaking with a kept cloned voice) or "text" (Audio zu Text) */
   art?: "sprache" | "klonen" | "text"
+  /** a finished recording: where it lies (Video sprechen lassen hands it on to the video) */
+  ergebnis?: { url?: string; sekunden?: number }
 }
 
 type VocalsJobState = {

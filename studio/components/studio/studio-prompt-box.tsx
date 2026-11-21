@@ -30,6 +30,8 @@ import {
   Settings,
   Trash2,
   Undo2,
+  Volume2,
+  VolumeX,
   WandSparkles,
   X,
   Hammer,
@@ -335,7 +337,13 @@ function CapabilityBubbles({ model }: { model: ModelEntry }) {
 }
 
 /** The strongest model: a small crown at the corner of its camera icon. */
-function Crowned({ model, children }: { model: ModelEntry; children: ReactNode }) {
+function Crowned({
+  model,
+  children,
+}: {
+  model: ModelEntry
+  children: ReactNode
+}) {
   if (!STAERKSTE_MODELLE.has(model.id)) return children
   return (
     <span className="relative inline-flex">
@@ -889,6 +897,29 @@ function LanguagePill({ model }: { model: ModelEntry }) {
         {hint}
       </TooltipContent>
     </Tooltip>
+  )
+}
+
+/** Sound on/off for video models that make their own sound (setting "ton"). */
+function SoundPill({
+  on,
+  onToggle,
+}: {
+  on: boolean
+  onToggle: (on: boolean) => void
+}) {
+  const label = on
+    ? "Ton an – das Video bekommt passenden Ton (Geräusche, Stimmung). Klicken schaltet ihn aus."
+    : "Ton aus – das Video bleibt stumm. Klicken schaltet den Ton ein."
+  return (
+    <PromptBox.Pill
+      iconOnly
+      aria-label={label}
+      aria-pressed={on}
+      title={label}
+      start={on ? <Volume2 /> : <VolumeX className="opacity-60" />}
+      onClick={() => onToggle(!on)}
+    />
   )
 }
 
@@ -2190,7 +2221,9 @@ export function StudioPromptBox({
             inert={!stripOpen}
             className={cn(
               "grid transition-[grid-template-rows,opacity,margin] duration-300 ease-out motion-reduce:transition-none",
-              stripOpen ? "grid-rows-[1fr] opacity-100" : "-mb-1 grid-rows-[0fr] opacity-0"
+              stripOpen
+                ? "grid-rows-[1fr] opacity-100"
+                : "-mb-1 grid-rows-[0fr] opacity-0"
             )}
           >
             <div className="min-h-0 overflow-hidden">
@@ -2275,7 +2308,10 @@ export function StudioPromptBox({
                 ref={fieldRef}
                 placeholder={shownPlaceholder}
                 // block: no gap under the textarea (an inline element sits on the text baseline)
-              className={cn("block", waving && "placeholder:text-transparent")}
+                className={cn(
+                  "block",
+                  waving && "placeholder:text-transparent"
+                )}
                 onFocus={() => setFieldFocused(true)}
                 aria-label={shownPlaceholder}
                 value={prompt}
@@ -2294,7 +2330,9 @@ export function StudioPromptBox({
                 onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
                   onPromptChange(event.target.value)
                   const caret = event.target.selectionStart
-                  const typed = /@(\w*)$/.exec(event.target.value.slice(0, caret))
+                  const typed = /@(\w*)$/.exec(
+                    event.target.value.slice(0, caret)
+                  )
                   setMention(
                     typed && mentionables.length
                       ? {
@@ -2421,6 +2459,13 @@ export function StudioPromptBox({
             })}
           />
           <LanguagePill model={model} />
+          {/* Video with sound (LTX-2.5): a loudspeaker right in the dock switches the sound on/off */}
+          {model.settings.ton?.type === "boolean" ? (
+            <SoundPill
+              on={(settings.ton ?? model.settings.ton.default) !== false}
+              onToggle={(on) => onSettingChange("ton", on)}
+            />
+          ) : null}
           {/* The settings ticked in "Alle Einstellungen" (default: aspect ratio and
               resolution), each as its own pill. Code's kind (Website / Spiel / Code) has
               its own bar at the top of the page instead. */}

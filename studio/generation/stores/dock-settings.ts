@@ -46,7 +46,9 @@ export function defaultShown(model: ModelEntry): string[] {
       keys.includes(k)
     )
   // "style": e.g. the Fashion-Sheet's look (Flatlay, unsichtbare Puppe …) – right in the dock
-  const basics = ["style", "aspectRatio", "resolution", "strength"].filter((k) =>
+  // "qualitaet": Schnell/Fein of the big video models on kiste – right in the dock
+  // "uebergang"/"kamera": Storyboard and LTX-2.5 on KI-Kiste – how sections join, how the camera moves
+  const basics = ["style", "uebergang", "aspectRatio", "resolution", "qualitaet", "kamera", "strength"].filter((k) =>
     keys.includes(k)
   )
   if (basics.length) return basics
