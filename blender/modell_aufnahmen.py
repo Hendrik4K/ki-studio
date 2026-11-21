@@ -774,6 +774,16 @@ def belichtung_messen(augen, vorne, s):
     r, einst = szene.render, szene.render.image_settings
     vorher = (szene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, einst.file_format,
               einst.color_depth)
+    # gemessen wird immer die echte Haut nur im Führungslicht (21.11.2026): in der Live-Sitzung stehen sonst noch
+    # Ton- oder Drahtgitter-Material (Ansicht „Clay“/„Mesh“) und die Lampen vom letzten Bild – das Messbild wurde
+    # dadurch ~1 Blende zu hell und alle weiteren Bilder zu dunkel (gemessen −1,16 → −2,50 Blenden)
+    schicht = bpy.context.view_layer
+    override = schicht.material_override
+    schicht.material_override = None
+    andere = [o for o in szene.objects if o.type == "LIGHT" and o.name.startswith("KI-Studio Licht")
+              and o.name != "KI-Studio Licht Messung" and not o.hide_render]
+    for o in andere:
+        o.hide_render = True
     pfad = os.path.join(bpy.app.tempdir or "/tmp", f"ki-studio-messung-{os.getpid()}.exr")
     werte = []
     try:
@@ -798,6 +808,9 @@ def belichtung_messen(augen, vorne, s):
     finally:
         szene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, einst.file_format, \
             einst.color_depth = vorher
+        schicht.material_override = override
+        for o in andere:
+            o.hide_render = False
         bpy.data.objects.remove(kamera, do_unlink=True)
         if os.path.exists(pfad):
             os.remove(pfad)
@@ -807,6 +820,84 @@ def belichtung_messen(augen, vorne, s):
     blenden = max(-2.5, min(2.5, math.log2(LICHT_ZIEL / wert)))
     melden(f"[licht] Belichtungsmesser: Wange {wert:.3f} -> {blenden:+.2f} Blenden")
     return blenden
+
+
+HDRI_VORSCHAU = os.path.expanduser("~/ki-studio/Bibliothek/DAZ/Vorschau/hdri")
+
+
+def hdri_finden(rel, klein):
+    """HDRI aus der DAZ-Bibliothek (Pfad wie „Runtime/Textures/…/X.hdr“) → Datei. klein: die leichte 2k-Fassung aus
+    blender/daz/hdri_vorschau.py, wenn es sie gibt (Live-Bilder – ein 8k-EXR hat ~380 MB). None, wenn nicht da."""
+    if not isinstance(rel, str) or not rel.lower().endswith((".hdr", ".exr")):
+        return None
+    ordner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "daz")
+    if ordner not in sys.path:
+        sys.path.insert(0, ordner)
+    from daz_gemeinsam import pfad_in_bibliothek
+    echt = pfad_in_bibliothek(rel)
+    if not echt or not os.path.isfile(echt):
+        return None
+    if klein:
+        stamm = re.sub(r"^-+|-+$", "", re.sub(r"[^a-z0-9]+", "-", os.path.splitext(os.path.basename(echt))[0].lower()))
+        datei = os.path.join(HDRI_VORSCHAU, stamm + "-2k.hdr")
+        if os.path.isfile(datei):
+            return datei
+    return echt
+
+
+def umgebung_setzen(umgebung, wand, vorne):
+    """Tutorial Licht (Hendrik 21.11.2026): ein HDRI als natürliches Umgebungslicht zu den Lampen – die Welt in
+    Blender. umgebung = {"datei", "staerke", "drehung", "hintergrund"} aus dem Licht-Panel (lichter_lesen in der
+    Brücke). Drehung 0°: die Mitte des Panoramas liegt hinter der Figur (dreht mit der Figur, wie die Lampen).
+    hintergrund: die graue Wand weg, man sieht das HDRI hinter der Figur. Ohne HDRI bleibt alles wie vorher."""
+    wand.hide_render = False
+    if not isinstance(umgebung, dict) or not umgebung.get("datei"):
+        return
+    datei = hdri_finden(umgebung["datei"], klein=LIVE_WIEDER)
+    if not datei:
+        melden(f"[licht] HDRI nicht gefunden: {umgebung['datei']}")
+        return
+    welt = bpy.data.worlds.get("KI-Studio Welt HDRI")
+    if welt is None:  # einmal gebaut – die Live-Sitzung tauscht nur Bild, Stärke und Drehung
+        welt = bpy.data.worlds.new("KI-Studio Welt HDRI")
+        welt.use_nodes = True
+        nt = welt.node_tree
+        koord, abbild = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeMapping")
+        abbild.name = "KI Drehung"
+        bild = nt.nodes.new("ShaderNodeTexEnvironment")
+        bild.name = "KI HDRI"
+        nt.links.new(koord.outputs["Generated"], abbild.inputs["Vector"])
+        nt.links.new(abbild.outputs["Vector"], bild.inputs["Vector"])
+        nt.links.new(bild.outputs["Color"], nt.nodes["Background"].inputs["Color"])
+    nt = welt.node_tree
+    bild = nt.nodes["KI HDRI"]
+    if bild.image is None or os.path.realpath(bpy.path.abspath(bild.image.filepath)) != os.path.realpath(datei):
+        bild.image = bpy.data.images.load(datei, check_existing=True)
+    try:
+        staerke = max(0.0, min(10.0, float(umgebung.get("staerke", 1))))
+        drehung = float(umgebung.get("drehung", 0))
+    except (TypeError, ValueError):
+        staerke, drehung = 1.0, 0.0
+    # die Mitte des Panoramas (in Blender die Richtung +X) hinter die Figur, also nach −vorne
+    basis = -math.atan2(-vorne.y, -vorne.x)
+    nt.nodes["KI Drehung"].inputs["Rotation"].default_value = (0, 0, basis + math.radians(drehung))
+    nt.nodes["Background"].inputs["Strength"].default_value = staerke
+    szene.world = welt
+    wand.hide_render = bool(umgebung.get("hintergrund"))
+    melden(f"[licht] HDRI: {os.path.basename(datei)} Stärke {staerke:.2f}, Drehung {drehung:.0f}°")
+
+
+def belichtung_ort(augen):
+    """Wofür der Belichtungsmesser einmal misst: wo der Kopf steht – nicht, wohin die Augen schauen. Der
+    Augenkontakt dreht die Augen-Knochen zur Kamera; dabei wandert die Mitte der Augäpfel (augen_mitte) ein wenig,
+    der Drehpunkt der Augen (Kopf der Augen-Knochen) bleibt. Ohne DAZ-Rig: die Augenmitte wie bisher."""
+    rig = daz_rig()
+    if rig is not None:
+        punkte = [rig.matrix_world @ rig.pose.bones[n].head for paar in AUGEN_KNOCHEN for n in paar
+                  if n in rig.pose.bones]
+        if punkte:
+            augen = sum(punkte, Vector()) / len(punkte)
+    return tuple(round(c, 3) for c in augen)
 
 
 def lichtstufe(stufe, unten, oben, vorne, rechts, oben_v, s, setzung="loop"):
@@ -859,12 +950,14 @@ def lichtstufe(stufe, unten, oben, vorne, rechts, oben_v, s, setzung="loop"):
     k_az, k_el = LICHTSETZUNGEN.get(setzung, LICHTSETZUNGEN["loop"])
     # der Belichtungsmesser misst immer das Standard-Führungslicht: so sieht man, was eine verschobene, hellere
     # oder weichere Lampe ausmacht (sonst würde die Messung jede Änderung wieder ausgleichen)
-    schluessel = (tuple(round(c, 4) for c in augen), setzung)
+    schluessel = (belichtung_ort(augen), setzung)
     if schluessel not in _belichtung:
         mess = spot("KI-Studio Licht Messung", augen + richtung(k_az, k_el) * (1.5 * s), augen, 700 * e, 70, 0.5 * s)
         _belichtung[schluessel] = belichtung_messen(augen, vorne, s)
         bpy.data.objects.remove(mess, do_unlink=True)
     ansicht.exposure = _belichtung[schluessel]
+    # erst nach der Messung: das HDRI kommt wie eine weitere Lampe dazu (die Messung gleicht es nicht aus)
+    umgebung_setzen(LICHT_PLAN.get("umgebung"), wand, vorne)
 
     def lampe_werte(rolle, az, el, abst):
         """Richtung, Abstand, Faktor für die Größe (Weichheit) und für die Energie (Helligkeit) einer Lampe"""

@@ -61,6 +61,7 @@ import {
   Focus,
   IdCard,
   LayoutGrid,
+  ImagePlus,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
@@ -187,6 +188,32 @@ import { WaveText } from "./wave-text"
 import { AssetLibraryModal } from "./asset-library"
 import { BlenderModelInput } from "./blender-model-block"
 import { RoomInput, SHOTS_START, ShotsEditor } from "./shots-block"
+import { KiBildBlock } from "./ki-bild-block"
+import {
+  KI_BILD_ARTEN,
+  KI_BILD_VORLAGEN_SATZ,
+  kiBildArt,
+  kiBildAusgang,
+  kiBildFormat,
+  kiBildGross,
+  kiBildGroesse,
+  kiBildModell,
+  kiBildModellName,
+  kiBildNeu,
+  kiBildVorlagenMax,
+} from "@/lib/studio/ki-bild"
+import {
+  POSE_PUPPE_PROMPT,
+  SHOTS_KI_FORMAT,
+  SHOTS_KI_MODELL,
+  portPflicht,
+  portUnbenutzt,
+  shotKiPrompt,
+  shotPlan,
+  shotsModellArt,
+  shotsPoseArt,
+} from "@/lib/studio/shots-ki"
+import type { ShotsKiEingaenge } from "@/lib/studio/shots-ki"
 import { anotherWindowAtWork, runningHere } from "@/lib/studio/werkstatt-speicher"
 import { lichtSetupKurz } from "@/lib/studio/licht-setup"
 import { LichterKacheln, LiveKopf } from "./licht-panel"
@@ -285,6 +312,7 @@ const ICONS: Record<BlockKind, LucideIcon> = {
   chfigur: User,
   chfelder: LayoutGrid,
   chblatt: IdCard,
+  kibild: ImagePlus,
 }
 
 /** how far the mouse wheel zooms the canvas out and in */
@@ -338,10 +366,13 @@ const CHARAKTER_WIDTH: Partial<Record<BlockKind, number>> = {
   chfelder: 440,
   chblatt: 520,
 }
+/** KI-Bild (AI Studio): the big picture and, under it, the archive in four columns */
+const KIBILD_WIDTH = 520
 const blockWidth = (b: { kind: BlockKind; w?: number }) =>
   b.w ??
   GOLD_WIDTH[b.kind] ??
   CHARAKTER_WIDTH[b.kind] ??
+  (b.kind === "kibild" ? KIBILD_WIDTH : undefined) ??
   (holdsMany(b.kind)
     ? WIDE
     : b.kind === "objektivwechsel"
@@ -431,6 +462,8 @@ function valueOf(block: FlowBlock): Value | undefined {
     return block.modell?.pruefung ? block.modell.pfad : undefined
   // a Raum switched off gives no picture – the Shots block reads its colour itself
   if (block.kind === "raum") return block.raumAus ? undefined : block.image
+  // a KI-Bild passes on its big picture – a Gegenstand all its starred ones (lib/studio/ki-bild.ts)
+  if (block.kind === "kibild") return kiBildAusgang(block)
   // a Sammelordner "Beschreiben" passes on the picture Krea 2 made from its words
   if (block.quelle === "beschreiben") {
     const made = block.result?.bild
@@ -447,6 +480,34 @@ function valueOf(block: FlowBlock): Value | undefined {
 function listOf(value: Value | undefined): string[] {
   if (typeof value === "string") return [value]
   return Array.isArray(value) ? value : []
+}
+
+/** Shots: what arrives at their inputs, for the block's notes on „AI-Modell“ (which Referenzbilder go
+    along, which are left out) – several clothes count as one sheet, as in shotsKiRun. */
+function shotsEingaenge(
+  flow: Flow,
+  block: FlowBlock
+): ShotsKiEingaenge & { verbunden: Record<string, boolean> } {
+  const von = (port: string) => {
+    const link = flow.links.find((l) => l.to === block.id && l.port === port)
+    const from = link && flow.blocks.find((b) => b.id === link.from)
+    return from && !from.off ? from : undefined
+  }
+  const bilder = (port: string) => {
+    const from = von(port)
+    return from ? listOf(valueOf(from)) : []
+  }
+  return {
+    person: bilder("kiperson")[0],
+    kleidung: bilder("kleidung")[0],
+    raum: von("raum")?.raumAus ? undefined : bilder("raum")[0],
+    gegenstaende: bilder("gegenstaende"),
+    verbunden: {
+      modell: !!von("modell"),
+      kiperson: !!von("kiperson"),
+      gegenstaende: !!von("gegenstaende"),
+    },
+  }
 }
 
 /** Nahaufnahmen (Charakter-Sheet): the start picture its Figur gives – the first of its pictures. */
@@ -880,7 +941,13 @@ export function FashionWorkshop(props: WorkshopProps) {
     return (
       <>
         <Workshop {...props} />
-        <GwAnbindung records={props.records} submit={props.submit} />
+        <GwAnbindung
+          records={props.records}
+          // the KI-Render counts as the workflow's, out of the normal image history (Hendrik 21.11.2026)
+          submit={(plane) =>
+            props.submit(plane, { titel: "Blender Studio", icon: "crown" })
+          }
+        />
       </>
     )
   // „Blender-Modelle“: the persons and their Vorlagen, a page of its own
@@ -1917,6 +1984,120 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     }
   }
 
+  /** Shots with „AI-Modell“ (AI Studio, Schritt 2, 21.11.2026): no Blender – FLUX 3 Klein paints every
+      shot from the KI-Person as Referenzbild, with the clothes (several on one sheet), the Gegenstände
+      the words name with @1, @2 …, the room and – with „Blender-Pose“ – the grey mannequin of the
+      shot's DAZ pose (made once per pose and kept on the block, like the Szenen). At most four
+      Referenzbilder; what is more is left out (lib/studio/shots-ki.ts, the block tells which). One
+      random value for all; a stopped run carries on after the photos it has. */
+  async function shotsKiRun(
+    block: FlowBlock,
+    input: Record<string, Value | undefined>,
+    sources: Record<string, FlowBlock | undefined>,
+    made: string[]
+  ): Promise<FlowBlock["result"]> {
+    const person = listOf(input.kiperson)[0]
+    if (!person)
+      throw new Error(
+        "Bitte an den Eingang „KI-Person“ einen Baustein „KI-Bild“ (Art Person) anschließen und dort ein Bild erzeugen."
+      )
+    // the shots that count, each with its pose (by the shot's place in the list – empty ones left out)
+    const posen = shotsPoseArt(block) === "blender"
+    const zeilen = (block.shots ?? SHOTS_START)
+      .map((text, i) => ({
+        text: text.trim(),
+        pose: posen ? (block.shotPosen?.[i] ?? null) : null,
+      }))
+      .filter((z) => z.text)
+    if (!zeilen.length)
+      throw new Error("Bitte zuerst mindestens einen Shot beschreiben.")
+    // photos of a Blender run do not go on here
+    if (block.result?.kiKey !== "shots-ki") made = []
+    const room = sources.raum
+    const off = !!room?.raumAus
+    const raum = off ? undefined : listOf(input.raum)[0]
+    const farbe = off ? (room?.farbe ?? "#ffffff") : "#ffffff"
+    const seed = block.seed ?? newSeed()
+    if (block.seed === undefined) patchBlock(active, block.id, { seed })
+    const item = (url: string): MediaItem => ({
+      id: url,
+      url,
+      role: "reference",
+      kind: "image",
+    })
+    const settings = { aspectRatio: SHOTS_KI_FORMAT, resolution: "1 MP" }
+
+    // the clothes: several pictures on one sheet, so they take one place
+    const clothes = listOf(input.kleidung)
+    let kleidung = clothes[0]
+    if (clothes.length > 1 && made.length < zeilen.length) {
+      patchBlock(active, block.id, { progress: "legt die Kleidung zusammen" })
+      const auftrag = newAuftrag()
+      const joined = (await stoppable(
+        workshopCall("sammelordner", { urls: clothes, auftrag }),
+        auftrag
+      )) as { url?: string } | null
+      if (!joined?.url)
+        throw new Error("Die Bilder der Kleidung ließen sich nicht zusammenlegen.")
+      kleidung = joined.url
+    }
+    const ein: ShotsKiEingaenge = {
+      person,
+      kleidung,
+      raum,
+      gegenstaende: listOf(input.gegenstaende),
+    }
+    // pose picture → its grey mannequin (a pose used again needs no new one)
+    const puppets: Record<string, string> = { ...block.puppen }
+
+    const done = made.slice(0, zeilen.length)
+    for (let i = done.length; i < zeilen.length; i++) {
+      if (stop.current) throw new Error("Angehalten")
+      const step = `Shot ${i + 1} von ${zeilen.length}`
+      const { text, pose } = zeilen[i]
+      const plan = shotPlan(text, pose?.bild, ein)
+      const poseRef = plan.refs.find((r) => r.was === "pose")
+      if (poseRef) {
+        if (!puppets[poseRef.url]) {
+          patchBlock(active, block.id, {
+            progress: `${step} · macht aus der Pose eine Puppe`,
+          })
+          puppets[poseRef.url] = await generate(
+            block.id,
+            SHOTS_KI_MODELL,
+            { reference: [item(poseRef.url)] },
+            POSE_PUPPE_PROMPT,
+            true,
+            settings,
+            seed
+          )
+          patchBlock(active, block.id, { puppen: { ...puppets } })
+        }
+      }
+      patchBlock(active, block.id, { progress: `${step} · FLUX 3 Klein` })
+      done.push(
+        await generate(
+          block.id,
+          SHOTS_KI_MODELL,
+          {
+            reference: plan.refs.map((r) =>
+              item(r === poseRef ? puppets[r.url] : r.url)
+            ),
+          },
+          shotKiPrompt(text, plan, { farbe, spiegeln: pose?.spiegeln }),
+          true,
+          settings,
+          seed
+        )
+      )
+      // shown while it works – and kept when it is stopped, "Fortsetzen" goes on from here
+      patchBlock(active, block.id, {
+        result: { bilder: [...done], bild: done[0], kiKey: "shots-ki" },
+      })
+    }
+    return { bilder: done, bild: done[0], kiKey: "shots-ki" }
+  }
+
   /** Lichtstufen: Blender renders the figure four times from the same camera, one light more each
       time (Führungslicht, + Aufhelllicht, + Streiflicht, + Hintergrundlicht). With "Realismus der
       Figur" FLUX.2 Klein makes a photo of each (the render as source, all with one random value),
@@ -2590,7 +2771,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             block.id,
             "local-flux2-klein-4b",
             { reference: [item(pose)] },
-            "Ersetze die Person auf @Bild1 durch eine glatte, hellgraue Gliederpuppe ohne Gesicht, ohne Haare und ohne Kleidung – in genau derselben Körperhaltung: Kopf, Oberkörper, Arme, Hände und Beine stehen genau so wie auf @Bild1. Schlichter hellgrauer Hintergrund, nichts sonst im Bild.",
+            POSE_PUPPE_PROMPT,
             true,
             { aspectRatio, resolution },
             seed
@@ -2708,7 +2889,10 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       case "veredeln":
         return series(block, input, sources, made)
       case "shots":
-        return shotsRun(block, input, sources, made)
+        // „AI-Modell“ (AI Studio, 21.11.2026): FLUX 3 Klein paints from the KI-Person, no Blender
+        return shotsModellArt(block) === "ki"
+          ? shotsKiRun(block, input, sources, made)
+          : shotsRun(block, input, sources, made)
       case "lichtstufen":
         return lightStagesRun(block, sources, made)
       case "studioreihe":
@@ -2957,11 +3141,17 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         return (
           !!b.prompt?.trim() && (needsPainting(b) || (anew && b.id === only))
         )
+      // a KI-Bild paints only on its own „Bild erzeugen“ (or takes up its job after a reload)
+      if (b.kind === "kibild")
+        return (
+          (anew && b.id === only && !!b.prompt?.trim()) ||
+          (resume && b.status === "running" && !!b.job)
+        )
       return (
         spec.inputs.length > 0 &&
         spec.inputs.some(
           (p) =>
-            !p.optional &&
+            portPflicht(b, p) &&
             state().links.some((l) => l.to === b.id && l.port === p.id)
         ) &&
         !b.off &&
@@ -3092,6 +3282,110 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       }
     }
 
+    /** KI-Bild (AI Studio): its picture model paints a new picture from the words, the kind's own
+        sentence and the Referenzbilder – only on its own „Bild erzeugen“. The new picture becomes
+        the big one, the one before goes into the archive (lib/studio/ki-bild.ts). A whole run
+        passes the chosen picture on as it is. */
+    const kiBildMalen = async (
+      block: FlowBlock,
+      patch: (p: Partial<FlowBlock>) => void,
+      used: boolean
+    ) => {
+      // reloaded while it painted: its job in the bridge's queue is taken up again
+      const kept = resume && block.status === "running" ? block.job : undefined
+      const prompt = block.prompt?.trim() ?? ""
+      const model = kiBildModell(block)
+      if (!kept && !(anew && block.id === only && prompt && model)) {
+        patch(
+          kiBildGross(block)
+            ? { status: "done", error: undefined, progress: undefined }
+            : used
+              ? {
+                  status: "error",
+                  error: "Bitte zuerst ein Bild erzeugen.",
+                  progress: undefined,
+                }
+              : { status: "idle", error: undefined, progress: undefined }
+        )
+        return
+      }
+      if (!model) {
+        patch({
+          status: "error",
+          error: "Kein lokales Bildmodell gefunden.",
+          job: undefined,
+          progress: undefined,
+        })
+        return
+      }
+      const name = kiBildModellName(model)
+      patch({
+        status: "running",
+        error: undefined,
+        job: kept,
+        progress: `${name} malt das Bild`,
+      })
+      patchWorkshopRun(() => ({ step: { id: `${block.id}-${Date.now()}` } }))
+      try {
+        const vorlagen = (block.referenzen ?? []).slice(
+          0,
+          kiBildVorlagenMax(model)
+        )
+        const url = await generate(
+          block.id,
+          model.id,
+          vorlagen.length
+            ? {
+                reference: vorlagen.map(
+                  (u): MediaItem => ({ id: u, url: u, role: "reference", kind: "image" })
+                ),
+              }
+            : {},
+          [
+            prompt,
+            KI_BILD_ARTEN[kiBildArt(block)].zusatz,
+            vorlagen.length ? KI_BILD_VORLAGEN_SATZ : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+          true,
+          {
+            aspectRatio: kiBildFormat(block, model),
+            resolution: kiBildGroesse(block, model),
+          },
+          newSeed()
+        )
+        // the newest archive – it may have changed (a star, a deletion) while the picture was painted
+        const now = state().blocks.find((b) => b.id === block.id) ?? block
+        patch({
+          status: "done",
+          progress: undefined,
+          ...kiBildNeu(now, {
+            url,
+            prompt,
+            modell: model.id,
+            zeit: Date.now(),
+          }),
+        })
+      } catch (caught) {
+        patch(
+          stop.current
+            ? {
+                status: "paused",
+                progress: undefined,
+                error: undefined,
+                job: undefined,
+              }
+            : {
+                status: "error",
+                progress: undefined,
+                error: reasonOf(caught),
+                job: undefined,
+              }
+        )
+      }
+    }
+
     const step = async (planned: FlowBlock) => {
       const current = state()
       const block = current.blocks.find((b) => b.id === planned.id)
@@ -3154,6 +3448,14 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           await paint(block, patch)
           return
         }
+        if (block.kind === "kibild") {
+          await kiBildMalen(
+            block,
+            patch,
+            current.links.some((l) => l.from === block.id)
+          )
+          return
+        }
         // an empty Sammelordner is fine: the series runs without it
         const used =
           block.kind !== "sammelordner" &&
@@ -3172,7 +3474,11 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         )
         return
       }
-      if (spec.inputs.every((port) => port.optional || !linked(port.id))) {
+      if (
+        spec.inputs.every(
+          (port) => !portPflicht(block, port) || !linked(port.id)
+        )
+      ) {
         patch({ status: "idle", error: undefined })
         return
       }
@@ -3184,7 +3490,9 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       const waiting = spec.optional
         ? spec.inputs.every((p) => !input[p.id]) &&
           spec.inputs.find((p) => linked(p.id))
-        : spec.inputs.find((p) => !p.optional && linked(p.id) && !input[p.id])
+        : spec.inputs.find(
+            (p) => portPflicht(block, p) && linked(p.id) && !input[p.id]
+          )
       if (waiting) {
         const from = current.blocks.find(
           (b) => b.id === linked(waiting.id)!.from
@@ -3232,7 +3540,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         return
       }
       const missing =
-        !spec.optional && spec.inputs.find((p) => !p.optional && !linked(p.id))
+        !spec.optional &&
+        spec.inputs.find((p) => portPflicht(block, p) && !linked(p.id))
       if (missing) {
         patch({
           status: "error",
@@ -3626,6 +3935,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
 
   const removeBlock = (id: string) =>
     edit((f) => ({
+      // keep the rest of the flow (e.g. resultShift, the moved result box)
+      ...f,
       blocks: f.blocks.filter((b) => b.id !== id),
       links: f.links.filter((l) => l.from !== id && l.to !== id),
     }))
@@ -4370,7 +4681,11 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                     return (
                       <g
                         key={l.id}
-                        className="group"
+                        // Shots: a line to the input the switch does not use is faint
+                        className={cn(
+                          "group",
+                          portUnbenutzt(b, l.port) && "opacity-30"
+                        )}
                         style={
                           kette.animation
                             ? {
@@ -4821,7 +5136,17 @@ const STATUS_LABEL: Partial<Record<FlowBlock["status"], string>> = {
 function kiText(block: FlowBlock, text: string) {
   return block.kind === "lichtstufen"
     ? text.replaceAll("FLUX.2 Klein", LICHT_KIS[block.lichtKi ?? LICHT_KI_STANDARD].name)
-    : text
+    : block.kind === "kibild"
+      ? text.replaceAll("FLUX 3 Klein", kiBildModellName(kiBildModell(block)))
+      : block.kind === "shots" && shotsModellArt(block) === "ki"
+        ? // „AI-Modell“: no Blender – FLUX 3 Klein paints each shot from the KI-Person
+          text
+            .replace("Blender + FLUX.2 Klein", "FLUX 3 Klein")
+            .replace(
+              "rendert jeden Shot und macht ein Foto daraus",
+              "malt jeden Shot mit der KI-Person als Vorlage"
+            )
+        : text
 }
 
 function BlockCard({
@@ -5097,6 +5422,9 @@ function BlockCard({
                   <span className="font-extrabold text-[#e87d0d]">Blender</span>
                   -Modell
                 </>
+              ) : block.kind === "kibild" ? (
+                // AI Studio: the title says what it paints – KI-Person, KI-Kleidung …
+                KI_BILD_ARTEN[kiBildArt(block)].titel
               ) : (
                 spec.title
               ))}
@@ -5214,19 +5542,26 @@ function BlockCard({
         const fits = linking
           ? accepts(port.type, linking.type) && linking.from !== block.id
           : true
+        // Shots: the input the switch „Blender-Modell | AI-Modell“ does not use is grey
+        const unbenutzt = portUnbenutzt(block, port.id)
         return (
-          <div key={port.id}>
+          <div
+            key={port.id}
+            className={cn(unbenutzt && !linking && "opacity-35")}
+          >
             <span
               data-port={port.id}
               data-block={block.id}
               data-type={port.type}
               onPointerDown={(event) => !running && onRegrab(event, port.id)}
               title={
-                taken
-                  ? "Ziehen, um die Verbindung umzustecken"
-                  : port.optional
-                    ? `${port.label} – darf frei bleiben`
-                    : port.label
+                unbenutzt
+                  ? `${port.label} – wird bei „${shotsModellArt(block) === "ki" ? "AI-Modell" : "Blender-Modell"}“ nicht genutzt`
+                  : taken
+                    ? "Ziehen, um die Verbindung umzustecken"
+                    : !portPflicht(block, port)
+                      ? `${port.label} – darf frei bleiben`
+                      : port.label
               }
               className={cn(
                 "absolute -left-[7px] size-3.5 rounded-full border-2 transition-transform",
@@ -5422,8 +5757,38 @@ function BlockCard({
                   onPatch({
                     image: images[0],
                     raumBeispiel: undefined,
+                    // an own picture dropped in: the room is on again (not „Einfarbig“)
+                    ...(images[0] ? { raumAus: false } : {}),
                     status: "idle",
                     error: undefined,
+                  })
+                }
+              />
+            }
+          />
+        ) : isInput && block.kind === "kibild" ? (
+          <KiBildBlock
+            block={block}
+            disabled={running}
+            onPatch={onPatch}
+            onErzeugen={onPaint}
+            referenzen={
+              <ManyImagesInput
+                images={block.referenzen ?? []}
+                max={kiBildVorlagenMax(kiBildModell(block)) || 4}
+                symbol={
+                  kiBildArt(block) === "hintergrund"
+                    ? "ecke"
+                    : kiBildArt(block) === "kleidung"
+                      ? DROP_BY_ROLE.kleidung
+                      : DROP_BY_ROLE.person
+                }
+                library={library}
+                upload={upload}
+                disabled={running}
+                onChange={(referenzen) =>
+                  onPatch({
+                    referenzen: referenzen.length ? referenzen : undefined,
                   })
                 }
               />
@@ -5753,7 +6118,12 @@ function BlockCard({
         ) : null}
 
         {block.kind === "shots" ? (
-          <ShotsEditor block={block} disabled={running} onPatch={onPatch} />
+          <ShotsEditor
+            block={block}
+            disabled={running}
+            onPatch={onPatch}
+            eingaenge={shotsEingaenge(flow, block)}
+          />
         ) : null}
         {block.kind === "studioreihe" ? (
           <ReiheEditor block={block} disabled={running} onPatch={onPatch} />
@@ -7131,6 +7501,7 @@ function promptHilfenOf(block: FlowBlock): PromptHilfeKey[] {
   if (block.kind === "shots") return ["shots"]
   if (block.kind === "szenen") return ["szenen-liste", "szenen"]
   if (block.kind === "video" || block.kind === "fotoset") return [block.kind]
+  if (block.kind === "kibild") return [KI_BILD_ARTEN[kiBildArt(block)].hilfe]
   return []
 }
 

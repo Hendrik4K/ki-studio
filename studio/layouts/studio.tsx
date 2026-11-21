@@ -977,22 +977,32 @@ export function StudioTemplate({
     void hasPlatformCredentials().then(setKeyConfigured)
   }, [])
 
-  const galleryItems = useMemo(
+  // everything, also what the workflows made – their projects show them
+  const allGalleryItems = useMemo(
     () => runs.records.flatMap(runToGalleryItems),
     [runs.records]
   )
+  // the feeds and pickers without the workflows' pictures: those are in the workflows and their
+  // folders already, and their many comparisons would fill the strips (Hendrik 21.11.2026)
+  const galleryItems = useMemo(
+    () => allGalleryItems.filter((item) => !item.werkstatt),
+    [allGalleryItems]
+  )
   const libraryItems = useMemo(
-    () => [...uploads, ...runs.records.flatMap(runToLibraryItems)],
+    () => [
+      ...uploads,
+      ...runs.records.filter((r) => !r.werkstatt).flatMap(runToLibraryItems),
+    ],
     [runs.records, uploads]
   )
   const byProject = useMemo(() => {
     const map = new Map<string, GalleryItem[]>()
-    for (const item of galleryItems) {
+    for (const item of allGalleryItems) {
       if (!item.projectId) continue
       map.set(item.projectId, [...(map.get(item.projectId) ?? []), item])
     }
     return map
-  }, [galleryItems])
+  }, [allGalleryItems])
   const projects = useMemo<MyProjectsProject[]>(
     () =>
       projectsStore.projects.map((p) => {
@@ -1326,6 +1336,8 @@ export function StudioTemplate({
         ? runs.records
             .filter(
               (r) =>
+                // not what the workflows made (Hendrik 21.11.2026)
+                !r.werkstatt &&
                 r.surface === workspace.surface &&
                 machineOf(r.modelId) === workspace.machine &&
                 // A tool's tab shows only what that tool made; "Bild erzeugen" and "Bild

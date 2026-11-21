@@ -256,6 +256,10 @@ type AussehenEintrag = {
   bild?: string
   min?: number
   max?: number
+  /** make-up: its row (Eight, Amelia komplett, Amelia Lidschatten …) */
+  gruppe?: string
+  /** lips with a gloss on top (Amelia) – the ring gets a little highlight */
+  glanz?: boolean
 }
 type AussehenListe = Partial<
   Record<
@@ -329,7 +333,14 @@ function Aussehen({
             onClick={() => setze({ [feld]: e.id })}
             className={ring(wert[feld] === e.id)}
           >
-            <span className="size-full" style={{ background: e.farbe }} />
+            <span
+              className="size-full"
+              style={{
+                background: e.glanz
+                  ? `radial-gradient(circle at 32% 30%, rgba(255,255,255,0.75) 0 12%, transparent 34%), ${e.farbe}`
+                  : e.farbe,
+              }}
+            />
           </button>
         ))}
       </div>
@@ -376,66 +387,85 @@ function Aussehen({
         </div>
       </div>
     ) : null
+  // the make-ups in their groups, in the order of aussehen.json
+  const makeupGruppen: [string, AussehenEintrag[]][] = []
+  for (const e of liste.makeup ?? []) {
+    const gruppe = e.gruppe ?? ""
+    const da = makeupGruppen.find(([g]) => g === gruppe)
+    if (da) da[1].push(e)
+    else makeupGruppen.push([gruppe, [e]])
+  }
+  const makeupKachel = (e: AussehenEintrag) => (
+    <button
+      key={e.id}
+      type="button"
+      title={e.name}
+      aria-pressed={wert.makeup === e.id}
+      onClick={() => {
+        // chosen: the face preview draws it (and gives the tile its picture) – no second job
+        window.clearTimeout(ruhe.current)
+        setze({ makeup: e.id })
+      }}
+      onPointerEnter={() => {
+        window.clearTimeout(ruhe.current)
+        if (wert.makeup !== e.id)
+          ruhe.current = window.setTimeout(
+            () => void makeupBildAnfragen(wert, e.id),
+            1200
+          )
+      }}
+      onPointerLeave={() => window.clearTimeout(ruhe.current)}
+      className={cn(
+        "size-11 shrink-0 overflow-hidden rounded-md border-2 bg-black/40 transition-colors",
+        wert.makeup === e.id
+          ? "border-[#e87d0d]"
+          : "border-white/10 hover:border-[#e87d0d]/60"
+      )}
+    >
+      {(eigeneBilder[e.id] ?? e.bild) ? (
+        <img
+          src={eigeneBilder[e.id] ?? e.bild}
+          alt={e.name}
+          draggable={false}
+          className={cn(
+            "size-full object-cover",
+            // the figure's own portrait: the eyes in the middle of the small tile
+            eigeneBilder[e.id] && "origin-[50%_42%] scale-[1.8]"
+          )}
+        />
+      ) : (
+        <span className="text-[10px]">{e.id}</span>
+      )}
+    </button>
+  )
   if (!Object.keys(liste).length) return null
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-white/8 bg-white/[0.02] p-2.5">
       {farben("Brauen", "brauen", "wie Haar")}
       {farben("Lippen", "lippen", "natürlich")}
       {liste.makeup?.length ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="w-20 text-[12px] text-q-text-secondary">
-            Make-up
-          </span>
-          <button
-            type="button"
-            aria-pressed={!wert.makeup}
-            onClick={() => setze({ makeup: undefined })}
-            className={knopf(!wert.makeup)}
-          >
-            ohne
-          </button>
-          {liste.makeup.map((e) => (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <span className="w-20 text-[12px] text-q-text-secondary">
+              Make-up
+            </span>
             <button
-              key={e.id}
               type="button"
-              title={e.name}
-              aria-pressed={wert.makeup === e.id}
-              onClick={() => {
-                // chosen: the face preview draws it (and gives the tile its picture) – no second job
-                window.clearTimeout(ruhe.current)
-                setze({ makeup: e.id })
-              }}
-              onPointerEnter={() => {
-                window.clearTimeout(ruhe.current)
-                if (wert.makeup !== e.id)
-                  ruhe.current = window.setTimeout(
-                    () => void makeupBildAnfragen(wert, e.id),
-                    1200
-                  )
-              }}
-              onPointerLeave={() => window.clearTimeout(ruhe.current)}
-              className={cn(
-                "size-11 shrink-0 overflow-hidden rounded-md border-2 bg-black/40 transition-colors",
-                wert.makeup === e.id
-                  ? "border-[#e87d0d]"
-                  : "border-white/10 hover:border-[#e87d0d]/60"
-              )}
+              aria-pressed={!wert.makeup}
+              onClick={() => setze({ makeup: undefined })}
+              className={knopf(!wert.makeup)}
             >
-              {(eigeneBilder[e.id] ?? e.bild) ? (
-                <img
-                  src={eigeneBilder[e.id] ?? e.bild}
-                  alt={e.name}
-                  draggable={false}
-                  className={cn(
-                    "size-full object-cover",
-                    // the figure's own portrait: the eyes in the middle of the small tile
-                    eigeneBilder[e.id] && "origin-[50%_42%] scale-[1.8]"
-                  )}
-                />
-              ) : (
-                <span className="text-[10px]">{e.id}</span>
-              )}
+              ohne
             </button>
+          </div>
+          {/* one row per group: Eight's sets, Amelia complete, eyeshadow, blush, foundation (21.11.2026) */}
+          {makeupGruppen.map(([gruppe, eintraege]) => (
+            <div key={gruppe} className="flex flex-wrap items-center gap-1.5">
+              <span className="w-20 text-[10px] leading-tight text-q-text-tertiary">
+                {gruppe}
+              </span>
+              {eintraege.map(makeupKachel)}
+            </div>
           ))}
         </div>
       ) : null}

@@ -51,6 +51,7 @@ import type { RunRecord } from "@/lib/studio/history"
 import { cn } from "@/lib/utils"
 import { Fsk18Sticker, useFsk18An } from "./fsk18"
 import { dazFsk18 } from "./blender-modelle-daz"
+import { HdriWahl } from "./hdri-wahl"
 
 /**
  * The "Goldener Workflow" as blocks on the canvas (Hendrik 19.11.2026): Blender-Modell (a Vorlage of
@@ -248,7 +249,7 @@ function auftragVon(
 function fehltNoch(v: BlenderVorlage | undefined): string | null {
   if (!v) return "Im Baustein „Blender-Modell“ eine Vorlage wählen (z. B. Eight)."
   if (!v.daz)
-    return "Der Goldene Workflow braucht eine DAZ-Figur – unter „Blender-Modelle“ eine Vorlage von Eight oder einer anderen DAZ-Figur wählen."
+    return "Das Blender Studio braucht eine DAZ-Figur – unter „Blender-Modelle“ eine Vorlage von Eight oder einer anderen DAZ-Figur wählen."
   if (!v.daz.kleidung.length) return "Die Vorlage hat keine Kleidung – unter „Blender-Modelle“ anziehen."
   return null
 }
@@ -654,6 +655,14 @@ function GwLicht({ bib, block }: { bib: GwBibliothek; block: FlowBlock }) {
       ) : (
         <p className="max-w-56 text-xs text-white/45">Lampen zum Schalten erscheinen, sobald ein Raum gewählt ist.</p>
       )}
+      {/* HDRI-Umgebung (21.11.2026): statt Himmel und Sonne der Lichtvorlage – Hauptlicht und Lampen bleiben */}
+      <div className={cn("flex w-64 flex-col", !a.lichtAn && "pointer-events-none opacity-40")}>
+        <HdriWahl
+          hinweis="Natürliches Licht von außen statt Himmel und Sonne – man sieht es auch durch die Fenster. Hauptlicht und Lampen bleiben."
+          wert={{ hdri: a.licht.hdri ?? null, staerke: a.licht.hdriStaerke ?? 1, drehung: a.licht.hdriDrehung ?? 0 }}
+          setze={(w) => aendern({ licht: { ...a.licht, hdri: w.hdri, hdriStaerke: w.staerke, hdriDrehung: w.drehung } })}
+        />
+      </div>
       {zimmer ? <GwLive block={block} /> : null}
     </div>
   )

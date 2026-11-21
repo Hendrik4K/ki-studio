@@ -10488,6 +10488,18 @@ def lichter_lesen(roh):
                 gut[name] = max(lo, min(hi, float(v)))
         if gut:
             lichter[rolle] = gut
+    # HDRI-Umgebung (21.11.2026): {datei: Pfad unter der DAZ-Bibliothek, .hdr/.exr, staerke, drehung, hintergrund}
+    # – Blender sucht die Datei selbst in der Bibliothek (hdri_finden in modell_aufnahmen.py)
+    u = roh.get("umgebung") if isinstance(roh, dict) else None
+    if isinstance(u, dict) and isinstance(u.get("datei"), str):
+        datei = u["datei"].strip().replace("\\", "/")
+        if 0 < len(datei) <= 400 and datei.lower().endswith((".hdr", ".exr")) and ".." not in datei.split("/"):
+            gut = {"datei": datei, "hintergrund": bool(u.get("hintergrund"))}
+            for name, (lo, hi) in (("staerke", (0, 10)), ("drehung", (-360, 360))):
+                v = u.get(name)
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf"):
+                    gut[name] = max(lo, min(hi, float(v)))
+            lichter["umgebung"] = gut
     return lichter
 
 

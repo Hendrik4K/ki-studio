@@ -1,5 +1,5 @@
 {
- "_hinweis": "Auswahl für das Aussehen der DAZ-Figuren (Genesis 9). Wird beim Figurbau fest eingebacken (daz_figur.py). Lippen, Make-up und Lidstrich nur für Eight (Chrryt), sie liegen übereinander. Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/DAZ/Inhalte.",
+ "_hinweis": "Auswahl für das Aussehen der DAZ-Figuren (Genesis 9). Wird beim Figurbau fest eingebacken (daz_figur.py). Lippen, Make-up und Lidstrich liegen übereinander (Reihenfolge: Make-up, Lippen, Lidstrich); „preset“ darf eine Liste sein (ein Set aus mehreren Presets). Eight-Einträge aus dem Eight-Paket (Chrryt), Amelia-Einträge aus der Amelia 9 HD Makeup Collection (DAZ-Layered-Image, Genesis-9-Grund-UV – passt auf Eight). Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/DAZ/Inhalte.",
  "brauen": [
   {
    "id": "schwarz",
@@ -74,6 +74,56 @@
    "name": "Blau",
    "farbe": "#3b646c",
    "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Lips Blue.duf"
+  },
+  {
+   "id": "ame01",
+   "name": "Amelia 01 – nude, glänzend",
+   "farbe": "#ba7472",
+   "glanz": true,
+   "preset": [
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Lips.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Lips-Glossy.duf"
+   ]
+  },
+  {
+   "id": "ame02",
+   "name": "Amelia 02 – dunkle Beere, glänzend",
+   "farbe": "#472225",
+   "glanz": true,
+   "preset": [
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Lips.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Lips-Glossy.duf"
+   ]
+  },
+  {
+   "id": "ame03",
+   "name": "Amelia 03 – mauve, glänzend",
+   "farbe": "#7c4849",
+   "glanz": true,
+   "preset": [
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Lips.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Lips-Glossy.duf"
+   ]
+  },
+  {
+   "id": "ame04",
+   "name": "Amelia 04 – koralle, glänzend",
+   "farbe": "#8a403e",
+   "glanz": true,
+   "preset": [
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Lips.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Lips-Glossy.duf"
+   ]
+  },
+  {
+   "id": "ame05",
+   "name": "Amelia 05 – warmes Nude, glänzend",
+   "farbe": "#a8564f",
+   "glanz": true,
+   "preset": [
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Lips.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Lips-Glossy.duf"
+   ]
   }
  ],
  "makeup": [
@@ -81,25 +131,192 @@
    "id": "set01",
    "name": "Set 1 – Lidstrich-Schwung, Lippen zart rosé",
    "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Makeup Set 01.duf",
-   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set01.jpg"
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set01.jpg",
+   "gruppe": "Eight"
   },
   {
    "id": "set02",
    "name": "Set 2 – Lidschatten braun, Lippen mauve",
    "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Makeup Set 02.duf",
-   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set02.jpg"
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set02.jpg",
+   "gruppe": "Eight"
   },
   {
    "id": "set03",
    "name": "Set 3 – Lidschatten und Lippen dunkel",
    "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Makeup Set 03.duf",
-   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set03.jpg"
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set03.jpg",
+   "gruppe": "Eight"
   },
   {
    "id": "set04",
    "name": "Set 4 – wie Set 1, Lippen kräftiger rosé",
    "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 Makeup Set 04.duf",
-   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set04.jpg"
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/makeup-set04.jpg",
+   "gruppe": "Eight"
+  },
+  {
+   "id": "ame01",
+   "name": "Amelia 01 komplett – Lidschatten blau, Lippen nude",
+   "gruppe": "Amelia komplett",
+   "preset": [
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Foundation.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Blush.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Eyeshadow.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Lips.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Lips-Glossy.duf"
+   ],
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-01-komplett.jpg"
+  },
+  {
+   "id": "ame02",
+   "name": "Amelia 02 komplett – Lidschatten bronze, Lippen dunkle Beere",
+   "gruppe": "Amelia komplett",
+   "preset": [
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Foundation.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Blush.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Eyeshadow.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Lips.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Lips-Glossy.duf"
+   ],
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-02-komplett.jpg"
+  },
+  {
+   "id": "ame03",
+   "name": "Amelia 03 komplett – Lidschatten blau-gelb, Rouge rosé, Lippen mauve",
+   "gruppe": "Amelia komplett",
+   "preset": [
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Foundation.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Blush.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Eyeshadow.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Lips.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Lips-Glossy.duf"
+   ],
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-03-komplett.jpg"
+  },
+  {
+   "id": "ame04",
+   "name": "Amelia 04 komplett – Lidstrich, Lippen koralle",
+   "gruppe": "Amelia komplett",
+   "preset": [
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Foundation.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Blush.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Eyeliner.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Lips.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Lips-Glossy.duf"
+   ],
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-04-komplett.jpg"
+  },
+  {
+   "id": "ame05",
+   "name": "Amelia 05 komplett – Lidschatten zart, Lippen warmes Nude",
+   "gruppe": "Amelia komplett",
+   "preset": [
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Foundation.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Blush.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Eyeshadow.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Lips.duf",
+    "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Lips-Glossy.duf"
+   ],
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-05-komplett.jpg"
+  },
+  {
+   "id": "ame01lid",
+   "name": "Amelia 01 Lidschatten – blau",
+   "gruppe": "Amelia Lidschatten",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Eyeshadow.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-01-lidschatten.jpg"
+  },
+  {
+   "id": "ame02lid",
+   "name": "Amelia 02 Lidschatten – bronze schimmernd",
+   "gruppe": "Amelia Lidschatten",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Eyeshadow.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-02-lidschatten.jpg"
+  },
+  {
+   "id": "ame03lid",
+   "name": "Amelia 03 Lidschatten – blau-gelb",
+   "gruppe": "Amelia Lidschatten",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Eyeshadow.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-03-lidschatten.jpg"
+  },
+  {
+   "id": "ame05lid",
+   "name": "Amelia 05 Lidschatten – zart braun",
+   "gruppe": "Amelia Lidschatten",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Eyeshadow.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-05-lidschatten.jpg"
+  },
+  {
+   "id": "ame01rouge",
+   "name": "Amelia 01 Rouge – natürlich",
+   "gruppe": "Amelia Rouge",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Blush.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-01-rouge.jpg"
+  },
+  {
+   "id": "ame02rouge",
+   "name": "Amelia 02 Rouge – natürlich warm",
+   "gruppe": "Amelia Rouge",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Blush.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-02-rouge.jpg"
+  },
+  {
+   "id": "ame03rouge",
+   "name": "Amelia 03 Rouge – rosé kräftig",
+   "gruppe": "Amelia Rouge",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Blush.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-03-rouge.jpg"
+  },
+  {
+   "id": "ame04rouge",
+   "name": "Amelia 04 Rouge – zart",
+   "gruppe": "Amelia Rouge",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Blush.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-04-rouge.jpg"
+  },
+  {
+   "id": "ame05rouge",
+   "name": "Amelia 05 Rouge – Schattierung",
+   "gruppe": "Amelia Rouge",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Blush.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-05-rouge.jpg"
+  },
+  {
+   "id": "ame05grund",
+   "name": "Amelia 05 Grundierung – 35 %",
+   "gruppe": "Amelia Grundierung",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Foundation.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-05-grundierung.jpg"
+  },
+  {
+   "id": "ame01grund",
+   "name": "Amelia 01 Grundierung – 40 %",
+   "gruppe": "Amelia Grundierung",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 01 Foundation.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-01-grundierung.jpg"
+  },
+  {
+   "id": "ame04grund",
+   "name": "Amelia 04 Grundierung – 45 %",
+   "gruppe": "Amelia Grundierung",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Foundation.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-04-grundierung.jpg"
+  },
+  {
+   "id": "ame03grund",
+   "name": "Amelia 03 Grundierung – 55 %",
+   "gruppe": "Amelia Grundierung",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 03 Foundation.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-03-grundierung.jpg"
+  },
+  {
+   "id": "ame02grund",
+   "name": "Amelia 02 Grundierung – 70 %",
+   "gruppe": "Amelia Grundierung",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 02 Foundation.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-02-grundierung.jpg"
   }
  ],
  "lidstrich": [
@@ -120,6 +337,12 @@
    "name": "Grün",
    "farbe": "#3c6c56",
    "preset": "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 EyeLiner Green.duf"
+  },
+  {
+   "id": "ame04",
+   "name": "Amelia 04 – schwarzbraun",
+   "farbe": "#2a1f1e",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Eyeliner.duf"
   }
  ],
  "kopf": [

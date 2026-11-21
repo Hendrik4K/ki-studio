@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react"
 import {
   Check,
+  ChevronDown,
   Loader2,
   Pencil,
   RotateCcw,
@@ -57,6 +58,7 @@ import { create } from "zustand"
 import { cn } from "@/lib/utils"
 import { Slider } from "@/components/ui/slider"
 import { Fsk18Sticker, useFsk18Zu } from "./fsk18"
+import { HdriWahl, useHdris } from "./hdri-wahl"
 
 /**
  * Baustein „Lichter“ (Tutorial Licht): the four lamps of the portrait set, one tile each – in
@@ -1798,9 +1800,11 @@ function useLiveBlender({
   const ohneHell = (rolle: LichtRolle) => {
     const a = auftragFuer(rolle)
     if (!a) return ""
+    // (the HDRI environment stays in: another one needs new parts – its "rest" carries the world)
     const rest = Object.entries(a.lichter ?? {}).flatMap(([r, w]) => {
-      const { hell: _hell, ...uebrig } = w ?? {}
-      void _hell
+      const uebrig = Object.fromEntries(
+        Object.entries(w ?? {}).filter(([k]) => r === "umgebung" || k !== "hell")
+      )
       return Object.keys(uebrig).length ? [[r, uebrig] as const] : []
     })
     return JSON.stringify({
@@ -2647,13 +2651,84 @@ export function LichterKacheln({
             basis={basis}
             onBasis={setBasis}
             onWahl={(next, wahl) => {
-              aendern(next)
+              // the HDRI environment is no part of a preset: it stays when the lamps change
+              aendern(lichtSetupKurz({ ...next, umgebung: setup?.umgebung }))
               setBasis(wahl)
             }}
           />
         </div>
         <BlendKnopf setup={setup} />
       </div>
+      <UmgebungLeiste
+        setup={setup}
+        disabled={disabled}
+        onChange={(umgebung) =>
+          aendern(lichtSetupKurz({ ...setup, umgebung }), "umgebung")
+        }
+      />
+    </div>
+  )
+}
+
+/** Under the presets (Hendrik 21.11.2026): an HDRI as natural light around the figure, next to
+    the four lamps – folded away until it is needed. Blender: umgebung_setzen in
+    blender/modell_aufnahmen.py; the light meter measures without it, so one sees what it adds. */
+function UmgebungLeiste({
+  setup,
+  disabled,
+  onChange,
+}: {
+  setup: LichtSetup | undefined
+  disabled: boolean
+  onChange: (umgebung: LichtSetup["umgebung"]) => void
+}) {
+  const u = setup?.umgebung
+  const [offen, setOffen] = useState(false)
+  const { liste } = useHdris()
+  const name = u ? (liste?.find((h) => h.datei === u.datei)?.name ?? "HDRI") : null
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.02]">
+      <button
+        type="button"
+        onClick={() => setOffen(!offen)}
+        className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs text-white/70 hover:text-white"
+      >
+        <ChevronDown
+          className={cn("size-3.5 transition-transform", !offen && "-rotate-90")}
+        />
+        Umgebung (HDRI)
+        <span className={cn("ml-auto", u ? "text-[#f0a050]" : "text-white/40")}>
+          {u ? `${name} · ${(u.staerke ?? 1).toFixed(2)}×` : "aus – nur die Lampen"}
+        </span>
+      </button>
+      {offen ? (
+        <div className={cn("px-2 pb-2", disabled && "pointer-events-none opacity-40")}>
+          <HdriWahl
+            spalten={6}
+            mitHintergrund
+            titel={false}
+            hinweis="Natürliches Licht von allen Seiten zu den vier Lampen. Die Belichtung misst ohne HDRI – man sieht, was es dazugibt."
+            wert={{
+              hdri: u?.datei ?? null,
+              staerke: u?.staerke ?? 1,
+              drehung: u?.drehung ?? 0,
+              hintergrund: u?.hintergrund ?? false,
+            }}
+            setze={(w) =>
+              onChange(
+                w.hdri
+                  ? {
+                      datei: w.hdri,
+                      staerke: w.staerke,
+                      drehung: w.drehung,
+                      ...(w.hintergrund ? { hintergrund: true } : {}),
+                    }
+                  : undefined
+              )
+            }
+          />
+        </div>
+      ) : null}
     </div>
   )
 }

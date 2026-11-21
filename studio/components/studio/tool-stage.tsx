@@ -58,6 +58,19 @@ type Stage = {
     wide?: boolean
     caption: string
   }
+  /** Ready prompts (TOOL_PROMPT_PRESETS) with their own example: while one of them is saved as
+      the tool's prompt, the empty fields and "So funktioniert's" show it instead – so one sees at
+      once which mode is on (Hendrik 21.11.2026). Keyed by the preset's name. */
+  modes?: Record<string, StageMode>
+}
+
+/** What a ready prompt shows instead of the standard example. */
+type StageMode = {
+  /** the dim example in the empty fields, in slot order */
+  examples?: string[]
+  inputs?: string[]
+  result?: string
+  caption?: string
 }
 
 const STAGES: Record<string, Stage> = {
@@ -134,6 +147,17 @@ const STAGES: Record<string, Stage> = {
       wide: true,
       caption:
         "Ein Blatt mit Vorder-, Seiten-, Rück- und Dreiviertelansicht plus großem Gesicht – ideal als Vorlage für weitere Bilder. Unter „Stil“ auch als Turnaround (5 Ansichten) oder Modellblatt mit Köpfen. Mit Gesicht bis zum Ausschnitt, Händen und Nahaufnahmen: Workflow „Charakter-Sheet“.",
+    },
+    modes: {
+      // the photo sheet is the preset's own preview (comfy-bruecke.py); the 3D figure in front of
+      // it was made from it with FLUX 3 Klein (21.11.2026)
+      Fotorealistisch: {
+        examples: ["/beispiele/charakter-foto-vorlage.webp"],
+        inputs: ["/beispiele/charakter-foto-vorlage.webp"],
+        result: "/beispiele/charakter-preset-foto.webp",
+        caption:
+          "Fotorealistisch: aus einer 3D-Figur oder Zeichnung wird ein Blatt aus echten Fotos – echte Haut, echter Stoff, Studiolicht. Vorder-, Seiten-, Rück- und Dreiviertelansicht plus großes Gesicht. Zurück zum normalen Blatt: Stift → „Standard“.",
+      },
     },
   },
   fashion: {
@@ -248,6 +272,48 @@ export function useDropTarget(
   }
 }
 
+/** A static example picture that cross-fades when it changes (another mode of the prompt):
+    the new one fades in over the old one, which fades out underneath and is then dropped.
+    `className` places and dims each picture (it must be absolute or fill its box). */
+function FadeImg({ src, className }: { src: string; className: string }) {
+  const [now, setNow] = useState(src)
+  const [before, setBefore] = useState<string | null>(null)
+  // a new picture: remember the old one for the fade (state adjusted while rendering)
+  if (src !== now) {
+    setBefore(now)
+    setNow(src)
+  }
+  return (
+    <>
+      {before ? (
+        // eslint-disable-next-line @next/next/no-img-element -- static example
+        <img
+          key={`vorher-${before}`}
+          src={before}
+          alt=""
+          aria-hidden
+          className={cn(
+            className,
+            "animate-out duration-500 fill-mode-forwards fade-out motion-reduce:hidden"
+          )}
+        />
+      ) : null}
+      {/* eslint-disable-next-line @next/next/no-img-element -- static example */}
+      <img
+        key={now}
+        src={now}
+        alt=""
+        aria-hidden
+        onAnimationEnd={() => setBefore(null)}
+        className={cn(
+          className,
+          before && "animate-in duration-500 fade-in motion-reduce:animate-none"
+        )}
+      />
+    </>
+  )
+}
+
 /** Charakter-Sheet: one large area – a tile per image, "+" for the next, grey squares
     for what still fits; files, several at once, or a whole folder. */
 function DropArea({
@@ -358,11 +424,8 @@ function DropArea({
           >
             {items.length === 0 ? (
               // the example, very dark: this is what goes here
-              // eslint-disable-next-line @next/next/no-img-element -- static example
-              <img
+              <FadeImg
                 src={slot.example}
-                alt=""
-                aria-hidden
                 className="pointer-events-none absolute inset-0 size-full object-cover opacity-[0.13] grayscale"
               />
             ) : null}
@@ -575,11 +638,8 @@ function DropSlot({
         ) : (
           <>
             {/* the example, very dark: this is what goes here */}
-            {/* eslint-disable-next-line @next/next/no-img-element -- static example */}
-            <img
+            <FadeImg
               src={slot.example}
-              alt=""
-              aria-hidden
               className="pointer-events-none absolute inset-0 size-full object-cover opacity-[0.13] grayscale"
             />
             {/* what goes here, bold in a darker band at the top that fades away downwards */}
@@ -643,17 +703,16 @@ function Thumb({
   wide?: boolean
 }) {
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- static example
-    <img
-      src={src}
-      alt=""
-      aria-hidden
+    // the box keeps the size; the picture in it cross-fades when the mode changes
+    <span
       className={cn(
-        "h-[clamp(96px,20vh,213px)] shrink-0 rounded-xl object-cover",
+        "relative h-[clamp(96px,20vh,213px)] shrink-0 overflow-hidden rounded-xl",
         wide ? "aspect-video" : "aspect-[3/4]",
         checker && "q-checker"
       )}
-    />
+    >
+      <FadeImg src={src} className="absolute inset-0 size-full object-cover" />
+    </span>
   )
 }
 
@@ -787,7 +846,8 @@ function HowTo({
           className="size-4 shrink-0 text-q-text-secondary"
         />
       )
-    parts.push(<Thumb key={src} src={src} />)
+    // keyed by place, not picture: a new mode cross-fades instead of swapping
+    parts.push(<Thumb key={`eingang-${index}`} src={src} />)
   })
   if (howto.prompt)
     parts.push(
@@ -943,6 +1003,20 @@ export function ToolStage({
     : null
   const savedPreset =
     current && presets ? presetFor(current.aktuell, presets) : undefined
+  // the saved ready prompt brings its own example (empty fields and "So funktioniert's")
+  const mode = savedPreset ? stage.modes?.[savedPreset.name] : undefined
+  const howto: Stage["howto"] = mode
+    ? {
+        ...stage.howto,
+        inputs: mode.inputs ?? stage.howto.inputs,
+        result: mode.result ?? stage.howto.result,
+        caption: mode.caption ?? stage.howto.caption,
+      }
+    : stage.howto
+  const slots = stage.slots.map((slot, index) => {
+    const example = mode?.examples?.[index]
+    return example ? { ...slot, example } : slot
+  })
   const controls: PromptControls | undefined =
     editable && current
       ? {
@@ -986,7 +1060,7 @@ export function ToolStage({
       .filter((entry): entry is AssetLibraryItem => !!entry)
   const itemFor = (slot: Slot) =>
     media.filter((m) => m.role === slot.role)[
-      stage.slots.filter((s) => s.role === slot.role).indexOf(slot)
+      slots.filter((s) => s.role === slot.role).indexOf(slot)
     ]
   return (
     // centred in the window, about half its height
@@ -996,7 +1070,7 @@ export function ToolStage({
           <PresetColumn presets={presets} draft={draft} onPick={setDraft} />
         ) : (
           <div className="flex items-start gap-4">
-            {stage.slots.map((slot, index) => (
+            {slots.map((slot, index) => (
               // keyed by tool too: a new tool starts with fresh fields (no old error)
               <div
                 key={`${toolId}-${index}`}
@@ -1050,7 +1124,7 @@ export function ToolStage({
             ))}
           </div>
         )}
-        <HowTo howto={stage.howto} prompt={controls} />
+        <HowTo howto={howto} prompt={controls} />
       </div>
     </div>
   )

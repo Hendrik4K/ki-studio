@@ -194,6 +194,20 @@ export const PROMPT_HILFE = {
       "Hüfte, seitlich, die Hand in der Tasche",
     ],
   },
+  // KI-Bild „Gegenstand“ (AI Studio, Hendrik 21.11.2026): one prop, alone like a product photo
+  "kibild-gegenstand": {
+    thema:
+      "one single prop or accessory for a fashion photo shoot, shown on its own like a product photo on a plain light background: what it is, its shape, material, colour and small details.",
+    zweck:
+      "describing one single prop or accessory shown on its own like a product photo (no person): what it is, shape, material, colour and details.",
+    geprueft: false,
+    beispiele: [
+      "Kleine Handtasche aus cognacfarbenem Leder mit goldener Schnalle und kurzem Henkel.",
+      "Runde Sonnenbrille mit dünnem Goldrahmen und grünlich getönten Gläsern.",
+      "Bauchige Vase aus mattem, salbeigrünem Steingut mit drei weißen Tulpen.",
+      "Aufgeschlagenes Modemagazin mit glänzenden Seiten auf einem kleinen Stapel.",
+    ],
+  },
 } satisfies Record<string, PromptHilfe>
 
 export type PromptHilfeKey = keyof typeof PROMPT_HILFE

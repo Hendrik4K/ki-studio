@@ -113,6 +113,12 @@ export type GwLicht = {
   lampen: number
   /** single lamps: object name → factor (0: off) */
   einzeln: Record<string, number>
+  /** HDRI environment instead of sky and sun (21.11.2026): path under the DAZ library – empty: none */
+  hdri?: string | null
+  /** its strength as a factor (1 = as the HDRI is) */
+  hdriStaerke?: number
+  /** its turn in degrees (0–360) */
+  hdriDrehung?: number
 }
 export type GwAuswahl = {
   figur: string | null

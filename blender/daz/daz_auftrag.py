@@ -26,6 +26,7 @@ auftrag.json (vom Studio geschrieben):
   draht        nur Vorschau: Drahtgitter statt Farben
   augenkontakt, farben, qualitaet 0…1, format "16:9"
   licht {vorlage, haupt, tag, lampen, einzeln {Objekt: Faktor}}
+               hdri (Pfad unter der DAZ-Bibliothek, .hdr/.exr), hdriStaerke, hdriDrehung (Grad): HDRI-Umgebung
   ausgabe      Ziel-.png
 
 stand.json wird laufend überschrieben: {"stand": "figur"|"render"|"fertig"|"fehler", "text", "bild", "figur", "sekunden"}
@@ -71,6 +72,27 @@ def fremdraum_rezept(raum):
         if fremd and os.path.realpath(os.path.join(os.path.expanduser("~/ki-studio/Bibliothek"), fremd)) == echt:
             return os.path.join(ordner, datei)
     return None
+
+
+HDRI_VORSCHAU = os.path.expanduser("~/ki-studio/Bibliothek/DAZ/Vorschau/hdri")
+
+
+def hdri_datei(rel, vorschau):
+    """HDRI-Umgebung (21.11.2026): Pfad unter der DAZ-Bibliothek (Runtime/Textures/…) → echte Datei, nur .hdr/.exr in
+    der Bibliothek. Die Vorschau nimmt die leichte 2k-Fassung aus hdri_vorschau.py, wenn es sie gibt (ein 8k-EXR
+    hat ~380 MB), das fertige Bild immer das Original. None, wenn etwas nicht passt."""
+    if not isinstance(rel, str) or not rel.lower().endswith((".hdr", ".exr")):
+        return None
+    basis = os.path.realpath(INHALT)
+    echt = os.path.realpath(os.path.join(basis, rel.lstrip("/")))
+    if not echt.startswith(basis + os.sep) or not os.path.isfile(echt):
+        return None
+    if vorschau:
+        stamm = re.sub(r"^-+|-+$", "", re.sub(r"[^a-z0-9]+", "-", os.path.splitext(os.path.basename(echt))[0].lower()))
+        klein = os.path.join(HDRI_VORSCHAU, stamm + "-2k.hdr")
+        if os.path.isfile(klein):
+            return klein
+    return echt
 
 
 def stand(datei, **werte):
@@ -347,6 +369,10 @@ def main():
             einzeln = {k: v for k, v in (licht.get("einzeln") or {}).items() if float(v) != 1}
             if einzeln:
                 opt.append("lampe=" + "|".join("%s:%.2f" % (k, float(v)) for k, v in einzeln.items()))
+            hdri = hdri_datei(licht.get("hdri"), vorschau)  # HDRI-Umgebung statt Himmel und Sonne (21.11.2026)
+            if hdri:
+                opt += ["hdri=" + hdri, "hdri_staerke=%.2f" % max(0.0, min(10.0, float(licht.get("hdriStaerke", 1)))),
+                        "hdri_drehung=%.1f" % (float(licht.get("hdriDrehung", 0)) % 360)]
             start_datei = figur if fremd else raum
         else:
             start_datei = figur

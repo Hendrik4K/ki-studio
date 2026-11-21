@@ -10,6 +10,7 @@ Raum-Modus (Blender öffnet die Raum-.blend, figur=<Figur.blend> kommt dazu) –
   kamera_ort=x,y,z brennweite=<mm>                   Kamera; ohne kamera_blick schaut sie auf die Figur
   kamera_blick=<Grad> kamera_neigung=<Grad>          freie Blickrichtung (0 = Richtung +y, im Uhrzeigersinn)
   licht=<Watt> tageslicht=<Faktor> lichtvorlage=tag|abend|nacht|studio
+  hdri=<.hdr/.exr> hdri_staerke=<Faktor> hdri_drehung=<Grad>   HDRI als Umgebungslicht statt Himmel und Sonne
   lampen=<Faktor> lampe=<Objekt>:<Faktor>|…          leuchtende Teile des Raums heller, dunkler oder aus (0)
   vorschau=1 [farben=0] [draht=1]                    schnelle, grobe Vorschau (Live-Link), auf Wunsch einfarbig oder als Drahtgitter
   mimik=<id>                                         Gesichtsausdruck aus mimik.json (smize, strahlend, …)
@@ -351,6 +352,28 @@ else:
                     n.inputs["Strength"].default_value *= mal
                 elif n.type == "BSDF_PRINCIPLED":
                     n.inputs["Emission Strength"].default_value *= mal
+
+# HDRI-Umgebung (Hendrik 21.11.2026): ein Panorama aus Hendriks HDRI-Paketen als natürliches Umgebungslicht – statt
+# Himmelsfarbe und Sonne der Lichtvorlage (das HDRI bringt seinen eigenen Himmel und seine Sonne mit). Durch die
+# Fenster sieht man es auch. Hauptlicht und Lampen des Raums bleiben, wie sie eingestellt sind.
+if OPT.get("hdri") and os.path.isfile(OPT["hdri"]):
+    nt = welt.node_tree
+    hg = next((n for n in nt.nodes if n.type == "BACKGROUND"), None) or nt.nodes.new("ShaderNodeBackground")
+    ausgang = next((n for n in nt.nodes if n.type == "OUTPUT_WORLD"), None) or nt.nodes.new("ShaderNodeOutputWorld")
+    nt.links.new(hg.outputs["Background"], ausgang.inputs["Surface"])
+    koord, abbild = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeMapping")
+    umgebung = nt.nodes.new("ShaderNodeTexEnvironment")
+    umgebung.image = bpy.data.images.load(OPT["hdri"], check_existing=True)
+    # 0° = wie das HDRI gespeichert ist; positiv dreht es von oben gesehen gegen den Uhrzeigersinn
+    abbild.inputs["Rotation"].default_value = (0, 0, math.radians(float(OPT.get("hdri_drehung", 0))))
+    nt.links.new(koord.outputs["Generated"], abbild.inputs["Vector"])
+    nt.links.new(abbild.outputs["Vector"], umgebung.inputs["Vector"])
+    nt.links.new(umgebung.outputs["Color"], hg.inputs["Color"])
+    hg.inputs["Strength"].default_value = max(0.0, min(10.0, float(OPT.get("hdri_staerke", 1))))
+    for ob in scene.objects:
+        if ob.type == "LIGHT" and ob.data.type == "SUN" and ob.name.startswith("Sonne"):
+            ob.data.energy = 0.0
+    log("HDRI-Umgebung:", os.path.basename(OPT["hdri"]), "Stärke", hg.inputs["Strength"].default_value)
 
 cd = bpy.data.cameras.new("Kamera")
 cd.lens, cd.sensor_width = 70, 36

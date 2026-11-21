@@ -60,17 +60,25 @@ def duf_laden(pfad):
 def pfad_in_bibliothek(rel):
     """Relativer DAZ-Pfad („People/…“ oder „/data/…“) → echter Pfad, ohne Rücksicht auf Groß-/Kleinschreibung."""
     from urllib.parse import unquote
-    pfad = INHALT
-    for teil in [t for t in unquote(rel).replace("\\", "/").split("/") if t]:
+    teile = [t for t in unquote(rel).replace("\\", "/").split("/") if t]
+
+    def suchen(pfad, rest):
+        # gleiche Ordner in zwei Schreibweisen („Runtime/Textures/Daz“ und „…/DAZ“ aus verschiedenen Paketen,
+        # 21.11.2026): erst die genaue Schreibweise, dann die anderen – nicht nur die zuletzt gelistete
+        if not rest:
+            return pfad if os.path.exists(pfad) else None
         try:
-            eintraege = {e.lower(): e for e in os.listdir(pfad)}
+            eintraege = os.listdir(pfad)
         except OSError:
             return None
-        echt = eintraege.get(teil.lower())
-        if echt is None:
-            return None
-        pfad = os.path.join(pfad, echt)
-    return pfad if os.path.exists(pfad) else None
+        klein = rest[0].lower()
+        for echt in sorted((e for e in eintraege if e.lower() == klein), key=lambda e: e != rest[0]):
+            gefunden = suchen(os.path.join(pfad, echt), rest[1:])
+            if gefunden:
+                return gefunden
+        return None
+
+    return suchen(INHALT, teile)
 
 
 def cycles_einrichten(scene, samples=64, gpu=False):
@@ -499,11 +507,65 @@ def schminke_lesen(pfad):
     return werte
 
 
+def _lie_ebenen(daten, verweis):
+    """Die Bild-Ebenen eines DAZ-Layered-Image („#Makeup Weight_…“ aus image_library): [(Bild, Deckkraft, Modus,
+    umkehren)] – ohne die schwarze Hintergrund-Ebene (DAZ legt jedes Teil auf Schwarz)."""
+    from urllib.parse import unquote
+    name = unquote(str(verweis or "")).lstrip("#")
+    lie = next((i for i in daten.get("image_library", []) if i.get("id") == name or i.get("name") == name), None)
+    return [(e["url"], float(e.get("transparency", 1)), e.get("operation", "blend_source_over"), bool(e.get("invert")))
+            for e in (lie or {}).get("map", []) if e.get("url") and e.get("active", True)]
+
+
+def schminke_teile(pfad):
+    """Ein Make-up-Preset → Liste von Teilen {maske: [(Bild, Stärke)], farbe, farbbild: (Bild, Deckkraft, Modus)|None,
+    glanz: {…}|None}. Zwei Arten (21.11.2026):
+      - einfache Bilder (Eight): Makeup Weight/image_file × value, Farbbild × Farbe (Modus „multiply“)
+      - DAZ-Layered-Image (Amelia 9 HD Makeup Collection, preset_layered_image): Maske und Farbe als Ebenen über
+        Schwarz, je mit Deckkraft und Mischmodus; dazu bei „Lips-Glossy“ eine Glanzschicht (Top Coat)."""
+    daten = duf_laden(pfad)
+    w = schminke_lesen(pfad)
+    teile = []
+    if w.get("Makeup Enable/value", True) and w.get("Makeup Weight/image_file"):
+        teile.append({"art": "eight", "maske": [(w["Makeup Weight/image_file"], float(w.get("Makeup Weight/value", 1)))],
+                      "farbe": w.get("Makeup Base Color/value") or [1, 1, 1],
+                      "farbbild": ((w["Makeup Base Color/image_file"], 1.0, "blend_multiply")
+                                   if w.get("Makeup Base Color/image_file") else None)})
+    elif w.get("Makeup Enable/value", True) and w.get("Makeup Weight/image"):
+        maske = [(u, t) for u, t, _, umk in _lie_ebenen(daten, w["Makeup Weight/image"]) if not umk]
+        farben = _lie_ebenen(daten, w.get("Makeup Base Color/image"))
+        if maske:
+            teile.append({"art": "lie", "maske": maske, "farbe": w.get("Makeup Base Color/value") or [1, 1, 1],
+                          "farbbild": farben[-1][:3] if farben else None})
+    if w.get("Top Coat Enable/value") and w.get("Top Coat Weight/image"):
+        maske = [(u, t) for u, t, _, umk in _lie_ebenen(daten, w["Top Coat Weight/image"]) if not umk]
+        if maske:
+            teile.append({"glanz": {"maske": maske, "staerke": float(w.get("Top Coat Weight/value", 1)),
+                                    "farbe": w.get("Top Coat Color/value") or [1, 1, 1],
+                                    "rauheit": float(w.get("Top Coat Roughness/value", 0)),
+                                    "spiegel": float(w.get("Top Coat Reflectivity/value", 0.5))}})
+    return teile
+
+
+# DAZ-Mischmodus der Farb-Ebene → Mischart in Blender. DAZ legt jedes Teil auf Schwarz; „plus“ auf Schwarz ist das Bild
+# selbst. Die anderen Modi wirken in DAZ erst, wenn das Make-up-System die Teile in EIN Bild legt (dann über der
+# Grundierung) – hier mischen sie mit der Haut darunter, das kommt dem nahe. „color_burn“ als Multiplizieren: Blenders
+# Farbig-Nachbelichten macht die Amelia-05-Lippen fast schwarz, im DAZ-Bild sind sie hell nude (CPU-Test 21.11.2026).
+LIE_MISCHART = {"blend_source_over": "MIX", "blend_plus": "MIX", "blend_screen": "SCREEN",
+                "blend_multiply": "MULTIPLY", "blend_soft_light": "SOFT_LIGHT", "blend_color_burn": "MULTIPLY",
+                "blend_overlay": "OVERLAY", "blend_darken": "DARKEN", "blend_lighten": "LIGHTEN"}
+
+
 def schminke_setzen(rig, body, presets):
-    """Make-up-Schichten (Eight: Make-up-Set, Lippen, Lidstrich) übereinander auf das Kopf-Material – wie der
-    Nagellack eine Materialkopie: je Schicht mischt Maske × Stärke die Farbe (oder das Farbbild × Farbe) über die
-    Haut. In DAZ hat der Kopf nur eine Make-up-Schicht; hier liegen sie in der Reihenfolge der Liste übereinander.
-    Gibt die Namen der angelegten Schichten."""
+    """Make-up-Schichten (Eight: Make-up-Set, Lippen, Lidstrich; Amelia: Grundierung, Rouge, Lidschatten, Lippen,
+    Glanz) übereinander auf das Kopf-Material – wie der Nagellack eine Materialkopie: je Schicht mischt Maske × Stärke
+    die Farbe (oder das Farbbild) über die Haut. In DAZ hat der Kopf nur eine Make-up-Schicht; hier liegen sie in der
+    Reihenfolge der Liste übereinander. Ein Eintrag der Liste darf selbst eine Liste sein (ein Set aus mehreren
+    Presets, aussehen.json „preset“: […]). Gibt die Namen der angelegten Schichten."""
+    flach = []
+    for p in presets or []:
+        flach += [x for x in p if x] if isinstance(p, (list, tuple)) else [p] if p else []
+    presets = flach
     slot = next((s for s in body.material_slots if s.material and s.material.use_nodes
                  and (s.material.name.split(".")[0] in ("Head", "KI Head"))), None)
     if slot is None or not presets:
@@ -516,50 +578,132 @@ def schminke_setzen(rig, body, presets):
         e = b.inputs["Base Color"]
         quellen[b.name] = e.links[0].from_socket if e.is_linked else None
     fertig = []
+
+    def bild(rel, nicht_farbe):
+        echt = pfad_in_bibliothek(rel)
+        if not echt:
+            log("Make-up-Bild fehlt:", rel)
+            return None
+        n = nt.nodes.new("ShaderNodeTexImage")
+        n.image = bpy.data.images.load(echt, check_existing=True)
+        if nicht_farbe:
+            n.image.colorspace_settings.name = "Non-Color"
+        return n
+
+    def mal(a, b):
+        m = nt.nodes.new("ShaderNodeMath")
+        m.operation = "MULTIPLY"
+        for i, x in enumerate((a, b)):
+            if isinstance(x, (int, float)):
+                m.inputs[i].default_value = x
+            else:
+                nt.links.new(x, m.inputs[i])
+        return m.outputs[0]
+
+    def maske_von(ebenen, mit_alpha):
+        """Maske × Stärke; Layered-Image-Ebenen liegen mit ihrem Alpha über Schwarz (mehrere: übereinander)."""
+        aus = None
+        for rel, staerke in ebenen:
+            n = bild(rel, True)
+            if n is None:
+                continue
+            if not mit_alpha:  # Eight: wie bisher, nur Grauwert × Stärke
+                aus = mal(n.outputs["Color"], staerke)
+                continue
+            deck = mal(n.outputs["Alpha"], staerke)
+            if aus is None:
+                aus = mal(n.outputs["Color"], deck)
+            else:
+                m = nt.nodes.new("ShaderNodeMix")
+                m.data_type = "FLOAT"
+                nt.links.new(deck, m.inputs[0])
+                nt.links.new(aus, m.inputs[2])
+                nt.links.new(n.outputs["Color"], m.inputs[3])
+                aus = m.outputs[0]
+        return aus
+
     for preset in presets:
         pfad = pfad_in_bibliothek(preset)
         if not pfad:
             log("Make-up fehlt:", preset)
             continue
-        w = schminke_lesen(pfad)
-        if not w.get("Makeup Enable/value", True) or not w.get("Makeup Weight/image_file"):
-            continue
-        maske_pfad = pfad_in_bibliothek(w["Makeup Weight/image_file"])
-        if not maske_pfad:
-            continue
-        maske = nt.nodes.new("ShaderNodeTexImage")
-        maske.image = bpy.data.images.load(maske_pfad, check_existing=True)
-        maske.image.colorspace_settings.name = "Non-Color"
-        staerke = nt.nodes.new("ShaderNodeMath")
-        staerke.operation = "MULTIPLY"
-        staerke.inputs[1].default_value = float(w.get("Makeup Weight/value", 1))
-        nt.links.new(maske.outputs["Color"], staerke.inputs[0])
-        farbe = (*_srgb_linear(w.get("Makeup Base Color/value") or [1, 1, 1]), 1)
-        farbbild = None
-        if w.get("Makeup Base Color/image_file") and pfad_in_bibliothek(w["Makeup Base Color/image_file"]):
-            bild = nt.nodes.new("ShaderNodeTexImage")
-            bild.image = bpy.data.images.load(pfad_in_bibliothek(w["Makeup Base Color/image_file"]), check_existing=True)
-            tint = nt.nodes.new("ShaderNodeMix")
-            tint.data_type, tint.blend_type = "RGBA", "MULTIPLY"
-            tint.inputs["Factor"].default_value = 1.0
-            nt.links.new(bild.outputs["Color"], tint.inputs[6])
-            tint.inputs[7].default_value = farbe
-            farbbild = tint.outputs[2]
-        for b in bsdfs:
-            mix = nt.nodes.new("ShaderNodeMix")
-            mix.data_type = "RGBA"
-            mix.label = "KI Make-up " + os.path.basename(pfad)[:-4]
-            nt.links.new(staerke.outputs[0], mix.inputs["Factor"])
-            if quellen[b.name] is not None:
-                nt.links.new(quellen[b.name], mix.inputs[6])
-            else:
-                mix.inputs[6].default_value = b.inputs["Base Color"].default_value
-            if farbbild is not None:
-                nt.links.new(farbbild, mix.inputs[7])
-            else:
-                mix.inputs[7].default_value = farbe
-            quellen[b.name] = mix.outputs[2]
-        fertig.append(os.path.basename(pfad)[:-4])
+        name = os.path.basename(pfad)[:-4]
+        teile = schminke_teile(pfad)
+        for teil in teile:
+            if teil.get("glanz"):  # Lipgloss (DAZ Top Coat) → Klarlack-Schicht (Coat) des Principled BSDF
+                g = teil["glanz"]
+                maske = maske_von(g["maske"], True)
+                if maske is None:
+                    continue
+                maske = mal(maske, g["staerke"])
+                for b in bsdfs:
+                    if "Coat Weight" not in b.inputs:
+                        continue
+                    ein = b.inputs["Coat Weight"]
+                    if ein.is_linked:
+                        m = nt.nodes.new("ShaderNodeMath")
+                        m.operation = "MAXIMUM"
+                        nt.links.new(ein.links[0].from_socket, m.inputs[0])
+                        nt.links.new(maske, m.inputs[1])
+                        nt.links.new(m.outputs[0], ein)
+                    else:
+                        m = nt.nodes.new("ShaderNodeMath")
+                        m.operation = "MAXIMUM"
+                        m.inputs[0].default_value = ein.default_value
+                        nt.links.new(maske, m.inputs[1])
+                        nt.links.new(m.outputs[0], ein)
+                    if not b.inputs["Coat Roughness"].is_linked:
+                        b.inputs["Coat Roughness"].default_value = max(0.04, g["rauheit"])
+                    if "Coat Tint" in b.inputs and not b.inputs["Coat Tint"].is_linked:
+                        b.inputs["Coat Tint"].default_value = (*_srgb_linear(g["farbe"]), 1)
+                fertig.append(name + " (Glanz)")
+                continue
+            lie = teil.get("art") == "lie"
+            maske = maske_von(teil["maske"], lie)
+            if maske is None:
+                continue
+            farbe = (*_srgb_linear(teil["farbe"]), 1)
+            weiss = all(x > 0.999 for x in teil["farbe"][:3])
+            fb = teil["farbbild"]
+            fbild = bild(fb[0], False) if fb else None
+            farbquelle = fbild.outputs["Color"] if fbild else None
+            if fbild is not None and (not lie or not weiss):  # Farbbild × Farbe
+                tint = nt.nodes.new("ShaderNodeMix")
+                tint.data_type, tint.blend_type = "RGBA", "MULTIPLY"
+                tint.inputs["Factor"].default_value = 1.0
+                nt.links.new(fbild.outputs["Color"], tint.inputs[6])
+                tint.inputs[7].default_value = farbe
+                farbquelle = tint.outputs[2]
+            deck = mal(fbild.outputs["Alpha"], float(fb[1])) if (fbild is not None and lie) else None
+            for b in bsdfs:
+                unten = quellen[b.name]
+                if deck is not None:  # Layered Image: die Farb-Ebene erst mit ihrem Modus über die Haut
+                    ebene = nt.nodes.new("ShaderNodeMix")
+                    ebene.data_type = "RGBA"
+                    ebene.blend_type = LIE_MISCHART.get(fb[2], "MIX")
+                    nt.links.new(deck, ebene.inputs[0])
+                    if unten is not None:
+                        nt.links.new(unten, ebene.inputs[6])
+                    else:
+                        ebene.inputs[6].default_value = b.inputs["Base Color"].default_value
+                    nt.links.new(farbquelle, ebene.inputs[7])
+                    oben = ebene.outputs[2]
+                else:
+                    oben = farbquelle
+                mix = nt.nodes.new("ShaderNodeMix")
+                mix.data_type = "RGBA"
+                mix.label = "KI Make-up " + name
+                nt.links.new(maske, mix.inputs["Factor"])
+                if unten is not None:
+                    nt.links.new(unten, mix.inputs[6])
+                else:
+                    mix.inputs[6].default_value = b.inputs["Base Color"].default_value
+                if oben is not None:
+                    nt.links.new(oben, mix.inputs[7])
+                else:
+                    mix.inputs[7].default_value = farbe
+                quellen[b.name] = mix.outputs[2]
+            fertig.append(name)
     for b in bsdfs:
         if quellen[b.name] is not None:
             nt.links.new(quellen[b.name], b.inputs["Base Color"])

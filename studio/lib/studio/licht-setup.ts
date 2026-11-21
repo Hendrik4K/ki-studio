@@ -25,7 +25,20 @@ export type LichtWerte = {
   weich: number
   hell: number
 }
-export type LichtSetup = Partial<Record<LichtRolle, Partial<LichtWerte>>>
+/** HDRI environment (21.11.2026): an HDRI as natural light around the figure – the world in Blender
+    (umgebung_setzen in blender/modell_aufnahmen.py). datei: path under the DAZ library. */
+export type LichtUmgebung = {
+  datei: string
+  /** strength as a factor (1 = as the HDRI is) */
+  staerke?: number
+  /** degrees; 0 = the middle of the panorama behind the figure */
+  drehung?: number
+  /** no grey wall: the HDRI shows behind the figure */
+  hintergrund?: boolean
+}
+export type LichtSetup = Partial<Record<LichtRolle, Partial<LichtWerte>>> & {
+  umgebung?: LichtUmgebung
+}
 
 export const LICHT_STANDARD: Record<LichtRolle, LichtWerte> = {
   fuehrung: { winkel: 40, abstand: 1.5, hoehe: 35, weich: 0.5, hell: 0 },
@@ -99,6 +112,7 @@ export function lichtSetupKurz(
         diff[k] = werte[k]
     if (Object.keys(diff).length) out[rolle] = diff
   }
+  if (setup?.umgebung?.datei) out.umgebung = setup.umgebung
   return Object.keys(out).length ? out : undefined
 }
 

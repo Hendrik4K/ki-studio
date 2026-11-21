@@ -5,6 +5,8 @@ import { studioStorage } from "./werkstatt-speicher"
 import { AUF_KISTE } from "./zugang-namen"
 import type { LichtSetup } from "./licht-setup"
 import type { ReiheId } from "./studio-reihen"
+import type { KiBildArt, KiBildEintrag } from "./ki-bild"
+import type { ShotPose, ShotsModellArt, ShotsPoseArt } from "./shots-ki"
 
 /**
  * Fashion-Werkstatt: small workflows made of building blocks ("Bausteine") joined by dotted
@@ -83,6 +85,9 @@ export type BlockKind =
   | "chfigur"
   | "chfelder"
   | "chblatt"
+  // AI Studio (Hendrik 21.11.2026): a picture model paints a Person, Kleidung, a Gegenstand or a
+  // Hintergrund – the big picture plus an archive of twelve (see lib/studio/ki-bild.ts)
+  | "kibild"
 
 export type BlockSpec = {
   title: string
@@ -333,7 +338,8 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
     hint: "Wo die Person im Zimmer steht – immer auf dem Boden –, wie sie gedreht ist und ob sie in die Kamera schaut.",
     inputs: [{ id: "szene", label: "Szene", type: "szene" }],
     output: "szene",
-    only: ["goldener"],
+    // no longer offered: the Kamera block moves the person too (Hendrik 21.11.2026)
+    only: [],
   },
   gwlicht: {
     title: "Beleuchtung",
@@ -377,11 +383,17 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   shots: {
     title: "Shots",
-    hint: "Jede Zeile ein Bild, z. B. „Closeup vom Knopf an der Jacke“ oder „Fernshot von schräg vorne“. Aus den Wörtern wird Kamera, Abstand und Licht – Blender rendert die Puppe genau so, dann macht FLUX.2 Klein ein Foto daraus, im gewählten Raum. „Prompt-Treue“: wie frei die KI den Text umsetzen darf (Pose, Ausdruck) – niedrig bleibt sie beim Render. „Fotorealismus“: ein zweiter Durchgang mit Krea 2, der eine grobe Figur realistisch macht.",
+    hint: "Jede Zeile ein Bild, z. B. „Closeup vom Knopf an der Jacke“ oder „Fernshot von schräg vorne“. Oben die Weiche: „Blender-Modell“ – aus den Wörtern wird Kamera, Abstand und Licht, Blender rendert die Puppe genau so, dann macht FLUX.2 Klein ein Foto daraus, im gewählten Raum. „Prompt-Treue“: wie frei die KI den Text umsetzen darf (Pose, Ausdruck) – niedrig bleibt sie beim Render. „Fotorealismus“: ein zweiter Durchgang mit Krea 2, der eine grobe Figur realistisch macht. „AI-Modell“ – FLUX 3 Klein malt jeden Shot direkt: die KI-Person (Eingang „KI-Person“, ein KI-Bild der Art Person) als Vorlage, dazu Kleidung, Raum und die Gegenstände, die der Shot mit @1, @2 … nennt (Eingang „Gegenstände“, die Bilder mit Stern). Die Pose steht im Text („Pose beschreiben“) oder kommt aus der DAZ-Posen-Bibliothek („Blender-Pose“). FLUX 3 Klein nimmt höchstens vier Referenzbilder – was darüber hinausgeht, nennt der Baustein.",
     inputs: [
       { id: "modell", label: "Modell", type: "modell" },
       { id: "kleidung", label: "Andere Kleidung", type: "bilder", optional: true },
-      { id: "raum", label: "Raum", type: "bild", optional: true },
+      // "bilder" (21.11.2026): a KI-Bild „Hintergrund“ links here too – the Shots take its first picture
+      { id: "raum", label: "Raum", type: "bilder", optional: true },
+      // AI Studio, Schritt 2 (21.11.2026): „AI-Modell“ paints from a KI-Person instead of the Blender
+      // doll; the Gegenstände are the @1, @2 … of the words (lib/studio/shots-ki.ts). Needed or not
+      // by the switch: see portPflicht
+      { id: "kiperson", label: "KI-Person", type: "bilder", optional: true },
+      { id: "gegenstaende", label: "Gegenstände", type: "bilder", optional: true },
     ],
     output: "bilder",
     ki: [
@@ -488,10 +500,18 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   raum: {
     title: "Raum",
-    hint: "Der Hintergrund der Shots: eins der Beispiele anklicken, ein eigenes Bild hineinziehen (dann verschwinden die Beispiele) – oder den Raum ausschalten, dann steht die Figur vor einer einfarbigen Fläche (Standard: Weiß). Die Beispiele liegen in ~/ki-studio/werkstatt-raeume und lassen sich dort austauschen.",
+    hint: "Der Hintergrund der Shots: eins der Beispiele anklicken, ein eigenes Bild hineinziehen (dann verschwinden die Beispiele) – oder unter den Beispielen „Einfarbig“ wählen, dann steht die Figur vor einer einfarbigen Fläche (Standard: Weiß). Die Beispiele liegen in ~/ki-studio/werkstatt-raeume und lassen sich dort austauschen.",
     inputs: [],
     output: "bild",
     only: [],
+  },
+  kibild: {
+    title: "KI-Bild mit Archiv",
+    hint: "Eine Person, ein Kleidungsstück, ein Gegenstand oder ein Hintergrund, mit KI gemalt: oben die Art wählen, beschreiben (auf Wunsch mit Referenzbildern – die nimmt FLUX 3 Klein) und „Bild erzeugen“. Das neue Bild steht groß da, das vorige rutscht ins Archiv darunter (höchstens 12 Bilder). Ein Klick im Archiv macht ein Bild wieder groß; der Stern merkt es sich – ist das Archiv voll, fällt das älteste Bild OHNE Stern heraus, Bilder mit Stern nie. Löschen nimmt ein Bild nur aus dem Archiv, die Datei bleibt in den Ergebnissen. Weitergegeben wird das große Bild – beim Gegenstand alle Bilder mit Stern (@1, @2 …), ohne Stern das große. Damit das Bild als Vorlage taugt, kommt je nach Art ein kurzer Satz dazu (z. B. „ganze Figur, heller Hintergrund“).",
+    inputs: [],
+    output: "bilder",
+    ki: ["FLUX 3 Klein AI", "malt das Bild aus deinen Worten"],
+    only: ["fotoserie"],
   },
   szenen: {
     title: "Szenen",
@@ -591,6 +611,7 @@ export const BLOCK_ORDER: BlockKind[] = [
   "kamerabogen",
   "studioreihe",
   "raum",
+  "kibild",
   "gwpose",
   "gwraum",
   "gwkamera",
@@ -1245,7 +1266,7 @@ export type FlowBlock = {
   /** Szenen: a reference pose per scene, in the order of the lines (empty lines left out) – the
       person takes the pose of the figure in that picture */
   posen?: (string | null)[]
-  /** Szenen: each pose photo's grey mannequin (photo → mannequin) – only the posture goes into a
+  /** Szenen and Shots („Blender-Pose“): each pose photo's grey mannequin (photo → mannequin) – only the posture goes into a
       scene, not the face or the clothes of the photo; made once, kept for the next run */
   puppen?: Record<string, string>
   /** Sammelordner "Ambiente": changes the place once before the scenes ("Herbst") – the picture
@@ -1277,6 +1298,13 @@ export type FlowBlock = {
   treue?: number
   /** Shots: a second pass with Krea 2 that makes a coarse figure realistic (0 off) */
   realismus?: number
+  /** Shots (AI Studio, 21.11.2026): „Blender-Modell“ renders the doll (not set), „AI-Modell“ paints
+      every shot from the KI-Person (lib/studio/shots-ki.ts) */
+  shotsModell?: ShotsModellArt
+  /** Shots with „AI-Modell“: the pose from the words (not set) or a DAZ pose per shot */
+  shotsPose?: ShotsPoseArt
+  /** Shots with „Blender-Pose“: each shot's DAZ pose, in the order of the shots (null: none) */
+  shotPosen?: (ShotPose | null)[]
   /** Lichtstufen: head and shoulders or the head alone (old runs; the block now always shows Porträt) */
   ausschnitt?: Ausschnitt
   /** Lichtstufen: how fine – Entwurf/Normal (EEVEE) or Fein (Cycles); the AI takes more steps for finer */
@@ -1319,7 +1347,18 @@ export type FlowBlock = {
   farbe?: string
   /** Raum: the chosen example room (its file name) – an own picture (image) takes its place */
   raumBeispiel?: string
-  /** Figur (Charakter-Sheet) „Beschreiben“: pictures that go with the words as Vorlagen (a face, a dress …) */
+  /** KI-Bild (AI Studio): what it paints – Person if not set */
+  kiArt?: KiBildArt
+  /** KI-Bild: the picture model (FLUX 3 Klein if not set or gone) */
+  kiModell?: string
+  /** KI-Bild: its shape (the kind's own if not set) and size (1 MP if not set) */
+  kiFormat?: string
+  kiGroesse?: string
+  /** KI-Bild: every picture it made, newest first – the big one and the archive (lib/studio/ki-bild.ts) */
+  kiBilder?: KiBildEintrag[]
+  /** KI-Bild: the big, chosen picture (its URL) – the newest if not set */
+  kiGross?: string
+  /** Figur (Charakter-Sheet) „Beschreiben“ and KI-Bild: pictures that go with the words as Vorlagen (a face, a dress …) */
   referenzen?: string[]
   /** Nahaufnahmen (Charakter-Sheet): the ready prompt the fields follow („Wie Vorlage“ if not set) */
   vorlage?: "Wie Vorlage" | "Fotorealistisch"
@@ -1516,7 +1555,8 @@ const STUDIO_ENTRIES: WorkshopEntry[] = [
     blocks on the canvas (version 14; before that a page of its own). */
 const GOLDEN_ENTRY: WorkshopEntry = {
   id: "goldener-workflow",
-  title: "Goldener Workflow",
+  // „Blender Studio“ since 21.11.2026 (Hendrik); the id stays
+  title: "Blender Studio",
   icon: "crown",
   preset: "goldener",
 }
@@ -1847,15 +1887,13 @@ export function presetFlow(id: FlowPreset | undefined): Flow {
         block("figur", "blendermodell", 0, 24),
         block("raum", "gwraum", 0, 24, { x: 24 + 304 + 72 }),
         block("kamera", "gwkamera", 0, 900),
-        block("position", "gwposition", 0, 900, { x: 24 + 620 + 72 }),
-        block("licht", "gwlicht", 0, 900, { x: 24 + 2 * (620 + 72) }),
+        block("licht", "gwlicht", 0, 900, { x: 24 + 620 + 72 }),
         block("render", "gwrender", 0, 1720),
       ],
       links: [
         link("figur", "raum", "modell"),
         link("raum", "kamera", "szene"),
-        link("kamera", "position", "szene"),
-        link("position", "licht", "szene"),
+        link("kamera", "licht", "szene"),
         link("licht", "render", "szene"),
       ],
     }
@@ -2384,7 +2422,9 @@ export const useFashionFlows = create<FlowState>()(
       // 17: „Charakter-Sheet“, under „Blender-Modelle“ (see CHARAKTER_ENTRY)
       // 18: „Charakter-Sheet“ becomes blocks on the canvas, with the tool's icon (see presetFlow("charakter"))
       // 19: „Blender-Modelle“ is called „Blender-Modelle Kleiderschrank“ (Hendrik 20.11.2026)
-      version: 19,
+      // 20: „Goldener Workflow“ → „Blender Studio“, „CCAII“ → „AI Studio“; the Blender Studio loses its
+      //     Position block – the Kamera block moves the person (Hendrik 21.11.2026)
+      version: 20,
       migrate: (stored, version) => {
         const state = stored as Partial<FlowState>
         try {
@@ -2504,6 +2544,33 @@ export const useFashionFlows = create<FlowState>()(
             for (const r of raum)
               if (figur && !gw.links.some((l) => l.to === r))
                 gw.links.push(link(figur.id, r, "modell"))
+          }
+          if (version < 20 && state?.entries)
+            state.entries = state.entries.map((e) =>
+              e.id === GOLDEN_ENTRY.id && e.title === "Goldener Workflow"
+                ? { ...e, title: GOLDEN_ENTRY.title }
+                : e.preset === "fotoserie" && e.title === "CCAII"
+                  ? { ...e, title: "AI Studio" }
+                  : e
+            )
+          // 20: the Position block is gone – the Kamera block links straight into the light
+          const gw20 = state.flows?.[GOLDEN_ENTRY.id]
+          if (version < 20 && gw20?.blocks && gw20.links) {
+            const weg = new Set(gw20.blocks.filter((b) => b.kind === "gwposition").map((b) => b.id))
+            if (weg.size) {
+              const vor = gw20.links.filter((l) => weg.has(l.to)).map((l) => l.from)
+              const nach = gw20.links.filter((l) => weg.has(l.from)).map((l) => ({ to: l.to, port: l.port }))
+              gw20.blocks = gw20.blocks.filter((b) => !weg.has(b.id))
+              gw20.links = gw20.links.filter((l) => !weg.has(l.from) && !weg.has(l.to))
+              for (const from of vor)
+                for (const n of nach)
+                  if (!weg.has(from) && !gw20.links.some((l) => l.from === from && l.to === n.to))
+                    gw20.links.push(link(from, n.to, n.port))
+              // the light moves left into the Position block's place
+              const kamera = gw20.blocks.find((b) => b.kind === "gwkamera")
+              const licht = gw20.blocks.find((b) => b.kind === "gwlicht")
+              if (kamera && licht && licht.x > kamera.x + 620 + 72) licht.x = kamera.x + 620 + 72
+            }
           }
         } catch {
           // a flow in an unexpected shape stays as it was

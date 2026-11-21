@@ -38,6 +38,49 @@ const AUGEN_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "augen")
 const AUSSEHEN_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "aussehen")
 /** the small portraits of blender/daz/mimik.json, <id>.jpg (blender/daz/mimik_vorschau.py, 20.11.2026) */
 const MIMIK_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "mimik")
+/** HDRI environments (21.11.2026): <id>.jpg and <id>-2k.hdr from blender/daz/hdri_vorschau.py */
+const HDRI_BILDER = path.join(KI, "Bibliothek", "DAZ", "Vorschau", "hdri")
+/** the bought HDRI packs by their folder under Runtime/Textures – others are named by their folder */
+const HDRI_PAKETE: Record<string, string> = {
+  "DimensionTheory/IrayHDRs": "Iray HDR Outdoor Environments",
+  "Kindredarts/HDRSTRTX": "HDRI Starter Pack",
+}
+
+/** The HDRIs of the linked folders (.hdr/.exr under Runtime/Textures), with their preview picture
+    where hdri_vorschau.py made one. `datei` is relative to the library – Blender looks it up itself. */
+async function hdriListe() {
+  const bilder = new Set(await fs.readdir(HDRI_BILDER).catch(() => [] as string[]))
+  const liste: Record<string, unknown>[] = []
+  for (const ordner of await ordnerListe()) {
+    const wurzel = path.join(ordner, "Runtime", "Textures")
+    const dateien = await fs
+      .readdir(wurzel, { recursive: true })
+      .catch(() => [] as string[])
+    for (const rel of dateien.sort()) {
+      if (!/\.(hdr|exr)$/i.test(rel)) continue
+      const stamm = path.basename(rel).replace(/\.(hdr|exr)$/i, "")
+      // the same rule as hdri_id in hdri_vorschau.py
+      const id = stamm.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+      const paketOrdner = path.dirname(rel).split(path.sep).join("/")
+      const eintrag: Record<string, unknown> = {
+        id,
+        name: stamm
+          .replace(/^DTHDR-/i, "")
+          .replace(/-?HDR$/, "")
+          .replace(/([a-z])([A-Z])/g, "$1 $2")
+          .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+          .replace(/[-_]+/g, " ")
+          .trim(),
+        paket: HDRI_PAKETE[paketOrdner] ?? path.basename(path.dirname(rel)),
+        datei: ["Runtime", "Textures", ...rel.split(path.sep)].join("/"),
+      }
+      if (bilder.has(`${id}.jpg`)) eintrag.bild = path.join(HDRI_BILDER, `${id}.jpg`)
+      bildAdresse(eintrag)
+      liste.push(eintrag)
+    }
+  }
+  return liste
+}
 
 type Auftrag = {
   id: string
@@ -132,7 +175,7 @@ async function erlaubt(datei: string): Promise<string | null> {
   } catch {
     return null
   }
-  for (const wurzel of [...(await ordnerListe()), AUSGABE, ARBEIT, RAEUME, VORLAGEN, AUGEN_BILDER, AUSSEHEN_BILDER, MIMIK_BILDER]) {
+  for (const wurzel of [...(await ordnerListe()), AUSGABE, ARBEIT, RAEUME, VORLAGEN, AUGEN_BILDER, AUSSEHEN_BILDER, MIMIK_BILDER, HDRI_BILDER]) {
     const basis = await fs.realpath(wurzel).catch(() => null)
     if (basis && echt.startsWith(basis + path.sep)) return echt
   }
@@ -179,7 +222,8 @@ export async function GET(request: Request): Promise<Response> {
             id: String(e.id ?? ""),
             name: String(e.name ?? e.id ?? ""),
           }
-          for (const feld of ["farbe", "min", "max", "bild"])
+          // gruppe: the make-up rows (Eight, Amelia …), glanz: glossy lips (21.11.2026)
+          for (const feld of ["farbe", "min", "max", "bild", "gruppe", "glanz"])
             if (e[feld] !== undefined) eintrag[feld] = e[feld]
           bildAdresse(eintrag)
           return eintrag
@@ -236,6 +280,12 @@ export async function GET(request: Request): Promise<Response> {
       return NextResponse.json({ mimik: [] }, { headers: { "Cache-Control": "no-store" } })
     }
   }
+  // the HDRI environments for the light (Blender Studio and Tutorial Licht, 21.11.2026)
+  if (frage.get("hdri"))
+    return NextResponse.json(
+      { hdri: await hdriListe() },
+      { headers: { "Cache-Control": "no-store" } }
+    )
   const id = frage.get("auftrag")
   if (id) {
     const auftrag = auftraege.get(id)

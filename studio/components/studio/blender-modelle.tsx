@@ -94,7 +94,7 @@ async function gwRuf<T>(init?: RequestInit, frage = ""): Promise<T> {
     error?: string
   }
   if (!antwort.ok)
-    throw new Error(daten.error ?? "Der Goldene Workflow antwortet nicht.")
+    throw new Error(daten.error ?? "Das Blender Studio antwortet nicht.")
   return daten
 }
 
@@ -1218,7 +1218,7 @@ export function BlenderModelle() {
                           }
                         />
                         <p className="text-[10px] leading-snug text-q-text-tertiary">
-                          Beim Speichern zieht der Goldene Workflow die Figur an
+                          Beim Speichern zieht das Blender Studio die Figur an
                           (auf dem Prozessor, beim ersten Mal ein paar Minuten)
                           und zeichnet das Vorschaubild.
                         </p>

@@ -38,7 +38,7 @@ ABSTAND_STANDARD = 2.0  # mm, Regler „Abstand“ im Kleiderschrank (0–5)
 SCHICHT_REGELN = [
     (4, r"belt|g[uü]rtel|arm ?guard|bracer|helmet|helm|hat|cap|glasses|necklace|earring|bracelet|jewel|bag|holster|"
         r"scarf|harness"),
-    (0, r"underwear|lingerie|bikini|bra|bralette|panty|panties|briefs|thong|undies|knickers"),
+    (0, r"underwear|lingerie|bikini|bra|bralette|panty|panties|briefs|boxers|thong|undies|knickers"),
     (3, r"coat|jacket|vest|weste|blazer|sweater|pullover|hoodie|cardigan|cape|cloak|poncho|blouson"),
     # Oberteile wie die Hose (2): Ob ein Shirt über der Hose hängt (G9 Base Shirt, Wikinger-Hemd) oder in ihr steckt
     # (Angie Top), legt der Hersteller fest – gleiche Schicht behält das bei. Gemessen 21.11.2026: Shirt in Schicht 1
