@@ -72,6 +72,16 @@ def main():
         for name, e in sorted((pe or {}).items()):
             z.append(f"- portfolio.py `{name}`: {e.get('status')} in {e.get('sekunden')} s, VRAM {e.get('vram_proc_gb')} GB"
                      + (f", Fehler: {str(e.get('fehler'))[:200]}" if e.get("fehler") else ""))
+        mm = lesen(os.path.join(ordner, "minimax-ergebnisse.json"), {}) or {}
+        if mm:
+            e_ = mm.get("ergebnisse") or {}
+            gut = sum(1 for e in e_.values() if e.get("dateien") and not e.get("fehler"))
+            z.append(f"- MiniMax H3 (Reihe 6 + Showcase 9): {mm.get('status')} – {gut}/{len(mm.get('auftraege', []))} Bilder"
+                     + (f", {mm.get('sekunden_gesamt')} s, VRAM-Spitze {(mm.get('messung') or {}).get('vram_spitze_gb')} GB"
+                        if mm.get("messung") else ""))
+            for name, e in sorted(e_.items()):
+                if e.get("fehler"):
+                    z.append(f"  - Fehler {name}: {str(e['fehler'])[:200]}")
     else:
         z.append("- Noch keine (es lief kein Test).")
     z += ["", "## Nicht automatisch möglich / ausstehend", ""]

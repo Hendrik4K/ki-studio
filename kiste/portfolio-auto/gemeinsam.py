@@ -18,7 +18,8 @@ COMFY = "http://127.0.0.2:8191"
 WEB = "http://127.0.0.2:3100"
 FREMDES_KONTO = "KI_User"
 FASSUNG = "pc-20261122-08fb46e"
-ERGEBNIS_BASIS = os.path.join(HOME, "ki-studio", "Ergebnisse", "KI-Vergleiche", "KI-Kiste")
+# direkt in KI-Vergleiche (wie „2026-11-19 Modellvergleich Bild“); die Kiste steht im Ordnernamen (Hendrik 22.11.2026)
+ERGEBNIS_BASIS = os.path.join(HOME, "ki-studio", "Ergebnisse", "KI-Vergleiche")
 os.makedirs(STATE, exist_ok=True)
 
 
@@ -31,6 +32,15 @@ def log(datei, *teile):
     print(zeile, flush=True)
     with open(pfad(datei), "a", encoding="utf-8") as fh:
         fh.write(zeile + "\n")
+
+
+def json_datei(pfad_abs, standard=None):
+    """JSON von einem vollen Pfad lesen (Ergebnisordner) – fehlt/kaputt → standard."""
+    try:
+        with open(pfad_abs, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return standard
 
 
 def json_lesen(name, standard=None):
