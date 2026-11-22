@@ -36,6 +36,8 @@ def main():
     commits = subprocess.run(["git", "-C", g.REPO, "log", "--oneline", "08fb46e..HEAD"], capture_output=True,
                              text=True).stdout.strip()
     gesamt, belegt = status.get("minuten_gesamt", 0), status.get("minuten_belegt", 0)
+    dienst = subprocess.run(["systemctl", "--user", "is-active", "ki-portfolio-auto"], capture_output=True,
+                            text=True).stdout.strip() or "unbekannt"
     z = [f"# Autonomer Arbeitsbericht – KI-Kiste", "",
          f"Stand: {time.strftime('%Y-%m-%d %H:%M:%S')} (automatisch aus den Protokollen erzeugt, "
          f"`kiste/portfolio-auto/bericht.py`)", "",
@@ -43,7 +45,10 @@ def main():
          f"- Automatik: **{status.get('zustand', 'unbekannt')}**; Merker: {', '.join(merker) or 'keine'}",
          f"- GPU beobachtet: {gesamt} min, davon belegt {belegt} min; längste freie Phase am Stück: "
          f"{status.get('max_ruhe_am_stueck', 0)} min (nötig: 60)",
-         f"- GPU {'dauerhaft belegt geblieben – keine Tests gelaufen' if not ablauf else 'wurde frei – Ablauf gestartet'}",
+         "- " + ("Der Wächter hat noch keine Minute gemessen (Dienst noch nicht gestartet?)" if not gesamt else
+                 "GPU wurde frei – Ablauf gestartet" if ablauf else
+                 "GPU bisher nie 60 Minuten am Stück frei – noch keine Tests gelaufen"),
+         f"- Dienst ki-portfolio-auto: {dienst}",
          ""]
     lm = status.get("letzte_minute")
     if lm:

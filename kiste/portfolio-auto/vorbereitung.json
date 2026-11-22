@@ -7,7 +7,7 @@
   "DAZ-Bibliothek (46 GB) fehlt auf kiste – nicht geladen. Dadurch kaputt: „Hendrik4K's Eight“ und „Eight HD“ (Symlinks nach DAZ/Blender/…), alle DAZ-Posen, DAZ-Mimik und HDRI-Umgebungen.",
   "Neue Fassung pc-20261122-08fb46e aus Commit 08fb46e gebaut (systemd-run, MemoryMax 24G, Nice 15, nur CPU, 17 s): ~/ki-studio-app/releases/pc-20261122-08fb46e/studio; Einspiel-Skript bau/einspielen-pc-20261122-08fb46e.sh vorbereitet, aber NICHT ausgeführt (nur der Ablauf spielt bei freier GPU und leerer Warteschlange ein).",
   "Altes wartendes portfolio.py (PID 3723632, seit 21.11. 22:03, kein Dienst) läuft weiter – Beenden war Claude nicht erlaubt. Gegen Doppelläufe wartet der Ablauf, bis es fertig ist (höchstens 12 h). Es rechnet beim Freiwerden Reihe 6 mit seinen alten Modellen (Qwen 2512 und Z-Image fehlen → Fehler, FLUX.2 dev braucht 48 GB freien VRAM).",
-  "Automatik kiste/portfolio-auto/ (Wächter, Ablauf, Testreihen, Vergleichsblätter, Bericht) mit simulierten Zuständen getestet und als systemd-User-Dienst ki-portfolio-auto aktiviert."
+  "Automatik kiste/portfolio-auto/ (Wächter, Ablauf, Testreihen, Vergleichsblätter, Bericht) mit simulierten Zuständen getestet (7 Fälle) und als systemd-User-Dienst ki-portfolio-auto vorbereitet. Einschalten musste Hendrik selbst (Claude durfte keinen dauerhaften Dienst starten) – ob er läuft, steht oben im Kurzstatus."
  ],
  "offen": [
   "Testreihe 5 (Blender Studio: Grundriss Kamera|Person, „Render vs. AI“-Schieber) gibt es nur in der Studio-Oberfläche (goldener-workflow.tsx) – ohne Browser nicht sicher automatisierbar. Bitte im Studio von Hand.",
