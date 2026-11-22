@@ -102,11 +102,17 @@ function mimikLaden() {
     .catch(() => useMimikListe.setState({ geladen: false }))
 }
 
-/** The faces once loaded (for the line's info: the chosen one's name). */
+/** The faces once loaded (for the line's info: the chosen one's name – eyes and mouth together as
+    „Lächelnde Augen + Zartes Lächeln“). */
 export function useMimikName(id?: string): string | undefined {
   const liste = useMimikListe((s) => s.liste)
   useEffect(mimikLaden, [])
-  return id ? (liste.find((m) => m.id === id)?.name ?? id) : undefined
+  return id
+    ? id
+        .split("+")
+        .map((teil) => liste.find((m) => m.id === teil)?.name ?? teil)
+        .join(" + ")
+    : undefined
 }
 
 /** The faces in the shape of poses (the id as `pfad`), so the pose parts show them: PosenReiter,
@@ -126,11 +132,114 @@ export function mimikGruppe(
   gewaehlt?: string,
   wahl?: string | null
 ): string {
+  // eyes and mouth together („flirtaugen05+flirtmund11“): the eyes' group
+  const erster = gewaehlt?.split("+")[0]
   return (
     wahl ??
-    posen.find((p) => p.pfad === gewaehlt)?.gruppe ??
+    posen.find((p) => p.pfad === erster)?.gruppe ??
     posen[0]?.gruppe ??
     ""
+  )
+}
+
+/** Runde 3 (Hendrik 22.11.2026): eyes and mouth combine. A group „… Augen“ or „… Mund“ holds one part of
+    a face; a chosen value joins the two parts with „+“ („flirtaugen05+flirtmund11“) – the DAZ scripts lay
+    their recipes together (mimik_rezept in daz_gemeinsam.py). A single face, as saved before, stays one
+    id. */
+export type MimikTeil = "augen" | "mund"
+export function mimikTeil(gruppe?: string): MimikTeil | null {
+  return !gruppe
+    ? null
+    : / Augen$/.test(gruppe)
+      ? "augen"
+      : / Mund$/.test(gruppe)
+        ? "mund"
+        : null
+}
+/** a chosen value in its parts: a whole face (a set, or one of „AI erstellt“) – or eyes and/or mouth */
+export function mimikTeile(
+  posen: DazPose[],
+  wert?: string
+): { ganz?: string; augen?: string; mund?: string } {
+  const teile: { ganz?: string; augen?: string; mund?: string } = {}
+  for (const id of wert ? wert.split("+") : []) {
+    const teil = mimikTeil(posen.find((p) => p.pfad === id)?.gruppe)
+    if (teil) teile[teil] = id
+    else teile.ganz = id
+  }
+  return teile
+}
+/** eyes and mouth as one value – neither: the plain face („neutral“) */
+export function mimikVerbinden(augen?: string, mund?: string): string {
+  return [augen, mund].filter(Boolean).join("+") || "neutral"
+}
+/** a group's name on the slider over the grid: „Flirt Set | nur Augen | nur Mund“ */
+function mimikGruppenName(gruppe: string): string {
+  const teil = mimikTeil(gruppe)
+  if (teil) return teil === "augen" ? "nur Augen" : "nur Mund"
+  return mimikArt(gruppe) === "Gekauftes Bundle" ? `${gruppe} Set` : gruppe
+}
+/** what a value does, in orange on the big portrait (Runde 3 Punkt 5): „Flirt Set“, „Flirt Augen“,
+    „Flirt Mund“ or „Flirt Augen + Flirt Mund“ – only for the bought bundle */
+export function mimikWirkung(
+  posen: DazPose[],
+  wert?: string
+): string | undefined {
+  const teile = mimikTeile(posen, wert)
+  const gruppe = (id?: string) => posen.find((p) => p.pfad === id)?.gruppe
+  if (teile.augen || teile.mund)
+    return [gruppe(teile.augen), gruppe(teile.mund)]
+      .filter(Boolean)
+      .join(" + ")
+  const g = gruppe(teile.ganz)
+  return g && mimikArt(g) === "Gekauftes Bundle" ? `${g} Set` : undefined
+}
+
+/** The groups of a kind as a slider (Runde 3 Punkt 2: „Flirt Set | nur Augen | nur Mund“): all parts the
+    same width, an orange bubble behind the chosen word slides along. */
+function GruppenSchieber({
+  gruppen,
+  gruppe,
+  klein,
+  onGruppe,
+}: {
+  gruppen: string[]
+  gruppe: string
+  klein?: boolean
+  onGruppe: (gruppe: string) => void
+}) {
+  const index = Math.max(0, gruppen.indexOf(gruppe))
+  return (
+    <div
+      className="relative grid rounded-xl border border-white/10 bg-[#161616] p-0.5 shadow-lg"
+      style={{ gridTemplateColumns: `repeat(${gruppen.length}, minmax(0, 1fr))` }}
+    >
+      <span
+        aria-hidden
+        className="absolute top-0.5 bottom-0.5 left-0.5 rounded-[10px] bg-[#e87d0d] transition-transform duration-300 ease-out"
+        style={{
+          width: `calc((100% - 4px) / ${gruppen.length})`,
+          transform: `translateX(${index * 100}%)`,
+        }}
+      />
+      {gruppen.map((g) => (
+        <button
+          key={g}
+          type="button"
+          aria-pressed={g === gruppe}
+          onClick={() => onGruppe(g)}
+          className={cn(
+            "relative truncate rounded-[10px] px-2 font-bold transition-colors",
+            klein ? "py-1 text-[12px]" : "py-1.5 text-[14px]",
+            g === gruppe
+              ? "text-white"
+              : "text-q-text-secondary hover:text-foreground"
+          )}
+        >
+          {mimikGruppenName(g)}
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -154,22 +263,29 @@ export function mimikGruppeVonArt(
   return posen.find((p) => mimikArt(p.gruppe) === art)?.gruppe ?? jetzt
 }
 
-/** The face of a DAZ figure, built like the poses (Hendrik 21.11.2026): the groups (Mode, Verspielt,
-    Gefühle, Animation; the kinds above them in the header), on the left the
-    big portrait with its name above and its description under it – the face under the mouse, else
-    the chosen one –, on the right the small portraits with their names, three side by side
-    (`PosenWahl quer`); a click chooses. No L/R: faces have no mirrored side. Its own switch
-    "Gesichtsausdruck" in the block, under "Pose"; switched off, the figure keeps its own face. */
+/** The face of a DAZ figure, built like the poses (Hendrik 21.11.2026): on the left the big portrait with
+    its name above and its description under it – the face under the mouse, else the chosen one –, on the
+    right the small portraits, three side by side (`PosenWahl quer`); a click chooses. No L/R: faces have no
+    mirrored side. Its own switch "Gesichtsausdruck" in the block, under "Pose"; switched off, the figure
+    keeps its own face.
+    Runde 3 (Hendrik 22.11.2026): over the grid a slider of the kind's groups („Flirt Set | nur Augen | nur
+    Mund“; the kinds stay in the block's header) – the grid scrolls up under it like the poses. Eyes and
+    mouth combine: in „nur Augen“ and „nur Mund“ the first tile „Ablegen“ chooses nothing of that part; a
+    set clears both parts, a part clears the set. On the big portrait in orange what works now („Flirt
+    Augen + Flirt Mund“); eyes and mouth together show the eyes' portrait above, the mouth's below.
+    `klein` (the Shots block's fold-out): no big portrait – the kinds, the slider and two tiles across. */
 export function MimikWahl({
   gewaehlt,
   gruppe,
   disabled,
+  klein,
   onGruppe,
   onWahl,
 }: {
   gewaehlt?: string
   gruppe: string
   disabled?: boolean
+  klein?: boolean
   onGruppe: (gruppe: string) => void
   onWahl: (id: string) => void
 }) {
@@ -193,8 +309,115 @@ export function MimikWahl({
         Die Ausdrücke werden geladen …
       </span>
     )
-  const gross = unter ?? posen.find((p) => p.pfad === gewaehlt) ?? null
-  const text = gross ? liste.find((m) => m.id === gross.pfad)?.text : undefined
+  const teile = mimikTeile(posen, gewaehlt)
+  const teil = mimikTeil(gruppe)
+  // the tile chosen in the group shown: the part there, else the whole face
+  const hier = teil ? teile[teil] : teile.ganz
+  const wahl = (id: string) =>
+    onWahl(
+      teil === "augen"
+        ? mimikVerbinden(id, teile.mund)
+        : teil === "mund"
+          ? mimikVerbinden(teile.augen, id)
+          : id
+    )
+  const ablegen = teil
+    ? {
+        text: (
+          <span className="flex flex-col items-center gap-1">
+            <X className="size-6 text-white/40" strokeWidth={1.75} />
+            {teil === "augen" ? "keine Augen" : "kein Mund"}
+          </span>
+        ),
+        name: "Ablegen",
+        onWahl: () =>
+          onWahl(
+            teil === "augen"
+              ? mimikVerbinden(undefined, teile.mund)
+              : mimikVerbinden(teile.augen, undefined)
+          ),
+      }
+    : undefined
+  const art = mimikArt(gruppe)
+  const gruppen = [
+    ...new Set(posen.filter((p) => mimikArt(p.gruppe) === art).map((p) => p.gruppe)),
+  ]
+  const schieber =
+    gruppen.length > 1 ? (
+      <GruppenSchieber
+        gruppen={gruppen}
+        gruppe={gruppe}
+        klein={klein}
+        onGruppe={onGruppe}
+      />
+    ) : null
+
+  if (klein) {
+    const arten = MIMIK_ARTEN.filter((a) =>
+      posen.some((p) => mimikArt(p.gruppe) === a)
+    )
+    const wirkung = mimikWirkung(posen, gewaehlt)
+    return (
+      <div className="flex flex-col gap-1.5">
+        {arten.length > 1 ? (
+          <PosenReiter
+            posen={arten.map((a) => ({ gruppe: a }))}
+            gruppe={art}
+            onGruppe={(a) => onGruppe(mimikGruppeVonArt(posen, a, gruppe))}
+          />
+        ) : null}
+        {schieber}
+        {wirkung ? (
+          <span className="text-center text-[12px] font-bold text-[#f0a050]">
+            {wirkung}
+          </span>
+        ) : null}
+        <PosenWahl
+          ohneReiter
+          posen={posen}
+          gewaehlt={hier}
+          gruppe={gruppe}
+          disabled={disabled}
+          ohne={ablegen}
+          onGruppe={onGruppe}
+          onWahl={wahl}
+        />
+      </div>
+    )
+  }
+
+  // the big portrait: the face under the mouse – a part under the mouse together with the other part
+  // chosen –, else the chosen face
+  const zeigt = (() => {
+    if (unter) {
+      const t = mimikTeil(unter.gruppe)
+      return t === "augen"
+        ? mimikVerbinden(unter.pfad, teile.mund)
+        : t === "mund"
+          ? mimikVerbinden(teile.augen, unter.pfad)
+          : unter.pfad
+    }
+    return gewaehlt
+  })()
+  const zeigtTeile = mimikTeile(posen, zeigt)
+  const pose = (id?: string) => posen.find((p) => p.pfad === id)
+  const augen = pose(zeigtTeile.augen)
+  const mund = pose(zeigtTeile.mund)
+  const gross: DazPose | null =
+    augen || mund
+      ? {
+          gruppe: (augen ?? mund)!.gruppe,
+          name: [augen?.name, mund?.name].filter(Boolean).join(" + "),
+          pfad: zeigt ?? "",
+          bild: augen?.bild ?? mund?.bild,
+        }
+      : (pose(zeigtTeile.ganz) ?? null)
+  const text = (zeigt ?? "")
+    .split("+")
+    .map((id) => liste.find((m) => m.id === id)?.text)
+    .filter(Boolean)
+    .join(" · ")
+  const wirkung = mimikWirkung(posen, zeigt)
   return (
     <div className="flex gap-3">
       <div className="flex w-[286px] shrink-0 flex-col gap-3">
@@ -203,38 +426,40 @@ export function MimikWahl({
           posen={posen}
           leer="eigenes Gesicht"
           ohneBild="kein Bild"
+          // eyes and mouth together: the mouth's portrait over the lower half (the same framing)
+          inhalt={(p) => {
+            const t = p ? mimikTeile(posen, p.pfad) : {}
+            const unten = t.augen && t.mund ? pose(t.mund)?.bild : undefined
+            return unten ? (
+              // eslint-disable-next-line @next/next/no-img-element -- the mouth's own portrait
+              <img
+                src={unten}
+                alt=""
+                className="absolute inset-0 size-full object-cover [mask-image:linear-gradient(to_bottom,transparent_44%,#000_56%)]"
+              />
+            ) : null
+          }}
+          marke={wirkung}
         />
         <span className="min-h-[2lh] px-1 text-center text-[12px] leading-snug text-q-text-secondary">
           {text}
         </span>
       </div>
-      <div className="flex flex-col gap-2">
-        {/* the groups of the kind shown (Mode, Verspielt …) – the bought bundle is one group */}
-        {new Set(
-          posen
-            .filter((p) => mimikArt(p.gruppe) === mimikArt(gruppe))
-            .map((p) => p.gruppe)
-        ).size > 1 ? (
-          <div className="self-start">
-            <PosenReiter
-              posen={posen.filter(
-                (p) => mimikArt(p.gruppe) === mimikArt(gruppe)
-              )}
-              gruppe={gruppe}
-              breit
-              onGruppe={onGruppe}
-            />
-          </div>
+      {/* the slider lies over the grid's upper fade – the grid scrolls up under it like the poses */}
+      <div className="relative">
+        {schieber ? (
+          <div className="absolute inset-x-0 top-0 z-10 pr-3">{schieber}</div>
         ) : null}
         <PosenWahl
           quer
           posen={posen}
-          gewaehlt={gewaehlt}
+          gewaehlt={hier}
           gruppe={gruppe}
           disabled={disabled}
+          ohne={ablegen}
           onGruppe={onGruppe}
           onHover={hover}
-          onWahl={onWahl}
+          onWahl={wahl}
         />
       </div>
     </div>
@@ -419,16 +644,17 @@ function Knoten({
           onClick={kette.onWechsel}
           className={cn(
             "absolute top-2.5 right-2.5 flex size-7 items-center justify-center rounded-lg border transition-colors",
+            // Hendrik 22.11.2026: linked = a strong orange link, unlinked = a strong white broken
+            // one – both without background or border
             kette.verbunden
-              ? "border-[#e87d0d]/50 bg-[#e87d0d]/15 text-[#f0a050] hover:bg-[#e87d0d]/25"
-              : // unlinked: only the white broken chain, no background
-                "border-transparent text-white hover:bg-white/[0.06]"
+              ? "border-transparent text-[#ff8a1a] drop-shadow-[0_0_6px_rgba(232,125,13,0.7)] hover:bg-white/[0.06]"
+              : "border-transparent text-white hover:bg-white/[0.06]"
           )}
         >
           {kette.verbunden ? (
-            <Link className="size-4" />
+            <Link className="size-4" strokeWidth={2.5} />
           ) : (
-            <Unlink className="size-4" />
+            <Unlink className="size-4" strokeWidth={2.5} />
           )}
         </button>
       ) : null}
@@ -714,7 +940,7 @@ function PoseKachel({
       }}
       title={r ? `${paar.basis} – links L, rechts R (gespiegelt)` : l.name}
       className={cn(
-        "group/pose flex min-w-0 flex-col overflow-hidden rounded-md border transition-colors disabled:opacity-60",
+        "group/pose relative flex min-w-0 flex-col overflow-hidden rounded-md border transition-colors disabled:opacity-60",
         an
           ? "border-[#e87d0d] bg-[#e87d0d]/15"
           : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
@@ -786,7 +1012,20 @@ function PoseKachel({
       >
         {r && an ? `${paar.basis} · ${gezeigt === r ? "R" : "L"}` : paar.basis}
       </span>
+      {/* chosen: a clear orange frame inside the tile (Runde 3 Punkt 4) – drawn over the picture, so
+          the tile keeps its size and nothing is cut at the grid's edge */}
+      {an ? <WahlRahmen /> : null}
     </button>
+  )
+}
+
+/** the frame of a chosen tile: 2 px orange, inside its border */
+function WahlRahmen() {
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-0 z-10 rounded-md ring-2 ring-[#e87d0d] ring-inset"
+    />
   )
 }
 
@@ -854,6 +1093,7 @@ export function PosenWahl({
   breit,
   quer,
   ohne,
+  ohneReiter,
   onGruppe,
   onHover,
   onWahl,
@@ -862,13 +1102,16 @@ export function PosenWahl({
   gewaehlt?: string
   gruppe: string
   disabled?: boolean
+  /** no tabs over the grid – the caller shows the groups itself (the faces' slider) */
+  ohneReiter?: boolean
   /** the Vorlagen editor: tabs bigger, the poses over the whole width */
   breit?: boolean
   /** the Pose block on the canvas: three poses side by side, two rows in full view; above and below
       half a row more, where they slide in and out softly – no tabs (the block shows them itself) */
   quer?: boolean
-  /** a first tile „no pose“ (chosen while `gewaehlt` is empty) */
-  ohne?: { text: string; onWahl: () => void }
+  /** a first tile „no pose“ (chosen while `gewaehlt` is empty); `name` under it (default „ohne Pose“ –
+      the faces' parts: „Ablegen“) */
+  ohne?: { text: ReactNode; name?: string; onWahl: () => void }
   onGruppe: (gruppe: string) => void
   /** the pose under the mouse (null: none) – the editor shows it big */
   onHover?: (pose: DazPose | null) => void
@@ -883,7 +1126,7 @@ export function PosenWahl({
     )
   return (
     <>
-      {quer ? null : (
+      {quer || ohneReiter ? null : (
         <PosenReiter
           posen={posen}
           gruppe={gruppe}
@@ -902,8 +1145,8 @@ export function PosenWahl({
             : quer
               ? // a tile is 140 px high: 2 rows (286 px) in full view, 44 px above and below for the
                 // fade – it scrolls freely (Hendrik: smoother than snapping; the fade narrower)
-                "h-[374px] [scrollbar-width:thin] auto-rows-max grid-cols-[repeat(3,120px)] overflow-y-auto [mask-image:linear-gradient(to_bottom,transparent,#000_44px,#000_calc(100%-44px),transparent)] py-[44px] pr-1"
-              : "max-h-[30rem] grid-cols-2 overflow-y-auto pr-0.5"
+                "h-[374px] [scrollbar-color:#e87d0d_rgba(255,255,255,0.08)] auto-rows-max grid-cols-[repeat(3,120px)] overflow-y-auto [mask-image:linear-gradient(to_bottom,transparent,#000_44px,#000_calc(100%-44px),transparent)] py-[44px] pr-1"
+              : "max-h-[30rem] [scrollbar-color:#e87d0d_rgba(255,255,255,0.08)] grid-cols-2 overflow-y-auto pr-0.5"
         )}
       >
         {ohne ? (
@@ -913,7 +1156,7 @@ export function PosenWahl({
             disabled={disabled}
             onClick={ohne.onWahl}
             className={cn(
-              "flex min-w-0 flex-col overflow-hidden rounded-md border transition-colors disabled:opacity-60",
+              "relative flex min-w-0 flex-col overflow-hidden rounded-md border transition-colors disabled:opacity-60",
               !gewaehlt
                 ? "border-[#e87d0d] bg-[#e87d0d]/15"
                 : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
@@ -922,9 +1165,19 @@ export function PosenWahl({
             <span className="flex aspect-square w-full shrink-0 items-center justify-center px-2 text-center text-[12px] text-q-text-secondary">
               {ohne.text}
             </span>
-            <span className="truncate px-1 py-0.5 text-[10px] leading-tight text-q-text-secondary">
-              ohne Pose
+            <span
+              className={cn(
+                "truncate px-1 leading-tight text-q-text-secondary",
+                breit
+                  ? "py-1 text-[12px]"
+                  : quer
+                    ? "h-5 py-0.5 text-[10px]"
+                    : "py-0.5 text-[10px]"
+              )}
+            >
+              {ohne.name ?? "ohne Pose"}
             </span>
+            {!gewaehlt ? <WahlRahmen /> : null}
           </button>
         ) : null}
         {posenPaare(posen, gruppe).map((paar) => (
@@ -954,10 +1207,16 @@ export function PoseGross({
   groesse = "size-[286px]",
   leer = "wie im Modell",
   ohneBild = "Grundhaltung",
+  inhalt,
+  marke,
 }: {
   pose: DazPose | null
   posen: DazPose[]
   groesse?: string
+  /** what lies on the card besides the picture (the faces: the mouth's portrait over the lower half) */
+  inhalt?: (pose: DazPose | null) => ReactNode
+  /** a word in orange at the bottom of the card, in the middle (the faces: „Flirt Augen + Flirt Mund“) */
+  marke?: string
   /** the name shown without a pose */
   leer?: string
   /** on the card where there is no picture */
@@ -981,7 +1240,15 @@ export function PoseGross({
           leer={
             <span className="text-[12px] text-q-text-tertiary">{ohneBild}</span>
           }
+          inhalt={inhalt}
         />
+        {marke ? (
+          <span className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-2">
+            <span className="truncate rounded-full bg-[#e87d0d] px-3 py-1 text-[13px] font-bold text-white shadow-[0_2px_10px_rgba(0,0,0,0.6)]">
+              {marke}
+            </span>
+          </span>
+        ) : null}
       </div>
     </>
   )
@@ -1261,12 +1528,16 @@ export function BlenderModelInput({
   disabled,
   onPatch,
   onDrag,
+  ohnePoseMimik = false,
 }: {
   block: FlowBlock
   disabled: boolean
   onPatch: (patch: Partial<FlowBlock>) => void
   /** moves the whole block on the canvas (like its title bar) – for the little blocks joined to it */
   onDrag?: (event: PointerEvent<HTMLElement>) => void
+  /** AI Studio (Hendrik 22.11.2026): the block feeds Shots – pose and face are inputs of the Shots
+      there, not here (their choice stays saved in the block) */
+  ohnePoseMimik?: boolean
 }) {
   const choice = block.modell
   const check = choice?.pruefung
@@ -1800,8 +2071,8 @@ export function BlenderModelInput({
     }))
     .filter((group) => group.objekte.length)
   const aus = new Set<ModelGroup>(choice.aus ?? [])
-  const poseAn = !!(choice.pose || choice.dazPose)
-  const mimikAn = !!check.daz && !!choice.mimik
+  const poseAn = !ohnePoseMimik && !!(choice.pose || choice.dazPose)
+  const mimikAn = !ohnePoseMimik && !!check.daz && !!choice.mimik
   const mimikGruppeJetzt = mimikGruppe(mimikPosen, choice.mimik, mimikWahl)
   const posenGruppeJetzt =
     posenGruppe ??
@@ -1874,6 +2145,12 @@ export function BlenderModelInput({
               />
             )
           })}
+          {ohnePoseMimik ? (
+            <span className="px-0.5 text-[10px] leading-tight text-q-text-tertiary">
+              Pose und Gesichtsausdruck stellst du im Baustein „Shots“ ein.
+            </span>
+          ) : null}
+          {ohnePoseMimik ? null : (
           <Zeile
             anker="pose"
             icon={PersonStanding}
@@ -1910,7 +2187,8 @@ export function BlenderModelInput({
               })
             }
           />
-          {check.daz ? (
+          )}
+          {check.daz && !ohnePoseMimik ? (
             <Zeile
               anker="mimik"
               icon={Smile}

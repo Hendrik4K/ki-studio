@@ -2,25 +2,38 @@
 
 import { useEffect, useState } from "react"
 import type { ReactNode } from "react"
-import { Check, PersonStanding, Plus, X } from "lucide-react"
+import {
+  Check,
+  ChevronDown,
+  PersonStanding,
+  Plus,
+  Smile,
+  X,
+} from "lucide-react"
 
 import { listDazPoses, listRooms } from "@/generation/actions"
 import {
-  kreaOfRealismus,
   naeheOfTreue,
   shotFromText,
   shotLabel,
 } from "@/lib/studio/fashion-flow"
-import type { FlowBlock } from "@/lib/studio/fashion-flow"
+import type { FlowBlock, LichtKi, ModelChoice } from "@/lib/studio/fashion-flow"
 import { useEigenePosen } from "@/lib/studio/posen-namen"
 import {
   SHOTS_POSEN_FIGUR,
   shotPlan,
   shotRefName,
+  shotsFigur,
+  shotsKette,
+  shotsKi,
+  shotsKiHinweis,
   shotsKiMax,
+  shotsKreaStaerke,
+  shotsModell,
   shotsModellArt,
   shotsPoseArt,
 } from "@/lib/studio/shots-ki"
+import { kiWertPatch, kiWerteVon } from "@/lib/studio/modell-werte"
 import type {
   ShotPose,
   ShotsKiEingaenge,
@@ -30,10 +43,16 @@ import type {
 import { cn } from "@/lib/utils"
 import { Slider } from "@/components/ui/slider"
 import { PromptFeld } from "@/components/studio/prompt-feld"
+import { ModellEinstellungen } from "@/components/studio/modell-einstellungen"
 import {
+  MimikWahl,
   PosenWahl,
   isDazPosen,
+  mimikGruppe,
   poseTitel,
+  standardPose,
+  useMimikAlsPosen,
+  useMimikName,
 } from "@/components/studio/blender-model-block"
 import type { DazPose } from "@/components/studio/blender-model-block"
 
@@ -133,6 +152,155 @@ function Weiche<T extends string>({
           {name}
         </button>
       ))}
+    </div>
+  )
+}
+
+/** Shots, input „Modell“ (Hendrik 22.11.2026, Runde 3): the switch „Blender | AI“ right of the input's
+    name – no ball any more: a bubble behind the chosen word, the text white; orange behind „Blender“
+    (the orange connector takes the Blender-Modell), pushed over to „AI“ it turns green (the green
+    connector takes the KI-Person). Both halves equally wide, the words in their middle. */
+export function ShotsModellSchalter({
+  block,
+  disabled,
+  onPatch,
+}: {
+  block: FlowBlock
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+}) {
+  const art = shotsModellArt(block)
+  const wahl: [ShotsModellArt, string, string][] = [
+    [
+      "blender",
+      "Blender",
+      "Blender rendert die Puppe je Shot, die KI macht ein Foto daraus – am orangen Anschluss von „Modell“ hängt das Blender-Modell",
+    ],
+    [
+      "ki",
+      "AI",
+      "Die KI malt jeden Shot direkt – am grünen Anschluss von „Modell“ hängt die Person (Personen-Baustein oder KI-Bild der Art Person)",
+    ],
+  ]
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Woher die Person kommt"
+      className={cn(
+        "relative grid h-6 w-36 shrink-0 grid-cols-2 rounded-md border border-white/15 bg-black/70 p-0.5",
+        disabled && "opacity-50"
+      )}
+    >
+      {/* the bubble slides to the chosen half and changes its colour on the way */}
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-[5px] transition-[transform,background-color,box-shadow] duration-300 ease-out motion-reduce:transition-none",
+          art === "ki"
+            ? "translate-x-full bg-primary shadow-[0_0_10px_-1px_var(--primary)]"
+            : "translate-x-0 bg-[#e87d0d] shadow-[0_0_10px_-1px_#e87d0d]"
+        )}
+      />
+      {wahl.map(([id, name, hint]) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={art === id}
+          disabled={disabled}
+          title={hint}
+          onClick={() =>
+            art !== id &&
+            onPatch({
+              shotsModell: id === "ki" ? "ki" : undefined,
+              status: "idle",
+              error: undefined,
+            })
+          }
+          className={cn(
+            "relative text-center text-[11.5px] leading-none whitespace-nowrap transition-colors duration-300",
+            art === id
+              ? "font-bold text-white"
+              : "font-semibold text-q-text-tertiary hover:text-foreground"
+          )}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Runde 3 (Hendrik 22.11.2026): the picture model in the middle of the Shots' header, like the
+    Lichtstudio – FLUX.2 Klein | FLUX 3 Klein | Krea 2 (the green bubble slides under the chosen one).
+    With „AI“ FLUX.2 Klein waits grey (it takes no Referenzbilder). What each does: shotsKiHinweis. */
+export function ShotsKiSchalter({
+  block,
+  disabled,
+  onPatch,
+}: {
+  block: FlowBlock
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+}) {
+  const art = shotsModellArt(block)
+  const ki = shotsKi(block)
+  const wahl: [LichtKi, string][] = [
+    ["flux2", "FLUX.2 Klein"],
+    ["flux", "FLUX 3 Klein"],
+    ["krea", "Krea 2"],
+  ]
+  const stelle = Math.max(
+    0,
+    wahl.findIndex(([k]) => k === ki)
+  )
+  return (
+    // the header moves the block: the switch only switches
+    <div
+      role="radiogroup"
+      aria-label="Bildmodell der Shots"
+      className={cn(
+        "relative z-10 grid w-full max-w-[480px] min-w-0 grid-cols-3 rounded-lg border border-white/15 bg-white/[0.06] p-0.5",
+        disabled && "opacity-50"
+      )}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <span
+        aria-hidden
+        className="absolute inset-y-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded-md bg-primary shadow transition-transform duration-300 ease-out motion-reduce:transition-none"
+        style={{ transform: `translateX(${stelle * 100}%)` }}
+      />
+      {wahl.map(([k, text]) => {
+        const aus = art === "ki" && k === "flux2"
+        return (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={ki === k}
+            disabled={disabled || aus}
+            onClick={() =>
+              ki !== k &&
+              onPatch({
+                shotsKi: k === "flux" ? undefined : k,
+                status: "idle",
+                error: undefined,
+              })
+            }
+            title={shotsKiHinweis(art, k)}
+            className={cn(
+              "relative h-6 min-w-0 truncate px-1.5 text-[12.5px] font-bold whitespace-nowrap transition-colors duration-300 disabled:cursor-default",
+              ki === k
+                ? "text-black"
+                : aus
+                  ? "text-q-text-tertiary/50 line-through decoration-1"
+                  : "text-q-text-secondary hover:text-foreground"
+            )}
+          >
+            {text}
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -240,32 +408,301 @@ function ShotPoseWahl({
 /** what the workshop reads at the Shots' inputs (see shotsEingaenge in fashion-workshop.tsx) */
 export type ShotsEingaenge = ShotsKiEingaenge & {
   verbunden: Record<string, boolean>
+  /** the Blender-Modell at „Modell“: its figure decides which poses and faces there are */
+  modell?: ModelChoice
+}
+
+/** Orange like Blender: on = the Shots take it over. */
+function Uebernehmen({
+  an,
+  disabled,
+  label,
+  onChange,
+}: {
+  an: boolean
+  disabled: boolean
+  label: string
+  onChange: (an: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={an}
+      aria-label={`${label} übernehmen`}
+      title={
+        an
+          ? `${label} wird übernommen – klicken: nicht übernehmen`
+          : `${label} wird nicht übernommen – klicken: übernehmen`
+      }
+      disabled={disabled}
+      onClick={() => onChange(!an)}
+      className="flex shrink-0 items-center gap-2 disabled:opacity-40"
+    >
+      {/* Runde 3 (Hendrik 22.11.2026): word and switch bolder and bigger */}
+      <span
+        className={cn(
+          "text-[12px] font-bold",
+          an ? "text-[#f5a85a]" : "text-q-text-secondary"
+        )}
+      >
+        übernehmen
+      </span>
+      <span
+        className={cn(
+          "relative h-5 w-9 rounded-full transition-colors",
+          an ? "bg-[#e87d0d]" : "bg-white/20"
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform",
+            an && "translate-x-4"
+          )}
+        />
+      </span>
+    </button>
+  )
+}
+
+/**
+ * Punkt 23 (Hendrik 22.11.2026): Pose und Gesichtsausdruck der Blender-Figur als eigene Eingänge der
+ * Shots – im AI Studio nicht mehr am Blender-Modell. Je mit dem Schalter „übernehmen“; welche es gibt,
+ * sagt die Figur: eine DAZ-Figur (z. B. die Professorin) hat ihre Posen und Ausdrücke, ein Modell mit
+ * Auto-Rig Pro nur „Arme locker“, sonst „nicht verfügbar“ (z. B. Prof. Ballkleid).
+ */
+function ShotsFigurEingaenge({
+  block,
+  modell,
+  disabled,
+  onPatch,
+}: {
+  block: FlowBlock
+  modell: ModelChoice | undefined
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+}) {
+  const figur = shotsFigur(block, modell)
+  const daz = modell?.pruefung?.daz ?? null
+  const [posenRoh, setPosenRoh] = useState<DazPose[]>([])
+  const [geladenFuer, setGeladenFuer] = useState<string | null>(null)
+  useEffect(() => {
+    if (!daz || geladenFuer === daz) return
+    let live = true
+    listDazPoses(daz)
+      .then((answer) => {
+        if (live && isDazPosen(answer)) {
+          setPosenRoh(answer.posen)
+          setGeladenFuer(daz)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [daz, geladenFuer])
+  const posen = useEigenePosen(daz && geladenFuer === daz ? posenRoh : [])
+  const mimikPosen = useMimikAlsPosen()
+  const mimikName = useMimikName(figur.mimik.mimik)
+  const [offen, setOffen] = useState<"pose" | "mimik" | null>(null)
+  const [posenGruppe, setPosenGruppe] = useState<string | null>(null)
+  const [mimikWahl, setMimikWahl] = useState<string | null>(null)
+  const patch = (p: Partial<FlowBlock>) =>
+    onPatch({ ...p, status: "idle", error: undefined })
+  const poseAn = figur.poseMoeglich && figur.pose.an
+  const mimikAn = figur.mimikMoeglich && figur.mimik.an
+  const gewaehltePose = posen.find((p) => p.pfad === figur.pose.dazPose)
+  const poseInfo = !modell?.pruefung
+    ? "kein Blender-Modell angeschlossen"
+    : !figur.poseMoeglich
+      ? "nicht verfügbar – diese Figur hat keine Posen"
+      : !poseAn
+        ? "nicht übernommen – Grundhaltung"
+        : figur.daz
+          ? gewaehltePose
+            ? poseTitel(gewaehltePose, posen)
+            : figur.pose.dazPose
+              ? "Pose gewählt"
+              : "Grundhaltung"
+          : "Arme locker"
+  const mimikInfo = !modell?.pruefung
+    ? "kein Blender-Modell angeschlossen"
+    : !figur.mimikMoeglich
+      ? "nicht verfügbar – nur bei DAZ-Figuren"
+      : !mimikAn
+        ? "nicht übernommen – eigenes Gesicht"
+        : (mimikName ?? "Ausdruck gewählt")
+  const zeile = (
+    id: "pose" | "mimik",
+    Icon: typeof PersonStanding,
+    label: string,
+    info: string,
+    an: boolean,
+    moeglich: boolean,
+    waehlbar: boolean,
+    onChange: (an: boolean) => void
+  ) => (
+    <div className="flex min-h-9 items-center gap-2">
+      <span
+        className={cn(
+          "flex size-8 shrink-0 items-center justify-center rounded-md",
+          an ? "bg-[#e87d0d]/20 text-[#f0a050]" : "bg-black/30 text-q-text-tertiary"
+        )}
+      >
+        <Icon className="size-[18px]" />
+      </span>
+      <button
+        type="button"
+        disabled={disabled || !waehlbar}
+        onClick={() => setOffen(offen === id ? null : id)}
+        aria-expanded={offen === id}
+        title={waehlbar ? `${label} wählen` : undefined}
+        className="flex min-w-0 flex-1 flex-col items-start text-left disabled:cursor-default"
+      >
+        {/* Runde 3 (Hendrik 22.11.2026): bolder, the arrow in a small box so it is easy to see */}
+        <span className="flex items-center gap-1.5 text-[13.5px] leading-tight font-extrabold text-white">
+          {label}
+          {waehlbar ? (
+            <span
+              className={cn(
+                "flex size-5 items-center justify-center rounded-md border transition-colors",
+                offen === id
+                  ? "border-[#e87d0d] bg-[#e87d0d]/25 text-white"
+                  : "border-white/25 bg-white/10 text-white"
+              )}
+            >
+              <ChevronDown
+                strokeWidth={3}
+                className={cn(
+                  "size-3.5 transition-transform",
+                  offen === id && "rotate-180"
+                )}
+              />
+            </span>
+          ) : null}
+        </span>
+        <span
+          className={cn(
+            "max-w-full truncate text-[11.5px] leading-tight font-medium",
+            moeglich ? "text-q-text-secondary" : "text-q-text-tertiary"
+          )}
+        >
+          {info}
+        </span>
+      </button>
+      <Uebernehmen
+        an={an}
+        label={label}
+        disabled={disabled || !moeglich}
+        onChange={onChange}
+      />
+    </div>
+  )
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-[#e87d0d]/35 bg-[#e87d0d]/[0.04] p-1.5">
+      {zeile(
+        "pose",
+        PersonStanding,
+        "Pose",
+        poseInfo,
+        poseAn,
+        figur.poseMoeglich,
+        poseAn && figur.daz,
+        (an) => {
+          if (!an && offen === "pose") setOffen(null)
+          patch({
+            shotsFigurPose: {
+              ...figur.pose,
+              an,
+              ...(an && figur.daz && !figur.pose.dazPose
+                ? { dazPose: standardPose(posen) }
+                : {}),
+              ...(an && !figur.daz ? { locker: true } : {}),
+            },
+          })
+        }
+      )}
+      {offen === "pose" && poseAn && figur.daz ? (
+        <PosenWahl
+          posen={posen}
+          gewaehlt={figur.pose.dazPose}
+          gruppe={
+            posenGruppe ?? gewaehltePose?.gruppe ?? posen[0]?.gruppe ?? ""
+          }
+          disabled={disabled}
+          onGruppe={setPosenGruppe}
+          onWahl={(pfad) =>
+            patch({ shotsFigurPose: { ...figur.pose, an: true, dazPose: pfad } })
+          }
+        />
+      ) : null}
+      {zeile(
+        "mimik",
+        Smile,
+        "Gesichtsausdruck",
+        mimikInfo,
+        mimikAn,
+        figur.mimikMoeglich,
+        mimikAn,
+        (an) => {
+          if (!an && offen === "mimik") setOffen(null)
+          patch({
+            shotsFigurMimik: {
+              ...figur.mimik,
+              an,
+              ...(an && !figur.mimik.mimik ? { mimik: "neutral" } : {}),
+            },
+          })
+        }
+      )}
+      {offen === "mimik" && mimikAn ? (
+        // Runde 3 (22.11.2026): the shared face choice – „Flirt Set | nur Augen | nur Mund“, eyes and
+        // mouth combined
+        <MimikWahl
+          klein
+          gewaehlt={figur.mimik.mimik}
+          gruppe={mimikGruppe(mimikPosen, figur.mimik.mimik, mimikWahl)}
+          disabled={disabled}
+          onGruppe={setMimikWahl}
+          onWahl={(mimik) =>
+            patch({ shotsFigurMimik: { ...figur.mimik, an: true, mimik } })
+          }
+        />
+      ) : null}
+    </div>
+  )
 }
 
 /**
  * Baustein „Shots“: one text field per picture, "+" adds one. Under each field what the camera
- * will do (read from the words), under all of them the two sliders.
+ * will do (read from the words), under all of them the two sliders and all settings of the picture
+ * model (Hendrik 22.11.2026).
  *
- * On top the switch „Blender-Modell | AI-Modell“ (AI Studio, 21.11.2026, lib/studio/shots-ki.ts):
- * with „AI-Modell“ FLUX 3 Klein paints each shot from the KI-Person – under each field then which
+ * The switch „Blender | AI“ sits in the input „Modell“ (ShotsModellSchalter, lib/studio/shots-ki.ts), the
+ * picture model in the header (ShotsKiSchalter, Runde 3):
+ * with „AI“ FLUX 3 Klein paints each shot from the KI-Person – under each field then which
  * Referenzbilder go along (and which do not fit), the sliders are grey; a second switch „Pose
- * beschreiben | Blender-Pose“ gives each shot a DAZ pose.
+ * beschreiben | Blender-Pose“ gives each shot a DAZ pose, a third lets the shots build on shot 1.
  */
 export function ShotsEditor({
   block,
   disabled,
   onPatch,
   eingaenge,
+  onPersonAnlegen,
 }: {
   block: FlowBlock
   disabled: boolean
   onPatch: (patch: Partial<FlowBlock>) => void
   eingaenge?: ShotsEingaenge
+  /** Runde 3: puts a Personen-Baustein („Beschreiben | Eigene Bilder“) left of the block and links it
+      to the green connector of „Modell“ */
+  onPersonAnlegen?: () => void
 }) {
   const shots = block.shots ?? SHOTS_START
   const treue = block.treue ?? 0.35
   const realismus = block.realismus ?? 0.3
-  const krea = kreaOfRealismus(realismus)
+  const krea = shotsKreaStaerke(block)
   const ki = shotsModellArt(block) === "ki"
   const mitPose = ki && shotsPoseArt(block) === "blender"
   const posen = useShotPosen(mitPose)
@@ -274,6 +711,13 @@ export function ShotsEditor({
   const shotPosen = block.shotPosen ?? []
   const ein: ShotsKiEingaenge = eingaenge ?? { gegenstaende: [] }
   const max = shotsKiMax()
+  const kette = shotsKette(block)
+  // the first shot with words: the scene for every later one
+  const ersterShot = shots.findIndex((t) => t.trim())
+  const sm = shotsModell(block)
+  // Runde 3: which slider does something with the model chosen at the top
+  const treueWirkt = !ki && sm.ki !== "krea"
+  const realWirkt = !ki || sm.ki === "krea"
   // a shot taken out takes its pose along
   const entfernen = (i: number) =>
     onPatch({
@@ -291,45 +735,47 @@ export function ShotsEditor({
 
   return (
     <div className="flex flex-col gap-2">
-      <Weiche<ShotsModellArt>
-        label="Woher die Person kommt"
-        value={shotsModellArt(block)}
-        options={[
-          [
-            "blender",
-            "Blender-Modell",
-            "Blender rendert die Puppe je Shot, FLUX.2 Klein macht ein Foto daraus (Eingang „Modell“)",
-          ],
-          [
-            "ki",
-            "AI-Modell",
-            "FLUX 3 Klein malt jeden Shot direkt – mit der KI-Person als Vorlage (Eingang „KI-Person“)",
-          ],
-        ]}
-        disabled={disabled}
-        onChange={(art) =>
-          onPatch({
-            shotsModell: art === "ki" ? "ki" : undefined,
-            status: "idle",
-            error: undefined,
-          })
-        }
-      />
+      {ki ? null : (
+        // Punkt 23: pose and face of the Blender figure are the Shots' own inputs here
+        <ShotsFigurEingaenge
+          block={block}
+          modell={eingaenge?.modell}
+          disabled={disabled}
+          onPatch={onPatch}
+        />
+      )}
       {ki ? (
         <>
           {!eingaenge?.verbunden.kiperson ? (
-            <span className="text-q-caption-sm-regular text-amber-300">
-              Links an „KI-Person“ einen Baustein „KI-Bild“ der Art Person
-              anschließen.
-            </span>
+            <div className="flex flex-col gap-1.5 rounded-lg border border-primary/30 bg-primary/[0.05] p-2">
+              <span className="text-q-caption-sm-regular text-amber-300">
+                An den grünen Anschluss von „Modell“ gehört die Person: ein
+                Personen-Baustein (beschreiben oder eigene Bilder) – oder ein
+                „KI-Bild“ der Art Person.
+              </span>
+              {onPersonAnlegen ? (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={onPersonAnlegen}
+                  title="Legt links einen Baustein „Person“ an – oben der Schalter „Beschreiben | Eigene Bilder“ wie bei „Andere Kleidung“ – und verbindet ihn mit dem grünen Anschluss"
+                  className="flex h-7 items-center justify-center gap-1.5 self-start rounded-md border border-primary/60 px-2.5 text-[12px] font-semibold text-foreground hover:bg-primary/15 disabled:opacity-50"
+                >
+                  <Plus className="size-3.5" />
+                  Personen-Baustein anlegen
+                </button>
+              ) : null}
+            </div>
           ) : !ein.person ? (
             <span className="text-q-caption-sm-regular text-amber-300">
-              Die KI-Person hat noch kein Bild – dort zuerst „Bild erzeugen“.
+              Die Person hat noch kein Bild – dort beschreiben und „Generate“
+              klicken oder eigene Bilder hineinziehen.
             </span>
           ) : (
             <span className="text-q-caption-sm-regular text-q-text-tertiary">
-              FLUX 3 Klein malt jeden Shot mit der KI-Person als Vorlage –
-              Gegenstände mit @1, @2 … im Text nennen.
+              {sm.titel} malt jeden Shot mit der Person als Vorlage
+              {sm.ki === "krea" ? ", Krea 2 macht ihn danach fotorealistisch" : ""}{" "}
+              – Gegenstände mit @1, @2 … im Text nennen.
             </span>
           )}
           <Weiche<ShotsPoseArt>
@@ -353,11 +799,54 @@ export function ShotsEditor({
               onPatch({ shotsPose: art === "blender" ? "blender" : undefined })
             }}
           />
+          {/* Hendrik 22.11.2026: the shots build on each other – shot 1 keeps the scene */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={kette}
+            disabled={disabled}
+            onClick={() =>
+              onPatch({ shotsKette: kette ? false : undefined })
+            }
+            title="An: das Bild von Shot 1 geht bei jedem weiteren Shot als Referenzbild mit – derselbe Ort, dasselbe Licht, dieselbe Person, nur Ausschnitt und Kamera ändern sich (z. B. Shot 1 nah, Shot 2 weiter weg). Es belegt einen der Plätze für Referenzbilder."
+            className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-left disabled:opacity-50"
+          >
+            <span
+              className={cn(
+                "relative h-4 w-7 shrink-0 rounded-full transition-colors",
+                kette ? "bg-primary" : "bg-white/15"
+              )}
+            >
+              <span
+                className={cn(
+                  "absolute top-0.5 left-0.5 size-3 rounded-full bg-white shadow transition-transform",
+                  kette && "translate-x-3"
+                )}
+              />
+            </span>
+            <span className="min-w-0 flex-1 text-[11px] leading-tight">
+              <span className="font-semibold text-foreground">
+                Shots bauen aufeinander auf
+              </span>
+              <span className="block text-q-text-tertiary">
+                Shot 1 hält die Szene für alle weiteren
+              </span>
+            </span>
+          </button>
         </>
       ) : null}
       {shots.map((text, i) => {
         const pose = mitPose ? (shotPosen[i] ?? null) : null
-        const plan = ki ? shotPlan(text, pose?.bild, ein, max) : null
+        const plan = ki
+          ? shotPlan(
+              text,
+              pose?.bild,
+              ein,
+              max,
+              // a stand-in: shot 1's picture comes only while it runs
+              kette && ersterShot >= 0 && i > ersterShot ? "shot-1" : undefined
+            )
+          : null
         return (
           <div key={i} className="flex flex-col gap-0.5">
             <PromptFeld
@@ -448,10 +937,11 @@ export function ShotsEditor({
         <Plus className="size-3.5" />
         Shot
       </button>
-      {/* both only for the Blender render – grey with „AI-Modell“ */}
+      {/* „Prompt-Treue“ only where FLUX makes the photo from the render, „Fotorealismus“ wherever
+          Krea 2 paints (Runde 3: by the model chosen at the top) – grey where they do nothing */}
       <div
-        className={cn("flex flex-col gap-2", ki && "opacity-40")}
-        title={ki ? "Nur bei „Blender-Modell“" : undefined}
+        className={cn("flex flex-col gap-2", !treueWirkt && "opacity-40")}
+        title={treueWirkt ? undefined : "Nur bei „Blender“ mit FLUX.2 Klein oder FLUX 3 Klein"}
       >
         <SliderRow
           title="Prompt-Treue"
@@ -460,20 +950,56 @@ export function ShotsEditor({
           hint="Wie frei die KI den Text umsetzt: links bleibt sie genau beim Render (Pose, Ausschnitt), rechts setzt sie Pose und Ausdruck aus dem Text freier um – Gesicht und Kleidung kommen weiter vom Modell."
           left="beim Render"
           right="frei nach Text"
-          disabled={disabled || ki}
+          disabled={disabled || !treueWirkt}
           onChange={(value) => onPatch({ treue: value })}
         />
+      </div>
+      <div
+        className={cn("flex flex-col gap-2", !realWirkt && "opacity-40")}
+        title={realWirkt ? undefined : "Bei „AI“ nur mit Krea 2 (oben wählen)"}
+      >
         <SliderRow
           title="Fotorealismus"
           value={realismus}
           shown={krea ? `Krea 2 · ${krea}` : "aus"}
-          hint="Ein zweiter Durchgang mit Krea 2, der Haut, Haare und Stoff echter macht – wichtig, wenn das Modell grob (low poly) ist. Stärker = realistischer, weicht aber etwas mehr ab."
-          left="aus"
+          hint={
+            sm.ki === "krea"
+              ? ki
+                ? "Wie stark Krea 2 den Shot von FLUX 3 Klein danach fotorealistisch übermalt: Haut, Haare, Stoff und Licht. Stärker = echter, weicht aber mehr ab."
+                : "Wie frei Krea 2 jeden Blender-Render als Foto neu malt: links nah am Render, rechts freier und fotorealistischer – ohne Blender-Look."
+              : "Ein zweiter Durchgang mit Krea 2, der Haut, Haare und Stoff echter macht – wichtig, wenn das Modell grob (low poly) ist. Stärker = realistischer, weicht aber etwas mehr ab."
+          }
+          left={sm.ki === "krea" ? "leicht" : "aus"}
           right="stark"
-          disabled={disabled || ki}
+          disabled={disabled || !realWirkt}
           onChange={(value) => onPatch({ realismus: value })}
         />
       </div>
+      {/* Hendrik 22.11.2026: everything the model of the switches can, under each other */}
+      <ModellEinstellungen
+        titel={sm.titel}
+        model={sm.model}
+        felder={sm.felder}
+        ausser={sm.ausser}
+        standard={sm.standard}
+        werte={kiWerteVon(block, sm.schluessel)}
+        hinweis={
+          ki
+            ? `Malt jeden Shot – Format und Größe gelten für alle Shots.${sm.ki === "krea" ? " Krea 2 übermalt danach mit seinem Standard." : ""}`
+            : sm.ki === "krea"
+              ? "Malt jeden Blender-Render als Foto neu – die Stärke kommt aus „Fotorealismus“."
+              : `Macht aus jedem Blender-Render ein Foto – die Nähe kommt aus „Prompt-Treue“.`
+        }
+        disabled={disabled}
+        onChange={(key, wert) =>
+          onPatch(kiWertPatch(block, sm.schluessel, key, wert))
+        }
+        onZuruecksetzen={() => {
+          const alle = { ...block.kiWerte }
+          delete alle[sm.schluessel]
+          onPatch({ kiWerte: Object.keys(alle).length ? alle : undefined })
+        }}
+      />
     </div>
   )
 }
@@ -543,7 +1069,8 @@ export function RoomInput({
         </button>
       ) : null}
       {own ? null : (
-        <div className="grid grid-cols-4 gap-1">
+        // Hendrik 22.11.2026: bigger – two examples per row, with their names
+        <div className="grid grid-cols-2 gap-1.5">
           {(rooms ?? []).slice(0, 4).map((room) => {
             const chosen = !off && block.raumBeispiel === room.name
             return (
@@ -564,22 +1091,25 @@ export function RoomInput({
                 aria-label={`Beispiel-Raum ${room.titel}`}
                 aria-pressed={chosen}
                 className={cn(
-                  "relative aspect-square overflow-hidden rounded-md border-2 disabled:opacity-50",
+                  "relative aspect-[16/9] overflow-hidden rounded-md border-2 disabled:opacity-50",
                   chosen ? "border-primary" : "border-transparent"
                 )}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- the bridge's own files */}
                 <img src={room.url} alt="" className="size-full object-cover" />
+                <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/80 to-transparent px-1.5 pt-3 pb-0.5 text-left text-[10px] font-semibold text-white">
+                  {room.titel}
+                </span>
                 {chosen ? (
-                  <span className="absolute top-0.5 right-0.5 flex size-3.5 items-center justify-center rounded-full bg-primary">
-                    <Check className="size-2.5 text-black" />
+                  <span className="absolute top-1 right-1 flex size-4 items-center justify-center rounded-full bg-primary">
+                    <Check className="size-3 text-black" />
                   </span>
                 ) : null}
               </button>
             )
           })}
           {rooms && !rooms.length ? (
-            <span className="col-span-4 text-q-caption-sm-regular text-q-text-tertiary">
+            <span className="col-span-2 text-q-caption-sm-regular text-q-text-tertiary">
               Keine Beispiel-Räume in ~/ki-studio/werkstatt-raeume.
             </span>
           ) : null}

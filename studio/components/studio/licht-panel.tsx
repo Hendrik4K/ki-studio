@@ -1291,7 +1291,7 @@ function LichtKachel({
             >
               <Pencil className="size-4" />
             </button>
-            <span className="truncate text-[14px] font-bold text-white drop-shadow-sm">
+            <span className="truncate text-[17px] font-extrabold text-white drop-shadow-sm">
               {titel}
             </span>
           </>
@@ -1304,7 +1304,7 @@ function LichtKachel({
             placeholder={KURZ[rolle]}
             label={`Neuer Name für ${LICHT_NAME[rolle]}`}
             className="w-full"
-            inputClassName="text-center text-[14px] font-bold"
+            inputClassName="text-center text-[17px] font-extrabold"
             onWert={(t) => setUmbenennen(t.slice(0, 24))}
             onEnter={fertig}
             onEscape={() => setUmbenennen(null)}
@@ -2482,26 +2482,21 @@ export function LiveSchalter({
           aria-hidden
           className={cn(
             "relative h-6 w-11 shrink-0 rounded-full border transition-colors",
-            // Blender's orange also switched off (Professor 20.11.2026): dim, then strong – like the
-            // Goldener Workflow's switch
+            // Hendrik 22.11.2026 (Runde 2, Punkt 13): off – grey inside, an orange rim, a grey knob, so
+            // it shows Live-Blender can be switched on; on – orange with the white knob on the right
             an
               ? "border-[#e87d0d] bg-[#e87d0d] shadow-[0_0_12px_rgba(232,125,13,0.5)]"
-              : "border-[#e87d0d]/45 bg-[#e87d0d]/15"
+              : "border-[#e87d0d] bg-white/[0.12]"
           )}
         >
           <span
             className={cn(
               "absolute top-0.5 size-[18px] rounded-full shadow transition-[left,background-color]",
-              an ? "left-[22px] bg-[#ffe3c4]" : "left-0.5 bg-[#e87d0d]/60"
+              an ? "left-[22px] bg-white" : "left-0.5 bg-[#8a8a8e]"
             )}
           />
         </span>
-        <span
-          className={cn(
-            "text-[14px] font-bold transition-colors",
-            an ? "text-[#f0a050]" : "text-[#f0a050]/60"
-          )}
-        >
+        <span className="text-[14px] font-bold text-[#f0a050]">
           Live-Blender
         </span>
       </button>

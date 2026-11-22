@@ -655,9 +655,11 @@ export function StudioSidebar({
         </div>
       )}
 
+      {/* the scrollbar shown briefly while scrolling stands on the LEFT (Hendrik 22.11.2026):
+          rtl moves it there, every row inside is ltr again – the rows slide a little to the right */}
       <nav
         onScroll={showScrollbarBriefly}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pl-0 transition-[padding] duration-300 [scrollbar-width:none] data-[scrolling]:pl-1.5 data-[scrolling]:[scrollbar-color:rgba(255,255,255,0.25)_transparent] data-[scrolling]:[scrollbar-width:thin]"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pl-0 transition-[padding] duration-300 [direction:rtl] [scrollbar-width:none] *:[direction:ltr] data-[scrolling]:pl-1.5 data-[scrolling]:[scrollbar-color:rgba(255,255,255,0.25)_transparent] data-[scrolling]:[scrollbar-width:thin]"
       >
         <div className="flex flex-col gap-0.5">
           <Row

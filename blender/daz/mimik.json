@@ -1,5 +1,5 @@
 {
- "_info": "Gesichtsausdrücke für DAZ-Genesis-9-Figuren (Kleidungs-Shooting, 20.11.2026). Je Ausdruck: Name, Gruppe, Beschreibung, Bild-Prompt (englisch) und Rezept aus FACS-Reglern (Eigenschaften am Skelett nach bpy.ops.daz.import_facs, Werte 0…1). Benutzt von daz_render.py mimik=<id>.",
+ "_info": "Gesichtsausdrücke für DAZ-Genesis-9-Figuren (Kleidungs-Shooting, 20.11.2026). Je Ausdruck: Name, Gruppe, Beschreibung, Bild-Prompt (englisch) und Rezept aus FACS-Reglern (Eigenschaften am Skelett nach bpy.ops.daz.import_facs, Werte 0…1). Benutzt von daz_render.py mimik=<id>. Augen und Mund lassen sich verbinden: mimik=<augen-id>+<mund-id> (Rezepte zusammengelegt, daz_gemeinsam.mimik_rezept; Runde 3, 22.11.2026).",
  "ausdruecke": [
   {
    "id": "neutral",
@@ -239,6 +239,165 @@
    "rezept": {
     "facs_ctrl_vAA": 0.7,
     "facs_ctrl_MouthSmile": 0.2
+   }
+  },
+  {
+   "id": "flirt11",
+   "name": "Zartes Lächeln",
+   "gruppe": "Flirt",
+   "text": "ruhiges Lächeln mit geschlossenen Lippen",
+   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
+   "rezept": {
+    "facs_ctrl_NoseSneerUpper": 0.3222,
+    "facs_ctrl_MouthLeft-Right": 0.0421,
+    "facs_ctrl_MouthFunnel": 0.1418,
+    "facs_ctrl_MouthDimple": 0.1724,
+    "facs_ctrl_EyesSquint": 0.295,
+    "facs_ctrl_EyelidOpen-CloseUpper": 0.0421,
+    "facs_ctrl_CheekSquint": 0.7088,
+    "facs_ctrl_BrowSqueeze": 0.2074,
+    "facs_ctrl_MouthSmile": 0.1341,
+    "facs_bs_MouthSmileLeft": 0.4636,
+    "facs_bs_MouthDimpleLeft": 0.0498,
+    "facs_bs_CheekInflateCounterRight": 0.2989,
+    "facs_bs_CheekInflateCounterLeft": 0.3065,
+    "facs_BrowOuterUpLeft": 1.0
+   }
+  },
+  {
+   "id": "flirt14",
+   "name": "Genießen",
+   "gruppe": "Flirt",
+   "text": "Augen geschlossen, entspanntes Lächeln",
+   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
+   "rezept": {
+    "facs_ctrl_MouthDimple": 0.4,
+    "facs_ctrl_EyesBlink": 1.0,
+    "facs_ctrl_CheekSquint": 0.8392,
+    "facs_ctrl_MouthSmile": 0.1255,
+    "facs_bs_MouthSmileRight": 0.3176,
+    "facs_bs_MouthLipVolumeUpperRight": 0.1529,
+    "facs_bs_MouthLipVolumeUpperLeft": 0.1529,
+    "facs_bs_MouthLipVolumeLowerRight": 0.1294,
+    "facs_bs_MouthLipVolumeLowerLeft": 0.1294,
+    "facs_bs_MouthDimpleRight": 0.1843,
+    "facs_bs_CheekInflateCounterRight": 0.451,
+    "facs_bs_CheekInflateCounterLeft": 0.4667
+   }
+  },
+  {
+   "id": "flirt15",
+   "name": "Verschmitzt",
+   "gruppe": "Flirt",
+   "text": "verschmitztes Grinsen mit Zähnen",
+   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
+   "rezept": {
+    "facs_ctrl_vEE": 0.2538,
+    "facs_ctrl_NoseSneerUpper": 0.0871,
+    "facs_ctrl_NoseSneer": 0.2652,
+    "facs_ctrl_MouthUpperUp": 0.1992,
+    "facs_ctrl_MouthLowerDown": 0.3495,
+    "facs_ctrl_MouthForward-Back": -0.0667,
+    "facs_ctrl_MouthDimple": 0.4746,
+    "facs_ctrl_EyesSquint": 0.1176,
+    "facs_ctrl_CheekSquint": 0.3366,
+    "facs_ctrl_MouthSmile": 0.2678,
+    "facs_bs_MouthUp-DownMiddleLower": -0.1686,
+    "facs_bs_MouthPressLowerRight": 0.2078,
+    "facs_bs_MouthPressLowerLeft": 0.2275,
+    "facs_bs_MouthLipVolumeLowerRight": -0.3882,
+    "facs_bs_MouthLipVolumeLowerLeft": -0.3176,
+    "facs_bs_MouthCornerMoveUp-DownRight": 0.2706,
+    "facs_bs_MouthCornerMoveUp-DownLeft": 0.302,
+    "facs_bs_MouthCornerMoveSide-SideRight": 0.1529,
+    "facs_bs_MouthCornerMoveSide-SideLeft": 0.2078,
+    "facs_bs_JawOpen": 0.0672
+   }
+  },
+  {
+   "id": "flirt17",
+   "name": "Halb offen",
+   "gruppe": "Flirt",
+   "text": "Lippen halb offen, ruhiger Blick",
+   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
+   "rezept": {
+    "facs_ctrl_MouthStickyRight": 0.1098,
+    "facs_ctrl_MouthStickyLeft": 0.1098,
+    "facs_ctrl_MouthPucker": 0.1569,
+    "facs_ctrl_MouthFunnel": 0.1451,
+    "facs_ctrl_MouthDimple": 0.0078,
+    "facs_ctrl_EyelidOpen-CloseUpper": -0.0902,
+    "facs_ctrl_CheekSquint": 0.2118,
+    "facs_ctrl_BrowSqueeze": 0.1705,
+    "facs_ctrl_MouthSmile": 0.1294,
+    "facs_bs_MouthSmileRight": 0.2157,
+    "facs_bs_MouthLipVolumeUpperRight": 0.0902,
+    "facs_bs_MouthLipVolumeUpperLeft": 0.1059,
+    "facs_bs_MouthLipVolumeLowerRight": 0.1373,
+    "facs_bs_MouthLipVolumeLowerLeft": 0.1529,
+    "facs_bs_CheekInflateCounterRight": 0.4078,
+    "facs_bs_CheekInflateCounterLeft": 0.2314
+   }
+  },
+  {
+   "id": "flirt21",
+   "name": "Seitenlächeln",
+   "gruppe": "Flirt",
+   "text": "geschlossenes Lächeln zu einer Seite",
+   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
+   "rezept": {
+    "facs_ctrl_MouthDimple": 0.3255,
+    "facs_ctrl_JawForward-Recess": -0.2471,
+    "facs_ctrl_EyesSquint": 0.4667,
+    "facs_ctrl_EyeLookUp-Down": 0.5922,
+    "facs_ctrl_EyeLookSide-Side": -0.749,
+    "facs_ctrl_EyelidOpen-CloseUpper": 0.2,
+    "facs_ctrl_CheekSquint": 0.4471,
+    "facs_ctrl_BrowUp": 0.2689,
+    "facs_ctrl_MouthSmile": 0.3922,
+    "facs_bs_MouthPressUpperRight": -0.051,
+    "facs_bs_MouthPressUpperLeft": -0.051,
+    "facs_bs_MouthPressLowerRight": 0.7255,
+    "facs_bs_MouthPressLowerLeft": 0.7412,
+    "facs_bs_MouthLipVolumeUpperRight": 0.1137,
+    "facs_bs_MouthLipVolumeUpperLeft": 0.1294,
+    "facs_bs_MouthFunnelUpperRight": 0.0745,
+    "facs_bs_MouthFunnelUpperLeft": 0.0706,
+    "facs_bs_MouthCornerMoveUp-DownLeft": 0.4275,
+    "facs_bs_MouthCornerMoveSide-SideRight": -0.2627,
+    "facs_bs_MouthCornerMoveSide-SideLeft": -0.2863,
+    "facs_bs_EyeCornerTightnessInnerRight": -0.5608,
+    "facs_bs_EyeCornerTightnessInnerLeft": -0.5686,
+    "facs_bs_CheekInflateCounterRight": 0.3569,
+    "facs_bs_CheekInflateCounterLeft": 0.4
+   }
+  },
+  {
+   "id": "flirt22",
+   "name": "Lippen geschürzt",
+   "gruppe": "Flirt",
+   "text": "Lippen geschürzt, nachdenklich-kokett",
+   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
+   "rezept": {
+    "facs_ctrl_MouthUpperUp": 0.1694,
+    "facs_ctrl_MouthStretch": 0.1967,
+    "facs_ctrl_MouthStickyRight": 0.65,
+    "facs_ctrl_MouthStickyLeft": 0.65,
+    "facs_ctrl_MouthPucker": 0.2514,
+    "facs_ctrl_MouthDimple": 0.25,
+    "facs_ctrl_EyeWide": 0.3552,
+    "facs_ctrl_CheekSquint": 0.1093,
+    "facs_ctrl_BrowUp": 0.224,
+    "facs_ctrl_BrowInnerUp": -0.1066,
+    "facs_bs_MouthUp-DownMiddleUpper": 0.05,
+    "facs_bs_MouthCornerMoveUp-DownRight": 0.05,
+    "facs_bs_MouthCornerMoveUp-DownLeft": 0.05,
+    "facs_bs_MouthCornerMoveFwd-BackRight": -0.1,
+    "facs_bs_MouthCornerMoveFwd-BackLeft": -0.1,
+    "facs_bs_JawChinCompression": 0.2678,
+    "facs_bs_EyeCornerTightnessInnerRight": 0.2678,
+    "facs_bs_EyeCornerTightnessInnerLeft": 0.3115,
+    "facs_BrowOuterUpRight": -0.1066
    }
   },
   {
@@ -609,29 +768,6 @@
    }
   },
   {
-   "id": "flirt11",
-   "name": "Zartes Lächeln",
-   "gruppe": "Flirt",
-   "text": "ruhiges Lächeln mit geschlossenen Lippen",
-   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
-   "rezept": {
-    "facs_ctrl_NoseSneerUpper": 0.3222,
-    "facs_ctrl_MouthLeft-Right": 0.0421,
-    "facs_ctrl_MouthFunnel": 0.1418,
-    "facs_ctrl_MouthDimple": 0.1724,
-    "facs_ctrl_EyesSquint": 0.295,
-    "facs_ctrl_EyelidOpen-CloseUpper": 0.0421,
-    "facs_ctrl_CheekSquint": 0.7088,
-    "facs_ctrl_BrowSqueeze": 0.2074,
-    "facs_ctrl_MouthSmile": 0.1341,
-    "facs_bs_MouthSmileLeft": 0.4636,
-    "facs_bs_MouthDimpleLeft": 0.0498,
-    "facs_bs_CheekInflateCounterRight": 0.2989,
-    "facs_bs_CheekInflateCounterLeft": 0.3065,
-    "facs_BrowOuterUpLeft": 1.0
-   }
-  },
-  {
    "id": "flirt12",
    "name": "Verträumt",
    "gruppe": "Flirt",
@@ -678,56 +814,6 @@
    }
   },
   {
-   "id": "flirt14",
-   "name": "Genießen",
-   "gruppe": "Flirt",
-   "text": "Augen geschlossen, entspanntes Lächeln",
-   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
-   "rezept": {
-    "facs_ctrl_MouthDimple": 0.4,
-    "facs_ctrl_EyesBlink": 1.0,
-    "facs_ctrl_CheekSquint": 0.8392,
-    "facs_ctrl_MouthSmile": 0.1255,
-    "facs_bs_MouthSmileRight": 0.3176,
-    "facs_bs_MouthLipVolumeUpperRight": 0.1529,
-    "facs_bs_MouthLipVolumeUpperLeft": 0.1529,
-    "facs_bs_MouthLipVolumeLowerRight": 0.1294,
-    "facs_bs_MouthLipVolumeLowerLeft": 0.1294,
-    "facs_bs_MouthDimpleRight": 0.1843,
-    "facs_bs_CheekInflateCounterRight": 0.451,
-    "facs_bs_CheekInflateCounterLeft": 0.4667
-   }
-  },
-  {
-   "id": "flirt15",
-   "name": "Verschmitzt",
-   "gruppe": "Flirt",
-   "text": "verschmitztes Grinsen mit Zähnen",
-   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
-   "rezept": {
-    "facs_ctrl_vEE": 0.2538,
-    "facs_ctrl_NoseSneerUpper": 0.0871,
-    "facs_ctrl_NoseSneer": 0.2652,
-    "facs_ctrl_MouthUpperUp": 0.1992,
-    "facs_ctrl_MouthLowerDown": 0.3495,
-    "facs_ctrl_MouthForward-Back": -0.0667,
-    "facs_ctrl_MouthDimple": 0.4746,
-    "facs_ctrl_EyesSquint": 0.1176,
-    "facs_ctrl_CheekSquint": 0.3366,
-    "facs_ctrl_MouthSmile": 0.2678,
-    "facs_bs_MouthUp-DownMiddleLower": -0.1686,
-    "facs_bs_MouthPressLowerRight": 0.2078,
-    "facs_bs_MouthPressLowerLeft": 0.2275,
-    "facs_bs_MouthLipVolumeLowerRight": -0.3882,
-    "facs_bs_MouthLipVolumeLowerLeft": -0.3176,
-    "facs_bs_MouthCornerMoveUp-DownRight": 0.2706,
-    "facs_bs_MouthCornerMoveUp-DownLeft": 0.302,
-    "facs_bs_MouthCornerMoveSide-SideRight": 0.1529,
-    "facs_bs_MouthCornerMoveSide-SideLeft": 0.2078,
-    "facs_bs_JawOpen": 0.0672
-   }
-  },
-  {
    "id": "flirt16",
    "name": "Kleines O",
    "gruppe": "Flirt",
@@ -760,31 +846,6 @@
     "facs_bs_EyeCornerTightnessInnerLeft": 0.0745,
     "facs_bs_CheekInflateRight": 0.0588,
     "facs_bs_CheekInflateLeft": 0.0588
-   }
-  },
-  {
-   "id": "flirt17",
-   "name": "Halb offen",
-   "gruppe": "Flirt",
-   "text": "Lippen halb offen, ruhiger Blick",
-   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
-   "rezept": {
-    "facs_ctrl_MouthStickyRight": 0.1098,
-    "facs_ctrl_MouthStickyLeft": 0.1098,
-    "facs_ctrl_MouthPucker": 0.1569,
-    "facs_ctrl_MouthFunnel": 0.1451,
-    "facs_ctrl_MouthDimple": 0.0078,
-    "facs_ctrl_EyelidOpen-CloseUpper": -0.0902,
-    "facs_ctrl_CheekSquint": 0.2118,
-    "facs_ctrl_BrowSqueeze": 0.1705,
-    "facs_ctrl_MouthSmile": 0.1294,
-    "facs_bs_MouthSmileRight": 0.2157,
-    "facs_bs_MouthLipVolumeUpperRight": 0.0902,
-    "facs_bs_MouthLipVolumeUpperLeft": 0.1059,
-    "facs_bs_MouthLipVolumeLowerRight": 0.1373,
-    "facs_bs_MouthLipVolumeLowerLeft": 0.1529,
-    "facs_bs_CheekInflateCounterRight": 0.4078,
-    "facs_bs_CheekInflateCounterLeft": 0.2314
    }
   },
   {
@@ -866,67 +927,6 @@
    }
   },
   {
-   "id": "flirt21",
-   "name": "Seitenlächeln",
-   "gruppe": "Flirt",
-   "text": "geschlossenes Lächeln zu einer Seite",
-   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
-   "rezept": {
-    "facs_ctrl_MouthDimple": 0.3255,
-    "facs_ctrl_JawForward-Recess": -0.2471,
-    "facs_ctrl_EyesSquint": 0.4667,
-    "facs_ctrl_EyeLookUp-Down": 0.5922,
-    "facs_ctrl_EyeLookSide-Side": -0.749,
-    "facs_ctrl_EyelidOpen-CloseUpper": 0.2,
-    "facs_ctrl_CheekSquint": 0.4471,
-    "facs_ctrl_BrowUp": 0.2689,
-    "facs_ctrl_MouthSmile": 0.3922,
-    "facs_bs_MouthPressUpperRight": -0.051,
-    "facs_bs_MouthPressUpperLeft": -0.051,
-    "facs_bs_MouthPressLowerRight": 0.7255,
-    "facs_bs_MouthPressLowerLeft": 0.7412,
-    "facs_bs_MouthLipVolumeUpperRight": 0.1137,
-    "facs_bs_MouthLipVolumeUpperLeft": 0.1294,
-    "facs_bs_MouthFunnelUpperRight": 0.0745,
-    "facs_bs_MouthFunnelUpperLeft": 0.0706,
-    "facs_bs_MouthCornerMoveUp-DownLeft": 0.4275,
-    "facs_bs_MouthCornerMoveSide-SideRight": -0.2627,
-    "facs_bs_MouthCornerMoveSide-SideLeft": -0.2863,
-    "facs_bs_EyeCornerTightnessInnerRight": -0.5608,
-    "facs_bs_EyeCornerTightnessInnerLeft": -0.5686,
-    "facs_bs_CheekInflateCounterRight": 0.3569,
-    "facs_bs_CheekInflateCounterLeft": 0.4
-   }
-  },
-  {
-   "id": "flirt22",
-   "name": "Lippen geschürzt",
-   "gruppe": "Flirt",
-   "text": "Lippen geschürzt, nachdenklich-kokett",
-   "prompt": "playful flirtatious facial expression, charming subtle smile, teasing glance",
-   "rezept": {
-    "facs_ctrl_MouthUpperUp": 0.1694,
-    "facs_ctrl_MouthStretch": 0.1967,
-    "facs_ctrl_MouthStickyRight": 0.65,
-    "facs_ctrl_MouthStickyLeft": 0.65,
-    "facs_ctrl_MouthPucker": 0.2514,
-    "facs_ctrl_MouthDimple": 0.25,
-    "facs_ctrl_EyeWide": 0.3552,
-    "facs_ctrl_CheekSquint": 0.1093,
-    "facs_ctrl_BrowUp": 0.224,
-    "facs_ctrl_BrowInnerUp": -0.1066,
-    "facs_bs_MouthUp-DownMiddleUpper": 0.05,
-    "facs_bs_MouthCornerMoveUp-DownRight": 0.05,
-    "facs_bs_MouthCornerMoveUp-DownLeft": 0.05,
-    "facs_bs_MouthCornerMoveFwd-BackRight": -0.1,
-    "facs_bs_MouthCornerMoveFwd-BackLeft": -0.1,
-    "facs_bs_JawChinCompression": 0.2678,
-    "facs_bs_EyeCornerTightnessInnerRight": 0.2678,
-    "facs_bs_EyeCornerTightnessInnerLeft": 0.3115,
-    "facs_BrowOuterUpRight": -0.1066
-   }
-  },
-  {
    "id": "flirt23",
    "name": "Staunen",
    "gruppe": "Flirt",
@@ -984,6 +984,89 @@
     "facs_ctrl_CheekSquint": 0.2549,
     "facs_bs_CheekInflateCounterRight": 0.2118,
     "facs_bs_CheekInflateCounterLeft": 0.1961
+   }
+  },
+  {
+   "id": "flirtaugen11",
+   "name": "Braue hoch",
+   "gruppe": "Flirt Augen",
+   "text": "eine Braue keck hochgezogen",
+   "prompt": "playful flirtatious facial expression, one eyebrow cheekily raised",
+   "rezept": {
+    "facs_ctrl_NoseSneerUpper": 0.3222,
+    "facs_ctrl_EyesSquint": 0.295,
+    "facs_ctrl_EyelidOpen-CloseUpper": 0.0421,
+    "facs_ctrl_CheekSquint": 0.7088,
+    "facs_ctrl_BrowSqueeze": 0.2074,
+    "facs_BrowOuterUpLeft": 1
+   }
+  },
+  {
+   "id": "flirtaugen14",
+   "name": "Augen zu",
+   "gruppe": "Flirt Augen",
+   "text": "Augen geschlossen, Wangen gehoben",
+   "prompt": "playful flirtatious facial expression, eyes closed in contentment, cheeks raised",
+   "rezept": {
+    "facs_ctrl_EyesBlink": 1,
+    "facs_ctrl_CheekSquint": 0.8392
+   }
+  },
+  {
+   "id": "flirtaugen15",
+   "name": "Leicht lächelnd",
+   "gruppe": "Flirt Augen",
+   "text": "Augen lächeln ganz leicht",
+   "prompt": "playful flirtatious facial expression, eyes with a faint smile",
+   "rezept": {
+    "facs_ctrl_NoseSneerUpper": 0.0871,
+    "facs_ctrl_EyesSquint": 0.1176,
+    "facs_ctrl_CheekSquint": 0.3366
+   }
+  },
+  {
+   "id": "flirtaugen17",
+   "name": "Aufmerksam",
+   "gruppe": "Flirt Augen",
+   "text": "Brauen leicht zusammen, ruhiger Blick",
+   "prompt": "playful flirtatious facial expression, attentive look, brows slightly drawn together",
+   "rezept": {
+    "facs_ctrl_EyelidOpen-CloseUpper": -0.0902,
+    "facs_ctrl_CheekSquint": 0.2118,
+    "facs_ctrl_BrowSqueeze": 0.1705
+   }
+  },
+  {
+   "id": "flirtaugen21",
+   "name": "Blick schräg hoch",
+   "gruppe": "Flirt Augen",
+   "text": "Blick schräg nach oben zur Seite, Augen verengt",
+   "prompt": "playful flirtatious facial expression, narrowed eyes glancing up to the side",
+   "rezept": {
+    "facs_ctrl_EyesSquint": 0.4667,
+    "facs_ctrl_EyeLookUp-Down": 0.5922,
+    "facs_ctrl_EyeLookSide-Side": -0.749,
+    "facs_ctrl_EyelidOpen-CloseUpper": 0.2,
+    "facs_ctrl_CheekSquint": 0.4471,
+    "facs_ctrl_BrowUp": 0.2689,
+    "facs_bs_EyeCornerTightnessInnerRight": -0.5608,
+    "facs_bs_EyeCornerTightnessInnerLeft": -0.5686
+   }
+  },
+  {
+   "id": "flirtaugen22",
+   "name": "Wache Augen",
+   "gruppe": "Flirt Augen",
+   "text": "wache, offene Augen",
+   "prompt": "playful flirtatious facial expression, alert open eyes",
+   "rezept": {
+    "facs_ctrl_EyeWide": 0.3552,
+    "facs_ctrl_CheekSquint": 0.1093,
+    "facs_ctrl_BrowUp": 0.224,
+    "facs_ctrl_BrowInnerUp": -0.1066,
+    "facs_bs_EyeCornerTightnessInnerRight": 0.2678,
+    "facs_bs_EyeCornerTightnessInnerLeft": 0.3115,
+    "facs_BrowOuterUpRight": -0.1066
    }
   },
   {
@@ -1142,21 +1225,6 @@
    }
   },
   {
-   "id": "flirtaugen11",
-   "name": "Braue hoch",
-   "gruppe": "Flirt Augen",
-   "text": "eine Braue keck hochgezogen",
-   "prompt": "playful flirtatious facial expression, one eyebrow cheekily raised",
-   "rezept": {
-    "facs_ctrl_NoseSneerUpper": 0.3222,
-    "facs_ctrl_EyesSquint": 0.295,
-    "facs_ctrl_EyelidOpen-CloseUpper": 0.0421,
-    "facs_ctrl_CheekSquint": 0.7088,
-    "facs_ctrl_BrowSqueeze": 0.2074,
-    "facs_BrowOuterUpLeft": 1
-   }
-  },
-  {
    "id": "flirtaugen12",
    "name": "Verträumt",
    "gruppe": "Flirt Augen",
@@ -1183,29 +1251,6 @@
    }
   },
   {
-   "id": "flirtaugen14",
-   "name": "Augen zu",
-   "gruppe": "Flirt Augen",
-   "text": "Augen geschlossen, Wangen gehoben",
-   "prompt": "playful flirtatious facial expression, eyes closed in contentment, cheeks raised",
-   "rezept": {
-    "facs_ctrl_EyesBlink": 1,
-    "facs_ctrl_CheekSquint": 0.8392
-   }
-  },
-  {
-   "id": "flirtaugen15",
-   "name": "Leicht lächelnd",
-   "gruppe": "Flirt Augen",
-   "text": "Augen lächeln ganz leicht",
-   "prompt": "playful flirtatious facial expression, eyes with a faint smile",
-   "rezept": {
-    "facs_ctrl_NoseSneerUpper": 0.0871,
-    "facs_ctrl_EyesSquint": 0.1176,
-    "facs_ctrl_CheekSquint": 0.3366
-   }
-  },
-  {
    "id": "flirtaugen16",
    "name": "Sanfter Blick",
    "gruppe": "Flirt Augen",
@@ -1222,18 +1267,6 @@
     "facs_bs_EyeLookDownLeft": 0.0235,
     "facs_bs_EyeCornerTightnessInnerRight": 0.0667,
     "facs_bs_EyeCornerTightnessInnerLeft": 0.0745
-   }
-  },
-  {
-   "id": "flirtaugen17",
-   "name": "Aufmerksam",
-   "gruppe": "Flirt Augen",
-   "text": "Brauen leicht zusammen, ruhiger Blick",
-   "prompt": "playful flirtatious facial expression, attentive look, brows slightly drawn together",
-   "rezept": {
-    "facs_ctrl_EyelidOpen-CloseUpper": -0.0902,
-    "facs_ctrl_CheekSquint": 0.2118,
-    "facs_ctrl_BrowSqueeze": 0.1705
    }
   },
   {
@@ -1280,39 +1313,6 @@
    }
   },
   {
-   "id": "flirtaugen21",
-   "name": "Blick schräg hoch",
-   "gruppe": "Flirt Augen",
-   "text": "Blick schräg nach oben zur Seite, Augen verengt",
-   "prompt": "playful flirtatious facial expression, narrowed eyes glancing up to the side",
-   "rezept": {
-    "facs_ctrl_EyesSquint": 0.4667,
-    "facs_ctrl_EyeLookUp-Down": 0.5922,
-    "facs_ctrl_EyeLookSide-Side": -0.749,
-    "facs_ctrl_EyelidOpen-CloseUpper": 0.2,
-    "facs_ctrl_CheekSquint": 0.4471,
-    "facs_ctrl_BrowUp": 0.2689,
-    "facs_bs_EyeCornerTightnessInnerRight": -0.5608,
-    "facs_bs_EyeCornerTightnessInnerLeft": -0.5686
-   }
-  },
-  {
-   "id": "flirtaugen22",
-   "name": "Wache Augen",
-   "gruppe": "Flirt Augen",
-   "text": "wache, offene Augen",
-   "prompt": "playful flirtatious facial expression, alert open eyes",
-   "rezept": {
-    "facs_ctrl_EyeWide": 0.3552,
-    "facs_ctrl_CheekSquint": 0.1093,
-    "facs_ctrl_BrowUp": 0.224,
-    "facs_ctrl_BrowInnerUp": -0.1066,
-    "facs_bs_EyeCornerTightnessInnerRight": 0.2678,
-    "facs_bs_EyeCornerTightnessInnerLeft": 0.3115,
-    "facs_BrowOuterUpRight": -0.1066
-   }
-  },
-  {
    "id": "flirtaugen23",
    "name": "Wangen hoch",
    "gruppe": "Flirt Augen",
@@ -1346,6 +1346,136 @@
     "facs_ctrl_EyesSquint": 0.2667,
     "facs_ctrl_EyelidOpen-CloseLower": -0.1059,
     "facs_ctrl_CheekSquint": 0.2549
+   }
+  },
+  {
+   "id": "flirtmund11",
+   "name": "Zartes Lächeln",
+   "gruppe": "Flirt Mund",
+   "text": "geschlossenes Lächeln zu einer Seite",
+   "prompt": "playful flirtatious facial expression, gentle closed-lip smile to one side",
+   "rezept": {
+    "facs_ctrl_MouthLeft-Right": 0.0421,
+    "facs_ctrl_MouthFunnel": 0.1418,
+    "facs_ctrl_MouthDimple": 0.1724,
+    "facs_ctrl_MouthSmile": 0.1341,
+    "facs_bs_MouthSmileLeft": 0.4636,
+    "facs_bs_MouthDimpleLeft": 0.0498,
+    "facs_bs_CheekInflateCounterRight": 0.2989,
+    "facs_bs_CheekInflateCounterLeft": 0.3065
+   }
+  },
+  {
+   "id": "flirtmund14",
+   "name": "Zufrieden",
+   "gruppe": "Flirt Mund",
+   "text": "entspanntes, geschlossenes Lächeln",
+   "prompt": "playful flirtatious facial expression, relaxed contented closed-lip smile",
+   "rezept": {
+    "facs_ctrl_MouthDimple": 0.4,
+    "facs_ctrl_MouthSmile": 0.1255,
+    "facs_bs_MouthSmileRight": 0.3176,
+    "facs_bs_MouthLipVolumeUpperRight": 0.1529,
+    "facs_bs_MouthLipVolumeUpperLeft": 0.1529,
+    "facs_bs_MouthLipVolumeLowerRight": 0.1294,
+    "facs_bs_MouthLipVolumeLowerLeft": 0.1294,
+    "facs_bs_MouthDimpleRight": 0.1843,
+    "facs_bs_CheekInflateCounterRight": 0.451,
+    "facs_bs_CheekInflateCounterLeft": 0.4667
+   }
+  },
+  {
+   "id": "flirtmund15",
+   "name": "Verschmitzt",
+   "gruppe": "Flirt Mund",
+   "text": "verschmitztes Grinsen mit Zähnen",
+   "prompt": "playful flirtatious facial expression, mischievous grin showing teeth",
+   "rezept": {
+    "facs_ctrl_vEE": 0.2538,
+    "facs_ctrl_NoseSneer": 0.2652,
+    "facs_ctrl_MouthUpperUp": 0.1992,
+    "facs_ctrl_MouthLowerDown": 0.3495,
+    "facs_ctrl_MouthForward-Back": -0.0667,
+    "facs_ctrl_MouthDimple": 0.4746,
+    "facs_ctrl_MouthSmile": 0.2678,
+    "facs_bs_MouthUp-DownMiddleLower": -0.1686,
+    "facs_bs_MouthPressLowerRight": 0.2078,
+    "facs_bs_MouthPressLowerLeft": 0.2275,
+    "facs_bs_MouthLipVolumeLowerRight": -0.3882,
+    "facs_bs_MouthLipVolumeLowerLeft": -0.3176,
+    "facs_bs_MouthCornerMoveUp-DownRight": 0.2706,
+    "facs_bs_MouthCornerMoveUp-DownLeft": 0.302,
+    "facs_bs_MouthCornerMoveSide-SideRight": 0.1529,
+    "facs_bs_MouthCornerMoveSide-SideLeft": 0.2078,
+    "facs_bs_JawOpen": 0.0672
+   }
+  },
+  {
+   "id": "flirtmund17",
+   "name": "Halbes Lächeln",
+   "gruppe": "Flirt Mund",
+   "text": "Lippen entspannt, angedeutetes Lächeln",
+   "prompt": "playful flirtatious facial expression, relaxed lips, hint of a smile",
+   "rezept": {
+    "facs_ctrl_MouthStickyRight": 0.1098,
+    "facs_ctrl_MouthStickyLeft": 0.1098,
+    "facs_ctrl_MouthPucker": 0.1569,
+    "facs_ctrl_MouthFunnel": 0.1451,
+    "facs_ctrl_MouthDimple": 0.0078,
+    "facs_ctrl_MouthSmile": 0.1294,
+    "facs_bs_MouthSmileRight": 0.2157,
+    "facs_bs_MouthLipVolumeUpperRight": 0.0902,
+    "facs_bs_MouthLipVolumeUpperLeft": 0.1059,
+    "facs_bs_MouthLipVolumeLowerRight": 0.1373,
+    "facs_bs_MouthLipVolumeLowerLeft": 0.1529,
+    "facs_bs_CheekInflateCounterRight": 0.4078,
+    "facs_bs_CheekInflateCounterLeft": 0.2314
+   }
+  },
+  {
+   "id": "flirtmund21",
+   "name": "Lippen gepresst",
+   "gruppe": "Flirt Mund",
+   "text": "Lächeln mit gepressten Lippen",
+   "prompt": "playful flirtatious facial expression, smile with pressed lips",
+   "rezept": {
+    "facs_ctrl_MouthDimple": 0.3255,
+    "facs_ctrl_JawForward-Recess": -0.2471,
+    "facs_ctrl_MouthSmile": 0.3922,
+    "facs_bs_MouthPressUpperRight": -0.051,
+    "facs_bs_MouthPressUpperLeft": -0.051,
+    "facs_bs_MouthPressLowerRight": 0.7255,
+    "facs_bs_MouthPressLowerLeft": 0.7412,
+    "facs_bs_MouthLipVolumeUpperRight": 0.1137,
+    "facs_bs_MouthLipVolumeUpperLeft": 0.1294,
+    "facs_bs_MouthFunnelUpperRight": 0.0745,
+    "facs_bs_MouthFunnelUpperLeft": 0.0706,
+    "facs_bs_MouthCornerMoveUp-DownLeft": 0.4275,
+    "facs_bs_MouthCornerMoveSide-SideRight": -0.2627,
+    "facs_bs_MouthCornerMoveSide-SideLeft": -0.2863,
+    "facs_bs_CheekInflateCounterRight": 0.3569,
+    "facs_bs_CheekInflateCounterLeft": 0.4
+   }
+  },
+  {
+   "id": "flirtmund22",
+   "name": "Lippen geschürzt",
+   "gruppe": "Flirt Mund",
+   "text": "Lippen geschürzt, leicht offen",
+   "prompt": "playful flirtatious facial expression, pursed lips, slightly open",
+   "rezept": {
+    "facs_ctrl_MouthUpperUp": 0.1694,
+    "facs_ctrl_MouthStretch": 0.1967,
+    "facs_ctrl_MouthStickyRight": 0.65,
+    "facs_ctrl_MouthStickyLeft": 0.65,
+    "facs_ctrl_MouthPucker": 0.2514,
+    "facs_ctrl_MouthDimple": 0.25,
+    "facs_bs_MouthUp-DownMiddleUpper": 0.05,
+    "facs_bs_MouthCornerMoveUp-DownRight": 0.05,
+    "facs_bs_MouthCornerMoveUp-DownLeft": 0.05,
+    "facs_bs_MouthCornerMoveFwd-BackRight": -0.1,
+    "facs_bs_MouthCornerMoveFwd-BackLeft": -0.1,
+    "facs_bs_JawChinCompression": 0.2678
    }
   },
   {
@@ -1649,23 +1779,6 @@
    }
   },
   {
-   "id": "flirtmund11",
-   "name": "Zartes Lächeln",
-   "gruppe": "Flirt Mund",
-   "text": "geschlossenes Lächeln zu einer Seite",
-   "prompt": "playful flirtatious facial expression, gentle closed-lip smile to one side",
-   "rezept": {
-    "facs_ctrl_MouthLeft-Right": 0.0421,
-    "facs_ctrl_MouthFunnel": 0.1418,
-    "facs_ctrl_MouthDimple": 0.1724,
-    "facs_ctrl_MouthSmile": 0.1341,
-    "facs_bs_MouthSmileLeft": 0.4636,
-    "facs_bs_MouthDimpleLeft": 0.0498,
-    "facs_bs_CheekInflateCounterRight": 0.2989,
-    "facs_bs_CheekInflateCounterLeft": 0.3065
-   }
-  },
-  {
    "id": "flirtmund12",
    "name": "Leicht geöffnet",
    "gruppe": "Flirt Mund",
@@ -1704,51 +1817,6 @@
    }
   },
   {
-   "id": "flirtmund14",
-   "name": "Zufrieden",
-   "gruppe": "Flirt Mund",
-   "text": "entspanntes, geschlossenes Lächeln",
-   "prompt": "playful flirtatious facial expression, relaxed contented closed-lip smile",
-   "rezept": {
-    "facs_ctrl_MouthDimple": 0.4,
-    "facs_ctrl_MouthSmile": 0.1255,
-    "facs_bs_MouthSmileRight": 0.3176,
-    "facs_bs_MouthLipVolumeUpperRight": 0.1529,
-    "facs_bs_MouthLipVolumeUpperLeft": 0.1529,
-    "facs_bs_MouthLipVolumeLowerRight": 0.1294,
-    "facs_bs_MouthLipVolumeLowerLeft": 0.1294,
-    "facs_bs_MouthDimpleRight": 0.1843,
-    "facs_bs_CheekInflateCounterRight": 0.451,
-    "facs_bs_CheekInflateCounterLeft": 0.4667
-   }
-  },
-  {
-   "id": "flirtmund15",
-   "name": "Verschmitzt",
-   "gruppe": "Flirt Mund",
-   "text": "verschmitztes Grinsen mit Zähnen",
-   "prompt": "playful flirtatious facial expression, mischievous grin showing teeth",
-   "rezept": {
-    "facs_ctrl_vEE": 0.2538,
-    "facs_ctrl_NoseSneer": 0.2652,
-    "facs_ctrl_MouthUpperUp": 0.1992,
-    "facs_ctrl_MouthLowerDown": 0.3495,
-    "facs_ctrl_MouthForward-Back": -0.0667,
-    "facs_ctrl_MouthDimple": 0.4746,
-    "facs_ctrl_MouthSmile": 0.2678,
-    "facs_bs_MouthUp-DownMiddleLower": -0.1686,
-    "facs_bs_MouthPressLowerRight": 0.2078,
-    "facs_bs_MouthPressLowerLeft": 0.2275,
-    "facs_bs_MouthLipVolumeLowerRight": -0.3882,
-    "facs_bs_MouthLipVolumeLowerLeft": -0.3176,
-    "facs_bs_MouthCornerMoveUp-DownRight": 0.2706,
-    "facs_bs_MouthCornerMoveUp-DownLeft": 0.302,
-    "facs_bs_MouthCornerMoveSide-SideRight": 0.1529,
-    "facs_bs_MouthCornerMoveSide-SideLeft": 0.2078,
-    "facs_bs_JawOpen": 0.0672
-   }
-  },
-  {
    "id": "flirtmund16",
    "name": "Kleines O",
    "gruppe": "Flirt Mund",
@@ -1774,28 +1842,6 @@
     "facs_bs_JawOpen": 0.0627,
     "facs_bs_CheekInflateRight": 0.0588,
     "facs_bs_CheekInflateLeft": 0.0588
-   }
-  },
-  {
-   "id": "flirtmund17",
-   "name": "Halbes Lächeln",
-   "gruppe": "Flirt Mund",
-   "text": "Lippen entspannt, angedeutetes Lächeln",
-   "prompt": "playful flirtatious facial expression, relaxed lips, hint of a smile",
-   "rezept": {
-    "facs_ctrl_MouthStickyRight": 0.1098,
-    "facs_ctrl_MouthStickyLeft": 0.1098,
-    "facs_ctrl_MouthPucker": 0.1569,
-    "facs_ctrl_MouthFunnel": 0.1451,
-    "facs_ctrl_MouthDimple": 0.0078,
-    "facs_ctrl_MouthSmile": 0.1294,
-    "facs_bs_MouthSmileRight": 0.2157,
-    "facs_bs_MouthLipVolumeUpperRight": 0.0902,
-    "facs_bs_MouthLipVolumeUpperLeft": 0.1059,
-    "facs_bs_MouthLipVolumeLowerRight": 0.1373,
-    "facs_bs_MouthLipVolumeLowerLeft": 0.1529,
-    "facs_bs_CheekInflateCounterRight": 0.4078,
-    "facs_bs_CheekInflateCounterLeft": 0.2314
    }
   },
   {
@@ -1858,52 +1904,6 @@
     "facs_bs_JawOpen": 0.4431,
     "facs_bs_CheekInflateCounterRight": 0.2863,
     "facs_bs_CheekInflateCounterLeft": 0.298
-   }
-  },
-  {
-   "id": "flirtmund21",
-   "name": "Lippen gepresst",
-   "gruppe": "Flirt Mund",
-   "text": "Lächeln mit gepressten Lippen",
-   "prompt": "playful flirtatious facial expression, smile with pressed lips",
-   "rezept": {
-    "facs_ctrl_MouthDimple": 0.3255,
-    "facs_ctrl_JawForward-Recess": -0.2471,
-    "facs_ctrl_MouthSmile": 0.3922,
-    "facs_bs_MouthPressUpperRight": -0.051,
-    "facs_bs_MouthPressUpperLeft": -0.051,
-    "facs_bs_MouthPressLowerRight": 0.7255,
-    "facs_bs_MouthPressLowerLeft": 0.7412,
-    "facs_bs_MouthLipVolumeUpperRight": 0.1137,
-    "facs_bs_MouthLipVolumeUpperLeft": 0.1294,
-    "facs_bs_MouthFunnelUpperRight": 0.0745,
-    "facs_bs_MouthFunnelUpperLeft": 0.0706,
-    "facs_bs_MouthCornerMoveUp-DownLeft": 0.4275,
-    "facs_bs_MouthCornerMoveSide-SideRight": -0.2627,
-    "facs_bs_MouthCornerMoveSide-SideLeft": -0.2863,
-    "facs_bs_CheekInflateCounterRight": 0.3569,
-    "facs_bs_CheekInflateCounterLeft": 0.4
-   }
-  },
-  {
-   "id": "flirtmund22",
-   "name": "Lippen geschürzt",
-   "gruppe": "Flirt Mund",
-   "text": "Lippen geschürzt, leicht offen",
-   "prompt": "playful flirtatious facial expression, pursed lips, slightly open",
-   "rezept": {
-    "facs_ctrl_MouthUpperUp": 0.1694,
-    "facs_ctrl_MouthStretch": 0.1967,
-    "facs_ctrl_MouthStickyRight": 0.65,
-    "facs_ctrl_MouthStickyLeft": 0.65,
-    "facs_ctrl_MouthPucker": 0.2514,
-    "facs_ctrl_MouthDimple": 0.25,
-    "facs_bs_MouthUp-DownMiddleUpper": 0.05,
-    "facs_bs_MouthCornerMoveUp-DownRight": 0.05,
-    "facs_bs_MouthCornerMoveUp-DownLeft": 0.05,
-    "facs_bs_MouthCornerMoveFwd-BackRight": -0.1,
-    "facs_bs_MouthCornerMoveFwd-BackLeft": -0.1,
-    "facs_bs_JawChinCompression": 0.2678
    }
   },
   {

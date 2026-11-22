@@ -3,15 +3,24 @@
 /* eslint-disable @next/next/no-img-element -- local previews bypass the image proxy */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import type { PointerEvent as ReactPointerEvent, ReactNode } from "react"
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+} from "react"
 import {
+  ChevronDown,
   ChevronRight,
   Eye,
   EyeOff,
   Footprints,
   Glasses,
   Layers,
+  Palette,
+  ScanFace,
   Shirt,
+  SlidersHorizontal,
+  X,
 } from "lucide-react"
 
 import {
@@ -28,8 +37,7 @@ import type { VorlageDaz } from "@/lib/studio/blender-vorlagen"
 import { create } from "zustand"
 
 import { cn } from "@/lib/utils"
-import { makeupBildAnfragen, useMakeupBild } from "./blender-modelle-gesicht"
-import { Regler } from "./blender-modelle-stoff"
+import { BalkenRegler, Regler } from "./blender-modelle-stoff"
 import { useFsk18Fest } from "./fsk18"
 
 /* ---------- sets ---------- */
@@ -118,7 +126,7 @@ export function dazBedeckung(kleidung: string[]): string[] {
 export const dazFsk18 = (daz?: { kleidung: string[] }): boolean =>
   !!daz && dazBedeckung(daz.kleidung).length > 0
 
-/* ---------- eyes and nails ---------- */
+/* ---------- eyes ---------- */
 
 /** An eye colour of blender/daz/augen.json (Kleidungs-Shooting, 20.11.2026). */
 type Auge = { id: string; name: string; gruppe: string; bild?: string }
@@ -154,70 +162,249 @@ const LACKE: [string, string][] = [
   ["Silber", "#b8bcc4"],
 ]
 
+/** Eyeliner colours of their own (Hendrik 22.11.2026, Punkt 18): the black eyeliner's mask in this colour
+    (blender/daz/daz_gemeinsam.py schminke_schichten) – any other colour through the colour field. */
+const LIDSTRICH_FARBEN: [string, string][] = [
+  ["Braun", "#4a2c1d"],
+  ["Grau", "#55524f"],
+  ["Violett", "#4b2a6b"],
+  ["Bordeaux", "#5a1020"],
+  ["Petrol", "#0f4c55"],
+  ["Gold", "#b08a3a"],
+  ["Weiß", "#f2efe8"],
+]
+
 const prozentVorzeichen = (v: number) =>
   `${v > 0 ? "+" : ""}${Math.round(v * 100)} %`
 
-/** A picture tile of the looks (K1 Punkt 7, K4 Punkt 17–19): as wide as the clothes tiles, the name below –
-    `quadrat`: the picture 1:1 (the eyes), otherwise the clothes' format. Without a picture `leer` fills it
-    (a colour, a word). */
+/** A picture tile of the looks (K1 Punkt 7, K4 Punkt 17–19): the name below – `quadrat`: the picture 1:1 (the
+    eyes), otherwise the clothes' format; `klein`: in the strip above. Without a picture `leer` fills it (a colour,
+    a word); `unter` is a second, grey line (what is chosen in an area).
+    Punkt 7 (Runde 2, 22.11.2026): the same handling as the clothes – `offen` (an area whose options are in the
+    strip): the running white dashes, a hover says „Schließen“; an area not open says „Auswählen“ (`bereich`);
+    the options in the strip get the dashes under the mouse. */
 function AussehenKachel({
   an,
+  offen,
+  bereich,
   name,
   titel,
   bild,
   quadrat,
-  bildKlasse,
+  klein,
   leer,
+  unter,
   onClick,
-  onPointerEnter,
-  onPointerLeave,
+  onAblegen,
 }: {
   an: boolean
+  offen?: boolean
+  bereich?: boolean
   name: string
   titel?: string
   bild?: string | null
   quadrat?: boolean
-  bildKlasse?: string
+  klein?: boolean
   leer?: ReactNode
+  unter?: string
   onClick: () => void
-  onPointerEnter?: () => void
-  onPointerLeave?: () => void
+  /** Runde 3 Punkt 1 (22.11.2026): a chosen area – under the mouse a bar slides up from the tile's
+      bottom edge, over its whole width, „Ablegen“ in the middle: takes the choice off (no menu) */
+  onAblegen?: () => void
+}) {
+  const laufend = offen || klein
+  return (
+    <div
+      className={cn("group/kachel relative shrink-0", klein ? "w-28" : "w-32")}
+    >
+      <button
+        type="button"
+        title={titel ?? name}
+        aria-pressed={an}
+        aria-expanded={bereich ? !!offen : undefined}
+        onClick={onClick}
+        className={cn(
+          "flex w-full flex-col overflow-hidden rounded-lg border text-left transition-colors",
+          offen
+            ? "border-transparent bg-black/20"
+            : an
+              ? "border-[#e87d0d] bg-[#e87d0d]/15"
+              : klein
+                ? "border-white/10 bg-black/20 hover:border-transparent"
+                : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
+        )}
+      >
+        <span
+          className={cn(
+            "flex w-full items-center justify-center overflow-hidden bg-black/40",
+            quadrat ? "aspect-square" : "aspect-[4/5]"
+          )}
+        >
+          {bild ? (
+            <img
+              src={bild}
+              alt=""
+              draggable={false}
+              className="size-full object-cover"
+            />
+          ) : (
+            (leer ?? (
+              <span className="px-2 text-center text-[12px] text-q-text-secondary">
+                {name}
+              </span>
+            ))
+          )}
+        </span>
+        <span
+          className={cn(
+            "truncate px-1.5 pt-1 text-[11px] leading-tight",
+            !unter && "pb-1",
+            an || offen ? "text-foreground" : "text-q-text-secondary"
+          )}
+        >
+          {name}
+        </span>
+        {unter ? (
+          <span
+            className={cn(
+              "truncate px-1.5 pb-1 text-[10px] leading-tight",
+              an ? "text-[#f0c090]" : "text-q-text-tertiary"
+            )}
+          >
+            {unter}
+          </span>
+        ) : null}
+      </button>
+      {bereich ? (
+        // over the picture: „Auswählen“ – open: „Schließen“ (like the clothes)
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-x-0 top-0 flex overflow-hidden rounded-t-lg opacity-0 transition-opacity group-hover/kachel:opacity-100",
+            quadrat ? "aspect-square" : "aspect-[4/5]"
+          )}
+        >
+          {offen ? (
+            <span className="flex flex-1 items-center justify-center bg-red-500/30 text-[13px] font-semibold text-red-100">
+              Schließen
+            </span>
+          ) : (
+            <span className="flex flex-1 items-center justify-center bg-[#e87d0d]/25 text-[13px] font-semibold text-white">
+              Auswählen
+            </span>
+          )}
+        </div>
+      ) : null}
+      {an && onAblegen ? (
+        // like „Ausziehen“ of the clothes: a dark bar from the bottom edge, red under the mouse
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-9 overflow-hidden rounded-b-lg">
+          <button
+            type="button"
+            onClick={onAblegen}
+            title={`${name} ablegen – die Auswahl entfernen`}
+            className="pointer-events-auto flex size-full translate-y-full items-center justify-center gap-1.5 border-t border-white/10 bg-[#161616] text-[13px] font-semibold text-red-200 transition-[transform,background-color,color] duration-300 ease-out group-focus-within/kachel:translate-y-0 group-hover/kachel:translate-y-0 hover:bg-red-600 hover:text-black"
+          >
+            <X className="size-4" strokeWidth={2.5} />
+            Ablegen
+          </button>
+        </div>
+      ) : null}
+      {laufend ? (
+        <svg
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute inset-0 size-full overflow-visible transition-opacity duration-200",
+            offen
+              ? "opacity-100"
+              : !an
+                ? "opacity-0 group-hover/kachel:opacity-100"
+                : "opacity-0"
+          )}
+        >
+          <rect
+            x="1.5"
+            y="1.5"
+            rx="8"
+            style={{ width: "calc(100% - 3px)", height: "calc(100% - 3px)" }}
+            fill="none"
+            stroke="white"
+            strokeWidth="3"
+            strokeDasharray="9 4"
+            className="gw-strichel"
+          />
+        </svg>
+      ) : null}
+    </div>
+  )
+}
+
+/** A nail polish without a picture: its colour with a little gloss. */
+function LackFeld({ farbe }: { farbe: string }) {
+  return (
+    <span
+      className="size-full"
+      style={{
+        background: `radial-gradient(ellipse at 35% 25%, rgba(255,255,255,0.55) 0 10%, transparent 38%), ${farbe}`,
+      }}
+    />
+  )
+}
+
+/** An eyeliner without a picture: a swung line in its colour over skin. */
+function StrichFeld({ farbe }: { farbe: string }) {
+  return (
+    <svg viewBox="0 0 40 50" className="size-full" aria-hidden>
+      <rect width="40" height="50" fill="#d8b59e" />
+      <path
+        d="M5 29 C 13 21, 25 20, 33 24 L 37 20"
+        fill="none"
+        stroke={farbe}
+        strokeWidth="3.2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M7 30 C 15 35, 25 35, 32 27"
+        fill="none"
+        stroke="#9b7563"
+        strokeWidth="1"
+      />
+    </svg>
+  )
+}
+
+/** „Eigene Farbe“: the colour field as a tile (nail polish, eyeliner). */
+function EigeneFarbeKachel({
+  an,
+  farbe,
+  feld,
+  onFarbe,
+}: {
+  an: boolean
+  farbe: string
+  feld: (farbe: string) => ReactNode
+  onFarbe: (farbe: string) => void
 }) {
   return (
-    <button
-      type="button"
-      title={titel ?? name}
-      aria-pressed={an}
-      onClick={onClick}
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
+    <label
+      title="Eigene Farbe"
       className={cn(
-        "flex w-32 shrink-0 flex-col overflow-hidden rounded-lg border text-left transition-colors",
+        "flex w-28 shrink-0 cursor-pointer flex-col overflow-hidden rounded-lg border transition-colors",
         an
           ? "border-[#e87d0d] bg-[#e87d0d]/15"
           : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
       )}
     >
-      <span
-        className={cn(
-          "flex w-full items-center justify-center overflow-hidden bg-black/40",
-          quadrat ? "aspect-square" : "aspect-[4/5]"
-        )}
-      >
-        {bild ? (
-          <img
-            src={bild}
-            alt=""
-            draggable={false}
-            className={cn("size-full object-cover", bildKlasse)}
-          />
+      <span className="relative flex aspect-[4/5] w-full items-center justify-center overflow-hidden">
+        {an ? (
+          feld(farbe)
         ) : (
-          (leer ?? (
-            <span className="px-2 text-center text-[12px] text-q-text-secondary">
-              {name}
-            </span>
-          ))
+          <span className="size-full bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)] opacity-80" />
         )}
+        <input
+          type="color"
+          value={farbe}
+          onChange={(e) => onFarbe(e.target.value)}
+          className="absolute inset-0 cursor-pointer opacity-0"
+        />
       </span>
       <span
         className={cn(
@@ -225,74 +412,57 @@ function AussehenKachel({
           an ? "text-foreground" : "text-q-text-secondary"
         )}
       >
-        {name}
+        Eigene Farbe
       </span>
-    </button>
+    </label>
   )
 }
 
-/** One row of the looks: its name above, the tiles in a row that scrolls sideways softly. With `regler`
-    a „Regler“ arrow on the right folds out sliders under the row, like the fabric sliders of the clothes
-    (K3) – Nagellack and Lippen (K4 Punkt 18/19); the dot says something is set. */
-function AussehenZeile({
-  titel,
-  regler,
-  angepasst,
-  children,
-}: {
-  titel: string
-  regler?: ReactNode
-  angepasst?: boolean
-  children: ReactNode
-}) {
-  const [auf, setAuf] = useState(false)
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <div className="flex min-h-6 items-center gap-2">
-        <span className="text-[12px] text-q-text-secondary">{titel}</span>
-        {regler ? (
-          <button
-            type="button"
-            aria-expanded={auf}
-            onClick={() => setAuf(!auf)}
-            title={auf ? "Regler zuklappen" : `Regler für ${titel}`}
-            className="group/regler ml-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-q-text-secondary transition-colors hover:text-foreground aria-expanded:text-foreground"
-          >
-            {angepasst ? (
-              <span
-                title="Angepasst"
-                className="size-1.5 rounded-full bg-[#f0a050]"
-              />
-            ) : null}
-            Regler
-            <ChevronRight
-              aria-hidden
-              className={cn(
-                "size-4 transition-transform duration-300 ease-out motion-reduce:transition-none",
-                auf && "rotate-90 text-[#e87d0d]"
-              )}
-            />
-          </button>
-        ) : null}
-      </div>
-      <WeicheReihe>{children}</WeicheReihe>
-      {regler ? (
-        <div
-          inert={!auf}
-          className={cn(
-            "grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none",
-            auf ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-          )}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <div className="mt-1 flex max-w-[34rem] flex-col gap-1.5 rounded-lg border border-white/8 bg-black/25 px-2.5 py-2">
-              {regler}
-            </div>
-          </div>
-        </div>
-      ) : null}
-    </div>
-  )
+/* ---------- looks (blender/daz/aussehen.json) ---------- */
+
+type AussehenEintrag = {
+  id: string
+  name: string
+  farbe?: string
+  bild?: string
+  min?: number
+  max?: number
+  /** make-up: its row (Eight, Amelia komplett, Amelia Lidschatten …) */
+  gruppe?: string
+  /** lips with a gloss on top (Amelia) – the patch gets a little highlight */
+  glanz?: boolean
+  /** a fine slider: where it belongs – lippen, naegel, haut (K4) */
+  bereich?: string
+}
+type AussehenListe = Partial<
+  Record<
+    | "brauen"
+    | "brauenform"
+    | "lippen"
+    | "makeup"
+    | "grundierung"
+    | "rouge"
+    | "lidschatten"
+    | "lidstrich"
+    | "naegel"
+    | "feinregler"
+    | "kopf"
+    | "koerper",
+    AussehenEintrag[]
+  >
+>
+
+const useAussehen = create<{ liste: AussehenListe; geladen: boolean }>()(
+  () => ({ liste: {}, geladen: false })
+)
+
+function aussehenLaden() {
+  if (useAussehen.getState().geladen) return
+  useAussehen.setState({ geladen: true })
+  fetch("/api/goldener-workflow?aussehen=1")
+    .then((r) => r.json())
+    .then((d: AussehenListe) => useAussehen.setState({ liste: d ?? {} }))
+    .catch(() => useAussehen.setState({ geladen: false }))
 }
 
 /** The fine sliders of one place (aussehen.json „feinregler“: lips, nails, skin) – Kleiderschrank K4. */
@@ -329,191 +499,107 @@ function useFeinregler(
   }
 }
 
-/** Eye colour (the irises) and nail polish of a DAZ figure (Hendrik 20.11.2026). K4 (21.11.2026): the eye
-    tiles as wide as the make-up tiles, 1:1; the nail polish with pictures and its sliders (gloss). */
-function AugenNaegel({
-  wert,
-  setze,
+/** the sliders of an area, in the strip beside its tiles */
+function ReglerFeld({
+  breit,
+  children,
 }: {
-  wert: VorlageDaz
-  setze: (patch: Partial<VorlageDaz>) => void
+  breit?: boolean
+  children: ReactNode
 }) {
-  const augen = useAugen((s) => s.liste)
-  useEffect(augenLaden, [])
-  const lackListe = useAussehen((s) => s.liste.naegel)
-  useEffect(aussehenLaden, [])
-  const fein = useFeinregler(wert, setze)
-  const lacke: AussehenEintrag[] = lackListe?.length
-    ? lackListe
-    : LACKE.map(([name, farbe]) => ({ id: farbe, name, farbe }))
-  const eigen = !!wert.naegel && !lacke.some((l) => l.id === wert.naegel)
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-white/8 bg-white/[0.02] p-2.5">
-      <AussehenZeile titel="Augen">
-        <AussehenKachel
-          quadrat
-          name="wie Figur"
-          titel="Die Augen der Figur"
-          an={!wert.augen}
-          onClick={() => setze({ augen: undefined })}
-        />
-        {augen.map((a) => (
-          <AussehenKachel
-            key={a.id}
-            quadrat
-            name={a.name}
-            titel={`${a.name} (${a.gruppe})`}
-            bild={a.bild}
-            an={wert.augen === a.id}
-            onClick={() => setze({ augen: a.id })}
-          />
-        ))}
-      </AussehenZeile>
-      <AussehenZeile
-        titel="Nagellack"
-        regler={fein.da("naegel") ? fein.regler("naegel") : undefined}
-        angepasst={fein.angepasst("naegel")}
-      >
-        <AussehenKachel
-          name="natürlich"
-          titel="Natürliche Nägel"
-          an={!wert.naegel}
-          onClick={() => setze({ naegel: undefined })}
-        />
-        {lacke.map((l) => (
-          <AussehenKachel
-            key={l.id}
-            name={l.name}
-            bild={l.bild}
-            an={wert.naegel === l.id}
-            onClick={() => setze({ naegel: l.id })}
-            leer={<LackFeld farbe={l.farbe ?? l.id} />}
-          />
-        ))}
-        {/* any other colour: the colour field */}
-        <label
-          title="Eigene Farbe"
-          className={cn(
-            "flex w-32 shrink-0 cursor-pointer flex-col overflow-hidden rounded-lg border transition-colors",
-            eigen
-              ? "border-[#e87d0d] bg-[#e87d0d]/15"
-              : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
-          )}
-        >
-          <span className="relative flex aspect-[4/5] w-full items-center justify-center overflow-hidden">
-            {eigen ? (
-              <LackFeld farbe={wert.naegel ?? "#b0141e"} />
-            ) : (
-              <span className="size-full bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)] opacity-80" />
-            )}
-            <input
-              type="color"
-              value={wert.naegel ?? "#b0141e"}
-              onChange={(e) => setze({ naegel: e.target.value })}
-              className="absolute inset-0 cursor-pointer opacity-0"
-            />
-          </span>
-          <span
-            className={cn(
-              "truncate px-1.5 py-1 text-[11px] leading-tight",
-              eigen ? "text-foreground" : "text-q-text-secondary"
-            )}
-          >
-            Eigene Farbe
-          </span>
-        </label>
-      </AussehenZeile>
+    <div
+      className={cn(
+        "flex shrink-0 flex-col justify-center gap-1.5 self-stretch rounded-lg border border-white/8 bg-black/30 px-2.5 py-2",
+        breit ? "w-[26rem]" : "w-72"
+      )}
+    >
+      {children}
     </div>
   )
 }
 
-/** A nail polish without a picture: its colour with a little gloss. */
-function LackFeld({ farbe }: { farbe: string }) {
-  return (
-    <span
-      className="size-full"
-      style={{
-        background: `radial-gradient(ellipse at 35% 25%, rgba(255,255,255,0.55) 0 10%, transparent 38%), ${farbe}`,
-      }}
-    />
-  )
-}
+/** the looks that are one choice of a list (an id, a colour) */
+type AussehenFeld =
+  | "augen"
+  | "naegel"
+  | "brauen"
+  | "brauenform"
+  | "lippen"
+  | "lidstrich"
+  | "lidschatten"
+  | "rouge"
+  | "grundierung"
+  | "makeup"
 
-/* ---------- looks (blender/daz/aussehen.json) ---------- */
+/** the Genesis 9 base figure (daz_bibliothek.py „Genesis 9 (Grundfigur)“) */
+const GRUNDFIGUR = "People/Genesis 9/Genesis 9.duf"
+/** the areas that lie on the head material as make-up layers (daz_gemeinsam.schminke_setzen) */
+const SCHMINK_BEREICHE = new Set([
+  "lippen",
+  "lidstrich",
+  "lidschatten",
+  "rouge",
+  "grundierung",
+  "makeup",
+])
 
-type AussehenEintrag = {
+/** One area of the looks (Punkt 17): its tile in the list and what the strip shows once it is clicked. */
+type Bereich = {
   id: string
   name: string
-  farbe?: string
-  bild?: string
-  min?: number
-  max?: number
-  /** make-up: its row (Eight, Amelia komplett, Amelia Lidschatten …) */
-  gruppe?: string
-  /** lips with a gloss on top (Amelia) – the ring gets a little highlight */
-  glanz?: boolean
-  /** a fine slider: where it belongs – lippen, naegel, haut (K4) */
-  bereich?: string
-}
-type AussehenListe = Partial<
-  Record<
-    | "brauen"
-    | "brauenform"
-    | "lippen"
-    | "makeup"
-    | "lidstrich"
-    | "naegel"
-    | "feinregler"
-    | "kopf"
-    | "koerper",
-    AussehenEintrag[]
-  >
->
-
-const useAussehen = create<{ liste: AussehenListe; geladen: boolean }>()(
-  () => ({ liste: {}, geladen: false })
-)
-
-function aussehenLaden() {
-  if (useAussehen.getState().geladen) return
-  useAussehen.setState({ geladen: true })
-  fetch("/api/goldener-workflow?aussehen=1")
-    .then((r) => r.json())
-    .then((d: AussehenListe) => useAussehen.setState({ liste: d ?? {} }))
-    .catch(() => useAussehen.setState({ geladen: false }))
+  /** the tile's picture: the chosen option's, else the area's standard picture */
+  bild?: string | null
+  feld?: ReactNode
+  quadrat?: boolean
+  /** what is chosen („wie Figur“, „ohne“ or the option's name) */
+  wahl: string
+  /** something is chosen in it (not „wie Figur“/„ohne“) – the tile is orange like a piece worn */
+  gesetzt: boolean
+  inhalt: ReactNode
+  /** its strip content fills the strip's width (the „Kopf wie …“ sliders grow and shrink with it) */
+  fuellt?: boolean
+  /** takes the choice off again (Runde 3 Punkt 1: „Ablegen“ on the chosen tile) */
+  ablegen: () => void
 }
 
-/** Eyebrows, lips, make-up, eyeliner, skin, head blends and body (Hendrik 20.11.2026): baked into the
-    figure when the Vorlage is saved – a changed choice builds the figure anew (on the CPU, it lasts).
-    K4 (21.11.2026): eyebrows (colour and form) and lips as pictures, the lips with their sliders (fullness,
-    matt ↔ glossy), the skin's sliders (smooth ↔ pores, blush). */
+/**
+ * „Aussehen“ like „Kleidung und Haare“ (Hendrik 22.11.2026, Punkt 17/18): one list of the areas – eyes, nails,
+ * eyebrows (form and colour), lips, eyeliner, eyeshadow, blush, foundation, skin, head, shoulders – no layers.
+ * A click on an area folds out its options in the strip above (the same strip as the clothes); the sliders of an
+ * area (gloss, fullness …) sit in the strip beside its options. The complete make-up sets are gone: eyeshadow,
+ * blush and foundation are chosen one by one (an older Vorlage still wearing a set shows it as „Make-up-Set (alt)“
+ * to take it off). Everything is baked into the figure when it is built.
+ *
+ * Punkt 19: every figure of the library uses the same Genesis 9 UV („Base Multi UDIM“) and the make-up layers are
+ * masks on that UV – every option fits every figure, so none is limited to one person.
+ */
 function Aussehen({
   wert,
   setze,
+  gesichter,
 }: {
   wert: VorlageDaz
   setze: (patch: Partial<VorlageDaz>) => void
+  /** the faces of the heads to blend in (Kat, Amala, Laura – the characters' pictures), by the slider's id */
+  gesichter?: Record<string, string>
 }) {
   const liste = useAussehen((s) => s.liste)
   useEffect(aussehenLaden, [])
+  const augen = useAugen((s) => s.liste)
+  useEffect(augenLaden, [])
   const fein = useFeinregler(wert, setze)
-  // the figure's own make-up pictures (rendered when needed – app/api/gesicht-vorschau)
-  const eigeneBilder = useMakeupBild(wert.figur)
-  const ruhe = useRef(0)
-  useEffect(() => () => window.clearTimeout(ruhe.current), [])
-  const knopf = (an: boolean) =>
-    cn(
-      "rounded-md border px-2 py-1 text-[11px] transition-colors",
-      an
-        ? "border-[#e87d0d] bg-[#e87d0d]/15 text-foreground"
-        : "border-white/10 text-q-text-secondary hover:text-foreground"
-    )
-  const ring = (an: boolean) =>
-    cn(
-      "flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 transition-colors",
-      an ? "border-[#e87d0d]" : "border-white/10 hover:border-[#e87d0d]/60"
-    )
-  /** a colour of its own when a row has no picture: a round patch (with a gloss for glossy lips) */
+  const [offen, setOffen] = useState<string | null>(null)
+
+  const lacke: AussehenEintrag[] = liste.naegel?.length
+    ? liste.naegel
+    : LACKE.map(([name, farbe]) => ({ id: farbe, name, farbe }))
+  const lidstriche: AussehenEintrag[] = [
+    ...(liste.lidstrich ?? []),
+    ...LIDSTRICH_FARBEN.map(([name, farbe]) => ({ id: farbe, name, farbe })),
+  ]
+
+  /** a colour patch when an option has no picture (a gloss for glossy lips) */
   const farbFeld = (e: AussehenEintrag) => (
     <span
       className="size-full"
@@ -524,261 +610,631 @@ function Aussehen({
       }}
     />
   )
-  /** eyebrows, their form and the lips: pictures to pick (K4 Punkt 19) */
-  const bilder = (
-    titel: string,
-    feld: "brauen" | "brauenform" | "lippen",
-    ohne: string,
-    regler?: string
-  ) =>
-    liste[feld]?.length ? (
-      <AussehenZeile
-        titel={titel}
-        regler={regler && fein.da(regler) ? fein.regler(regler) : undefined}
-        angepasst={regler ? fein.angepasst(regler) : false}
-      >
-        <AussehenKachel
-          name={ohne}
-          an={!wert[feld]}
-          onClick={() => setze({ [feld]: undefined })}
-        />
-        {liste[feld].map((e) => (
+
+  /** an area whose options are tiles: the first one „none“, the strip shows them all */
+  const waehlbar = ({
+    id,
+    name,
+    feld,
+    eintraege,
+    ohne,
+    standard,
+    quadrat,
+    leer = farbFeld,
+    extra,
+    regler,
+  }: {
+    id: string
+    name: string
+    feld: AussehenFeld
+    eintraege: AussehenEintrag[]
+    /** the first tile: nothing chosen */
+    ohne: string
+    /** the area's picture while nothing is chosen (Punkt 17: eyebrow colour – Fuchsia) */
+    standard?: string
+    quadrat?: boolean
+    leer?: (e: AussehenEintrag) => ReactNode
+    /** after the options (the colour field) */
+    extra?: ReactNode
+    /** the area's sliders, beside its options */
+    regler?: ReactNode
+  }): Bereich => {
+    const gewaehlt = eintraege.find((e) => e.id === wert[feld])
+    const vorbild = eintraege.find((e) => e.id === standard) ?? eintraege[0]
+    const zeigt = gewaehlt ?? vorbild
+    return {
+      id,
+      name,
+      bild: zeigt?.bild ?? null,
+      feld: zeigt ? leer(zeigt) : undefined,
+      quadrat,
+      wahl: gewaehlt?.name ?? (wert[feld] ? "eigene Farbe" : ohne),
+      gesetzt: !!wert[feld],
+      ablegen: () => setze({ [feld]: undefined }),
+      inhalt: (
+        <>
           <AussehenKachel
-            key={e.id}
-            name={e.name}
-            bild={e.bild}
-            an={wert[feld] === e.id}
-            onClick={() => setze({ [feld]: e.id })}
-            leer={farbFeld(e)}
+            klein
+            quadrat={quadrat}
+            name={ohne}
+            an={!wert[feld]}
+            onClick={() => setze({ [feld]: undefined })}
           />
-        ))}
-      </AussehenZeile>
-    ) : null
-  const farben = (titel: string, feld: "lidstrich", ohne: string) =>
-    liste[feld]?.length ? (
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="w-20 text-[12px] text-q-text-secondary">{titel}</span>
-        <button
-          type="button"
-          aria-pressed={!wert[feld]}
-          onClick={() => setze({ [feld]: undefined })}
-          className={knopf(!wert[feld])}
-        >
-          {ohne}
-        </button>
-        {liste[feld].map((e) => (
-          <button
-            key={e.id}
-            type="button"
-            title={e.name}
-            aria-pressed={wert[feld] === e.id}
-            onClick={() => setze({ [feld]: e.id })}
-            className={ring(wert[feld] === e.id)}
-          >
-            {farbFeld(e)}
-          </button>
-        ))}
-      </div>
-    ) : null
-  const regler = (
-    titel: string,
-    feld: "kopf" | "koerper",
-    einheit: (v: number, id: string) => string
-  ) =>
-    liste[feld]?.length ? (
-      <div className="flex flex-col gap-1">
-        <span className="text-[12px] text-q-text-secondary">{titel}</span>
-        <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-          {liste[feld].map((e) => {
-            const v = wert[feld]?.[e.id] ?? 0
-            const setzeWert = (zahl: number) => {
-              const neu = { ...wert[feld], [e.id]: zahl }
-              if (!zahl) delete neu[e.id]
-              setze({ [feld]: Object.keys(neu).length ? neu : undefined })
-            }
+          {eintraege.map((e) => (
+            <AussehenKachel
+              key={e.id}
+              klein
+              quadrat={quadrat}
+              name={e.name}
+              titel={e.gruppe ? `${e.name} (${e.gruppe})` : e.name}
+              bild={e.bild}
+              an={wert[feld] === e.id}
+              onClick={() => setze({ [feld]: e.id })}
+              leer={leer(e)}
+            />
+          ))}
+          {extra}
+          {regler}
+        </>
+      ),
+    }
+  }
+
+  /**
+   * „Kopf wie …“ (Punkt 8, Runde 2): the tile shows the three faces; in the strip – where the colours are otherwise
+   * – on the left, in the middle of its height, wide bold bar sliders Kat/Amala/Laura, beside them the three faces
+   * with their names white in the picture (the brighter, the more of that head is in).
+   */
+  const koepfe = liste.kopf ?? []
+  const kopfSetzen = (id: string, zahl: number) => {
+    const neu = { ...wert.kopf, [id]: zahl }
+    if (!zahl) delete neu[id]
+    setze({ kopf: Object.keys(neu).length ? neu : undefined })
+  }
+  const kopfGesetzt = !!wert.kopf && Object.values(wert.kopf).some(Boolean)
+  const kopfBereich: Bereich = {
+    id: "kopf",
+    name: "Kopf wie …",
+    feld: (
+      <span className="flex size-full">
+        {koepfe.map((e) =>
+          gesichter?.[e.id] ? (
+            <img
+              key={e.id}
+              src={gesichter[e.id]}
+              alt=""
+              draggable={false}
+              className="h-full min-w-0 flex-1 object-cover"
+            />
+          ) : (
+            <span
+              key={e.id}
+              className="flex h-full min-w-0 flex-1 items-center justify-center border-l border-white/5 text-white/25 first:border-l-0"
+            >
+              <ScanFace className="size-6" strokeWidth={1.5} />
+            </span>
+          )
+        )}
+      </span>
+    ),
+    wahl: kopfGesetzt
+      ? koepfe
+          .filter((e) => wert.kopf?.[e.id])
+          .map(
+            (e) => `${e.name} ${Math.round((wert.kopf?.[e.id] ?? 0) * 100)} %`
+          )
+          .join(" · ")
+      : "wie Figur",
+    gesetzt: kopfGesetzt,
+    ablegen: () => setze({ kopf: undefined }),
+    fuellt: true,
+    inhalt: (
+      // the sliders as wide as there is room (up to 26rem, at least 14rem), the faces keep their size
+      <div className="flex h-[10.75rem] w-full min-w-0 items-center gap-4 pr-1 pl-2">
+        <div className="flex w-[26rem] min-w-[14rem] shrink flex-col justify-center gap-3">
+          {koepfe.map((e) => (
+            <BalkenRegler
+              key={e.id}
+              gross
+              name={e.name}
+              titel={`Wie viel vom Kopf von ${e.name}`}
+              wert={wert.kopf?.[e.id] ?? 0}
+              min={e.min ?? 0}
+              max={e.max ?? 1}
+              schritt={0.05}
+              anzeige={(v) => `${Math.round(v * 100)} %`}
+              onChange={(v) => kopfSetzen(e.id, v)}
+            />
+          ))}
+        </div>
+        <div className="flex h-full shrink-0 gap-1.5">
+          {koepfe.map((e) => {
+            const anteil = wert.kopf?.[e.id] ?? 0
             return (
-              <label
+              <span
                 key={e.id}
-                className="flex items-center gap-2 text-[11px] text-foreground"
+                title={e.name}
+                className={cn(
+                  "relative aspect-[4/5] h-full overflow-hidden rounded-lg border bg-black/40 transition-colors",
+                  anteil ? "border-[#e87d0d]" : "border-white/10"
+                )}
               >
-                <span className="w-28 shrink-0 truncate">{e.name}</span>
-                <input
-                  type="range"
-                  min={e.min ?? 0}
-                  max={e.max ?? 1}
-                  step={0.05}
-                  value={v}
-                  onChange={(ev) => setzeWert(Number(ev.target.value))}
-                  onDoubleClick={() => setzeWert(0)}
-                  title="Doppelklick: zurück auf 0"
-                  className="min-w-0 flex-1 accent-[#e87d0d]"
-                />
-                <span className="w-10 shrink-0 text-right text-[#f0a050] tabular-nums">
-                  {einheit(v, e.id)}
+                {gesichter?.[e.id] ? (
+                  <img
+                    src={gesichter[e.id]}
+                    alt=""
+                    draggable={false}
+                    className="size-full object-cover transition-opacity duration-200"
+                    style={{ opacity: 0.55 + 0.45 * Math.min(1, anteil * 2) }}
+                  />
+                ) : (
+                  <span className="flex size-full items-center justify-center text-white/20">
+                    <ScanFace className="size-10" strokeWidth={1.25} />
+                  </span>
+                )}
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-1 pt-6 pb-1.5 text-center text-[14px] font-black text-white">
+                  {e.name}
                 </span>
-              </label>
+              </span>
             )
           })}
         </div>
       </div>
-    ) : null
-  // the make-ups in their groups, in the order of aussehen.json
-  const makeupGruppen: [string, AussehenEintrag[]][] = []
-  for (const e of liste.makeup ?? []) {
-    const gruppe = e.gruppe ?? ""
-    const da = makeupGruppen.find(([g]) => g === gruppe)
-    if (da) da[1].push(e)
-    else makeupGruppen.push([gruppe, [e]])
+    ),
   }
-  const makeupKachel = (e: AussehenEintrag) => (
-    <AussehenKachel
-      key={e.id}
-      name={e.name}
-      an={wert.makeup === e.id}
-      bild={eigeneBilder[e.id] ?? e.bild}
-      // the figure's own portrait: the eyes a little bigger in the middle of the tile
-      bildKlasse={
-        eigeneBilder[e.id] ? "origin-[50%_42%] scale-[1.3]" : undefined
-      }
-      leer={<span className="text-[10px] text-q-text-tertiary">{e.id}</span>}
-      onClick={() => {
-        // chosen: the face preview draws it (and gives the tile its picture) – no second job
-        window.clearTimeout(ruhe.current)
-        setze({ makeup: e.id })
-      }}
-      onPointerEnter={() => {
-        window.clearTimeout(ruhe.current)
-        if (wert.makeup !== e.id)
-          ruhe.current = window.setTimeout(
-            () => void makeupBildAnfragen(wert, e.id),
-            1200
-          )
-      }}
-      onPointerLeave={() => window.clearTimeout(ruhe.current)}
-    />
-  )
+
+  const bereiche: Bereich[] = [
+    ...(augen.length
+      ? [
+          waehlbar({
+            id: "augen",
+            name: "Augen",
+            feld: "augen",
+            eintraege: augen,
+            ohne: "wie Figur",
+            standard: "10",
+            quadrat: true,
+          }),
+        ]
+      : []),
+    waehlbar({
+      id: "naegel",
+      name: "Fingernägel",
+      feld: "naegel",
+      eintraege: lacke,
+      ohne: "natürlich",
+      standard: "#d81b7a",
+      leer: (e) => <LackFeld farbe={e.farbe ?? e.id} />,
+      extra: (
+        <EigeneFarbeKachel
+          an={!!wert.naegel && !lacke.some((l) => l.id === wert.naegel)}
+          farbe={wert.naegel ?? "#b0141e"}
+          feld={(f) => <LackFeld farbe={f} />}
+          onFarbe={(naegel) => setze({ naegel })}
+        />
+      ),
+      regler: fein.da("naegel") ? (
+        <ReglerFeld>{fein.regler("naegel")}</ReglerFeld>
+      ) : undefined,
+    }),
+    ...(liste.brauenform?.length
+      ? [
+          waehlbar({
+            id: "brauenform",
+            name: "Augenbrauen · Form",
+            feld: "brauenform",
+            eintraege: liste.brauenform,
+            ohne: "wie Figur",
+          }),
+        ]
+      : []),
+    ...(liste.brauen?.length
+      ? [
+          waehlbar({
+            id: "brauen",
+            name: "Augenbrauen · Farbe",
+            feld: "brauen",
+            eintraege: liste.brauen,
+            ohne: "wie Haar",
+            standard: "fuchsia",
+          }),
+        ]
+      : []),
+    ...(liste.lippen?.length
+      ? [
+          waehlbar({
+            id: "lippen",
+            name: "Lippen",
+            feld: "lippen",
+            eintraege: liste.lippen,
+            ohne: "natürlich",
+            regler: fein.da("lippen") ? (
+              <ReglerFeld>{fein.regler("lippen")}</ReglerFeld>
+            ) : undefined,
+          }),
+        ]
+      : []),
+    waehlbar({
+      id: "lidstrich",
+      name: "Lidstrich",
+      feld: "lidstrich",
+      eintraege: lidstriche,
+      ohne: "ohne",
+      leer: (e) => <StrichFeld farbe={e.farbe ?? "#130c0d"} />,
+      extra: (
+        <EigeneFarbeKachel
+          an={
+            !!wert.lidstrich &&
+            !lidstriche.some((l) => l.id === wert.lidstrich)
+          }
+          farbe={
+            wert.lidstrich?.startsWith("#") ? wert.lidstrich : "#2a1f1e"
+          }
+          feld={(f) => <StrichFeld farbe={f} />}
+          onFarbe={(lidstrich) => setze({ lidstrich })}
+        />
+      ),
+    }),
+    ...(
+      [
+        ["lidschatten", "Lidschatten"],
+        ["rouge", "Rouge"],
+        ["grundierung", "Grundierung"],
+      ] as const
+    ).flatMap(([feld, name]) =>
+      liste[feld]?.length
+        ? [
+            waehlbar({
+              id: feld,
+              name,
+              feld,
+              eintraege: liste[feld],
+              ohne: "ohne",
+            }),
+          ]
+        : []
+    ),
+    // an older Vorlage still wearing a complete set: shown, so it can be taken off
+    ...(wert.makeup
+      ? [
+          waehlbar({
+            id: "makeup",
+            name: "Make-up-Set (alt)",
+            feld: "makeup",
+            eintraege: (liste.makeup ?? []).filter(
+              (e) => e.id === wert.makeup
+            ),
+            ohne: "ohne",
+          }),
+        ]
+      : []),
+    // Punkt 9 (Runde 2): skin and shoulders are the Body Transformer's under the face (AussehenKoerper)
+    ...(koepfe.length ? [kopfBereich] : []),
+  ]
+
   if (!Object.keys(liste).length) return null
+  // Punkt 19: the Genesis 9 Grundfigur has no head material of its own (its skin is one material) – the make-up layers
+  // have nothing to lie on there, so those areas are not offered for it (checked on the built figure, 22.11.2026)
+  const ohneSchminke = wert.figur === GRUNDFIGUR
+  const angebot = ohneSchminke
+    ? bereiche.filter((b) => !SCHMINK_BEREICHE.has(b.id))
+    : bereiche
+  const auf = angebot.find((b) => b.id === offen) ?? null
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-white/8 bg-white/[0.02] p-2.5">
-      {bilder("Brauen", "brauen", "wie Haar")}
-      {bilder("Brauen-Form", "brauenform", "wie Figur")}
-      {bilder("Lippen", "lippen", "natürlich", "lippen")}
-      {liste.makeup?.length ? (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-1.5">
-            <span className="w-20 text-[12px] text-q-text-secondary">
-              Make-up
-            </span>
-            <button
-              type="button"
-              aria-pressed={!wert.makeup}
-              onClick={() => setze({ makeup: undefined })}
-              className={knopf(!wert.makeup)}
-            >
-              ohne
-            </button>
+    <div className="flex flex-col gap-3">
+      {/* the open area's name, big – level with „Aussehen“ on the left */}
+      <div className="flex h-10 min-w-0 items-center">
+        {auf ? (
+          <span
+            key={auf.id}
+            className="min-w-0 animate-in truncate text-[22px] leading-none font-black text-[#f0a050] duration-300 fade-in"
+          >
+            {auf.name}
+          </span>
+        ) : null}
+      </div>
+      {/* the strip: the options of the area just clicked */}
+      <Leiste leer={!auf}>
+        {auf ? (
+          <div
+            key={auf.id}
+            className={cn(
+              "flex animate-in items-start gap-1.5 duration-300 fade-in slide-in-from-left-4",
+              auf.fuellt && "w-full min-w-0"
+            )}
+          >
+            {auf.inhalt}
           </div>
-          {/* one row per group: Eight's sets, Amelia complete, eyeshadow, blush, foundation (21.11.2026)
-              – a row that does not fit scrolls sideways, softly, its tiles fading in and out */}
-          {makeupGruppen.map(([gruppe, eintraege]) => (
-            <div key={gruppe} className="flex min-w-0 flex-col gap-1">
-              {gruppe ? (
-                <span className="text-[11px] leading-tight text-q-text-tertiary">
-                  {gruppe}
+        ) : (
+          <span
+            title="Einen Bereich anklicken – hier erscheinen seine Möglichkeiten"
+            className="flex min-h-[10.5rem] w-full items-center justify-center gap-6 text-white/20"
+          >
+            <Eye className="size-10" strokeWidth={1.5} />
+            <Palette className="size-10" strokeWidth={1.5} />
+            <SlidersHorizontal className="size-10" strokeWidth={1.5} />
+          </span>
+        )}
+      </Leiste>
+      {/* the areas – like the pieces of the clothes, without layers */}
+      <div className="flex flex-wrap items-start gap-2">
+        {angebot.map((b) => (
+          <AussehenKachel
+            key={b.id}
+            bereich
+            an={b.gesetzt}
+            offen={offen === b.id}
+            name={b.name}
+            unter={b.wahl}
+            titel={`${b.name}: ${b.wahl}`}
+            bild={b.bild}
+            quadrat={b.quadrat}
+            leer={
+              b.feld ? (
+                <span className="flex size-full items-center justify-center">
+                  {b.feld}
                 </span>
-              ) : null}
-              <WeicheReihe>{eintraege.map(makeupKachel)}</WeicheReihe>
-            </div>
-          ))}
-        </div>
-      ) : null}
-      {farben("Lidstrich", "lidstrich", "ohne")}
-      {/* K4 Punkt 20: the skin – only what the DAZ skin gives (its fine structure, a blush layer) */}
-      {fein.da("haut") ? (
-        <div className="flex flex-col gap-1">
-          <span className="text-[12px] text-q-text-secondary">Haut</span>
-          <div className="flex max-w-[34rem] flex-col gap-1.5">
-            {fein.regler("haut")}
-          </div>
-        </div>
-      ) : null}
-      {regler("Kopf wie …", "kopf", (v) => `${Math.round(v * 100)} %`)}
-      {regler("Körper", "koerper", (v, id) =>
-        // height: ±1 is ±8 % (blender/daz/aussehen.json)
-        id === "groesse"
-          ? `${v > 0 ? "+" : ""}${Math.round(v * 8)} %`
-          : `${Math.round(v * 100)} %`
-      )}
-      <span className="text-[10px] leading-snug text-q-text-tertiary">
-        Kommt beim Speichern fest in die Figur – eine andere Wahl baut sie neu
-        (auf dem Prozessor, ein paar Minuten).
-      </span>
+              ) : undefined
+            }
+            onClick={() => setOffen(offen === b.id ? null : b.id)}
+            onAblegen={b.ablegen}
+          />
+        ))}
+      </div>
     </div>
   )
 }
 
-/** how wide the tiles fade in and out at the edges of a row that scrolls sideways */
-const REIHE_RAND_PX = 56
-
-/** A row that scrolls sideways when it does not fit (Aussehen, K1 Punkt 7): the wheel and a swipe
-    move it softly, the tiles fade in and out at its edges; at either end the page scrolls on. */
-function WeicheReihe({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [rand, setRand] = useState({ links: false, rechts: false })
-  const messen = () => {
-    const el = box.current
-    if (!el) return
-    const links = el.scrollLeft > 1
-    const rechts = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
-    setRand((r) =>
-      r.links === links && r.rechts === rechts ? r : { links, rechts }
-    )
-  }
-  useEffect(() => {
-    const el = box.current
-    if (!el) return
-    messen()
-    const beobachter = new ResizeObserver(() => messen())
-    beobachter.observe(el)
-    // the wheel moves the row towards a target, softly – several turns add up
-    let ziel = el.scrollLeft
-    let zuletzt = 0
-    const rad = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth + 1) return
-      const weg = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX
-      // a sideways swipe (touchpad) scrolls by itself
-      if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
-      const max = el.scrollWidth - el.clientWidth
-      if (performance.now() - zuletzt > 400) ziel = el.scrollLeft
-      const kann = weg < 0 ? ziel > 0 : ziel < max - 1
-      if (!kann) return
-      e.preventDefault()
-      zuletzt = performance.now()
-      ziel = Math.min(max, Math.max(0, ziel + weg * 1.5))
-      el.scrollTo({
-        left: ziel,
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
-      })
-    }
-    el.addEventListener("wheel", rad, { passive: false })
-    return () => {
-      beobachter.disconnect()
-      el.removeEventListener("wheel", rad)
-    }
-  }, [])
-  const maske = `linear-gradient(to right, transparent 0, #000 ${rand.links ? REIHE_RAND_PX : 0}px, #000 calc(100% - ${rand.rechts ? REIHE_RAND_PX : 0}px), transparent 100%)`
+/** the Body Transformer's box: a small orange heading, the bar sliders, „Wie die Figur“ when something is set */
+function KoerperKasten({
+  kopf,
+  children,
+  angepasst,
+  onZurueck,
+}: {
+  kopf?: ReactNode
+  children: ReactNode
+  angepasst: boolean
+  onZurueck: () => void
+}) {
   return (
-    <div
-      ref={box}
-      onScroll={messen}
-      className="flex [scrollbar-width:none] gap-2 overflow-x-auto overscroll-x-contain [&::-webkit-scrollbar]:hidden"
-      style={{ maskImage: maske, WebkitMaskImage: maske }}
-    >
+    <div className="flex flex-col gap-2 rounded-xl border border-white/8 bg-black/25 px-2.5 py-2.5">
+      {kopf}
       {children}
+      {angepasst ? (
+        <button
+          type="button"
+          onClick={onZurueck}
+          className="self-end rounded-md border border-white/10 px-2 py-0.5 text-[11px] text-q-text-secondary hover:border-[#e87d0d]/60 hover:text-foreground"
+        >
+          Wie die Figur
+        </button>
+      ) : null}
     </div>
   )
+}
+
+const koerperTitel =
+  "flex items-center gap-1.5 text-[12px] font-black tracking-wide text-[#f0a050] uppercase"
+
+/**
+ * „Body Transformer“ (Hendrik 22.11.2026, Punkt 21): height, legs, upper body – they belong to the whole figure, so
+ * at the bottom of the left column under „Angezogen“; the shoulders are in „Aussehen“ (AussehenKoerper).
+ * Runde 2, Punkt 10/12: always shown (no fold-out any more), bold names and fat bars; the picture follows with
+ * Live-Render or „Anpassung anzeigen“.
+ */
+export function BodyTransformer({
+  wert,
+  onChange,
+}: {
+  wert: VorlageDaz
+  onChange: (wert: VorlageDaz) => void
+}) {
+  const liste = useAussehen((s) => s.liste.koerper)
+  useEffect(aussehenLaden, [])
+  const regler = (liste ?? []).filter((e) => e.id !== "schultern")
+  if (!regler.length) return null
+  const angepasst = regler.some((e) => !!wert.koerper?.[e.id])
+  const setzen = (id: string, v: number) => {
+    const neu = { ...wert.koerper, [id]: v }
+    if (!v) delete neu[id]
+    onChange({
+      ...wert,
+      koerper: Object.keys(neu).length ? neu : undefined,
+    })
+  }
+  return (
+    <KoerperKasten
+      kopf={<span className={koerperTitel}>Body Transformer</span>}
+      angepasst={angepasst}
+      onZurueck={() =>
+        onChange({
+          ...wert,
+          koerper: wert.koerper?.schultern
+            ? { schultern: wert.koerper.schultern }
+            : undefined,
+        })
+      }
+    >
+      {regler.map((e) => (
+        <BalkenRegler
+          key={e.id}
+          name={e.name}
+          wert={wert.koerper?.[e.id] ?? 0}
+          min={e.min ?? 0}
+          max={e.max ?? 1}
+          schritt={0.05}
+          // height: ±1 is ±8 % (blender/daz/aussehen.json)
+          anzeige={(v) =>
+            e.id === "groesse"
+              ? `${v > 0 ? "+" : ""}${Math.round(v * 8)} %`
+              : `${Math.round(v * 100)} %`
+          }
+          onChange={(v) => setzen(e.id, v)}
+        />
+      ))}
+    </KoerperKasten>
+  )
+}
+
+/**
+ * The Body Transformer of „Aussehen“ (Punkt 9, Runde 2): skin (pores, blush) and the shoulders – no area tiles any
+ * more, under the face in the left column, folded out at first; the heading folds it in.
+ */
+export function AussehenKoerper({
+  wert,
+  onChange,
+}: {
+  wert: VorlageDaz
+  onChange: (wert: VorlageDaz) => void
+}) {
+  const liste = useAussehen((s) => s.liste)
+  useEffect(aussehenLaden, [])
+  const [auf, setAuf] = useState(true)
+  const haut = (liste.feinregler ?? []).filter((e) => e.bereich === "haut")
+  const schultern = (liste.koerper ?? []).filter((e) => e.id === "schultern")
+  if (!haut.length && !schultern.length) return null
+  const angepasst =
+    haut.some((e) => !!wert.feinregler?.[e.id]) || !!wert.koerper?.schultern
+  const feinSetzen = (id: string, v: number) => {
+    const neu = { ...wert.feinregler, [id]: v }
+    if (!v) delete neu[id]
+    onChange({
+      ...wert,
+      feinregler: Object.keys(neu).length ? neu : undefined,
+    })
+  }
+  const schulterSetzen = (v: number) => {
+    const neu: Record<string, number> = { ...wert.koerper, schultern: v }
+    if (!v) delete neu.schultern
+    onChange({
+      ...wert,
+      koerper: Object.keys(neu).length ? neu : undefined,
+    })
+  }
+  const zurueck = () => {
+    const fein = Object.fromEntries(
+      Object.entries(wert.feinregler ?? {}).filter(
+        ([id]) => !haut.some((e) => e.id === id)
+      )
+    )
+    const koerper = Object.fromEntries(
+      Object.entries(wert.koerper ?? {}).filter(([id]) => id !== "schultern")
+    )
+    onChange({
+      ...wert,
+      feinregler: Object.keys(fein).length ? fein : undefined,
+      koerper: Object.keys(koerper).length ? koerper : undefined,
+    })
+  }
+  const unterTitel =
+    "text-[10px] font-semibold tracking-wide text-q-text-tertiary uppercase"
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={auf}
+        onClick={() => setAuf(!auf)}
+        title={auf ? "Zuklappen" : "Haut und Schultern"}
+        className={cn(koerperTitel, "transition-colors hover:text-[#f5b56a]")}
+      >
+        <ChevronDown
+          aria-hidden
+          className={cn(
+            "size-4 transition-transform duration-300 ease-out motion-reduce:transition-none",
+            !auf && "-rotate-90"
+          )}
+        />
+        Body Transformer
+        {angepasst ? (
+          <span
+            title="Angepasst"
+            className="size-1.5 rounded-full bg-[#f0a050]"
+          />
+        ) : null}
+      </button>
+      <div
+        inert={!auf}
+        className={cn(
+          "grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none",
+          auf ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <KoerperKasten angepasst={angepasst} onZurueck={zurueck}>
+            {haut.length ? <span className={unterTitel}>Haut</span> : null}
+            {haut.map((e) => (
+              <BalkenRegler
+                key={e.id}
+                name={e.name}
+                titel={`Haut: ${e.name}`}
+                wert={wert.feinregler?.[e.id] ?? 0}
+                min={e.min ?? -1}
+                max={e.max ?? 1}
+                schritt={0.05}
+                anzeige={prozentVorzeichen}
+                onChange={(v) => feinSetzen(e.id, v)}
+              />
+            ))}
+            {schultern.length ? (
+              <span className={cn(unterTitel, haut.length && "mt-1")}>
+                Schultern
+              </span>
+            ) : null}
+            {schultern.map((e) => (
+              <BalkenRegler
+                key={e.id}
+                name={e.name}
+                wert={wert.koerper?.schultern ?? 0}
+                min={e.min ?? 0}
+                max={e.max ?? 1}
+                schritt={0.05}
+                anzeige={(v) => `${Math.round(v * 100)} %`}
+                onChange={schulterSetzen}
+              />
+            ))}
+          </KoerperKasten>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Press and drag sideways (Hendrik 22.11.2026, Punkt 15): every row that scrolls sideways follows the mouse held
+ * down – a drag never picks anything (the click after it is swallowed). Sliders and colour fields are left alone;
+ * a finger scrolls by itself.
+ */
+export function useSeitwaertsZiehen() {
+  const gezogen = useRef(false)
+  const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    const el = e.currentTarget
+    if (e.button !== 0 || e.pointerType === "touch") return
+    if ((e.target as HTMLElement).closest("input,textarea,select")) return
+    if (el.scrollWidth <= el.clientWidth + 1) return
+    const start = e.clientX
+    const links = el.scrollLeft
+    gezogen.current = false
+    const bewegt = (m: PointerEvent) => {
+      if (Math.abs(m.clientX - start) > 4) gezogen.current = true
+      if (gezogen.current) el.scrollLeft = links - (m.clientX - start)
+    }
+    const los = () => {
+      window.removeEventListener("pointermove", bewegt)
+      window.removeEventListener("pointerup", los)
+      window.removeEventListener("pointercancel", los)
+    }
+    window.addEventListener("pointermove", bewegt)
+    window.addEventListener("pointerup", los)
+    window.addEventListener("pointercancel", los)
+  }
+  const onClickCapture = (e: ReactMouseEvent) => {
+    if (!gezogen.current) return
+    e.stopPropagation()
+    e.preventDefault()
+    gezogen.current = false
+  }
+  return { onPointerDown, onClickCapture }
 }
 
 /* ---------- pictures ---------- */
@@ -873,6 +1329,65 @@ export function ZugeschnittenBild({
 
 /* ---------- tiles ---------- */
 
+/** how long a tile glides to its new place */
+const RUTSCH_MS = 380
+
+/**
+ * Punkt 6 (Hendrik 22.11.2026, Runde 2): the pieces worn come first – top left – so the first row shows what the
+ * figure has on. When the order changes every tile (`data-rutsch`) glides from its old place to its new one (FLIP);
+ * `reihenfolge` is the order as one string. Without motion (reduced motion) they just stand there.
+ */
+export function useRutschen(reihenfolge: string) {
+  const box = useRef<HTMLDivElement>(null)
+  const plaetze = useRef(new Map<string, { x: number; y: number }>())
+  const messen = () => {
+    const el = box.current
+    if (!el) return new Map<string, { x: number; y: number }>()
+    const neu = new Map<string, { x: number; y: number }>()
+    for (const k of el.querySelectorAll<HTMLElement>("[data-rutsch]"))
+      neu.set(k.dataset.rutsch ?? "", { x: k.offsetLeft, y: k.offsetTop })
+    return neu
+  }
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const alt = plaetze.current
+    const neu = messen()
+    plaetze.current = neu
+    if (
+      !alt.size ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return
+    for (const k of el.querySelectorAll<HTMLElement>("[data-rutsch]")) {
+      const vorher = alt.get(k.dataset.rutsch ?? "")
+      const jetzt = neu.get(k.dataset.rutsch ?? "")
+      if (!vorher || !jetzt) continue
+      const dx = vorher.x - jetzt.x
+      const dy = vorher.y - jetzt.y
+      if (!dx && !dy) continue
+      k.animate(
+        [
+          { transform: `translate(${dx}px, ${dy}px)` },
+          { transform: "translate(0, 0)" },
+        ],
+        { duration: RUTSCH_MS, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
+      )
+    }
+  }, [reihenfolge])
+  // a wider or narrower list moves the tiles too – that is no sorting: just remember where they are
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const beobachter = new ResizeObserver(() => {
+      plaetze.current = messen()
+    })
+    beobachter.observe(el)
+    return () => beobachter.disconnect()
+  }, [])
+  return box
+}
+
 /** A picture tile of the DAZ library – clothes, colours, hair; chosen: orange. In the list a
     hover shows „Auswählen“ above and an eye below that hides the piece (Hendrik 19.11.2026).
     Also the pieces of a Blender model (blender-modelle-teile.tsx). */
@@ -895,6 +1410,8 @@ export function Kachel({
   onHover,
   ecke,
   kopf,
+  kopfZeile,
+  rutschId,
 }: {
   eintrag: { id: string; name: string; bild: string | null }
   an: boolean
@@ -927,9 +1444,13 @@ export function Kachel({
   onHover?: (bild: string | null) => void
   /** something small in the top left corner of the picture */
   ecke?: ReactNode
-  /** a band across the top of the picture, flush with the frame like the name below (the layer of a
-      piece worn, Hendrik 21.11.2026) */
+  /** a band in a line of its own over the picture, on the tile's own background like the name below (the
+      layer of a piece, Hendrik 21.11.2026; 22.11.2026 Punkt 12: above the picture, no more over it) */
   kopf?: ReactNode
+  /** the line for `kopf` without a band (a hair tile beside the clothes – all tiles stay the same height) */
+  kopfZeile?: boolean
+  /** its name for useRutschen: the tile glides to its new place when the list is sorted anew */
+  rutschId?: string
 }) {
   const bild = useZuschnitt(eintrag.bild)
   const alt = useZuschnitt(altBild ?? null)
@@ -938,8 +1459,11 @@ export function Kachel({
   const laufend = offen || klein
   // with a picture fading out: the old goes in the first half, the new comes in the second
   const wechselt = !!alt && alt !== bild
+  // Punkt 12: the band's own line over the picture
+  const oben = !!kopf || !!kopfZeile
   return (
     <div
+      data-rutsch={rutschId}
       className={cn(
         "group/kachel relative shrink-0",
         klein ? "w-28" : gross ? "w-44" : "w-32",
@@ -971,6 +1495,7 @@ export function Kachel({
                   : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
         )}
       >
+        {oben ? <span aria-hidden className="h-6 w-full shrink-0" /> : null}
         {bild ? (
           <img
             key={bild}
@@ -998,7 +1523,10 @@ export function Kachel({
             src={alt}
             alt=""
             draggable={false}
-            className="pointer-events-none absolute inset-x-0 top-0 aspect-[4/5] w-full animate-out object-contain fill-mode-forwards fade-out"
+            className={cn(
+              "pointer-events-none absolute inset-x-0 aspect-[4/5] w-full animate-out object-contain fill-mode-forwards fade-out",
+              oben ? "top-6" : "top-0"
+            )}
             style={{ animationDuration: `${LADEN_MS / 2}ms` }}
           />
         ) : null}
@@ -1027,7 +1555,12 @@ export function Kachel({
       {onAusblenden ? (
         <>
           {/* over the picture: „Auswählen“ – open: „Schließen“ */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[4/5] overflow-hidden rounded-t-lg opacity-0 transition-opacity group-hover/kachel:opacity-100">
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-x-0 flex aspect-[4/5] overflow-hidden opacity-0 transition-opacity group-hover/kachel:opacity-100",
+              oben ? "top-6" : "top-0 rounded-t-lg"
+            )}
+          >
             {offen ? (
               <span className="flex flex-1 items-center justify-center bg-red-500/30 text-[13px] font-semibold text-red-100">
                 Schließen
@@ -1072,7 +1605,7 @@ export function Kachel({
         <div className="absolute top-1 left-1 z-10 flex">{ecke}</div>
       ) : null}
       {kopf ? (
-        <div className="pointer-events-none absolute inset-x-px top-px z-10 overflow-hidden rounded-t-[7px]">
+        <div className="pointer-events-none absolute inset-x-px top-px z-10 h-6">
           {kopf}
         </div>
       ) : null}
@@ -1120,7 +1653,7 @@ export function Leiste({
   children: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const gezogen = useRef(false)
+  const ziehen = useSeitwaertsZiehen()
   useEffect(() => {
     const el = box.current
     if (!el) return
@@ -1133,33 +1666,10 @@ export function Leiste({
     el.addEventListener("wheel", rad, { passive: false })
     return () => el.removeEventListener("wheel", rad)
   }, [])
-  const ziehen = (e: ReactPointerEvent) => {
-    const el = box.current
-    if (!el || e.button !== 0) return
-    const start = e.clientX
-    const links = el.scrollLeft
-    gezogen.current = false
-    const bewegt = (m: PointerEvent) => {
-      if (Math.abs(m.clientX - start) > 4) gezogen.current = true
-      if (gezogen.current) el.scrollLeft = links - (m.clientX - start)
-    }
-    const los = () => {
-      window.removeEventListener("pointermove", bewegt)
-      window.removeEventListener("pointerup", los)
-    }
-    window.addEventListener("pointermove", bewegt)
-    window.addEventListener("pointerup", los)
-  }
   return (
     <div
       ref={box}
-      onPointerDown={ziehen}
-      onClickCapture={(e) => {
-        if (!gezogen.current) return
-        e.stopPropagation()
-        e.preventDefault()
-        gezogen.current = false
-      }}
+      {...ziehen}
       className={cn(
         "flex min-h-[11.5rem] [scrollbar-width:thin] items-start gap-1.5 overflow-x-auto rounded-xl border p-1.5 transition-colors duration-[350ms] ease-in-out select-none",
         leer
@@ -1283,10 +1793,10 @@ const titel =
  * shows its colours and styles in the strip above – the list itself never shifts. What he does
  * not like he hides with the eye; „Alles aufdecken“ brings it all back.
  */
-/** The layer of a piece worn (Hendrik 21.11.2026, K1 Punkt 6): a band across the top of its tile,
-    flush with the frame – at rest only the stack and a grey number on the left. Over it the stack
-    turns white, the chosen number orange beside it, and the other layers fade in on the right (no
-    movement, no grey box); the number under the mouse gets a light orange box. */
+/** The layer of a piece (Hendrik 21.11.2026, K1 Punkt 6; 22.11.2026 Punkt 11/12): a band in its own line over
+    the picture, on the tile's background. Worn: the stack and the chosen number glow orange; the number stands in its
+    own place in the row 0–4, so one sees the layer at a glance. Over the band the other numbers fade in beside it
+    (nothing moves), the stack turns white; the number under the mouse gets a light orange box. */
 function SchichtBand({
   wert,
   vorschlag,
@@ -1303,7 +1813,7 @@ function SchichtBand({
   return (
     <div
       className={cn(
-        "group/schicht pointer-events-auto flex h-6 items-center gap-1 bg-gradient-to-b from-black/80 to-black/45 pr-1 pl-1.5",
+        "group/schicht pointer-events-auto flex h-6 items-center gap-1 pr-1 pl-1.5",
         frei &&
           "opacity-0 transition-opacity duration-200 group-focus-within/kachel:opacity-100 group-hover/kachel:opacity-100"
       )}
@@ -1315,37 +1825,37 @@ function SchichtBand({
     >
       <Layers
         aria-hidden
-        className="size-3.5 shrink-0 text-white/45 transition-colors duration-200 group-hover/schicht:text-white"
-      />
-      {/* not worn: every number is in the row on the right – no number of its own here */}
-      {frei ? null : (
-        <span className="w-3 shrink-0 text-center text-[11px] leading-none font-bold text-white/45 tabular-nums transition-colors duration-200 group-hover/schicht:text-[#f0a050]">
-          {wert}
-        </span>
-      )}
-      <span
         className={cn(
-          "ml-auto flex items-center gap-0.5 opacity-0 transition-opacity duration-200 group-focus-within/schicht:opacity-100 group-hover/schicht:opacity-100",
-          frei && "group-hover/kachel:opacity-100"
+          "size-3.5 shrink-0 transition-colors duration-200",
+          frei
+            ? "text-white/70"
+            : "text-[#f0a050] group-hover/schicht:text-white"
         )}
-      >
-        {GW_SCHICHTEN.map((name, n) =>
-          n === wert && !frei ? null : (
+      />
+      <span className="flex items-center gap-0.5">
+        {GW_SCHICHTEN.map((name, n) => {
+          const gewaehlt = !frei && n === wert
+          return (
             <button
               key={n}
               type="button"
+              aria-pressed={gewaehlt}
               onClick={() => onChange(n)}
               title={`${frei ? "Anziehen in " : ""}Schicht ${n}: ${name}${n === vorschlag ? " (Vorschlag)" : ""} – eine höhere Schicht liegt weiter außen`}
               aria-label={`Schicht ${n}: ${name}`}
               className={cn(
-                "flex h-5 min-w-5 items-center justify-center rounded px-1 text-[11px] leading-none font-bold text-white/80 tabular-nums transition-colors duration-150 hover:bg-[#f5b56a]/35 hover:text-white focus-visible:bg-[#f5b56a]/35 focus-visible:outline-none",
+                "flex h-5 min-w-5 items-center justify-center rounded px-1 text-[11px] leading-none font-bold tabular-nums transition-[opacity,color,background-color] duration-200 focus-visible:outline-none",
+                gewaehlt
+                  ? "text-[#f0a050]"
+                  : "text-white/80 opacity-0 group-focus-within/schicht:opacity-100 group-hover/schicht:opacity-100 hover:bg-[#f5b56a]/35 hover:text-white focus-visible:bg-[#f5b56a]/35",
+                frei && "group-hover/kachel:opacity-100",
                 n === vorschlag && "underline underline-offset-2"
               )}
             >
               {n}
             </button>
           )
-        )}
+        })}
       </span>
     </div>
   )
@@ -1486,9 +1996,9 @@ export function ArchivZeile({
                 ) : null}
               </>
             ) : (
-              <span className="text-[11px] text-q-text-tertiary">
-                Nichts im Archiv – das Auge unter einem Bild legt ein Teil
-                hierher.
+              // Punkt 14 (22.11.2026): only this, in red
+              <span className="text-[11px] font-semibold text-red-400">
+                Nichts im Archiv
               </span>
             )}
           </div>
@@ -1548,7 +2058,14 @@ const KASTEN_RAND_PX = 36
  * fading out under the strip. While it scrolls a slim orange bar shows how deep it goes. The wheel
  * first brings the section to the top of the page; at the end of the list the page scrolls on.
  */
-export function TeileKasten({ children }: { children: ReactNode }) {
+export function TeileKasten({
+  children,
+  fuellen,
+}: {
+  children: ReactNode
+  /** Punkt 11 (22.11.2026): as high as the room it is given (the „Angezogen“ list in the left column) */
+  fuellen?: boolean
+}) {
   const box = useRef<HTMLDivElement>(null)
   const [rand, setRand] = useState({ oben: false, unten: false })
   const [lage, setLage] = useState<{ top: number; hoehe: number } | null>(null)
@@ -1609,7 +2126,7 @@ export function TeileKasten({ children }: { children: ReactNode }) {
   const maske = `linear-gradient(to bottom, transparent 0, #000 ${rand.oben ? KASTEN_RAND_PX : 0}px, #000 calc(100% - ${rand.unten ? KASTEN_RAND_PX : 0}px), transparent 100%)`
   const sichtbar = rollt && !!lage
   return (
-    <div className="relative">
+    <div className={cn("relative", fuellen && "h-full")}>
       <div
         ref={box}
         onScroll={() => {
@@ -1621,7 +2138,10 @@ export function TeileKasten({ children }: { children: ReactNode }) {
             KASTEN_BALKEN_NACH_MS
           )
         }}
-        className="max-h-[max(18rem,calc(100dvh-24rem))] [scrollbar-width:none] overflow-y-auto pt-0.5 pb-1 [&::-webkit-scrollbar]:hidden"
+        className={cn(
+          "[scrollbar-width:none] overflow-y-auto pt-0.5 pb-1 [&::-webkit-scrollbar]:hidden",
+          fuellen ? "h-full" : "max-h-[max(18rem,calc(100dvh-24rem))]"
+        )}
         style={{ maskImage: maske, WebkitMaskImage: maske }}
       >
         {children}
@@ -2009,6 +2529,106 @@ export function DazAnziehen({
     return h ? [{ id, name: h.name, bild: h.bild }] : []
   })
 
+  // the tiles of the list: clothes, „Keine Haare“, hair – Punkt 6 (Runde 2): the pieces worn and the hair chosen
+  // glide to the top left (in the library's order), the rest stays in its order behind them
+  const kacheln: { id: string; vorn: boolean; kachel: ReactNode }[] = [
+    ...stuecke
+      .filter((k) => sichtbar(k.id))
+      .map((k) => {
+        const an = wert.kleidung.includes(k.id)
+        const halten = laedt?.id === k.id
+        const vorschlag = k.schicht ?? 2
+        return {
+          id: k.id,
+          vorn: an,
+          kachel: (
+            <Kachel
+              onHover={onHover}
+              key={k.id}
+              rutschId={k.id}
+              kopf={
+                <SchichtBand
+                  wert={wert.schichten?.[k.id] ?? vorschlag}
+                  vorschlag={vorschlag}
+                  frei={!an}
+                  onChange={(n) =>
+                    an
+                      ? schichtSetzen(k.id, n, vorschlag)
+                      : anziehenInSchicht(k, n, vorschlag)
+                  }
+                />
+              }
+              eintrag={{ ...k, bild: an ? bildVon(k) : k.bild }}
+              an={an}
+              offen={offen === k.id}
+              laedt={halten && laedt.schritt === "balken"}
+              altBild={
+                halten && laedt.schritt === "balken" ? laedt.bild : null
+              }
+              neu={neu.includes(k.id)}
+              onClick={() => umschalten(k)}
+              onAusziehen={() => ausziehen(k.id)}
+              onAusblenden={() => ausblenden(k.id)}
+            />
+          ),
+        }
+      }),
+    ...(sichtbar(OHNE_HAARE)
+      ? [
+          {
+            id: OHNE_HAARE,
+            vorn: false,
+            kachel: (
+              <Kachel
+                onHover={onHover}
+                key={OHNE_HAARE}
+                rutschId={OHNE_HAARE}
+                kopfZeile
+                eintrag={{ id: OHNE_HAARE, name: "Keine Haare", bild: null }}
+                symbol={<KeineHaareSchild />}
+                neu={neu.includes(OHNE_HAARE)}
+                an={!wert.haar.length}
+                onClick={() => haarWaehlen(null)}
+                onAusblenden={() => ausblenden(OHNE_HAARE)}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...bib.haare
+      .filter((h) => sichtbar(h.id))
+      .map((h) => {
+        const halten = laedt?.id === h.id
+        const an = wert.haar[0] === h.id
+        return {
+          id: h.id,
+          vorn: an,
+          kachel: (
+            <Kachel
+              onHover={onHover}
+              key={h.id}
+              rutschId={h.id}
+              kopfZeile
+              eintrag={{ ...h, bild: haarBild(h) }}
+              an={an}
+              offen={offen === h.id}
+              laedt={halten && laedt.schritt === "balken"}
+              altBild={
+                halten && laedt.schritt === "balken" ? laedt.bild : null
+              }
+              neu={neu.includes(h.id)}
+              onClick={() => haarWaehlen(h)}
+              onAusziehen={() => ausziehen(h.id)}
+              onAusblenden={() => ausblenden(h.id)}
+            />
+          ),
+        }
+      }),
+  ]
+  // stable: the worn ones keep their order among themselves, so do the others
+  kacheln.sort((a, b) => Number(b.vorn) - Number(a.vorn))
+  const rutschBox = useRutschen(kacheln.map((k) => k.id).join("|"))
+
   return (
     <div data-kleidung-anker className="flex flex-col gap-2">
       {/* the open piece's name, big – otherwise the section's title */}
@@ -2092,78 +2712,10 @@ export function DazAnziehen({
         )
       ) : null}
 
-      {/* one list of everything – it scrolls on its own under the strip */}
+      {/* one list of everything – it scrolls on its own under the strip; Punkt 6 (Runde 2): what is worn first */}
       <TeileKasten>
-        <div className="flex flex-wrap items-start gap-2">
-          {stuecke
-            .filter((k) => sichtbar(k.id))
-            .map((k) => {
-              const an = wert.kleidung.includes(k.id)
-              const halten = laedt?.id === k.id
-              const vorschlag = k.schicht ?? 2
-              return (
-                <Kachel
-                  onHover={onHover}
-                  key={k.id}
-                  kopf={
-                    <SchichtBand
-                      wert={wert.schichten?.[k.id] ?? vorschlag}
-                      vorschlag={vorschlag}
-                      frei={!an}
-                      onChange={(n) =>
-                        an
-                          ? schichtSetzen(k.id, n, vorschlag)
-                          : anziehenInSchicht(k, n, vorschlag)
-                      }
-                    />
-                  }
-                  eintrag={{ ...k, bild: an ? bildVon(k) : k.bild }}
-                  an={an}
-                  offen={offen === k.id}
-                  laedt={halten && laedt.schritt === "balken"}
-                  altBild={
-                    halten && laedt.schritt === "balken" ? laedt.bild : null
-                  }
-                  neu={neu.includes(k.id)}
-                  onClick={() => umschalten(k)}
-                  onAusziehen={() => ausziehen(k.id)}
-                  onAusblenden={() => ausblenden(k.id)}
-                />
-              )
-            })}
-          {sichtbar(OHNE_HAARE) ? (
-            <Kachel
-              onHover={onHover}
-              eintrag={{ id: OHNE_HAARE, name: "Keine Haare", bild: null }}
-              symbol={<KeineHaareSchild />}
-              neu={neu.includes(OHNE_HAARE)}
-              an={!wert.haar.length}
-              onClick={() => haarWaehlen(null)}
-              onAusblenden={() => ausblenden(OHNE_HAARE)}
-            />
-          ) : null}
-          {bib.haare
-            .filter((h) => sichtbar(h.id))
-            .map((h) => {
-              const halten = laedt?.id === h.id
-              return (
-                <Kachel
-                  onHover={onHover}
-                  key={h.id}
-                  eintrag={{ ...h, bild: haarBild(h) }}
-                  an={wert.haar[0] === h.id}
-                  offen={offen === h.id}
-                  laedt={halten && laedt.schritt === "balken"}
-                  altBild={
-                    halten && laedt.schritt === "balken" ? laedt.bild : null
-                  }
-                  neu={neu.includes(h.id)}
-                  onClick={() => haarWaehlen(h)}
-                  onAusziehen={() => ausziehen(h.id)}
-                  onAusblenden={() => ausblenden(h.id)}
-                />
-              )
-            })}
+        <div ref={rutschBox} className="relative flex flex-wrap items-start gap-2">
+          {kacheln.map((k) => k.kachel)}
         </div>
       </TeileKasten>
       {/* under the list, never scrolling with it: the layers' distance and the archive */}
@@ -2190,20 +2742,24 @@ export function DazAnziehen({
   )
 }
 
-/** „Aussehen“ (Hendrik 20.11.2026): eyes, nail polish, eyebrows, lips, make-up, eyeliner, head and
-    body – its own section under the clothes, with the Gesichts-Vorschau beside it. */
+/** „Aussehen“ (Hendrik 20.11.2026; 22.11.2026 in areas like the clothes, Punkt 17): eyes, nails, eyebrows, lips,
+    make-up in its parts, eyeliner, skin, head and shoulders – its own section under the clothes, with the
+    Gesichts-Vorschau beside it. */
 export function DazAussehen({
   wert,
   onChange,
+  gesichter,
 }: {
   wert: VorlageDaz
   onChange: (wert: VorlageDaz) => void
+  /** „Kopf wie …“: the faces of the heads (Kat, Amala, Laura) by the slider's id – the characters' pictures */
+  gesichter?: Record<string, string>
 }) {
-  const setze = (patch: Partial<VorlageDaz>) => onChange({ ...wert, ...patch })
   return (
-    <div className="flex flex-col gap-2">
-      <AugenNaegel wert={wert} setze={setze} />
-      <Aussehen wert={wert} setze={setze} />
-    </div>
+    <Aussehen
+      wert={wert}
+      setze={(patch) => onChange({ ...wert, ...patch })}
+      gesichter={gesichter}
+    />
   )
 }

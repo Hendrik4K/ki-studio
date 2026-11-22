@@ -512,7 +512,11 @@ def chain_status(request_id):
 LOADER_INPUTS = {"diffusion_models": ("UNETLoader", "unet_name"), "text_encoders": ("CLIPLoader", "clip_name"),
                  "vae": ("VAELoader", "vae_name"), "loras": ("LoraLoaderModelOnly", "lora_name"),
                  "clip_vision": ("CLIPVisionLoader", "clip_name"), "checkpoints": ("CheckpointLoaderSimple", "ckpt_name"),
-                 "latent_upscale_models": ("LatentUpscaleModelLoader", "model_name")}
+                 "latent_upscale_models": ("LatentUpscaleModelLoader", "model_name"),
+                 "audio_encoders": ("AudioEncoderLoader", "audio_encoder_name"),
+                 # kiste (21.11.2026): MMAudio (Ton für Wan) und FILM (Zwischenbilder, „flüssiger“)
+                 "mmaudio": ("MMAudioModelLoader", "mmaudio_model"),
+                 "frame_interpolation": ("FrameInterpolationModelLoader", "model_name")}
 
 
 def labor_files(folder):
@@ -897,8 +901,23 @@ WAN_TE, WAN_VAE = "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "wan_2.1_vae.safeten
 WAN_MEGAPIXELS = {"480p": 832 * 480 / 2**20, "720p": 1280 * 720 / 2**20}  # Fläche, auf die Bilder skaliert werden
 
 
+# Wan 2.2 Bild zu Video als int8 (lightx2v, „Wan2.2-Distill-Models“, auf kiste seit 21.11.2026): Die W7900 rechnet
+# int8 nativ, fp8 nur nachgebildet. Die 4-Schritt-Beschleunigung steckt schon in den Gewichten – darum OHNE das
+# lightx2v-LoRA (sonst wirkt es doppelt); Shift, 2 + 2 Schritte und cfg 1 bleiben. Gilt für Bild zu Video,
+# Start-/Endbild und Video verlängern (alles, was wan_files("i2v") nimmt); Text zu Video und Kamerafahrt bleiben fp8
+# mit LoRA. Fehlen die Dateien (PC/Labor-Tunnel), bleibt alles wie bisher.
+# Abschalten, falls der Test schlecht ausfällt: in der Umgebung der Brücke KI_WAN_INT8=0 setzen (oder hier False).
+WAN_I2V_INT8 = {half: f"wan2.2_i2v_A14b_{half}_noise_int8_lightx2v_4step.safetensors" for half in ("high", "low")}
+WAN_INT8_AN = os.environ.get("KI_WAN_INT8", "1") != "0"
+
+
 def wan_files(kind):
-    """Modell und 4-Schritt-LoRA je Hälfte: kind = "t2v", "i2v" oder "fun_camera" (nutzt das I2V-LoRA)."""
+    """Modell und 4-Schritt-LoRA je Hälfte: kind = "t2v", "i2v" oder "fun_camera" (nutzt das I2V-LoRA).
+    LoRA None: die Beschleunigung ist schon im Modell (int8-I2V von lightx2v)."""
+    if kind == "i2v" and WAN_INT8_AN:
+        unets = labor_files("diffusion_models")
+        if all(name in unets for name in WAN_I2V_INT8.values()):
+            return {half: (name, None) for half, name in WAN_I2V_INT8.items()}
     lora = ("t2v", "v1.1") if kind == "t2v" else ("i2v", "v1")
     return {half: (f"wan2.2_{kind}_{half}_noise_14B_fp8_scaled.safetensors",
                    f"wan2.2_{lora[0]}_lightx2v_4steps_lora_{lora[1]}_{half}_noise.safetensors")
@@ -906,9 +925,10 @@ def wan_files(kind):
 
 
 def wan_base(workflow, files, prompt, label, shift=8.0):
-    """Text-Encoder, VAE, Prompt und die beiden Modellhälften (high/low noise) mit 4-Schritt-LoRA."""
+    """Text-Encoder, VAE, Prompt und die beiden Modellhälften (high/low noise) mit 4-Schritt-LoRA – ohne LoRA,
+    wenn wan_files keins nennt (die Beschleunigung steckt dann schon im Modell)."""
     require_files([("diffusion_models", files["high"][0]), ("diffusion_models", files["low"][0]),
-                   ("loras", files["high"][1]), ("loras", files["low"][1]),
+                   *[("loras", lora) for _unet, lora in files.values() if lora],
                    ("text_encoders", WAN_TE), ("vae", WAN_VAE)], label, True)
     workflow.update({
         "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": WAN_TE, "type": "wan", "device": "default"}},
@@ -918,9 +938,12 @@ def wan_base(workflow, files, prompt, label, shift=8.0):
     })
     for half, (unet, lora_name) in files.items():
         workflow[f"{half}_unet"] = {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}}
-        workflow[f"{half}_lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
-            "model": [f"{half}_unet", 0], "lora_name": lora_name, "strength_model": 1.0}}
-        workflow[half] = {"class_type": "ModelSamplingSD3", "inputs": {"model": [f"{half}_lora", 0], "shift": shift}}
+        model = [f"{half}_unet", 0]
+        if lora_name:
+            workflow[f"{half}_lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+                "model": model, "lora_name": lora_name, "strength_model": 1.0}}
+            model = [f"{half}_lora", 0]
+        workflow[half] = {"class_type": "ModelSamplingSD3", "inputs": {"model": model, "shift": shift}}
 
 
 def wan_sample(workflow, positive, negative, latent, steps=4):
@@ -943,6 +966,61 @@ def save_video(workflow, images, prefix, fps=16.0, audio=None):
     workflow["save"] = {"class_type": "SaveVideo", "inputs": {
         "video": ["video", 0], "filename_prefix": f"{LABOR_SUBFOLDER}/{prefix}", "format": "mp4"}}
     return workflow
+
+
+# Nur auf kiste (Dateien seit 21.11.2026): „flüssiger“ – FILM rechnet zwischen je zwei Bildern eines dazu
+# (Wan 16 → 32 Bilder pro Sekunde, Vorlage „utility_video_frame_interpolation“), und Ton für das stumme Wan mit
+# MMAudio (kijai/ComfyUI-MMAudio, Commit 8eaeb72). Die Brücke meldet dem Studio, was davon da ist (kiste_faehigkeiten).
+FILM = "film_net_fp16.safetensors"
+MMAUDIO = {"model": "mmaudio_large_44k_v2_fp16.safetensors", "vae": "mmaudio_vae_44k_fp16.safetensors",
+           "synchformer": "mmaudio_synchformer_fp16.safetensors",
+           "clip": "apple_DFN5B-CLIP-ViT-H-14-384_fp16.safetensors"}
+MMAUDIO_FPS = 25  # MMAudioSampler nimmt die ersten 25·Dauer Bilder als 25-fps-Folge (Synchformer)
+
+
+def wan_fluessiger(body):
+    """Einstellung „Bilder pro Sekunde“ = „32 (flüssiger)“."""
+    return str(body.get("fps") or "").startswith("32")
+
+
+def wan_finish(workflow, body, prompt, frames, prefix):
+    """Wan-Video speichern (Bilder in "dec", 16 pro Sekunde) – auf Wunsch flüssiger (FILM ×2, 32 fps) und mit Ton
+    (MMAudio, Einstellung „ton“ wie bei LTX). Der Ton braucht FILM mit: Der MMAudio-Knoten liest die Bilder als
+    25-fps-Folge, aus 16 fps lassen sich keine 25 machen – aus den 32 fps von FILM gleichmäßig schon."""
+    smooth, sound = wan_fluessiger(body), body.get("ton") is True
+    images, fps = ["dec", 0], float(WAN_FPS)
+    if smooth or sound:
+        require_files([("frame_interpolation", FILM)], "Flüssiger (FILM)", True)
+        workflow["film"] = {"class_type": "FrameInterpolationModelLoader", "inputs": {"model_name": FILM}}
+        workflow["film_x2"] = {"class_type": "FrameInterpolate", "inputs": {
+            "interp_model": ["film", 0], "images": images, "multiplier": 2}}
+    audio = None
+    if sound:
+        require_files([("mmaudio", name) for name in MMAUDIO.values()], "Ton (MMAudio)", True)
+        seconds = frames / WAN_FPS
+        # MMAudio kennt nur Englisch: schon übersetzt („_original“) – sonst hier (gleiche Anweisung wie „erzeugen“)
+        english = prompt if body.get("_original") or body.get("_vorschau") else \
+            english_instruction("erzeugen", prompt, "Ton (MMAudio)")
+        workflow.update({
+            "mma_clip": {"class_type": "CreateVideo", "inputs": {"images": ["film_x2", 0], "fps": 2.0 * WAN_FPS}},
+            "mma_25": {"class_type": "VideoFrameSample", "inputs": {
+                "video": ["mma_clip", 0], "num_frames": math.ceil(seconds * MMAUDIO_FPS), "strategy": "uniform",
+                "seed": 0}},
+            "mma_frames": {"class_type": "GetVideoComponents", "inputs": {"video": ["mma_25", 0]}},
+            "mma_model": {"class_type": "MMAudioModelLoader", "inputs": {
+                "mmaudio_model": MMAUDIO["model"], "base_precision": "fp16"}},
+            "mma_utils": {"class_type": "MMAudioFeatureUtilsLoader", "inputs": {
+                "vae_model": MMAUDIO["vae"], "synchformer_model": MMAUDIO["synchformer"], "clip_model": MMAUDIO["clip"],
+                "mode": "44k", "precision": "fp16"}},
+            "mma_audio": {"class_type": "MMAudioSampler", "inputs": {
+                "mmaudio_model": ["mma_model", 0], "feature_utils": ["mma_utils", 0], "images": ["mma_frames", 0],
+                "duration": round(seconds, 3), "steps": 25, "cfg": 4.5, "seed": seed_of(body) % 2**32,
+                "prompt": english, "negative_prompt": "", "mask_away_clip": False, "force_offload": True}},
+        })
+        audio = ["mma_audio", 0]
+    if smooth:
+        images, fps = ["film_x2", 0], 2.0 * WAN_FPS
+    return save_video(workflow, images, prefix, fps=fps, audio=audio)
 
 
 def wan_length(body):
@@ -988,7 +1066,7 @@ def wan14b_workflow(body, on_labor=True):
         workflow["latent"] = {"class_type": "EmptyHunyuanLatentVideo", "inputs": {
             "width": width, "height": height, "length": common["length"], "batch_size": 1}}
         wan_sample(workflow, ["pos", 0], ["neg", 0], ["latent", 0], stufe["steps"])
-    return save_video(workflow, ["dec", 0], "wan14b")
+    return wan_finish(workflow, body, prompt, common["length"], "wan14b")
 
 
 # LTX-2.5 22B destilliert (Lightricks) nach den offiziellen ComfyUI-Vorlagen „video_ltx2_5_t2v“/„…_i2v“: Stufe 1 in
@@ -1432,10 +1510,12 @@ def speak_workflow(body, on_labor=True):
     image, audio_url = (body.get("reference_image_urls") or [None])[0], body.get("audio_url")
     if not image or not audio_url:
         raise ValueError("Für „Sprechen lassen“ brauchst du ein Bild der Person und eine Sprachaufnahme (WAV).")
-    if KI_KISTE and S2V["unet"] not in labor_files("diffusion_models"):
-        return ltx25_speak_workflow(body, on_labor)  # KI-Kiste: ohne Wan S2V mit LTX-2.5 (Bild + Ton → Video)
-    require_files([("diffusion_models", S2V["unet"]), ("loras", S2V["lora"]), ("text_encoders", WAN_TE),
-                   ("vae", WAN_VAE)], "Sprechen lassen", True)
+    # KI-Kiste: LTX-2.5 (schnell, bis 10 s, Bild + Ton → Video) ist Standard; Wan S2V nur, wenn im Studio gewählt
+    # (Einstellung „modell“ – das Studio bietet sie nur an, wenn S2V auf kiste liegt). Auf dem PC wie bisher S2V.
+    if KI_KISTE and not str(body.get("modell") or "").startswith("Wan"):
+        return ltx25_speak_workflow(body, on_labor)
+    require_files([("diffusion_models", S2V["unet"]), ("loras", S2V["lora"]), ("audio_encoders", S2V["audio"]),
+                   ("text_encoders", WAN_TE), ("vae", WAN_VAE)], "Sprechen lassen", True)
     prompt = str(body.get("prompt") or "").strip() or "The person talks naturally and looks into the camera."
     workflow = {}
     ref, width, height = scaled_image(workflow, "ref", image, body)
@@ -1794,7 +1874,8 @@ def video_sharpen_workflow(body, on_labor=True):
     """Video schärfer machen: nach der Vorlage „SeedVR2 3B: Upscale Video“ – erst klassisch auf die Zielgröße, dann
     ergänzt SeedVR2 in einem Schritt die Details; lange Videos in Zeitabschnitten, die in den freien Grafikspeicher
     passen (SeedVR2TemporalChunk, je 21 Bilder). Ton und Bildrate bleiben."""
-    require_files([("diffusion_models", SEEDVR2_MODEL), ("vae", SEEDVR2_VAE)], "Video schärfer machen", on_labor)
+    unet = seedvr2_model(on_labor)
+    require_files([("diffusion_models", unet), ("vae", SEEDVR2_VAE)], "Video schärfer machen", on_labor)
     workflow = {}
     frames, audio, fps = load_video(workflow, body)
     # Kacheln 256 statt 512 (Vorlage): der SeedVR2-VAE kodiert je Kachel alle Bilder auf einmal – mit 512 wollte er für
@@ -1812,7 +1893,7 @@ def video_sharpen_workflow(body, on_labor=True):
             # sollen andere Konten daneben noch Platz haben
             "latent": ["enc", 0], "temporal_overlap": 0, "chunking_mode": "manual",
             "chunking_mode.frames_per_chunk": 21}},
-        "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": SEEDVR2_MODEL, "weight_dtype": "default"}},
+        "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}},
         "cond": {"class_type": "SeedVR2Conditioning", "inputs": {"model": ["unet", 0], "vae_conditioning": ["chunks", 0]}},
         "sample": {"class_type": "KSampler", "inputs": {
             "model": ["unet", 0], "positive": ["cond", 0], "negative": ["cond", 1], "latent_image": ["chunks", 0],
@@ -2319,8 +2400,20 @@ def sheet_format(tool, body):
     return tool == "fashion" and str(body.get("aspect_ratio") or "") in TOOL_SIZES
 UPSCALERS = {"Detailtreu": "4x-UltraSharpV2.safetensors", "Foto": "RealESRGAN_x4plus.safetensors"}
 # SeedVR2 (ByteDance, Apache-2.0): KI-Hochskalierung in einem Schritt, fest in ComfyUI eingebaut
-SEEDVR2_MODEL = "seedvr2_3b_fp8_e4m3fn.safetensors"
+# int8 zuerst, wenn es da ist (kiste seit 21.11.2026: die W7900 rechnet int8 nativ, fp8 nur nachgebildet) – wie SCAIL_UNETS
+SEEDVR2_MODELS = ("seedvr2_3b_int8_convrot.safetensors", "seedvr2_3b_fp8_e4m3fn.safetensors")
+SEEDVR2_MODEL = SEEDVR2_MODELS[-1]
 SEEDVR2_VAE = "seedvr2_ema_vae_fp16.safetensors"
+
+
+def seedvr2_model(on_labor):
+    """Die SeedVR2-Datei, die hier (bzw. auf kiste) liegt – int8 vor fp8."""
+    if on_labor:
+        names = labor_files("diffusion_models")
+    else:
+        names = {name for name in SEEDVR2_MODELS
+                 if os.path.exists(os.path.join(COMFY_DIR, "models", "diffusion_models", name))}
+    return next((name for name in SEEDVR2_MODELS if name in names), SEEDVR2_MODEL)
 # Freistell-Modelle (Ordner background_removal): BiRefNet und das verfeinerte Lucida (beide MIT)
 CUTOUT_MODELS = {"birefnet": "birefnet.safetensors", "lucida": "lucida.safetensors"}
 
@@ -2754,7 +2847,8 @@ def charakter_blatt_ablegen(data):
             continue
         with Image.open(path) as bild:
             blatt.paste(ImageOps.fit(bild.convert("RGB"), (w, h), Image.LANCZOS), (x, y))
-        files.append((path, f"Felder/{nummer:02d} {CHARAKTER_KACHEL_NAMEN[key]}.png"))
+        # mit dem KI-Modell im Namen (Hendrik 22.11.2026, Runde 2, Punkt 17) – die Felder rechnen nur hier mit KLEIN
+        files.append((path, f"Felder/{nummer:02d} {CHARAKTER_KACHEL_NAMEN[key]} – {KLEIN['name']}.png"))
     if not files:
         raise ValueError("Es ist noch kein Feld fertig.")
     anzahl = len(files)
@@ -2775,7 +2869,7 @@ def charakter_blatt_ablegen(data):
     with open(protokoll, "w") as fh:
         fh.write("\n".join(zeilen) + "\n")
     endung = os.path.splitext(start or "")[1].lower() or ".png"  # ein abgelegtes Foto kann JPEG oder WebP sein
-    files = [(ziel, f"{titel}.png")] + ([(start, f"Startbild{endung}")] if start and os.path.isfile(start) else []) \
+    files = [(ziel, f"{titel} – {KLEIN['name']}.png")] + ([(start, f"Startbild{endung}")] if start and os.path.isfile(start) else []) \
         + files + [(protokoll, "Protokoll.txt")]
     # ein kopierter Ablauf (Rezept „Charakter-Sheet“) legt in seinen eigenen Ordner ab
     ablauf = flow_of(data) if data.get("ablauf") else "charakter-sheet"
@@ -2936,7 +3030,8 @@ def upscale_workflow(body, on_labor):
 def seedvr2_workflow(image, factor, folder, on_labor):
     """Wie die ComfyUI-Vorlage „SeedVR2 3B: Upscale Image“: erst klassisch vergrößern, dann ergänzt
     SeedVR2 in einem einzigen Schritt die Details. Kodieren und Dekodieren in Kacheln hält den VRAM klein."""
-    require_files([("diffusion_models", SEEDVR2_MODEL), ("vae", SEEDVR2_VAE)], "SeedVR2", on_labor)
+    unet = seedvr2_model(on_labor)
+    require_files([("diffusion_models", unet), ("vae", SEEDVR2_VAE)], "SeedVR2", on_labor)
     tiles = {"tile_size": 512, "overlap": 128, "temporal_size": 4096, "temporal_overlap": 8}
     return {
         "load": {"class_type": "LoadImage", "inputs": {"image": image}},
@@ -2947,7 +3042,7 @@ def seedvr2_workflow(image, factor, folder, on_labor):
         "pre": {"class_type": "SeedVR2Preprocess", "inputs": {"resized_images": ["resize", 0]}},
         "vae": {"class_type": "VAELoader", "inputs": {"vae_name": SEEDVR2_VAE}},
         "enc": {"class_type": "VAEEncodeTiled", "inputs": {"pixels": ["pre", 0], "vae": ["vae", 0], **tiles}},
-        "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": SEEDVR2_MODEL, "weight_dtype": "default"}},
+        "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}},
         "cond": {"class_type": "SeedVR2Conditioning", "inputs": {"model": ["unet", 0], "vae_conditioning": ["enc", 0]}},
         "sample": {"class_type": "KSampler", "inputs": {
             "model": ["unet", 0], "positive": ["cond", 0], "negative": ["cond", 1], "latent_image": ["enc", 0],
@@ -4820,6 +4915,16 @@ KNOWN_MODELS = {
     "wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors": ("Video", "Wan 2.2 14B Bild zu Video (high noise)"),
     "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors": ("Video", "Wan 2.2 14B Bild zu Video (low noise)"),
     "wan2.2_s2v_14B_fp8_scaled.safetensors": ("Video", "Wan 2.2 S2V 14B (Sprechen lassen)"),
+    "wan2.2_i2v_A14b_high_noise_int8_lightx2v_4step.safetensors":
+        ("Video", "Wan 2.2 Bild zu Video int8 (4 Schritte, high noise)"),
+    "wan2.2_i2v_A14b_low_noise_int8_lightx2v_4step.safetensors":
+        ("Video", "Wan 2.2 Bild zu Video int8 (4 Schritte, low noise)"),
+    "film_net_fp16.safetensors": ("Zubehör", "FILM (Zwischenbilder, Video flüssiger)"),
+    "mmaudio_large_44k_v2_fp16.safetensors": ("Zubehör", "MMAudio Large 44k v2 (Ton zum Video)"),
+    "mmaudio_vae_44k_fp16.safetensors": ("Zubehör", "MMAudio VAE 44k"),
+    "mmaudio_synchformer_fp16.safetensors": ("Zubehör", "MMAudio Synchformer (Ton passend zum Bild)"),
+    "apple_DFN5B-CLIP-ViT-H-14-384_fp16.safetensors": ("Zubehör", "DFN5B CLIP ViT-H (Bildverständnis für MMAudio)"),
+    "bigvgan_generator.pt": ("Zubehör", "BigVGAN v2 44 kHz (Vocoder für MMAudio)"),
     "wan2.2_fun_camera_high_noise_14B_fp8_scaled.safetensors": ("Video", "Wan 2.2 Fun Camera 14B (high noise)"),
     "wan2.2_fun_camera_low_noise_14B_fp8_scaled.safetensors": ("Video", "Wan 2.2 Fun Camera 14B (low noise)"),
     "wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors": ("Zubehör", "Wan lightx2v 4 Schritte T2V (high)"),
@@ -4831,6 +4936,7 @@ KNOWN_MODELS = {
     "birefnet.safetensors": ("Zubehör", "BiRefNet (Hintergrund entfernen)"),
     "lucida.safetensors": ("Zubehör", "Lucida (Hintergrund entfernen, Haare und feine Kanten)"),
     "seedvr2_3b_fp8_e4m3fn.safetensors": ("Bild", "SeedVR2 3B (KI-Hochskalieren)"),
+    "seedvr2_3b_int8_convrot.safetensors": ("Bild", "SeedVR2 3B int8 (KI-Hochskalieren, schneller)"),
     "seedvr2_ema_vae_fp16.safetensors": ("Zubehör", "SeedVR2 VAE"),
     "4x-UltraSharpV2.safetensors": ("Zubehör", "4x-UltraSharp V2 (Hochskalieren)"),
     "RealESRGAN_x4plus.safetensors": ("Zubehör", "RealESRGAN x4 (Hochskalieren, Fotos)"),
@@ -4854,7 +4960,8 @@ KNOWN_MODELS = {
 FOLDER_CATEGORY = {"checkpoints": "Bild", "text_encoders": "Zubehör", "clip": "Zubehör", "vae": "Zubehör",
                    "loras": "Zubehör", "upscale_models": "Zubehör", "clip_vision": "Zubehör",
                    "background_removal": "Zubehör", "audio_encoders": "Zubehör", "controlnet": "Zubehör",
-                   "model_patches": "Zubehör", "hunyuan3d": "3D", "interpolation": "Zubehör", "RMBG": "Zubehör"}
+                   "model_patches": "Zubehör", "hunyuan3d": "3D", "interpolation": "Zubehör", "RMBG": "Zubehör",
+                   "frame_interpolation": "Zubehör", "mmaudio": "Zubehör"}
 GENERIC_NAME = re.compile(r"(model|diffusion_pytorch_model|pytorch_model)([._].*)?$")
 LABOR_MODELS_DIR = "" if ON_KISTE else "Labor-PC kiste"  # Unterordner von KI-Modelle für die Modelle auf kiste
 
@@ -5315,7 +5422,34 @@ def auto_models():
         entries = load_auto()
     # dazu die fertigen Charaktere aus dem Modelltraining („Lena · FLUX.2 Klein“, Familie flux2-klein-charakter)
     extra = modelltraining.auto_eintraege() if modelltraining else []
-    return {"modelle": [e for e in entries.values() if e.get("datei")] + extra}
+    return {"modelle": [e for e in entries.values() if e.get("datei")] + extra, "faehigkeiten": kiste_faehigkeiten()}
+
+
+kiste_faehig = {"zeit": 0.0, "werte": {}}
+
+
+def kiste_faehigkeiten():
+    """Nur auf KI-Kiste: was die Modellordner dort zusätzlich hergeben – das Studio bietet danach an:
+    „32 (flüssiger)“ (FILM) und den Ton-Schalter (MMAudio, braucht FILM mit) bei Wan 2.2 14B und bei „Sprechen
+    lassen“ die Wahl LTX-2.5 / Wan S2V. Höchstens einmal pro Minute nachgesehen; läuft ComfyUI gerade nicht,
+    bleibt der letzte Stand (beim nächsten Abruf wird es wieder versucht)."""
+    if not KI_KISTE:
+        return {}
+    if time.time() - kiste_faehig["zeit"] < 60:
+        return kiste_faehig["werte"]
+    try:
+        unets, loras = labor_files("diffusion_models"), labor_files("loras")
+        film = FILM in labor_files("frame_interpolation")
+        werte = {
+            "fluessiger": film,
+            "wan_ton": film and set(MMAUDIO.values()) <= labor_files("mmaudio"),
+            "s2v": S2V["unet"] in unets and S2V["lora"] in loras and S2V["audio"] in labor_files("audio_encoders"),
+        }
+    except Exception as err:  # noqa: BLE001 – ComfyUI startet noch / Knoten fehlt: dann eben noch nicht
+        print(f"[bruecke] Fähigkeiten von kiste noch unbekannt: {err}", flush=True)
+        return kiste_faehig["werte"]
+    kiste_faehig.update(zeit=time.time(), werte=werte)
+    return werte
 
 
 def auto_entry(model):
@@ -6617,6 +6751,10 @@ def duration_key(model, body):
     # Videomodelle mit Qualitätsstufe (kiste): je Stufe, Länge und Bildrate eigene Zeiten – „Fein“ rechnet länger
     if body.get("qualitaet"):
         key += f"|{body.get('qualitaet')}|{body.get('duration') or ''}|{body.get('fps') or ''}"
+        if body.get("ton") is True and model == "labor/wan-2.2-14b":  # Ton mit MMAudio rechnet extra
+            key += "|ton"
+    if model == "labor/tool/sprechen" and body.get("modell"):  # Sprechen lassen auf KI-Kiste: LTX-2.5 oder Wan S2V
+        key += f"|{body.get('modell')}"
     return key
 
 
@@ -11023,12 +11161,17 @@ DAZ_POSE_GESPIEGELT = "#gespiegelt"  # hinter dem Pfad: Blender spiegelt die Pos
 
 
 def daz_mimik_erlaubt(mid):
-    """Nur ein Gesichtsausdruck, den es in blender/daz/mimik.json gibt (Hendrik 20.11.2026)."""
+    """Nur ein Gesichtsausdruck, den es in blender/daz/mimik.json gibt (Hendrik 20.11.2026) – oder Augen und Mund
+    verbunden, mit „+“ (Runde 3, 22.11.2026: „flirtaugen05+flirtmund11“; mimik_rezept in daz_gemeinsam.py)."""
     if not isinstance(mid, str) or not mid or len(mid) > 64:
+        return False
+    teile = mid.split("+")
+    if len(teile) > 2 or len(set(teile)) != len(teile):
         return False
     try:
         with open(os.path.join(STUDIO_DIR, "blender", "daz", "mimik.json"), encoding="utf-8") as fh:
-            return any(a.get("id") == mid for a in json.load(fh).get("ausdruecke", []))
+            ids = {a.get("id") for a in json.load(fh).get("ausdruecke", [])}
+        return all(t in ids for t in teile)
     except (OSError, ValueError):
         return False
 

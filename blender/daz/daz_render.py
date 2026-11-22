@@ -418,11 +418,10 @@ if OPT.get("naegel"):
     elif rig.get("ki_naegel") != naegel_hex(OPT["naegel"]):
         log("Nagellack", OPT["naegel"], "auf", naegel_setzen(rig, body, OPT["naegel"]))
 
-if OPT.get("mimik"):  # Gesichtsausdruck aus mimik.json (DAZ-FACS-Regler), z. B. mimik=smize
+if OPT.get("mimik"):  # Gesichtsausdruck aus mimik.json (DAZ-FACS-Regler), z. B. mimik=smize oder Augen+Mund
     import importlib
-    import json
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mimik.json"), encoding="utf-8") as fh:
-        rezept = next((a["rezept"] for a in json.load(fh)["ausdruecke"] if a["id"] == OPT["mimik"]), None)
+    from daz_gemeinsam import mimik_rezept
+    rezept = mimik_rezept(OPT["mimik"])
     if rezept is None:
         log("Mimik unbekannt:", OPT["mimik"])
     elif rezept:

@@ -18,6 +18,7 @@ import {
   LADEN_MS,
   Leiste,
   TeileKasten,
+  useRutschen,
 } from "./blender-modelle-daz"
 import { teilBild } from "./blender-model-block"
 import { useFsk18Fest } from "./fsk18"
@@ -283,7 +284,14 @@ export function TeileAnziehen({
     </>
   ) : null
 
-  const sichtbar = stuecke.filter((o) => !versteckt.includes(versteckId(o)))
+  // Punkt 6 (Hendrik 22.11.2026, Runde 2): the pieces worn first – top left – the rest behind them, each in its
+  // order; a piece put on or taken off glides to its new place
+  const sichtbar = stuecke
+    .filter((o) => !versteckt.includes(versteckId(o)))
+    .map((o, i) => ({ o, i, an: getragen(o) }))
+    .sort((a, b) => Number(b.an) - Number(a.an) || a.i - b.i)
+    .map(({ o }) => o)
+  const rutschBox = useRutschen(sichtbar.map((o) => o.name).join("|"))
   // the archive: this model's pieces hidden with the eye
   const archiv = stuecke
     .filter((o) => versteckt.includes(versteckId(o)))
@@ -349,7 +357,7 @@ export function TeileAnziehen({
 
       {/* one list of everything – it scrolls on its own under the strip */}
       <TeileKasten>
-        <div className="flex flex-wrap items-start gap-2">
+        <div ref={rutschBox} className="relative flex flex-wrap items-start gap-2">
           {sichtbar.map((o) => {
             const an = getragen(o)
             const halten = laedt?.id === o.name
@@ -359,6 +367,7 @@ export function TeileAnziehen({
             return (
               <Kachel
                 key={o.name}
+                rutschId={o.name}
                 eintrag={{
                   id: o.name,
                   name: titel(o),

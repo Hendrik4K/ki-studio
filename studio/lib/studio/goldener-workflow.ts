@@ -401,6 +401,10 @@ export function gwFigurAuftrag(
     lippen?: string
     makeup?: string
     lidstrich?: string
+    /** the make-up in its parts (Kleiderschrank 22.11.2026) */
+    grundierung?: string
+    rouge?: string
+    lidschatten?: string
     kopf?: Record<string, number>
     koerper?: Record<string, number>
     /** eyebrow style and the fine sliders of the looks (Kleiderschrank K4, blender/daz/daz_feinregler.py) */
@@ -433,6 +437,9 @@ export function gwFigurAuftrag(
     ...(a.brauen ? { brauen: a.brauen } : {}),
     ...(a.lippen ? { lippen: a.lippen } : {}),
     ...(a.makeup ? { makeup: a.makeup } : {}),
+    ...(a.grundierung ? { grundierung: a.grundierung } : {}),
+    ...(a.rouge ? { rouge: a.rouge } : {}),
+    ...(a.lidschatten ? { lidschatten: a.lidschatten } : {}),
     ...(a.lidstrich ? { lidstrich: a.lidstrich } : {}),
     ...(a.kopf && Object.values(a.kopf).some(Boolean) ? { kopf: a.kopf } : {}),
     ...(a.koerper && Object.values(a.koerper).some(Boolean) ? { koerper: a.koerper } : {}),

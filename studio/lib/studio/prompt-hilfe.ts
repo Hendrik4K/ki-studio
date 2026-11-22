@@ -208,6 +208,20 @@ export const PROMPT_HILFE = {
       "Aufgeschlagenes Modemagazin mit glänzenden Seiten auf einem kleinen Stapel.",
     ],
   },
+  // Vergleich (Brennweite, Tiefenschärfe, Kameraposition – Hendrik 22.11.2026, Runde 3): the words before
+  // every variant; the variant's own words (focal length, f-stop, camera height) come after them
+  vergleich: {
+    thema:
+      "the base words of a photorealistic photo made from a 3D render of a person, put in front of every picture of a teaching series (focal lengths, apertures or camera positions). Ask to keep the pose, framing, perspective and proportions exactly as in the source picture, and describe the photo look: real skin with pores, real hair and fabric texture, the plain studio background and the colour mood. Do NOT name a focal length, f-stop, camera angle or distance – every picture adds its own afterwards.",
+    zweck:
+      "the base prompt that turns a 3D render of a person into a photo while keeping pose, framing, perspective and proportions exactly; it is put in front of every picture of a teaching series, which adds its own focal length, f-stop or camera position afterwards – so never add those.",
+    geprueft: false,
+    beispiele: [
+      "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und dieselben Proportionen. Echte Haut mit feinen Poren, einzelne Haarsträhnen, Stoff mit sichtbarer Webung. Hellgraue Studiowand, natürliche Farben.",
+      "Echtes Studiofoto einer echten Person, Pose, Perspektive und Bildausschnitt genau wie in der Vorlage. Natürliche Hautstruktur mit kleinen Unebenheiten, feine Härchen, matter Baumwollstoff. Neutraler grauer Hintergrund, ruhige Stimmung.",
+      "Analoger Filmlook mit feinem Korn, alles andere genau wie die Vorlage: dieselbe Pose, derselbe Ausschnitt, dieselbe Perspektive. Echte Haut, echte Haare, grober Strick. Warmgraue Wand, gedämpfte Farben.",
+    ],
+  },
 } satisfies Record<string, PromptHilfe>
 
 export type PromptHilfeKey = keyof typeof PROMPT_HILFE

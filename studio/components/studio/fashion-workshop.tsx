@@ -87,6 +87,11 @@ import type { PromptHilfeKey } from "@/lib/studio/prompt-hilfe"
 import { isStatusFault, unknownToBridge } from "@/generation/status-fault"
 import { getModel } from "@/generation/catalog"
 import type { GenerationPlane, MediaItem } from "@/generation/catalog"
+import { groupMedia } from "@/generation/catalog/media-inputs"
+import {
+  translatesPrompt,
+  usePromptLanguage,
+} from "@/generation/stores/prompt-language"
 import {
   AUFLOESUNGEN,
   BLENDER_MODELLE_ID,
@@ -150,10 +155,12 @@ import {
   type Aufloesung,
   type Format,
   type Quelle,
+  type ModelChoice,
 } from "@/lib/studio/fashion-flow"
 import {
   kameraQuellenVon,
   lichtWahlVon,
+  reihePromptVon,
   kreaVon,
   realismusVon,
   reiheVon,
@@ -187,8 +194,19 @@ import { MarchingBorder } from "./marching-border"
 import { WaveText } from "./wave-text"
 import { AssetLibraryModal } from "./asset-library"
 import { BlenderModelInput } from "./blender-model-block"
-import { RoomInput, SHOTS_START, ShotsEditor } from "./shots-block"
+import {
+  RoomInput,
+  SHOTS_START,
+  ShotsEditor,
+  ShotsKiSchalter,
+  ShotsModellSchalter,
+} from "./shots-block"
 import { KiBildBlock } from "./ki-bild-block"
+import {
+  AblaufBildMenue,
+  bildMenueEinstellungen,
+  bildMenueMedien,
+} from "./ablauf-bild-menue"
 import {
   KI_BILD_ARTEN,
   KI_BILD_VORLAGEN_SATZ,
@@ -201,19 +219,33 @@ import {
   kiBildModellName,
   kiBildNeu,
   kiBildVorlagenMax,
+  mitBildMenue,
+  raumEinfarbig,
 } from "@/lib/studio/ki-bild"
 import {
   POSE_PUPPE_PROMPT,
   SHOTS_KI_FORMAT,
   SHOTS_KI_MODELL,
   portPflicht,
+  portReihe,
   portUnbenutzt,
+  portVersatz,
+  portZeilen,
+  blockUnbenutzt,
   shotKiPrompt,
   shotPlan,
+  modellAnShots,
+  shotsFigur,
+  shotsKette,
+  shotsKi,
+  shotsKiKey,
+  shotsKiWerte,
+  shotsKreaStaerke,
   shotsModellArt,
   shotsPoseArt,
 } from "@/lib/studio/shots-ki"
 import type { ShotsKiEingaenge } from "@/lib/studio/shots-ki"
+import { ergebnisNamen } from "@/lib/studio/ergebnis-namen"
 import { anotherWindowAtWork, runningHere } from "@/lib/studio/werkstatt-speicher"
 import { lichtSetupKurz } from "@/lib/studio/licht-setup"
 import { LichterKacheln, LiveKopf } from "./licht-panel"
@@ -234,6 +266,7 @@ import {
   NeuRendern,
   lichtKiKey,
   lichtKiName,
+  lichtKiWerte,
   lichtKrea,
   lichtKreaStaerke,
   lichtNotiz,
@@ -249,7 +282,12 @@ import {
 import { CharakterBlatt, CharakterFelder, aktiveFelder } from "./charakter-bausteine"
 import { STARTBILD_ZUSATZ } from "@/lib/studio/charakter-workflow"
 import { BlenderModelle } from "./blender-modelle"
-import { ReiheEditor, ReiheGrid } from "./studio-reihe-block"
+import {
+  ReiheEditor,
+  ReiheGrid,
+  reiheKiKey,
+  reiheKiWerte,
+} from "./studio-reihe-block"
 import { portLagenMessen, usePortLagen } from "@/lib/studio/port-lagen"
 import type { PortLagen } from "@/lib/studio/port-lagen"
 import {
@@ -368,11 +406,24 @@ const CHARAKTER_WIDTH: Partial<Record<BlockKind, number>> = {
 }
 /** KI-Bild (AI Studio): the big picture and, under it, the archive in four columns */
 const KIBILD_WIDTH = 520
-const blockWidth = (b: { kind: BlockKind; w?: number }) =>
+/** Raum, Andere Kleidung and Person with the picture menu (AI Studio, Runde 3: „etwa dreimal so
+    breit“): the picture in use big, the others small beside and under it, the input bar over them */
+const BILDMENUE_WIDTH = 1520
+/** how narrow and how wide a block with the picture menu can be pulled */
+const BILDMENUE_MIN = 720
+const BILDMENUE_MAX = 2200
+/** Shots (Runde 3): the model switch in the header, „Modell“ with its switch, the poses' grid */
+const SHOTS_WIDTH = 440
+/** `flow`: a Raum or Sammelordner with the picture menu (AI Studio) is wide – its own width there is
+    `wBild` (`w` stays the width of „Eigene Bilder“) */
+const blockWidth = (b: FlowBlock | { kind: BlockKind; w?: number }, flow?: Flow) =>
+  (flow && "id" in b && mitBildMenue(b, flow)
+    ? (b.wBild ?? BILDMENUE_WIDTH)
+    : undefined) ??
   b.w ??
   GOLD_WIDTH[b.kind] ??
   CHARAKTER_WIDTH[b.kind] ??
-  (b.kind === "kibild" ? KIBILD_WIDTH : undefined) ??
+  (b.kind === "kibild" ? KIBILD_WIDTH : b.kind === "shots" ? SHOTS_WIDTH : undefined) ??
   (holdsMany(b.kind)
     ? WIDE
     : b.kind === "objektivwechsel"
@@ -460,13 +511,22 @@ function valueOf(block: FlowBlock): Value | undefined {
   // a Blender-Modell passes on its folder – the Shots block reads the model itself (see shotsRun)
   if (block.kind === "blendermodell")
     return block.modell?.pruefung ? block.modell.pfad : undefined
-  // a Raum switched off gives no picture – the Shots block reads its colour itself
-  if (block.kind === "raum") return block.raumAus ? undefined : block.image
+  // a Raum switched off gives no picture – the Shots block reads its colour itself; on „Beschreiben“
+  // it passes on the big picture of its picture menu (Hendrik 22.11.2026)
+  if (block.kind === "raum")
+    return block.raumQuelle === "beschreiben"
+      ? kiBildGross(block)?.url
+      : block.raumAus
+        ? undefined
+        : block.image
   // a KI-Bild passes on its big picture – a Gegenstand all its starred ones (lib/studio/ki-bild.ts)
   if (block.kind === "kibild") return kiBildAusgang(block)
-  // a Sammelordner "Beschreiben" passes on the picture Krea 2 made from its words
+  // a Sammelordner "Beschreiben" passes on the picture Krea 2 made from its words – in the AI Studio
+  // the big picture of its picture menu (Hendrik 22.11.2026)
   if (block.quelle === "beschreiben") {
-    const made = block.result?.bild
+    const made = block.kiBilder?.length
+      ? kiBildGross(block)?.url
+      : block.result?.bild
     if (!made) return undefined
     return BLOCKS[block.kind].many ? [made] : made
   }
@@ -487,7 +547,10 @@ function listOf(value: Value | undefined): string[] {
 function shotsEingaenge(
   flow: Flow,
   block: FlowBlock
-): ShotsKiEingaenge & { verbunden: Record<string, boolean> } {
+): ShotsKiEingaenge & {
+  verbunden: Record<string, boolean>
+  modell?: ModelChoice
+} {
   const von = (port: string) => {
     const link = flow.links.find((l) => l.to === block.id && l.port === port)
     const from = link && flow.blocks.find((b) => b.id === link.from)
@@ -500,8 +563,10 @@ function shotsEingaenge(
   return {
     person: bilder("kiperson")[0],
     kleidung: bilder("kleidung")[0],
-    raum: von("raum")?.raumAus ? undefined : bilder("raum")[0],
+    raum: raumEinfarbig(von("raum")) ? undefined : bilder("raum")[0],
     gegenstaende: bilder("gegenstaende"),
+    // Punkt 23: the figure decides which poses and faces the Shots offer
+    modell: von("modell")?.modell,
     verbunden: {
       modell: !!von("modell"),
       kiperson: !!von("kiperson"),
@@ -731,7 +796,8 @@ function photosOf(flow: Flow, blockId: string): string[] {
 }
 
 function portCount(block: FlowBlock) {
-  return Math.max(portsOf(block).length, BLOCKS[block.kind].output ? 1 : 0)
+  // Shots: „Modell“ and „KI-Person“ share one row (portZeilen)
+  return Math.max(portZeilen(block), BLOCKS[block.kind].output ? 1 : 0)
 }
 
 function isFabric(value: unknown): value is FabricProfile {
@@ -1748,6 +1814,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     if (!texts.length)
       throw new Error("Bitte zuerst mindestens einen Shot beschreiben.")
     const shots = texts.map(shotFromText)
+    // pose and face: the Shots' own inputs (Hendrik 22.11.2026), else as the Blender-Modell had them
+    const figur = shotsFigur(block, modell).render
     // the anchor: the first shot of the whole figure from the front at eye level – or one more render
     const ownAnchor = shots.findIndex(
       (s) => s.abstand === "ganz" && s.winkel === 0 && s.hoehe === "auge"
@@ -1759,7 +1827,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       licht: "studio" as const,
     }
     const room = sources.raum
-    const off = !!room?.raumAus
+    const off = raumEinfarbig(room)
     const raum = off ? undefined : listOf(input.raum)[0]
     // without a Raum block at all: before white
     const farbe = off ? (room?.farbe ?? "#ffffff") : "#ffffff"
@@ -1775,11 +1843,17 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       modelHidden(modell),
       aufnahmen,
       raum ?? farbe,
-      ...(modell.pose ? [modell.pose] : []),
-      ...(modell.dazPose ? [modell.dazPose] : []),
+      ...(figur.pose ? [figur.pose] : []),
+      ...(figur.dazPose ? [figur.dazPose] : []),
       ...(modell.farben ? [modell.farben] : []),
+      ...(figur.mimik ? [figur.mimik] : []),
     ])
     const same = block.result?.modellKey === key
+    // Runde 3: the picture model chosen at the top – photos (and the anchor) of another model go
+    const ki = shotsKi(block)
+    const kiKey = shotsKiKey(block)
+    const gleicheKi = (block.result?.kiKey ?? JSON.stringify(["flux"])) === kiKey
+    if (!gleicheKi) made = []
     let renders = same ? block.result?.modell : undefined
     if (!renders) {
       made = []
@@ -1792,9 +1866,9 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         format: "4:5",
         qualitaet: "schnell",
         szene: { raum: raum ?? null, farbe },
-        ...(modell.pose ? { pose: modell.pose } : {}),
-        ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
-        ...(modell.mimik ? { mimik: modell.mimik } : {}),
+        ...(figur.pose ? { pose: figur.pose } : {}),
+        ...(figur.dazPose ? { daz_pose: figur.dazPose } : {}),
+        ...(figur.mimik ? { mimik: figur.mimik } : {}),
         ...(modell.farben ? { farben: modell.farben } : {}),
       })
       if (answer.status !== "completed" || !isModelRender(answer.ergebnis))
@@ -1803,7 +1877,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         )
       renders = answer.ergebnis
       patchBlock(active, block.id, {
-        result: { modell: renders, modellKey: key, bilder: [] },
+        result: { modell: renders, modellKey: key, bilder: [], kiKey },
       })
     }
     const renderOf = (i: number) => renders!.bilder[i]!.url
@@ -1855,7 +1929,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     const naeheFor = (abstand: (typeof shots)[number]["abstand"]) =>
       // a portrait keeps its framing and the anchor's face: always the closest
       abstand === "nah" ? "sehr nah" : naeheOfTreue(block.treue ?? 0.35)
-    const krea = kreaOfRealismus(block.realismus ?? 0.3)
+    // Krea 2: the second pass after FLUX – or, with „Krea 2“ chosen at the top, the painter itself
+    const krea = shotsKreaStaerke(block)
 
     /** one photo: FLUX.2 Klein from the render, the anchor (if given) and the other references */
     const photo = async (
@@ -1879,7 +1954,9 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         framing(abstand),
         `Der Shot: ${text}.`,
       ]
-      patchBlock(active, block.id, { progress: `${step} · FLUX.2 Klein` })
+      patchBlock(active, block.id, {
+        progress: `${step} · ${LICHT_KIS[ki].name}`,
+      })
       return tool(
         block.id,
         "veredeln",
@@ -1887,7 +1964,14 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         references,
         sentences.join(" "),
         true,
-        { naehe: naeheFor(abstand), licht: "wie 3D" },
+        {
+          naehe: naeheFor(abstand),
+          licht: "wie 3D",
+          // FLUX.2 Klein (Runde 3): the fast distilled one – few steps, as in the Lichtstufen
+          ...(ki === "flux2" ? { modell: "flux2", steps: 4 } : {}),
+          // the settings of the chosen model changed by hand in the block (Hendrik 22.11.2026)
+          ...shotsKiWerte(block),
+        },
         seed
       )
     }
@@ -1907,8 +1991,52 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       )
     }
 
-    // 3. the anchor first – kept on the block, a re-run with the same renders needs no new one
-    let anker = same ? block.result?.anker : undefined
+    // Runde 3: „Krea 2“ chosen at the top – Krea 2 paints every render anew as a photo (no anchor:
+    // the Blender doll keeps face and clothes the same); other clothes cannot go along (no references)
+    if (ki === "krea") {
+      const done = made.slice(0, shots.length)
+      for (let i = done.length; i < shots.length; i++) {
+        if (stop.current) throw new Error("Angehalten")
+        const step = `Shot ${i + 1} von ${shots.length}`
+        patchBlock(active, block.id, {
+          progress: `${step} · Krea 2 (Stärke ${krea})`,
+        })
+        done.push(
+          await generate(
+            block.id,
+            "local-krea-2",
+            {
+              source: [
+                {
+                  id: renderOf(i),
+                  url: renderOf(i),
+                  role: "source",
+                  kind: "image",
+                },
+              ],
+            },
+            `${KREA_BASE} ${shots[i].abstand === "detail" ? "Fotorealistische Detailaufnahme von Stoff, Nähten und Knöpfen, echte Stoffstruktur, weiche Tiefenschärfe. " : "Krass inszenierter, fotorealistischer Mode-Shot mit echtem Licht, echter Haut, echten Haaren und echtem Stoff – kein 3D-Look. "}${texts[i]}.`,
+            true,
+            { ...shotsKiWerte(block), strength: krea },
+            seed
+          )
+        )
+        patchBlock(active, block.id, {
+          result: {
+            bilder: [...done],
+            bild: done[0],
+            modell: renders,
+            modellKey: key,
+            kiKey,
+          },
+        })
+      }
+      return { bilder: done, bild: done[0], modell: renders, modellKey: key, kiKey }
+    }
+
+    // 3. the anchor first – kept on the block, a re-run with the same renders (and the same model)
+    //    needs no new one
+    let anker = same && gleicheKi ? block.result?.anker : undefined
     if (!anker) {
       if (stop.current) throw new Error("Angehalten")
       anker = await photo(
@@ -1921,7 +2049,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         "Anker (ganze Figur)"
       )
       patchBlock(active, block.id, {
-        result: { modell: renders, modellKey: key, bilder: [], anker },
+        result: { modell: renders, modellKey: key, bilder: [], anker, kiKey },
       })
     }
 
@@ -1972,6 +2100,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           modell: renders,
           modellKey: key,
           anker,
+          kiKey,
         },
       })
     }
@@ -1981,6 +2110,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       modell: renders,
       modellKey: key,
       anker,
+      kiKey,
     }
   }
 
@@ -2011,10 +2141,13 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       .filter((z) => z.text)
     if (!zeilen.length)
       throw new Error("Bitte zuerst mindestens einen Shot beschreiben.")
-    // photos of a Blender run do not go on here
-    if (block.result?.kiKey !== "shots-ki") made = []
+    // Runde 3: „Krea 2“ chosen at the top – FLUX 3 Klein paints, Krea 2 makes it photorealistic
+    const krea = shotsKreaStaerke(block)
+    const kiKey = krea ? `shots-ki-krea-${krea}` : "shots-ki"
+    // photos of a Blender run (or of another model) do not go on here
+    if (block.result?.kiKey !== kiKey) made = []
     const room = sources.raum
-    const off = !!room?.raumAus
+    const off = raumEinfarbig(room)
     const raum = off ? undefined : listOf(input.raum)[0]
     const farbe = off ? (room?.farbe ?? "#ffffff") : "#ffffff"
     const seed = block.seed ?? newSeed()
@@ -2025,7 +2158,14 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       role: "reference",
       kind: "image",
     })
-    const settings = { aspectRatio: SHOTS_KI_FORMAT, resolution: "1 MP" }
+    const settings = {
+      aspectRatio: SHOTS_KI_FORMAT,
+      resolution: "1 MP",
+      // the settings of FLUX 3 Klein changed by hand in the block (Hendrik 22.11.2026)
+      ...shotsKiWerte(block),
+    }
+    // the shots build on each other (Hendrik 22.11.2026): shot 1's picture keeps the scene
+    const kette = shotsKette(block)
 
     // the clothes: several pictures on one sheet, so they take one place
     const clothes = listOf(input.kleidung)
@@ -2055,7 +2195,13 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       if (stop.current) throw new Error("Angehalten")
       const step = `Shot ${i + 1} von ${zeilen.length}`
       const { text, pose } = zeilen[i]
-      const plan = shotPlan(text, pose?.bild, ein)
+      const plan = shotPlan(
+        text,
+        pose?.bild,
+        ein,
+        undefined,
+        kette && i > 0 ? done[0] : undefined
+      )
       const poseRef = plan.refs.find((r) => r.was === "pose")
       if (poseRef) {
         if (!puppets[poseRef.url]) {
@@ -2075,27 +2221,43 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         }
       }
       patchBlock(active, block.id, { progress: `${step} · FLUX 3 Klein` })
+      const gemalt = await generate(
+        block.id,
+        SHOTS_KI_MODELL,
+        {
+          reference: plan.refs.map((r) =>
+            item(r === poseRef ? puppets[r.url] : r.url)
+          ),
+        },
+        shotKiPrompt(text, plan, { farbe, spiegeln: pose?.spiegeln }),
+        true,
+        settings,
+        seed
+      )
+      if (krea && stop.current) throw new Error("Angehalten")
+      if (krea)
+        patchBlock(active, block.id, {
+          progress: `${step} · Krea 2 (Fotorealismus ${krea})`,
+        })
       done.push(
-        await generate(
-          block.id,
-          SHOTS_KI_MODELL,
-          {
-            reference: plan.refs.map((r) =>
-              item(r === poseRef ? puppets[r.url] : r.url)
-            ),
-          },
-          shotKiPrompt(text, plan, { farbe, spiegeln: pose?.spiegeln }),
-          true,
-          settings,
-          seed
-        )
+        krea
+          ? await generate(
+              block.id,
+              "local-krea-2",
+              { source: [{ id: gemalt, url: gemalt, role: "source", kind: "image" }] },
+              `${KREA_BASE} Krass inszenierter, fotorealistischer Mode-Shot mit echtem Licht, echter Haut, echten Haaren und echtem Stoff. ${text}.`,
+              true,
+              { strength: krea },
+              seed
+            )
+          : gemalt
       )
       // shown while it works – and kept when it is stopped, "Fortsetzen" goes on from here
       patchBlock(active, block.id, {
-        result: { bilder: [...done], bild: done[0], kiKey: "shots-ki" },
+        result: { bilder: [...done], bild: done[0], kiKey },
       })
     }
-    return { bilder: done, bild: done[0], kiKey: "shots-ki" }
+    return { bilder: done, bild: done[0], kiKey }
   }
 
   /** Lichtstufen: Blender renders the figure four times from the same camera, one light more each
@@ -2234,6 +2396,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
               {
                 strength: krea,
                 steps: kreaWeg.schritte,
+                // the settings of Krea 2 changed by hand in the block (Hendrik 22.11.2026)
+                ...lichtKiWerte(block),
                 aspectRatio: format,
                 resolution: `${mp} MP`,
               },
@@ -2250,6 +2414,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                 naehe,
                 licht: "wie 3D",
                 ...fluxVeredeln(ki, block.lichtQualitaet ?? "normal"),
+                // the settings of FLUX Klein changed by hand in the block (Hendrik 22.11.2026)
+                ...lichtKiWerte(block),
                 resolution: `${mp} MP`,
               },
               seed
@@ -2329,7 +2495,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     if (block.seed === undefined) patchBlock(active, block.id, { seed })
     const hintergrund = reihe.hintergrund ?? "grau"
     // Tutorial Kameraposition: the AI settings of the Lichtstufen (Qualität, Format/eigene Größe,
-    // Auflösung, FLUX 3 Klein or Krea 2 Turbo) – the other studios keep their own format and Krea 2
+    // Auflösung) – the other studios keep their own format; since Runde 3 every one chooses its AI in
+    // the header (FLUX.2 Klein, FLUX 3 Klein, Krea 2), with all its settings and the prompt
     const wieLicht = reihe.kiWie === "licht"
     // what was chosen in the block, else the series' kiVorgabe (Tiefenschärfe: Krea 2 Turbo, Fein)
     const lichtWahl = lichtWahlVon(block)
@@ -2352,7 +2519,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     const blenderQualitaet = wieLicht
       ? qualitaet.blender
       : (reihe.qualitaet ?? "schnell")
-    const ki = wieLicht ? lichtWahl.lichtKi : "krea"
+    // what was chosen in the header, else the series' kiVorgabe (classic series: Krea 2)
+    const ki = lichtWahl.lichtKi
     const key = JSON.stringify([
       modell.pfad,
       modell.blend,
@@ -2369,10 +2537,18 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     ])
     const krea = kreaVon(block)
     const naehe = naeheOfRealismus(realismusVon(block)) ?? "nah"
-    // which AI made the photos and how: photos made otherwise are not carried on
-    const kiKey = wieLicht
-      ? JSON.stringify([ki, qualitaet.schritte, istFluxKi(ki) ? naehe : krea])
-      : undefined
+    // which AI made the photos and how: photos made otherwise are not carried on (without an own
+    // prompt or own settings the key of before – saved results stay valid)
+    const kiKey = reiheKiKey(block)
+    // the AI settings changed by hand in the block (Hendrik 22.11.2026, Runde 3)
+    const kiWerte = reiheKiWerte(block)
+    // the same frame as Blender's: 4:5 at 1.25 MP is exactly 1024 × 1280 (1 MP gave 896 × 1152,
+    // about 2 % cut off at the edges – Brennweiten-Studio, 19.11.2026)
+    const aufloesung = wieLicht
+      ? `${mp} MP`
+      : format === "4:5"
+        ? "1.25 MP"
+        : "1 MP"
     let renders =
       block.result?.modellKey === key ? block.result.modell : undefined
     // photos made from other renders or with another strength are not carried on
@@ -2433,10 +2609,11 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     for (let i = done.length; i < raw.length; i++) {
       if (stop.current) throw new Error("Angehalten")
       const schritt = `Bild ${i + 1} von ${raw.length} (${varianten[i]?.kurz ?? ""})`
-      const worte = [KREA_BASE, reihe.kiBasis, varianten[i]?.kiText]
+      // the block's prompt (else KREA_BASE and the series' kiBasis), then the variant's own words
+      const worte = [reihePromptVon(block), varianten[i]?.kiText]
         .filter(Boolean)
         .join(" ")
-      if (wieLicht) {
+      if (wieLicht || istFluxKi(ki)) {
         // as in the Lichtstufen: FLUX 3 Klein paints the photo, then the bridge puts Blender's light
         // back on it – or Krea 2 Turbo starts from the render (at most the series' kiMax)
         patchBlock(active, block.id, {
@@ -2454,7 +2631,12 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                 },
                 worte,
                 true,
-                { strength: krea, aspectRatio: format, resolution: `${mp} MP` },
+                {
+                  ...kiWerte,
+                  strength: krea,
+                  aspectRatio: format,
+                  resolution: aufloesung,
+                },
                 seed
               )
             : await tool(
@@ -2468,7 +2650,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                   naehe,
                   licht: "wie 3D",
                   ...fluxVeredeln(ki, lichtWahl.lichtQualitaet),
-                  resolution: `${mp} MP`,
+                  ...kiWerte,
+                  resolution: aufloesung,
                 },
                 seed
               )
@@ -2507,12 +2690,12 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           { source: [{ id: raw[i], url: raw[i], role: "source", kind: "image" }] },
           worte,
           true,
-          // the same frame as Blender's: 4:5 at 1.25 MP is exactly 1024 × 1280 (1 MP gave 896 × 1152,
-          // about 2 % cut off at the edges – Brennweiten-Studio, 19.11.2026)
+          // the same frame as Blender's (aufloesung)
           {
+            ...kiWerte,
             strength: krea,
             aspectRatio: format,
-            resolution: format === "4:5" ? "1.25 MP" : "1 MP",
+            resolution: aufloesung,
           },
           seed
         )
@@ -2522,6 +2705,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           modell: renders,
           modellKey: key,
           krea,
+          ...(kiKey ? { kiKey } : {}),
           bilder: [...done],
           reiheAufbau,
         },
@@ -3136,6 +3320,12 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     // the steps that will compute – the sidebar counts them ("1 von 3")
     const computes = (b: FlowBlock) => {
       const spec = BLOCKS[b.kind]
+      // AI Studio: a Raum or Sammelordner with the picture menu paints like a KI-Bild (below)
+      if (mitBildMenue(b, state()))
+        return (
+          (anew && b.id === only && !!b.prompt?.trim()) ||
+          (resume && b.status === "running" && !!b.job)
+        )
       // a described Sammelordner without its picture (or with "Neu erzeugen") paints it first
       if (b.quelle === "beschreiben")
         return (
@@ -3327,20 +3517,20 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       })
       patchWorkshopRun(() => ({ step: { id: `${block.id}-${Date.now()}` } }))
       try {
-        const vorlagen = (block.referenzen ?? []).slice(
-          0,
-          kiBildVorlagenMax(model)
-        )
+        // the picture menu of a Raum or a Sammelordner (AI Studio): its pictures in the roles the
+        // model takes, all its settings, translated as the flag in the menu says
+        const menue = block.kind !== "kibild"
+        const vorlagen = menue
+          ? bildMenueMedien(block, model)
+          : (block.referenzen ?? [])
+              .slice(0, kiBildVorlagenMax(model))
+              .map(
+                (u): MediaItem => ({ id: u, url: u, role: "reference", kind: "image" })
+              )
         const url = await generate(
           block.id,
           model.id,
-          vorlagen.length
-            ? {
-                reference: vorlagen.map(
-                  (u): MediaItem => ({ id: u, url: u, role: "reference", kind: "image" })
-                ),
-              }
-            : {},
+          groupMedia(vorlagen),
           [
             prompt,
             KI_BILD_ARTEN[kiBildArt(block)].zusatz,
@@ -3348,11 +3538,15 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           ]
             .filter(Boolean)
             .join(" "),
-          true,
-          {
-            aspectRatio: kiBildFormat(block, model),
-            resolution: kiBildGroesse(block, model),
-          },
+          menue
+            ? translatesPrompt(model, usePromptLanguage.getState().language)
+            : true,
+          menue
+            ? bildMenueEinstellungen(block, model)
+            : {
+                aspectRatio: kiBildFormat(block, model),
+                resolution: kiBildGroesse(block, model),
+              },
           newSeed()
         )
         // the newest archive – it may have changed (a star, a deletion) while the picture was painted
@@ -3420,6 +3614,16 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           block.kind === "kamerabogen"
         ) {
           patch({ status: block.off ? "off" : "done", error: undefined })
+          return
+        }
+        // AI Studio (Hendrik 22.11.2026): a Raum or a Sammelordner on „Beschreiben“ paints with its
+        // picture menu, like a KI-Bild – only on its own „Generate“
+        if (mitBildMenue(block, current)) {
+          await kiBildMalen(
+            block,
+            patch,
+            current.links.some((l) => l.from === block.id)
+          )
           return
         }
         // the Blender-Modell and the Raum are ready when chosen – the Shots block renders
@@ -3691,11 +3895,10 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                 ansichten_ordner: "Blender",
               }
             : {}),
-          // Lichtstufen: every picture named after its light, numbered from the start – Blender and
-          // the AI photo of a stage side by side ("01 Führung + Blender", "02 Führung + Blender + KI")
-          ...(maker?.kind === "lichtstufen"
-            ? { namen: lichtstufenNamen(serie.length, !!made?.krea) }
-            : {}),
+          // every picture named with the AI model that made it (Hendrik 22.11.2026, Runde 2, Punkt 17);
+          // the Lichtstufen also with the light – Blender and the AI photo of a stage side by side
+          // ("01 Führungslicht – Blender", "02 Führungslicht – FLUX.2 Klein"): lib/studio/ergebnis-namen.ts
+          ...(maker ? { namen: ergebnisNamen(maker, SHOTS_START) } : {}),
           ...(log
             ? {
                 ansichten: log.ansichten,
@@ -3954,6 +4157,41 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       }
     })
 
+  /** Shots on „AI“ (Runde 3, Hendrik 22.11.2026): a Personen-Baustein – a Sammelordner „Person“ on
+      „Beschreiben“ (the picture menu, like „Andere Kleidung“; „Eigene Bilder“ takes own photos) –
+      left of the Shots (below everything when there is no room), linked to the green connector of
+      „Modell“ */
+  const personAnlegen = (shots: FlowBlock) => {
+    const id = newBlockId("sammelordner")
+    edit((f) => {
+      const links = f.links.filter(
+        (l) => !(l.to === shots.id && l.port === "kiperson")
+      )
+      const platz = shots.x - BILDMENUE_WIDTH - 120
+      // below everything: the blocks' height is not known here – the Shots are long
+      const unten = Math.max(...f.blocks.map((b) => b.y)) + 1400
+      return {
+        ...f,
+        blocks: [
+          ...f.blocks,
+          {
+            id,
+            kind: "sammelordner",
+            name: "Person",
+            quelle: "beschreiben",
+            x: platz >= 0 ? platz : 0,
+            y: platz >= 0 ? shots.y : unten,
+            status: "idle",
+          },
+        ],
+        links: [
+          ...links,
+          { id: `${id}>${shots.id}.kiperson`, from: id, to: shots.id, port: "kiperson" },
+        ],
+      }
+    })
+  }
+
   const dropLink = (to: string, port: string) =>
     edit((f) => ({
       ...f,
@@ -4105,7 +4343,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     event.preventDefault()
     event.stopPropagation()
     const start = point(event.clientX, event.clientY).x
-    const origin = blockWidth(block)
+    const origin = blockWidth(block, flow)
     const right = block.x + origin
     let moved = false
     const move = (e: PointerEvent) => {
@@ -4114,18 +4352,26 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       const dx = point(e.clientX, e.clientY).x - start
       // from the left edge the block grows to the left: not past the canvas' left edge
       // Beleuchtung and Lichtstufen may grow much wider: their pictures become bigger (Hendrik 19.11.2026)
-      const max =
-        block.kind === "lichter" || block.kind === "lichtstufen"
+      // the picture menu of the AI Studio (Runde 3): its own width, far wider
+      const menue = mitBildMenue(block, flow)
+      const max = menue
+        ? BILDMENUE_MAX
+        : block.kind === "lichter" || block.kind === "lichtstufen"
           ? 1280
           : MAX_WIDTH
       const limit = side === "l" ? Math.min(max, right) : max
       const w = Math.round(
         Math.min(
           limit,
-          Math.max(WIDTH, side === "l" ? origin - dx : origin + dx)
+          Math.max(menue ? BILDMENUE_MIN : WIDTH, side === "l" ? origin - dx : origin + dx)
         )
       )
-      patchBlock(active, block.id, side === "l" ? { w, x: right - w } : { w })
+      const breite = menue ? { wBild: w } : { w }
+      patchBlock(
+        active,
+        block.id,
+        side === "l" ? { ...breite, x: right - w } : breite
+      )
     }
     const up = () => {
       window.removeEventListener("pointermove", move)
@@ -4400,14 +4646,19 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
   })
   const byId = new Map(flow.blocks.map((b) => [b.id, b]))
   const outPoint = (b: FlowBlock) => ({
-    x: b.x + blockWidth(b),
+    x: b.x + blockWidth(b, flow),
     y: b.y + ausLage(seitlichVon(b.kind, portLagen[b.id])),
   })
   const inPoint = (b: FlowBlock, port: string) => {
-    const index = portsOf(b).findIndex((p) => p.id === port)
+    // its row among the inputs shown (Shots: „Modell“ and „KI-Person“ share the first, one connector
+    // above the other – portVersatz)
+    const index = portReihe(b, port)
     return {
       x: b.x,
-      y: b.y + inLage(seitlichVon(b.kind, portLagen[b.id]), port, Math.max(0, index)),
+      y:
+        b.y +
+        inLage(seitlichVon(b.kind, portLagen[b.id]), port, Math.max(0, index)) +
+        portVersatz(b, port),
     }
   }
   const curve = (a: { x: number; y: number }, b: { x: number; y: number }) => {
@@ -4426,7 +4677,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     x: Math.max(
       0,
       (last?.x ?? 0) +
-        (last ? blockWidth(last) : WIDTH) +
+        (last ? blockWidth(last, flow) : WIDTH) +
         56 +
         (flow.resultShift?.x ?? 0)
     ),
@@ -4442,7 +4693,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     })
   }, [result])
   const width = Math.max(
-    ...flow.blocks.map((b) => b.x + blockWidth(b) + 160),
+    ...flow.blocks.map((b) => b.x + blockWidth(b, flow) + 160),
     result ? resultAt.x + 300 + 40 : 0,
     900
   )
@@ -4484,7 +4735,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
               type="button"
               onClick={() => setShowProjects(false)}
               title="Zurück zum Ablauf"
-              className="flex h-[30px] w-full items-center justify-between gap-1.5 rounded-full border border-primary/50 bg-black/40 px-3 text-[11px] leading-none font-semibold tracking-wide text-foreground uppercase backdrop-blur-md transition-colors hover:border-primary hover:text-primary"
+              className="flex h-[30px] w-full items-center justify-between gap-1.5 rounded-full border border-red-500/70 bg-black/40 px-3 text-[11px] leading-none font-bold tracking-wide text-red-400 uppercase backdrop-blur-md transition-colors hover:border-red-400 hover:bg-red-500/15 hover:text-red-300"
             >
               <span className="flex items-center gap-1.5">
                 <ArrowLeft className="size-3.5" />
@@ -4872,6 +5123,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                     }}
                     onFabric={setFabric}
                     onAnswer={(choice) => answer(block.id, choice)}
+                    onStop={halt}
+                    onPersonAnlegen={() => personAnlegen(block)}
                   />
                 ))}
                 </Fsk18Bereich.Provider>
@@ -4958,10 +5211,10 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                 type="button"
                 onClick={() => setShowProjects(false)}
                 title="Zurück zum Ablauf"
-                className="-mx-0.5 flex shrink-0 items-center gap-2 rounded-lg bg-white/[0.06] pt-1 pr-1.5 pb-1.5 pl-2.5 text-foreground transition-colors hover:bg-primary/15 hover:text-primary"
+                className="-mx-0.5 flex shrink-0 items-center gap-2 rounded-lg bg-white/[0.06] pt-1 pr-1.5 pb-1.5 pl-2.5 text-red-400 transition-colors hover:bg-red-500/15 hover:text-red-300"
               >
                 <ArrowLeft className="size-4" />
-                <span className="text-xs font-medium tracking-wide uppercase">
+                <span className="text-xs font-bold tracking-wide uppercase">
                   Zurück zum Ablauf
                 </span>
               </button>
@@ -5136,12 +5389,15 @@ const STATUS_LABEL: Partial<Record<FlowBlock["status"], string>> = {
 function kiText(block: FlowBlock, text: string) {
   return block.kind === "lichtstufen"
     ? text.replaceAll("FLUX.2 Klein", LICHT_KIS[block.lichtKi ?? LICHT_KI_STANDARD].name)
-    : block.kind === "kibild"
+    : // Vergleich: the AI chosen in its header (Hendrik 22.11.2026, Runde 3)
+      block.kind === "studioreihe" && lichtWahlVon(block).lichtKi !== "krea"
+      ? text.replaceAll("Krea 2", LICHT_KIS[lichtWahlVon(block).lichtKi].name)
+      : block.kind === "kibild"
       ? text.replaceAll("FLUX 3 Klein", kiBildModellName(kiBildModell(block)))
       : block.kind === "shots" && shotsModellArt(block) === "ki"
         ? // „AI-Modell“: no Blender – FLUX 3 Klein paints each shot from the KI-Person
           text
-            .replace("Blender + FLUX.2 Klein", "FLUX 3 Klein")
+            .replace("Blender + FLUX 3 Klein", "FLUX 3 Klein")
             .replace(
               "rendert jeden Shot und macht ein Foto daraus",
               "malt jeden Shot mit der KI-Person als Vorlage"
@@ -5168,6 +5424,8 @@ function BlockCard({
   onWeiter,
   onFabric,
   onAnswer,
+  onStop,
+  onPersonAnlegen,
 }: {
   block: FlowBlock
   flow: Flow
@@ -5191,6 +5449,10 @@ function BlockCard({
   onWeiter: () => void
   onFabric: (profile: FabricProfile) => void
   onAnswer: (answer: Answer) => void
+  /** stops what runs now (the picture menu's Cancel) */
+  onStop: () => void
+  /** Shots on „AI“: puts a Personen-Baustein at the green connector of „Modell“ */
+  onPersonAnlegen: () => void
 }) {
   // FSK 18: a flow with a figure without clothes – its results are covered
   const fsk18Zu = useFsk18Zu()
@@ -5208,6 +5470,42 @@ function BlockCard({
   const garment = block.result?.kleidung3d
   // the (i): the long hint opens in a panel right of the block
   const [infoOpen, setInfoOpen] = useState(false)
+  // AI Studio: a Raum or Sammelordner painting with the picture menu – wide, „Beschreiben | Eigene
+  // Bilder“ in the middle of its header (Runde 3, Hendrik 22.11.2026)
+  const bildMenue =
+    (block.kind === "raum" || block.kind === "sammelordner") &&
+    mitBildMenue(block, flow)
+  const quelleSchalter =
+    block.kind === "sammelordner" || block.kind === "raum" ? (
+      <SourceSwitch
+        value={
+          block.kind === "raum"
+            ? block.raumQuelle === "beschreiben"
+              ? "beschreiben"
+              : "fotos"
+            : (block.quelle ?? "fotos")
+        }
+        disabled={running}
+        gross={bildMenue}
+        beschreibenHinweis={
+          block.kind === "raum" ||
+          mitBildMenue({ ...block, quelle: "beschreiben" }, flow)
+            ? "Du beschreibst es, ein Bildmodell deiner Wahl malt es – das Menü „Bild erzeugen“ im Baustein"
+            : undefined
+        }
+        onChange={(quelle) =>
+          onPatch(
+            block.kind === "raum"
+              ? {
+                  raumQuelle: quelle === "beschreiben" ? "beschreiben" : undefined,
+                  status: "idle",
+                  error: undefined,
+                }
+              : { quelle, status: "idle", error: undefined }
+          )
+        }
+      />
+    ) : null
   const iconButton =
     "relative flex size-6 shrink-0 items-center justify-center rounded-md text-q-text-secondary hover:bg-white/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
   // the ports beside the content (Vergleich, Kameraposition): measured after every drawing and when
@@ -5262,9 +5560,13 @@ function BlockCard({
         block.kind === "blendermodell" &&
           !block.off &&
           (block.status === "idle" || block.status === "done" || block.status === "running") &&
-          "border-[#e87d0d]/70"
+          "border-[#e87d0d]/70",
+        // Shots (Runde 3): hangs only on the connector „Blender | AI“ does not use – completely grey
+        !linking &&
+          blockUnbenutzt(flow, block.id) &&
+          "opacity-40 grayscale hover:opacity-75"
       )}
-      style={{ left: block.x, top: block.y, width: blockWidth(block) }}
+      style={{ left: block.x, top: block.y, width: blockWidth(block, flow) }}
     >
       {/* the four corners: a round grip about them, the cursor shows it – pulled sideways the block
           gets wider or narrower (the height follows its content) */}
@@ -5301,6 +5603,8 @@ function BlockCard({
               (block.status === "done" &&
                 block.kind !== "lichter" &&
                 block.kind !== "lichtstufen" &&
+                // nor the Vergleich: on the left its view choice (Hendrik 22.11.2026, Runde 3)
+                block.kind !== "studioreihe" &&
                 // nor the Personen-Blender-Modell: its name says it (Hendrik 21.11.2026)
                 block.kind !== "blendermodell") ||
               block.status === "paused"
@@ -5354,17 +5658,31 @@ function BlockCard({
             <RotateCcw className="size-3.5" />
           </button>
         ) : null}
-        {block.kind === "studioreihe" && lagen ? (
-          // the Vergleich with its inputs beside the pictures: no port row – how to compare sits up here
-          <span onPointerDown={(event) => event.stopPropagation()}>
-            <LightStagesVergleich block={block} onPatch={onPatch} />
+        {block.kind === "studioreihe" || block.kind === "lichtstufen" ? (
+          // Lichtstudio and Vergleich (Hendrik 22.11.2026, Runde 3): on the left how to compare
+          // (Übereinander, Nebeneinander, Schieber), in the middle the AI, on the right only the bin
+          <span
+            className="relative z-10 shrink-0"
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <LightStagesVergleich
+              block={block}
+              mitKi={
+                block.kind === "studioreihe"
+                  ? kreaVon(block) > 0 || (block.result?.krea ?? 0) > 0
+                  : undefined
+              }
+              onPatch={onPatch}
+            />
           </span>
         ) : null}
         {!isInput &&
         !gold &&
         !spec.soon &&
         !unavailable &&
-        block.kind !== "lichtstufen" ? (
+        // Lichtstufen: „Neu rendern“ instead; Vergleich: no ▶ on hover (Hendrik 22.11.2026, Runde 3)
+        block.kind !== "lichtstufen" &&
+        block.kind !== "studioreihe" ? (
           <button
             type="button"
             disabled={running}
@@ -5386,28 +5704,50 @@ function BlockCard({
             name={block.name}
             title={spec.title}
             disabled={running}
+            // the picture menu (Runde 3): the name on the left, „Beschreiben | Eigene Bilder“ in the middle
+            links={bildMenue}
             buttonClass={cn(iconButton, HOVER_ONLY)}
             onRename={(name) => onPatch({ name })}
           />
-        ) : block.kind === "lichtstufen" ? (
-          // Lichtstufen (Professor 20.11.2026): right of the name the switch Krea 2 ◯— FLUX 3 Klein
-          <div className="pointer-events-none absolute inset-x-10 flex items-center justify-center gap-3">
-            <span className="pointer-events-auto truncate text-q-body-sm-medium text-foreground">
+        ) : block.kind === "shots" ? (
+          // Runde 3 (Hendrik 22.11.2026): the picture model in the middle, like the Lichtstudio – the
+          // name on the left
+          <>
+            <span className="shrink-0 text-q-body-sm-medium text-foreground">
               {block.name ?? spec.title}
             </span>
-            <span className="pointer-events-auto">
-              <LichtKiSchalter
+            <div className="flex min-w-0 flex-1 justify-center px-2">
+              <ShotsKiSchalter
                 block={block}
                 disabled={running}
                 onPatch={onPatch}
               />
-            </span>
+            </div>
+          </>
+        ) : block.kind === "lichtstufen" || block.kind === "studioreihe" ? (
+          // Lichtstudio and Vergleich (Hendrik 22.11.2026, Runde 3): no title („Führungslicht“ … and
+          // the variants say it) – the AI switch in the middle, using the whole room up to the bin
+          <div
+            className="flex min-w-0 flex-1 justify-center px-1"
+            title={block.name ? `${spec.title}: ${block.name}` : spec.title}
+          >
+            <LichtKiSchalter
+              block={block}
+              ki={
+                block.kind === "studioreihe"
+                  ? lichtWahlVon(block).lichtKi
+                  : undefined
+              }
+              breit
+              disabled={running}
+              onPatch={onPatch}
+            />
           </div>
         ) : (
           <span
             title={block.name ? `${spec.title}: ${block.name}` : undefined}
             className={cn(
-              TITLE_CENTER,
+              bildMenue ? TITLE_LINKS : TITLE_CENTER,
               // Goldener Workflow: Live-Blender and its quality fill the left – the name moves right
               GW_LIVE_BAUSTEINE.includes(block.kind) && "left-auto text-right",
               // bigger, „Blender“ bold (Hendrik 21.11.2026)
@@ -5430,8 +5770,27 @@ function BlockCard({
               ))}
           </span>
         )}
-        {block.kind === "sammelordner" ? null : <span className="flex-1" />}
-        {!isInput && !gold ? (
+        {quelleSchalter && bildMenue ? (
+          // Runde 3: „Beschreiben | Eigene Bilder“ in the middle of the header
+          <div
+            className="absolute top-1/2 left-1/2 z-10 w-72 -translate-x-1/2 -translate-y-1/2"
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            {quelleSchalter}
+          </div>
+        ) : null}
+        {block.kind === "sammelordner" ||
+        block.kind === "shots" ||
+        block.kind === "lichtstufen" ||
+        block.kind === "studioreihe" ? null : (
+          <span className="flex-1" />
+        )}
+        {!isInput &&
+        !gold &&
+        // Lichtstudio and Vergleich: on the right only the bin – „Überspringen“ shows only while it
+        // is on, so it can be switched off again (Hendrik 22.11.2026, Runde 3)
+        ((block.kind !== "lichtstufen" && block.kind !== "studioreihe") ||
+          block.skip) ? (
           <button
             type="button"
             disabled={running}
@@ -5469,14 +5828,14 @@ function BlockCard({
 
       {/* ports: inputs on the left edge, the output on the right */}
       <div style={{ height: lagen ? 6 : portCount(block) * ROW + 4 }} />
-      {block.kind === "lichtstufen" ||
-      (block.kind === "studioreihe" && !lagen) ? (
-        // Vergleich: in the middle of the first port row, between "Modell" and "Bilder"
+      {quelleSchalter && !bildMenue ? (
+        // Hendrik 22.11.2026: „Beschreiben | Eigene Bilder“ on the line of the picture output
         <div
-          className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2"
+          className="absolute left-3 -translate-y-1/2"
           style={{ top: portY(0) }}
+          onPointerDown={(event) => event.stopPropagation()}
         >
-          <LightStagesVergleich block={block} onPatch={onPatch} />
+          {quelleSchalter}
         </div>
       ) : null}
       {block.kind === "blende" ? (
@@ -5532,10 +5891,16 @@ function BlockCard({
           onPatch={onPatch}
         />
       ) : null}
-      {portsOf(block).map((port, i) => {
+      {portsOf(block).map((port) => {
         // Brennweiten-Studio chained: one input carries both series, the other goes
         const kette = kettenPort(flow, block, port.id)
         if (kette?.versteckt) return null
+        // Shots (Runde 3, Hendrik 22.11.2026): „Modell“ has two connectors, one above the other –
+        // orange takes the Blender-Modell, green the Person; the one the switch uses glows
+        const i = portReihe(block, port.id)
+        const versatz = portVersatz(block, port.id)
+        const shotsModellZeile =
+          block.kind === "shots" && (port.id === "modell" || port.id === "kiperson")
         const taken = flow.links.some(
           (l) => l.to === block.id && l.port === port.id
         )
@@ -5547,7 +5912,9 @@ function BlockCard({
         return (
           <div
             key={port.id}
-            className={cn(unbenutzt && !linking && "opacity-35")}
+            className={cn(
+              unbenutzt && !linking && !shotsModellZeile && "opacity-35"
+            )}
           >
             <span
               data-port={port.id}
@@ -5555,8 +5922,12 @@ function BlockCard({
               data-type={port.type}
               onPointerDown={(event) => !running && onRegrab(event, port.id)}
               title={
-                unbenutzt
-                  ? `${port.label} – wird bei „${shotsModellArt(block) === "ki" ? "AI-Modell" : "Blender-Modell"}“ nicht genutzt`
+                shotsModellZeile
+                  ? port.id === "modell"
+                    ? `Oranger Anschluss: das Blender-Modell${unbenutzt ? " – wird bei „AI“ nicht genutzt" : ""}`
+                    : `Grüner Anschluss: die Person (Personen-Baustein oder KI-Bild der Art Person)${unbenutzt ? " – wird bei „Blender“ nicht genutzt" : ""}`
+                  : unbenutzt
+                  ? `${port.label} – wird bei „${shotsModellArt(block) === "ki" ? "AI" : "Blender"}“ nicht genutzt`
                   : taken
                     ? "Ziehen, um die Verbindung umzustecken"
                     : !portPflicht(block, port)
@@ -5564,18 +5935,50 @@ function BlockCard({
                       : port.label
               }
               className={cn(
-                "absolute -left-[7px] size-3.5 rounded-full border-2 transition-transform",
-                taken
-                  ? EINSTELL_TYPEN.has(port.type)
-                    ? "cursor-grab border-[#e87d0d] bg-[#e87d0d]"
-                    : "cursor-grab border-primary bg-primary"
-                  : "border-white/50 bg-card",
+                "absolute -left-[7px] size-3.5 rounded-full border-2 transition-[transform,box-shadow,background-color,border-color]",
+                shotsModellZeile
+                  ? // Shots: orange for Blender, green for AI – the used one glows, the other is grey
+                    unbenutzt && !linking
+                    ? cn(
+                        "border-white/25",
+                        taken ? "cursor-grab bg-white/25" : "bg-card"
+                      )
+                    : port.id === "modell"
+                      ? cn(
+                          "border-[#e87d0d] shadow-[0_0_10px_2px_#e87d0d]",
+                          taken ? "cursor-grab bg-[#e87d0d]" : "bg-card"
+                        )
+                      : cn(
+                          "border-primary shadow-[0_0_10px_2px_var(--primary)]",
+                          taken ? "cursor-grab bg-primary" : "bg-card"
+                        )
+                  : taken
+                    ? EINSTELL_TYPEN.has(port.type)
+                      ? "cursor-grab border-[#e87d0d] bg-[#e87d0d]"
+                      : "cursor-grab border-primary bg-primary"
+                    : "border-white/50 bg-card",
                 linking && fits && "scale-125 border-primary",
                 linking && !fits && "opacity-30"
               )}
-              style={{ top: inLage(lagen, port.id, i) - 7 }}
+              style={{ top: inLage(lagen, port.id, i) - 7 + versatz }}
             />
-            {!lagen ? (
+            {shotsModellZeile && port.id !== "modell" ? null : shotsModellZeile ? (
+              // Shots: „Modell“ white and bold, right of it the switch „Blender | AI“
+              <div
+                className="absolute left-3 flex -translate-y-1/2 items-center gap-2"
+                style={{ top: portY(i) }}
+                onPointerDown={(event) => event.stopPropagation()}
+              >
+                <span className="text-[12px] leading-none font-bold text-white">
+                  Modell
+                </span>
+                <ShotsModellSchalter
+                  block={block}
+                  disabled={running}
+                  onPatch={onPatch}
+                />
+              </div>
+            ) : !lagen ? (
               <span
                 className="pointer-events-none absolute left-3 text-q-caption-sm-regular text-q-text-secondary"
                 style={{ top: portY(i) - 8 }}
@@ -5645,7 +6048,9 @@ function BlockCard({
       {spec.many ? (
         <span
           onPointerDown={(event) => !running && onResize(event, "r")}
-          onDoubleClick={() => !running && onPatch({ w: undefined })}
+          onDoubleClick={() =>
+            !running && onPatch(bildMenue ? { wBild: undefined } : { w: undefined })
+          }
           title="Ziehen: breiter oder schmaler – Doppelklick: wieder normal breit"
           aria-hidden
           className="group/edge absolute -right-1.5 bottom-3 flex w-3 cursor-ew-resize touch-none justify-center"
@@ -5661,8 +6066,8 @@ function BlockCard({
           finished ? "pb-0" : "pb-2.5"
         )}
       >
-        {block.kind === "sammelordner" ||
-        block.kind === "person" ||
+        {/* the Sammelordner and the Raum have it in the row of their output (bildQuelleZeile) */}
+        {block.kind === "person" ||
         block.kind === "kleidung" ||
         block.kind === "chfigur" ? (
           <SourceSwitch
@@ -5675,6 +6080,17 @@ function BlockCard({
         ) : null}
         {gold ? (
           <GwBaustein block={block} />
+        ) : isInput && mitBildMenue(block, flow) ? (
+          // AI Studio (Hendrik 22.11.2026): the whole menu „Bild erzeugen“, what it makes stays here
+          <AblaufBildMenue
+            block={block}
+            disabled={running}
+            library={library}
+            upload={upload}
+            onPatch={onPatch}
+            onErzeugen={onPaint}
+            onStop={onStop}
+          />
         ) : isInput && block.quelle === "beschreiben" ? (
           <DescribeInput
             block={block}
@@ -5739,8 +6155,12 @@ function BlockCard({
             disabled={running}
             onPatch={onPatch}
             onDrag={onDrag}
+            // AI Studio (Hendrik 22.11.2026, Punkt 23): feeding Shots, pose and face sit there
+            ohnePoseMimik={modellAnShots(flow, block.id)}
           />
         ) : isInput && block.kind === "raum" ? (
+          // „Eigene Bilder“: the examples, an own picture or „Einfarbig“ (on „Beschreiben“ the
+          // picture menu above takes its place)
           <RoomInput
             block={block}
             disabled={running}
@@ -6123,6 +6543,7 @@ function BlockCard({
             disabled={running}
             onPatch={onPatch}
             eingaenge={shotsEingaenge(flow, block)}
+            onPersonAnlegen={onPersonAnlegen}
           />
         ) : null}
         {block.kind === "studioreihe" ? (
@@ -7498,6 +7919,7 @@ const PROMPT_FIELD: Partial<
 /** The prompt fields of a block with an (i) – what its red "Prompt-Hilfe noch nicht geprüft" is about. */
 function promptHilfenOf(block: FlowBlock): PromptHilfeKey[] {
   if (block.kind === "lichtstufen") return ["lichtstufen"]
+  if (block.kind === "studioreihe") return ["vergleich"]
   if (block.kind === "shots") return ["shots"]
   if (block.kind === "szenen") return ["szenen-liste", "szenen"]
   if (block.kind === "video" || block.kind === "fotoset") return [block.kind]
@@ -7522,22 +7944,6 @@ const KREA_BASE =
     follow Blender's set-up (lichtstufe() in blender/modell_aufnahmen.py): key about 45° from the side
     and above, fill from the other side at about 3 : 1, a strip light behind on the shadow side, a
     spot on the dark grey wall. */
-/** Lichtstufen: the names of the files in the project – the AI photos first, then Blender's pictures
-    (the order the bridge puts them in), numbered so a stage's Blender picture and its AI photo stand
-    next to each other. Without AI only Blender's pictures. */
-const STUFEN_DATEI = ["Führung", "Aufhellen", "Streifen", "Hintergrund"]
-function lichtstufenNamen(anzahl: number, mitKi: boolean): string[] {
-  const stellen = Math.max(2, String(anzahl * 2).length)
-  const nr = (n: number) => String(n).padStart(stellen, "0")
-  const stufe = (i: number) => STUFEN_DATEI[i] ?? `Stufe ${i + 1}`
-  const stufen = Array.from({ length: anzahl }, (_, i) => i)
-  if (!mitKi) return stufen.map((i) => `${nr(i + 1)} ${stufe(i)} + Blender`)
-  return [
-    ...stufen.map((i) => `${nr(2 * i + 2)} ${stufe(i)} + Blender + KI`),
-    ...stufen.map((i) => `${nr(2 * i + 1)} ${stufe(i)} + Blender`),
-  ]
-}
-
 const STUFEN_TEXT = [
   "Das Licht genau wie in der Vorlage: nur ein einziges Führungslicht von vorne seitlich oben, etwa 45 Grad, die andere Gesichtshälfte liegt in tiefem Schatten, kein Aufheller, dunkler Hintergrund.",
   "Das Licht genau wie in der Vorlage: ein Führungslicht von vorne seitlich oben und ein großes, weiches Aufhelllicht von der anderen Seite, das die Schatten auf etwa ein Drittel der Helligkeit aufhellt, dunkelgrauer Hintergrund.",
@@ -7769,17 +8175,23 @@ function NaeheRow({
     float on their own side). */
 const TITLE_CENTER =
   "pointer-events-none absolute inset-x-10 truncate text-center text-q-body-sm-medium text-foreground [&:is(span)]:pointer-events-auto"
+/** the name on the left – the middle of the header holds a switch (the picture menu, Runde 3) */
+const TITLE_LINKS =
+  "pointer-events-auto absolute left-3 max-w-[calc(50%-150px)] truncate text-left text-q-body-sm-medium text-foreground"
 
 function BlockName({
   name,
   title,
   disabled,
+  links,
   buttonClass,
   onRename,
 }: {
   name?: string
   title: string
   disabled: boolean
+  /** the name on the left (the middle holds a switch) */
+  links?: boolean
   buttonClass: string
   onRename: (name: string | undefined) => void
 }) {
@@ -7823,7 +8235,7 @@ function BlockName({
             : "Doppelklick zum Umbenennen"
         }
         onDoubleClick={edit}
-        className={TITLE_CENTER}
+        className={links ? TITLE_LINKS : TITLE_CENTER}
       >
         {name ?? title}
       </span>
@@ -7845,21 +8257,28 @@ function BlockName({
 /** A photo series: every photo small, a click opens it large. */
 const QUELLE_LABEL: Record<Quelle, string> = {
   beschreiben: "Beschreiben",
-  fotos: "Custom Bilder",
+  // Hendrik 22.11.2026: „Custom Bilder“ → „Eigene Bilder“
+  fotos: "Eigene Bilder",
 }
 const QUELLE_HINT: Record<Quelle, string> = {
   beschreiben: "Du beschreibst es, Krea 2 macht das Bild daraus",
-  fotos: "Custom Bilder hineinziehen oder aus der Bibliothek holen",
+  fotos: "Eigene Bilder hineinziehen oder aus der Bibliothek holen",
 }
 
 /** A Sammelordner's toggle: its picture made from words, or own photos – a green thumb slides over. */
 function SourceSwitch({
   value,
   disabled,
+  beschreibenHinweis,
+  gross,
   onChange,
 }: {
   value: Quelle
   disabled: boolean
+  /** what „Beschreiben“ does here, when not Krea 2 (the picture menu of the AI Studio) */
+  beschreibenHinweis?: string
+  /** in the middle of a wide header (the picture menu): bigger words */
+  gross?: boolean
   onChange: (quelle: Quelle) => void
 }) {
   return (
@@ -7880,10 +8299,15 @@ function SourceSwitch({
           role="radio"
           aria-checked={value === quelle}
           disabled={disabled}
-          title={QUELLE_HINT[quelle]}
+          title={
+            quelle === "beschreiben" && beschreibenHinweis
+              ? beschreibenHinweis
+              : QUELLE_HINT[quelle]
+          }
           onClick={() => onChange(quelle)}
           className={cn(
-            "relative rounded-md px-1 py-1.5 text-[11px] leading-none font-semibold whitespace-nowrap transition-colors duration-300 disabled:opacity-50",
+            "relative rounded-md px-1 leading-none font-semibold whitespace-nowrap transition-colors duration-300 disabled:opacity-50",
+            gross ? "py-[7px] text-[12.5px] font-bold" : "py-1.5 text-[11px]",
             value === quelle
               ? "text-black"
               : "text-q-text-secondary hover:text-foreground"

@@ -35,6 +35,9 @@ const AUSSEHEN_FELDER = [
   "lippen",
   "makeup",
   "lidstrich",
+  "grundierung",
+  "rouge",
+  "lidschatten",
   "kopf",
   "koerper",
 ]
@@ -47,7 +50,12 @@ type Wahl = {
   brauen?: string
   lippen?: string
   makeup?: string
+  /** an id or a colour of its own "#rrggbb" (22.11.2026) */
   lidstrich?: string
+  /** the make-up in its parts (22.11.2026) */
+  grundierung?: string
+  rouge?: string
+  lidschatten?: string
   kopf?: Record<string, number>
   haarfarbe?: string
 }
@@ -99,11 +107,17 @@ function wahlPruefen(roh: unknown): Wahl | null {
     "lippen",
     "makeup",
     "lidstrich",
+    "grundierung",
+    "rouge",
+    "lidschatten",
     "haarfarbe",
   ] as const) {
     const v = r[feld]
     if (typeof v === "string" && ID.test(v)) wahl[feld] = v
   }
+  // an eyeliner of its own colour (22.11.2026)
+  if (typeof r.lidstrich === "string" && /^#[0-9a-f]{6}$/i.test(r.lidstrich))
+    wahl.lidstrich = r.lidstrich.toLowerCase()
   if (r.kopf && typeof r.kopf === "object") {
     const kopf: Record<string, number> = {}
     for (const [k, v] of Object.entries(r.kopf as Record<string, unknown>))
@@ -339,6 +353,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       (a.stand === "wartet" || a.stand === "rechnet")
     )
       return NextResponse.json({ auftrag: a.id })
+  // „nurDa“ (Kleiderschrank 22.11.2026, Live-Render off): only a portrait drawn before – nothing new is drawn
+  if (body.nurDa === true) return NextResponse.json({})
   if (klein) {
     // a small make-up picture only when no portrait waits, and only a few at a time
     if (schlange.warten.some((a) => !a.klein) || schlange.warten.length >= 3)

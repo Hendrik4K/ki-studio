@@ -17,7 +17,7 @@ import {
 import type { DazStoff, VorlageDaz } from "@/lib/studio/blender-vorlagen"
 import type { GwBibliothek, GwEintrag } from "@/lib/studio/goldener-workflow"
 import { cn } from "@/lib/utils"
-import { ZugeschnittenBild } from "./blender-modelle-daz"
+import { TeileKasten, ZugeschnittenBild } from "./blender-modelle-daz"
 
 /*
  * Kleiderschrank K3 (Hendrik 21.11.2026): under the person's picture a menu of the pieces worn – a small
@@ -182,6 +182,117 @@ export function Regler({
   )
 }
 
+/**
+ * A fat bar slider (Hendrik 22.11.2026, Punkt 8/12): the bar fills orange from 0 (from the middle when the range
+ * goes below 0), a white line marks the value. `gross` („Kopf wie …“): a tall bar with the name and the value in it,
+ * bold and white; otherwise („Body Transformer“) the bold name in front and a thick bar. Under it a real range input
+ * (invisible) – drag, click, the arrow keys; a double click goes back to 0.
+ */
+export function BalkenRegler({
+  name,
+  titel,
+  wert,
+  min,
+  max,
+  schritt,
+  anzeige,
+  onChange,
+  gross,
+}: {
+  name: string
+  titel?: string
+  wert: number
+  min: number
+  max: number
+  schritt: number
+  anzeige: (v: number) => string
+  onChange: (v: number) => void
+  gross?: boolean
+}) {
+  const anteil = (v: number) =>
+    Math.min(100, Math.max(0, ((v - min) / (max - min || 1)) * 100))
+  const nullpunkt = anteil(Math.min(max, Math.max(min, 0)))
+  const hier = anteil(wert)
+  const von = Math.min(nullpunkt, hier)
+  const breite = Math.abs(hier - nullpunkt)
+  const balken = (
+    <span
+      className={cn(
+        "relative block min-w-0 flex-1 overflow-hidden border transition-colors has-[:focus-visible]:border-white/70",
+        gross
+          ? "h-11 rounded-lg border-white/12 bg-white/[0.07]"
+          : "h-[18px] rounded-full border-white/10 bg-white/[0.08]",
+        wert ? "border-[#e87d0d]/50" : ""
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-y-0 transition-[left,width] duration-75",
+          gross ? "bg-[#e87d0d]/80" : "bg-[#e87d0d]"
+        )}
+        style={{ left: `${von}%`, width: `${breite}%` }}
+      />
+      {/* the value: a white line (at 0 a dim one) */}
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-y-0 w-[3px] -translate-x-1/2 rounded-full",
+          wert ? "bg-white" : "bg-white/35"
+        )}
+        style={{ left: `clamp(2px, ${hier}%, calc(100% - 2px))` }}
+      />
+      {gross ? (
+        <span
+          aria-hidden
+          className="pointer-events-none relative flex h-full items-center justify-between gap-2 px-3 text-[15px] font-black text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.6)]"
+        >
+          <span className="truncate">{name}</span>
+          <span className="shrink-0 text-[13px] font-bold tabular-nums">
+            {anzeige(wert)}
+          </span>
+        </span>
+      ) : null}
+      <input
+        type="range"
+        aria-label={name}
+        min={min}
+        max={max}
+        step={schritt}
+        value={wert}
+        onChange={(e) => onChange(Number(e.target.value))}
+        onDoubleClick={() => onChange(0)}
+        className="absolute inset-0 size-full cursor-ew-resize opacity-0"
+      />
+    </span>
+  )
+  return (
+    <label
+      title={titel ? `${titel} – Doppelklick: zurück` : "Doppelklick: zurück"}
+      className="flex items-center gap-2"
+    >
+      {gross ? (
+        balken
+      ) : (
+        <>
+          <span className="w-[7.5rem] shrink-0 truncate text-[12px] font-bold text-white">
+            {name}
+          </span>
+          {balken}
+          <span
+            className={cn(
+              "w-11 shrink-0 text-right text-[11.5px] font-semibold tabular-nums",
+              wert ? "text-[#f0a050]" : "text-q-text-tertiary"
+            )}
+          >
+            {anzeige(wert)}
+          </span>
+        </>
+      )}
+    </label>
+  )
+}
+
 /** a piece's sliders without the neutral ones – undefined when nothing is left */
 function bereinigt(s: DazStoff): DazStoff | undefined {
   const raus: DazStoff = {}
@@ -306,6 +417,7 @@ export function StoffMenue({
   offen,
   onOffen,
   live,
+  fuellen,
 }: {
   bib: GwBibliothek
   wert: VorlageDaz
@@ -315,6 +427,9 @@ export function StoffMenue({
   onOffen: (stueck: string | null) => void
   /** Live-Render is on: a piece folded out shows its close-up */
   live: boolean
+  /** Punkt 11 (Hendrik 22.11.2026): fill the room given (the column down to the Body Transformer) – a longer list
+      scrolls in it, softly fading out at the edge, its bar only shown while it scrolls */
+  fuellen?: boolean
 }) {
   const stuecke = wert.kleidung
     .map((id) => bib.kleidung.find((k) => k.id === id))
@@ -327,12 +442,7 @@ export function StoffMenue({
     else delete neu[id]
     onChange({ ...wert, stoff: Object.keys(neu).length ? neu : undefined })
   }
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="flex items-center gap-1.5 text-[12px] font-semibold text-white">
-        <Shirt aria-hidden className="size-4" />
-        Angezogen
-      </span>
+  const liste = (
       <div className="flex flex-col overflow-hidden rounded-xl border border-white/8 bg-black/20">
         {stuecke.map((k) => {
           const auf = offen === k.id
@@ -412,12 +522,21 @@ export function StoffMenue({
           )
         })}
       </div>
-      {offen && !live ? (
-        <span className="text-[10px] leading-snug text-q-text-tertiary">
-          Mit „Live-Render“ zeigt das Bild das Stück nah und jede Änderung
-          sofort; sonst rendert „Anpassung anzeigen“ sie gesammelt.
-        </span>
-      ) : null}
+  )
+  return (
+    <div className={cn("flex flex-col gap-1.5", fuellen && "h-full min-h-0")}>
+      <span className="flex shrink-0 items-center gap-1.5 text-[12px] font-semibold text-white">
+        <Shirt aria-hidden className="size-4" />
+        Angezogen
+      </span>
+      {fuellen ? (
+        <div className="min-h-0 flex-1">
+          <TeileKasten fuellen>{liste}</TeileKasten>
+        </div>
+      ) : (
+        liste
+      )}
+      {/* Punkt 13 (Hendrik 22.11.2026): no explanation under the menu – the buttons say it */}
     </div>
   )
 }

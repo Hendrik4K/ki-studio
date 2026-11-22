@@ -1218,8 +1218,10 @@ def mimik_setzen(mid):
         melden("[modell] Mimik übersprungen: keine DAZ-Figur in der Datei")
         return False
     ordner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "daz")
-    with open(os.path.join(ordner, "mimik.json"), encoding="utf-8") as fh:
-        rezept = next((a.get("rezept") for a in json.load(fh)["ausdruecke"] if a.get("id") == mid), None)
+    sys.path.insert(0, ordner)
+    # ein Ausdruck – oder Augen und Mund verbunden („flirtaugen05+flirtmund11“, Runde 3 22.11.2026)
+    from daz_gemeinsam import mimik_rezept
+    rezept = mimik_rezept(mid)
     if rezept is None:
         melden(f"[modell] Mimik unbekannt: {mid}")
         return False
@@ -1231,7 +1233,6 @@ def mimik_setzen(mid):
     if body is None:
         melden("[modell] Mimik übersprungen: kein Körper an der DAZ-Figur")
         return False
-    sys.path.insert(0, ordner)
     import importlib
     from daz_gemeinsam import aktiv, importer
     importer()

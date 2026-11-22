@@ -19,6 +19,7 @@ import {
 import {
   LICHT_FORMATE,
   LICHT_KIS,
+  fluxVeredeln,
   LICHT_KI_STANDARD,
   istFluxKi,
   LICHT_QUALITAETEN,
@@ -36,9 +37,18 @@ import type {
   LichtVergleich,
   Naehe,
 } from "@/lib/studio/fashion-flow"
+import { MODELS } from "@/generation/catalog"
+import type { SettingField } from "@/generation/catalog/types"
 import { cn } from "@/lib/utils"
 import { Slider } from "@/components/ui/slider"
 import { PromptFeld } from "@/components/studio/prompt-feld"
+import { ModellEinstellungen } from "@/components/studio/modell-einstellungen"
+import {
+  gueltigeWerte,
+  kiWertPatch,
+  kiWerteVon,
+  modellFelder,
+} from "@/lib/studio/modell-werte"
 
 /** The name of the AI that made a block's photos (from result.kiKey) – older results did not say
     which FLUX Klein it was. */
@@ -116,12 +126,65 @@ export function lichtFormat(block: FlowBlock) {
   return { groesse, format, mp }
 }
 
+/** The catalog model behind the Lichtstufen' AI (Hendrik 22.11.2026: all its settings under each
+    other): FLUX 3 Klein and FLUX.2 Klein run as „3D-Ansicht veredeln“, Krea 2 Turbo as itself. What
+    the block sets itself (format, resolution, Realismus, the light from Blender) is left out; the
+    steps start at those of „Qualität“ (FLUX.2 Klein is distilled: few steps). */
+export function lichtModell(block: FlowBlock) {
+  const ki = block.lichtKi ?? LICHT_KI_STANDARD
+  return kiModell(
+    ki,
+    block.lichtQualitaet ?? "normal",
+    lichtKrea(block.realismus ?? 0).schritte
+  )
+}
+
+/** The catalog model behind one of the studios' AIs (Lichtstufen and Vergleich, Hendrik 22.11.2026):
+    FLUX 3 Klein and FLUX.2 Klein as „3D-Ansicht veredeln“, Krea 2 Turbo as itself – without what the
+    block sets itself. `kreaSchritte`: the steps Krea 2 runs with when nothing is set (none: the
+    model's own standard). */
+export function kiModell(
+  ki: LichtKi,
+  qualitaet: LichtQualitaet,
+  kreaSchritte?: number
+) {
+  const krea = ki === "krea"
+  const model = MODELS.find(
+    (m) => m.id === (krea ? "local-krea-2" : "local-tool-veredeln")
+  )
+  const felder: Record<string, SettingField> =
+    ki === "flux2"
+      ? { steps: { type: "range", min: 2, max: 12, default: 4, step: 1 } }
+      : {}
+  const ausser = krea
+    ? ["aspectRatio", "resolution", "strength"]
+    : ["aspectRatio", "resolution", "naehe", "licht"]
+  const steps = krea
+    ? kreaSchritte
+    : ki === "flux2"
+      ? fluxVeredeln(ki, qualitaet).steps
+      : LICHT_QUALITAETEN[qualitaet].schritte
+  const standard: Record<string, number> =
+    steps === undefined ? {} : { steps }
+  return { ki, model, felder, ausser, standard, titel: LICHT_KIS[ki].name }
+}
+
+/** The Lichtstufen' AI settings changed by hand – only those its model has (lichtModell). */
+export function lichtKiWerte(block: FlowBlock) {
+  const { ki, model, felder, ausser } = lichtModell(block)
+  return gueltigeWerte(
+    modellFelder(model, felder, ausser),
+    kiWerteVon(block, ki)
+  )
+}
+
 /** Which AI made the photos, and how – photos made otherwise are not carried on. The Lichtstufen run
     (fashion-workshop.tsx) stores it as result.kiKey. */
 export function lichtKiKey(block: FlowBlock): string {
   const ki = block.lichtKi ?? LICHT_KI_STANDARD
   const realismus = block.realismus ?? 0
   const qualitaet = LICHT_QUALITAETEN[block.lichtQualitaet ?? "normal"]
+  const werte = lichtKiWerte(block)
   return JSON.stringify([
     ki,
     qualitaet.schritte,
@@ -129,6 +192,8 @@ export function lichtKiKey(block: FlowBlock): string {
     istFluxKi(ki)
       ? (naeheOfRealismus(realismus) ?? "nah")
       : [lichtKreaStaerke(realismus), lichtKrea(realismus).schritte],
+    // settings changed by hand (older keys have none – they stay the same)
+    ...(Object.keys(werte).length ? [werte] : []),
   ])
 }
 
@@ -171,6 +236,9 @@ export function lichtNotiz(block: FlowBlock): string {
           : ""),
     `Qualität: ${LICHT_QUALITAETEN[block.lichtQualitaet ?? "normal"].label}`,
     `Format: ${format}, ${mp} MP`,
+    ...Object.entries(lichtKiWerte(block)).map(
+      ([key, wert]) => `Eingestellt: ${key} = ${String(wert)}`
+    ),
     `Zufallswert (Seed): ${block.seed ?? "–"}`,
     "",
     "Prompt:",
@@ -183,14 +251,20 @@ export function lichtNotiz(block: FlowBlock): string {
     other stays readable (Professor 20.11.2026, Hendrik 21.11.2026: „wirkt wie Ein- und Ausschalter“). */
 export function LichtKiSchalter({
   block,
+  ki: gewaehlt,
+  breit,
   disabled,
   onPatch,
 }: {
   block: FlowBlock
+  /** the AI shown as chosen when the block has none (Vergleich: the series' kiVorgabe) */
+  ki?: LichtKi
+  /** Hendrik 22.11.2026: in the middle of the header, as wide as the room between view and bin */
+  breit?: boolean
   disabled: boolean
   onPatch: (patch: Partial<FlowBlock>) => void
 }) {
-  const ki = block.lichtKi ?? LICHT_KI_STANDARD
+  const ki = gewaehlt ?? block.lichtKi ?? LICHT_KI_STANDARD
   const wahl: [LichtKi, string][] = [
     ["flux2", "FLUX.2 Klein"],
     ["flux", "FLUX 3 Klein"],
@@ -206,7 +280,8 @@ export function LichtKiSchalter({
       role="radiogroup"
       aria-label="KI für die Fotos"
       className={cn(
-        "relative z-10 grid shrink-0 grid-cols-3 rounded-lg border border-white/15 bg-white/[0.06] p-0.5",
+        "relative z-10 grid grid-cols-3 rounded-lg border border-white/15 bg-white/[0.06] p-0.5",
+        breit ? "w-full max-w-[480px] min-w-0" : "shrink-0",
         disabled && "opacity-50"
       )}
       onPointerDown={(event) => event.stopPropagation()}
@@ -228,7 +303,8 @@ export function LichtKiSchalter({
           onClick={() => onPatch({ lichtKi: k })}
           title={`${LICHT_KIS[k].name} macht die Fotos`}
           className={cn(
-            "relative h-5 px-2.5 text-[11px] font-bold whitespace-nowrap transition-colors duration-300",
+            "relative font-bold whitespace-nowrap transition-colors duration-300",
+            breit ? "h-6 min-w-0 truncate px-1.5 text-[12.5px]" : "h-5 px-2.5 text-[11px]",
             ki === k
               ? "text-black"
               : "text-q-text-secondary hover:text-foreground"
@@ -269,8 +345,11 @@ export function NeuRendern({
 }
 
 const LEISTE =
-  "flex flex-1 items-center gap-0.5 rounded-lg border border-white/10 bg-black/20 p-0.5"
-const LABEL = "w-16 shrink-0 text-q-caption-sm-regular text-q-text-secondary"
+  "flex min-w-0 flex-1 items-center gap-0.5 rounded-lg border border-white/10 bg-black/20 p-0.5"
+/** Hendrik 22.11.2026 (Runde 3): the rows' names bigger and bolder, still on one line – the bars
+    get narrower for it (ModellEinstellungen likewise) */
+const LABEL =
+  "w-[5.25rem] shrink-0 truncate text-[13px] leading-tight font-semibold text-zinc-200"
 
 /** A row of buttons, one of them chosen – for Qualität and Auflösung. */
 function Wahl<T extends string | number>({
@@ -298,7 +377,7 @@ function Wahl<T extends string | number>({
         <div
           role="radiogroup"
           aria-label={label}
-          className="grid flex-1 grid-flow-col gap-0.5"
+          className="grid min-w-0 flex-1 auto-cols-[minmax(0,1fr)] grid-flow-col gap-0.5"
         >
           {werte.map((w) => (
             <button
@@ -309,10 +388,10 @@ function Wahl<T extends string | number>({
               disabled={disabled}
               onClick={() => onWahl(w.wert)}
               className={cn(
-                "rounded-md py-0.5 text-[11px] transition-colors disabled:opacity-50",
+                "min-w-0 truncate rounded-md px-0.5 py-0.5 text-[12.5px] whitespace-nowrap transition-colors disabled:opacity-50",
                 w.wert === wert
-                  ? "bg-primary/20 font-semibold text-foreground"
-                  : "text-q-text-secondary hover:text-foreground"
+                  ? "bg-primary/20 font-bold text-foreground"
+                  : "font-medium text-zinc-300 hover:text-foreground"
               )}
             >
               {w.text}
@@ -475,7 +554,7 @@ export function FormatZeile({
         <div
           role="radiogroup"
           aria-label="Eigenes Format in"
-          className="relative grid w-16 shrink-0 grid-rows-2 self-stretch overflow-hidden rounded-lg border border-white/10 bg-black/50 p-0.5"
+          className="relative grid w-[5.25rem] shrink-0 grid-rows-2 self-stretch overflow-hidden rounded-lg border border-white/10 bg-black/50 p-0.5"
         >
           <span
             aria-hidden
@@ -498,7 +577,7 @@ export function FormatZeile({
                 setHoehe("")
               }}
               className={cn(
-                "relative text-[9px] leading-none transition-colors",
+                "relative text-[11px] leading-none transition-colors",
                 art === a
                   ? "font-semibold text-foreground"
                   : "text-q-text-secondary hover:text-foreground"
@@ -589,11 +668,11 @@ export function FormatZeile({
         </div>
       </div>
       {fehler ? (
-        <span className="pl-[4.5rem] text-[10px] leading-tight text-red-400">
+        <span className="pl-[5.75rem] text-[10px] leading-tight text-red-400">
           {fehler}
         </span>
       ) : block.lichtGroesse ? (
-        <span className="pl-[4.5rem] text-[10px] leading-tight text-q-text-tertiary">
+        <span className="pl-[5.75rem] text-[10px] leading-tight text-q-text-tertiary">
           Gilt: {block.lichtGroesse[0]} × {block.lichtGroesse[1]} px (
           {((block.lichtGroesse[0] * block.lichtGroesse[1]) / 1_000_000)
             .toFixed(2)
@@ -601,7 +680,7 @@ export function FormatZeile({
           MP)
         </span>
       ) : block.lichtVerhaeltnis ? (
-        <span className="pl-[4.5rem] text-[10px] leading-tight text-q-text-tertiary">
+        <span className="pl-[5.75rem] text-[10px] leading-tight text-q-text-tertiary">
           Gilt: {block.lichtVerhaeltnis[0]} : {block.lichtVerhaeltnis[1]} bei{" "}
           {mp} MP → {lichtPixel(block.lichtVerhaeltnis, mp).join(" × ")} px
         </span>
@@ -728,10 +807,37 @@ export function LightStagesEditor({
   disabled: boolean
   onPatch: (patch: Partial<FlowBlock>) => void
 }) {
+  const lm = lichtModell(block)
+  const mitKi = (block.realismus ?? 0) >= 0.05
   return (
     <div className="flex flex-col gap-2">
       <RealismusRegler block={block} disabled={disabled} onPatch={onPatch} />
       <KiEinstellungen block={block} disabled={disabled} onPatch={onPatch} />
+      {/* Hendrik 22.11.2026: everything the chosen AI can, under each other */}
+      <div className={cn("transition-opacity", !mitKi && "opacity-50")}>
+        <ModellEinstellungen
+          titel={lm.titel}
+          model={lm.model}
+          felder={lm.felder}
+          ausser={lm.ausser}
+          standard={lm.standard}
+          werte={kiWerteVon(block, lm.ki)}
+          hinweis={
+            mitKi
+              ? "Format, Auflösung und Realismus stehen oben; das Licht kommt aus Blender."
+              : "Gilt erst mit „Realismus der Figur“ – ganz links bleibt das Blender-Bild."
+          }
+          disabled={disabled}
+          onChange={(key, wert) => onPatch(kiWertPatch(block, lm.ki, key, wert))}
+          onZuruecksetzen={() => {
+            const alle = { ...block.kiWerte }
+            delete alle[lm.ki]
+            onPatch({
+              kiWerte: Object.keys(alle).length ? alle : undefined,
+            })
+          }}
+        />
+      </div>
       <PromptFeld
         value={block.prompt}
         onChange={(prompt) => onPatch({ prompt })}
@@ -757,16 +863,21 @@ const VERGLEICH_ICON = {
   schieber: SquareSplitHorizontal,
 } as const
 
-/** Vergleich: three small buttons in the middle of the port row, between "Modell" and "Bilder" –
-    how the Blender pictures and the AI photos stand together. */
+/** Vergleich: three small buttons on the left of the header (Hendrik 22.11.2026, Runde 3) – how the
+    Blender pictures and the AI photos stand together. */
 export function LightStagesVergleich({
   block,
+  mitKi: kiAn,
   onPatch,
 }: {
   block: FlowBlock
+  /** with AI – the Vergleich knows it from its series' start value (realismusVon) */
+  mitKi?: boolean
   onPatch: (patch: Partial<FlowBlock>) => void
 }) {
-  const mitKi = (block.realismus ?? 0) >= 0.05 || (block.result?.krea ?? 0) > 0
+  const mitKi =
+    kiAn ??
+    ((block.realismus ?? 0) >= 0.05 || (block.result?.krea ?? 0) > 0)
   const wert = block.vergleich ?? "uebereinander"
   return (
     <div
@@ -794,13 +905,13 @@ export function LightStagesVergleich({
             title={LICHT_VERGLEICHE[v]}
             onClick={() => onPatch({ vergleich: v })}
             className={cn(
-              "flex size-5 items-center justify-center rounded-md transition-colors",
+              "flex size-6 items-center justify-center rounded-md transition-colors",
               v === wert
                 ? "bg-primary/20 text-foreground"
                 : "text-q-text-secondary hover:text-foreground"
             )}
           >
-            <Icon className="size-3.5" />
+            <Icon className="size-4" />
           </button>
         )
       })}
@@ -904,16 +1015,24 @@ export function LightStagesGrid({
   kiName?: string
 }) {
   const twoRows = krea > 0
+  // Hendrik 22.11.2026: the titles as big and bold as the room allows – „+ Hintergrundlicht“, the
+  // longest, as wide as its picture, the others in the same size (measured on the column: cqw)
   const kopf = (i: number, breit = false) => (
     <span
       key={`kopf-${i}`}
-      className={cn(
-        "truncate text-center text-[12px] leading-tight font-semibold text-foreground",
-        breit && "col-span-2"
-      )}
+      className={cn("@container block min-w-0", breit && "col-span-2")}
       title={LICHT_INFO[i]}
     >
-      {LICHT_STUFEN[i].kurz}
+      <span
+        className="block text-center leading-tight font-extrabold whitespace-nowrap text-foreground"
+        style={{
+          fontSize: breit
+            ? "clamp(12px, 4.6cqw, 24px)"
+            : "clamp(12px, 9.2cqw, 24px)",
+        }}
+      >
+        {LICHT_STUFEN[i].kurz}
+      </span>
     </span>
   )
   const blender = (i: number) => (

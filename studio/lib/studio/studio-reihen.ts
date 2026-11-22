@@ -119,15 +119,35 @@ export type StudioReihe = {
   kiVorgabe?: { ki?: LichtKi; qualitaet?: LichtQualitaet }
 }
 
-/** The Vergleich's AI and quality in the Licht-Studio's way: what was chosen, else the series' kiVorgabe. */
+/** The Vergleich's AI and quality in the Licht-Studio's way: what was chosen, else the series' kiVorgabe.
+    Since Runde 3 (Hendrik 22.11.2026) every series has the model choice in its header – one without
+    kiWie starts with Krea 2 Turbo, as it always ran. */
 export function lichtWahlVon(
   block: Pick<FlowBlock, "reihe" | "lichtKi" | "lichtQualitaet">
 ): { lichtKi: LichtKi; lichtQualitaet: LichtQualitaet } {
-  const vorgabe = reiheVon(block).kiVorgabe
+  const reihe = reiheVon(block)
+  const vorgabe = reihe.kiVorgabe
   return {
-    lichtKi: block.lichtKi ?? vorgabe?.ki ?? "flux",
+    lichtKi:
+      block.lichtKi ?? vorgabe?.ki ?? (reihe.kiWie === "licht" ? "flux" : "krea"),
     lichtQualitaet: block.lichtQualitaet ?? vorgabe?.qualitaet ?? "normal",
   }
+}
+
+/** The words every picture of a Vergleich starts with – before each variant's own kiText (the
+    bridge translates them). The block's prompt field shows them and can change them (Hendrik
+    22.11.2026); without a change the series runs with exactly the words it always had. */
+export const REIHE_PROMPT_BASIS =
+  "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und Brennweite, dieselben Formen und Farben."
+
+/** The series' standard words (REIHE_PROMPT_BASIS and its kiBasis). */
+export function reihePromptStandard(reihe: StudioReihe): string {
+  return [REIHE_PROMPT_BASIS, reihe.kiBasis].filter(Boolean).join(" ")
+}
+
+/** What the Vergleich's AI gets before each variant's words: the block's own prompt, else the standard. */
+export function reihePromptVon(block: Pick<FlowBlock, "reihe" | "prompt">): string {
+  return block.prompt?.trim() || reihePromptStandard(reiheVon(block))
 }
 
 export const REIHEN_IDS = [

@@ -816,15 +816,17 @@ export function ProjectResult({
     <div className="flex w-[340px] flex-col gap-3 rounded-2xl border border-primary/40 bg-[#141414]/95 p-3 shadow-[0_0_24px_-6px_color-mix(in_oklab,var(--primary)_45%,transparent)]">
       {/* only "Ergebnis" (its letters lift now and then) and how many files – name, date and
           kind are in the tooltip */}
+      {/* Hendrik 22.11.2026 (Runde 2, Punkt 16): „Ergebnis“ big and heavy like the page's title
+          („Lichtstudio“), on the left; the number of files on the right */}
       <div
-        className="flex items-baseline justify-between gap-2 px-0.5 uppercase"
+        className="flex items-baseline justify-between gap-3 px-0.5 pt-0.5 uppercase"
         title={`${project.titel}\n${projectDate(project.id)} · ${kindOf(project)}`}
       >
-        <span className="text-[15px] leading-none font-black tracking-[0.14em] text-primary">
+        <span className="text-[23px] leading-none font-black tracking-[0.1em] text-primary">
           <WaveText text="Ergebnis" />
         </span>
         {project.zip ? (
-          <span className="text-[11px] leading-none font-bold tracking-[0.12em] text-q-text-secondary">
+          <span className="text-[12px] leading-none font-bold tracking-[0.12em] text-q-text-secondary">
             {project.dateien.length + 1} Dateien
           </span>
         ) : null}
@@ -835,12 +837,14 @@ export function ProjectResult({
         onConfirm={() => onDelete(project.id)}
       />
       {onShowAll ? (
+        // Hendrik 22.11.2026 (Runde 2, Punkt 15): no green box – a white rim, a white folder, only the
+        // words green (the green of „Ergebnis“), bold
         <button
           type="button"
           onClick={onShowAll}
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-q-body-sm-medium font-semibold text-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:border-primary focus-visible:outline-none"
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/70 bg-transparent px-3 py-2 text-q-body-sm-medium font-bold text-primary transition-colors hover:border-white hover:bg-white/[0.06] focus-visible:border-white focus-visible:outline-none"
         >
-          <FolderOpen className="size-4" />
+          <FolderOpen className="size-4 text-white" strokeWidth={2.5} />
           Alle Projekte
         </button>
       ) : null}
@@ -934,7 +938,8 @@ export function RecentProjects({
           className={cn(
             "flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-q-caption-sm-medium",
             open
-              ? "border-primary/60 bg-primary/10 text-foreground"
+              ? // „Zurück zum Ablauf“ bold and red (Hendrik 22.11.2026)
+                "border-red-500/70 bg-red-500/10 font-bold text-red-400 hover:bg-red-500/20"
               : "border-dashed border-white/15 text-q-text-secondary hover:border-primary/50 hover:text-foreground"
           )}
         >

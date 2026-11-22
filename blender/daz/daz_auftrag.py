@@ -14,7 +14,8 @@ auftrag.json (vom Studio geschrieben):
   mimik        Gesichtsausdruck aus blender/daz/mimik.json (id, z. B. "smize") oder leer
   augen        Augenfarbe, id aus blender/daz/augen.json ("01"–"16") oder leer (wie die Figur)
   naegel       Nagellack als "#rrggbb" oder leer (natürlich)
-  brauen, lippen, makeup, lidstrich   ids aus blender/daz/aussehen.json oder leer (wie bisher)
+  brauen, lippen, makeup, lidstrich   ids aus blender/daz/aussehen.json oder leer (wie bisher); lidstrich auch "#rrggbb"
+  grundierung, rouge, lidschatten     Make-up in Einzelteilen, ids aus aussehen.json oder leer (22.11.2026)
   kopf         Kopf-Mischung {"kat": 0…1, "amala": …, "laura": …} oder leer
   koerper      {"groesse": -1…1, "beine": 0…1, "schultern": 0…1, "oberkoerper": 0…1} oder leer
   schichten    {Kleidungs-.duf: 0…4} – Schicht je Stück, nur wo sie vom Vorschlag abweicht (daz_bibliothek.py)
@@ -51,7 +52,8 @@ BRAUEN_FARBE = {"blond": "Blond", "hellblond": "Blond", "dunkelblond": "Brown", 
 BOOT_FIX = "data/Chrryt/Number 08 Outfit/CHT Number 08 Body/Morphs/Chrryt/Number 08 Outfit/CHTBodyBootFix.dsf"
 KERN = ("figur", "kleidung", "haar", "haarfarbe", "kleidung_farbe", "augen", "naegel",  # was eine gebaute Figur ausmacht
         "brauen", "lippen", "makeup", "lidstrich", "kopf", "koerper", "schichten", "abstand_mm", "stoff",
-        "brauenform", "feinregler")  # K4 (21.11.2026): Brauen-Stil, Feinregler (daz_feinregler.py)
+        "brauenform", "feinregler",  # K4 (21.11.2026): Brauen-Stil, Feinregler (daz_feinregler.py)
+        "grundierung", "rouge", "lidschatten")  # 22.11.2026: Make-up in Einzelteilen
 AUSSEHEN = os.path.join(HIER, "aussehen.json")
 START = time.time()
 
@@ -180,10 +182,13 @@ def aussehen_von(auftrag):
     Regler werden auf ihren Bereich begrenzt. Leer → {} (die Figur bleibt wie bisher, gleicher Zwischenspeicher)."""
     liste = aussehen_liste()
     fertig = {}
-    for art in ("brauen", "lippen", "makeup", "lidstrich", "brauenform"):
+    for art in ("brauen", "grundierung", "rouge", "lidschatten", "lippen", "makeup", "lidstrich", "brauenform"):
         wert = auftrag.get(art)
         if isinstance(wert, str) and any(e.get("id") == wert for e in liste.get(art, [])):
             fertig[art] = wert
+        # eine eigene Lidstrich-Farbe (22.11.2026): "#rrggbb"
+        elif art == "lidstrich" and isinstance(wert, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", wert):
+            fertig[art] = wert.lower()
     for art in ("kopf", "koerper"):
         wahl = auftrag.get(art)
         if not isinstance(wahl, dict):

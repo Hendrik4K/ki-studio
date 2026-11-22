@@ -1,7 +1,11 @@
 import { MODELS } from "@/generation/catalog"
 
-import type { FlowBlock } from "./fashion-flow"
+import type { SettingField } from "@/generation/catalog/types"
+
+import type { Flow, FlowBlock, LichtKi, ModelChoice } from "./fashion-flow"
+import { LICHT_KIS, kreaOfRealismus, portsOf } from "./fashion-flow"
 import { KI_BILD_STANDARD_MODELL } from "./ki-bild"
+import { gueltigeWerte, kiWerteVon, modellFelder } from "./modell-werte"
 
 /**
  * Shots im AI Studio, Schritt 2 (Hendrik 21.11.2026): die Weiche „Blender-Modell | AI-Modell“.
@@ -14,7 +18,19 @@ import { KI_BILD_STANDARD_MODELL } from "./ki-bild"
  * nennt (Eingang „Gegenstände“, die Bilder mit Stern eines KI-Bilds der Art Gegenstand), der Raum
  * und – bei „Blender-Pose“ – die graue Gliederpuppe einer DAZ-Pose. Das Modell nimmt höchstens vier
  * Referenzbilder; was darüber hinausgeht, fällt in dieser Reihenfolge weg (der Baustein sagt welche):
- * KI-Person, Kleidung, @-Gegenstände, Raum, Pose.
+ * KI-Person, Szene (Shot 1), Kleidung, @-Gegenstände, Raum, Pose.
+ *
+ * Hendrik 22.11.2026: die Shots bauen aufeinander auf – das Bild von Shot 1 geht bei jedem weiteren
+ * Shot als „Szene“ mit (derselbe Ort, dasselbe Licht, dieselbe Person), nur Ausschnitt und Kamera
+ * ändern sich. „Blender-Modell“ hält Person und Szene schon über den Anker (eine ganze Figur von vorne)
+ * und dieselbe Blender-Szene konstant. Die Weiche „Blender | AI“ sitzt seitdem im Eingang „Modell“:
+ * er hat zwei Anschlüsse, orange für das Blender-Modell, grün für die KI-Person (portVersatz / portReihe);
+ * der nicht genutzte ist grau.
+ *
+ * Runde 3 (Hendrik 22.11.2026): oben im Baustein die Modellwahl wie im Lichtstudio (shotsKi):
+ * „Blender“ – FLUX.2 Klein oder FLUX 3 Klein machen aus jedem Render ein Foto („3D-Ansicht veredeln“),
+ * Krea 2 malt es direkt aus dem Render neu; „AI“ – FLUX 3 Klein malt den Shot aus den Referenzbildern,
+ * mit „Krea 2“ macht Krea 2 ihn danach fotorealistisch (FLUX.2 Klein nimmt keine Referenzbilder).
  */
 
 export type ShotsModellArt = "blender" | "ki"
@@ -78,6 +94,144 @@ export function portUnbenutzt(
     : port === "kiperson" || port === "gegenstaende"
 }
 
+/** Shots (Hendrik 22.11.2026, Runde 3): „Modell“ has TWO connectors in its row – orange for the
+    Blender-Modell (port „modell“), green for the KI-Person (port „kiperson“). The one the switch „Blender |
+    AI“ uses glows, the other is grey with its link and the blocks hanging on it (portUnbenutzt). The
+    KI-Person shares the row of „Modell“: */
+export function portTeiltZeile(
+  block: Pick<FlowBlock, "kind">,
+  port: string
+): boolean {
+  return block.kind === "shots" && port === "kiperson"
+}
+
+/** How far a connector sits above (−) or below (+) the middle of its row: the two of „Modell“. */
+export function portVersatz(
+  block: Pick<FlowBlock, "kind">,
+  port: string
+): number {
+  if (block.kind !== "shots") return 0
+  return port === "modell" ? -9 : port === "kiperson" ? 9 : 0
+}
+
+/** The row an input sits in (from 0): its place among the rows – the KI-Person sits in the row of
+    „Modell“. */
+export function portReihe(
+  block: Pick<FlowBlock, "kind" | "reihe" | "shotsModell">,
+  port: string
+): number {
+  if (portTeiltZeile(block, port)) return 0
+  const zeilen = portsOf(block).filter((p) => !portTeiltZeile(block, p.id))
+  return Math.max(
+    0,
+    zeilen.findIndex((p) => p.id === port)
+  )
+}
+
+/** How many rows of inputs the block shows. */
+export function portZeilen(
+  block: Pick<FlowBlock, "kind" | "reihe" | "shotsModell">
+): number {
+  return portsOf(block).filter((p) => !portTeiltZeile(block, p.id)).length
+}
+
+/** Do the shots build on shot 1 (only „AI-Modell“)? On unless switched off. */
+export function shotsKette(block: Pick<FlowBlock, "shotsKette">): boolean {
+  return block.shotsKette !== false
+}
+
+/** Runde 3 (Hendrik 22.11.2026): the picture model chosen at the top of the Shots – like the Lichtstudio
+    (FLUX.2 Klein | FLUX 3 Klein | Krea 2). Not set: FLUX 3 Klein, as before. „AI“ has no FLUX.2 Klein (it
+    takes no Referenzbilder): there it counts as FLUX 3 Klein. */
+export function shotsKi(
+  block: Pick<FlowBlock, "shotsModell" | "shotsKi">
+): LichtKi {
+  const ki = block.shotsKi ?? "flux"
+  return shotsModellArt(block) === "ki" && ki === "flux2" ? "flux" : ki
+}
+
+/** What each choice does, by the switch „Blender | AI“ – the hint on the model switch. */
+export function shotsKiHinweis(art: ShotsModellArt, ki: LichtKi): string {
+  if (art === "ki")
+    return ki === "krea"
+      ? "FLUX 3 Klein malt jeden Shot aus den Referenzbildern, danach macht Krea 2 ihn fotorealistisch (Stärke: „Fotorealismus“)."
+      : ki === "flux2"
+        ? "FLUX.2 Klein nimmt keine Referenzbilder – bei „AI“ malt FLUX 3 Klein."
+        : "FLUX 3 Klein malt jeden Shot direkt aus den Referenzbildern."
+  return ki === "krea"
+    ? "Krea 2 malt jeden Blender-Render als Foto neu – frei und fotorealistisch, ohne Anker (Stärke: „Fotorealismus“)."
+    : `${LICHT_KIS[ki].name} macht aus jedem Blender-Render ein Foto, ein Anker hält Gesicht und Kleidung gleich.`
+}
+
+/** The picture model behind the Shots' switches and what the block sets itself (Hendrik 22.11.2026: all
+    its settings under each other): „Blender“ – FLUX 3 Klein or FLUX.2 Klein make a photo of each render
+    („3D-Ansicht veredeln“, the „Nähe“ comes from „Prompt-Treue“), Krea 2 paints it anew; „AI“ – FLUX 3
+    Klein paints each shot (with „Krea 2“ Krea 2 finishes it at its standard). `schluessel`: where the
+    values set by hand are kept in kiWerte – FLUX 3 Klein under „blender“ / „ki“ as before. */
+export function shotsModell(block: Pick<FlowBlock, "shotsModell" | "shotsKi">) {
+  const art = shotsModellArt(block)
+  const ki = shotsKi(block)
+  const krea = art === "blender" && ki === "krea"
+  const id = art === "ki" ? SHOTS_KI_MODELL : krea ? "local-krea-2" : "local-tool-veredeln"
+  const model = MODELS.find((m) => m.id === id)
+  // FLUX.2 Klein is distilled: few steps (as in the Lichtstufen)
+  const felder: Record<string, SettingField> | undefined =
+    art === "blender" && ki === "flux2"
+      ? { steps: { type: "range", min: 2, max: 12, default: 4, step: 1 } }
+      : undefined
+  const ausser =
+    art === "ki"
+      ? []
+      : krea
+        ? ["aspectRatio", "resolution", "strength"]
+        : ["naehe", "aspectRatio"]
+  const standard: Record<string, string | number> =
+    art === "ki"
+      ? { aspectRatio: SHOTS_KI_FORMAT }
+      : krea
+        ? {}
+        : { licht: "wie 3D", ...(ki === "flux2" ? { steps: 4 } : {}) }
+  const titel =
+    art === "ki"
+      ? (model?.label.replace(/\s*\((lokal|Labor)\)\s*$/, "") ?? "KI")
+      : LICHT_KIS[ki].name
+  const schluessel = art === "ki" || ki === "flux" ? art : `${art}-${ki}`
+  return { art, ki, model, felder, ausser, standard, titel, schluessel }
+}
+
+/** The Shots' settings changed by hand for the model the switches stand on. */
+export function shotsKiWerte(
+  block: Pick<FlowBlock, "shotsModell" | "shotsKi" | "kiWerte">
+) {
+  const { model, felder, ausser, schluessel } = shotsModell(block)
+  return gueltigeWerte(
+    modellFelder(model, felder, ausser),
+    kiWerteVon(block, schluessel)
+  )
+}
+
+/** How strongly Krea 2 paints (0: not at all), by the slider „Fotorealismus“ and the model chosen:
+    „Blender“ with FLUX – the second pass as before (0 at „aus“); „Blender“ with Krea 2 – Krea 2 paints
+    each render anew (0.3 … 0.7); „AI“ with Krea 2 – it finishes FLUX 3 Klein's shot (0.15 … 0.5). */
+export function shotsKreaStaerke(
+  block: Pick<FlowBlock, "shotsModell" | "shotsKi" | "realismus">
+): number {
+  const r = block.realismus ?? 0.3
+  const ki = shotsKi(block)
+  const rund = (x: number) => Math.round(x * 100) / 100
+  if (shotsModellArt(block) === "ki") return ki === "krea" ? rund(0.15 + 0.35 * r) : 0
+  return ki === "krea" ? rund(0.3 + 0.4 * r) : kreaOfRealismus(r)
+}
+
+/** Which model made the Shots' photos – a re-run keeps the anchor only when it is the same. */
+export function shotsKiKey(
+  block: Pick<FlowBlock, "shotsModell" | "shotsKi" | "kiWerte">
+): string {
+  const ki = shotsKi(block)
+  const werte = shotsKiWerte(block)
+  return JSON.stringify([ki, ...(Object.keys(werte).length ? [werte] : [])])
+}
+
 /** how many Referenzbilder FLUX 3 Klein takes */
 export function shotsKiMax(): number {
   return MODELS.find((m) => m.id === SHOTS_KI_MODELL)?.roles.reference ?? 4
@@ -105,7 +259,7 @@ export type ShotsKiEingaenge = {
 
 export type ShotRef = {
   url: string
-  was: "person" | "kleidung" | "gegenstand" | "raum" | "pose"
+  was: "person" | "szene" | "kleidung" | "gegenstand" | "raum" | "pose"
   /** a Gegenstand: its number (@1 …) */
   nummer?: number
 }
@@ -119,15 +273,18 @@ export type ShotPlan = {
   ohneBild: number[]
 }
 
-/** The Referenzbilder of one shot. `pose`: the pose's picture (the run puts its mannequin there). */
+/** The Referenzbilder of one shot. `pose`: the pose's picture (the run puts its mannequin there);
+    `szene`: shot 1's picture, for every later shot (the shots build on each other). */
 export function shotPlan(
   text: string,
   pose: string | undefined,
   ein: ShotsKiEingaenge,
-  max = shotsKiMax()
+  max = shotsKiMax(),
+  szene?: string
 ): ShotPlan {
   const alle: ShotRef[] = []
   if (ein.person) alle.push({ url: ein.person, was: "person" })
+  if (szene) alle.push({ url: szene, was: "szene" })
   if (ein.kleidung) alle.push({ url: ein.kleidung, was: "kleidung" })
   const ohneBild: number[] = []
   for (const n of shotMarken(text)) {
@@ -145,6 +302,7 @@ export function shotRefName(ref: ShotRef): string {
     ? `@${ref.nummer}`
     : {
         person: "KI-Person",
+        szene: "Szene aus Shot 1",
         kleidung: "Kleidung",
         raum: "Raum",
         pose: "Pose",
@@ -161,6 +319,7 @@ export function shotKiPrompt(
   const nr = (ref: ShotRef) => `@Bild${plan.refs.indexOf(ref) + 1}`
   const von = (was: ShotRef["was"]) => plan.refs.find((r) => r.was === was)
   const person = von("person")
+  const szene = von("szene")
   const kleidung = von("kleidung")
   const raum = von("raum")
   const pose = von("pose")
@@ -174,6 +333,9 @@ export function shotKiPrompt(
     person
       ? `Die Person ist genau dieselbe wie auf ${nr(person)}: dasselbe Gesicht, dieselbe Frisur, dieselbe Figur${kleidung ? "" : ", dieselbe Kleidung"}.`
       : "",
+    szene
+      ? `Es ist genau dieselbe Szene wie auf ${nr(szene)}: derselbe Ort, dasselbe Licht, dieselbe Person mit derselben Kleidung – nur der Bildausschnitt und die Kamera sind anders, wie unten beschrieben.`
+      : "",
     kleidung
       ? `Sie trägt genau die Kleidung von ${nr(kleidung)}: derselbe Schnitt, derselbe Stoff, dieselben Farben und Details.`
       : "",
@@ -183,7 +345,7 @@ export function shotKiPrompt(
     ),
     raum
       ? `Der Ort sieht genau so aus wie auf ${nr(raum)}, die Person steht natürlich darin, mit passendem Licht und Schatten.`
-      : plan.weg.some((r) => r.was === "raum")
+      : plan.weg.some((r) => r.was === "raum") || szene
         ? ""
         : `Einfarbiger, nahtloser Studiohintergrund in der Farbe ${opts.farbe}, weiches Studiolicht.`,
     pose
@@ -193,4 +355,81 @@ export function shotKiPrompt(
   ]
     .filter(Boolean)
     .join(" ")
+}
+
+
+/**
+ * Pose und Gesichtsausdruck der Blender-Figur als Eingänge der Shots (Hendrik 22.11.2026, Punkt 23):
+ * in einem Ablauf mit Shots stehen sie nicht mehr am Blender-Modell, sondern am Shots-Baustein, je mit
+ * dem Schalter „übernehmen“. Was der Shots-Baustein noch nicht selbst gesetzt hat, kommt wie bisher aus
+ * dem Blender-Modell (dort bleibt alles gespeichert) – so geht beim Umzug nichts verloren.
+ * Je nach Figur: eine DAZ-Figur hat ihre Posen und Gesichtsausdrücke, ein Auto-Rig-Pro-Modell nur
+ * „Arme locker“, sonst „nicht verfügbar“.
+ */
+export function shotsFigur(
+  block: Pick<FlowBlock, "shotsFigurPose" | "shotsFigurMimik">,
+  modell: ModelChoice | undefined
+) {
+  const check = modell?.pruefung
+  const daz = !!check?.daz
+  const poseMoeglich = daz || !!check?.arme_locker
+  const pose = block.shotsFigurPose ?? {
+    an: !!(modell?.dazPose || modell?.pose),
+    dazPose: modell?.dazPose,
+    locker: modell?.pose === "locker",
+  }
+  const mimik = block.shotsFigurMimik ?? {
+    an: !!modell?.mimik,
+    mimik: modell?.mimik,
+  }
+  const poseAn = poseMoeglich && pose.an
+  const mimikAn = daz && mimik.an && !!mimik.mimik
+  return {
+    daz,
+    poseMoeglich,
+    mimikMoeglich: daz,
+    pose,
+    mimik,
+    /** what goes to Blender */
+    render: {
+      ...(poseAn && !daz && (pose.locker ?? true) ? { pose: "locker" as const } : {}),
+      ...(poseAn && daz && pose.dazPose ? { dazPose: pose.dazPose } : {}),
+      ...(mimikAn ? { mimik: mimik.mimik } : {}),
+    },
+  }
+}
+
+/** Does this Blender-Modell feed a Shots block? Then its pose and face sit at the Shots (Punkt 23). */
+export function modellAnShots(
+  flow: Pick<Flow, "blocks" | "links">,
+  blockId: string
+): boolean {
+  return flow.links.some(
+    (l) =>
+      l.from === blockId &&
+      l.port === "modell" &&
+      flow.blocks.some((b) => b.id === l.to && b.kind === "shots")
+  )
+}
+
+/** Runde 3 (Hendrik 22.11.2026): a block whose every link ends at an input the switch „Blender | AI“
+    does not use (or at a block that is itself unused) – shown completely grey, like that input. */
+export function blockUnbenutzt(
+  flow: Pick<Flow, "blocks" | "links">,
+  blockId: string,
+  gesehen: Set<string> = new Set()
+): boolean {
+  if (gesehen.has(blockId)) return false
+  gesehen.add(blockId)
+  const raus = flow.links.filter((l) => l.from === blockId)
+  return (
+    raus.length > 0 &&
+    raus.every((l) => {
+      const ziel = flow.blocks.find((b) => b.id === l.to)
+      return (
+        !!ziel &&
+        (portUnbenutzt(ziel, l.port) || blockUnbenutzt(flow, ziel.id, gesehen))
+      )
+    })
+  )
 }

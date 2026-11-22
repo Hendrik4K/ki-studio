@@ -383,7 +383,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   shots: {
     title: "Shots",
-    hint: "Jede Zeile ein Bild, z. B. „Closeup vom Knopf an der Jacke“ oder „Fernshot von schräg vorne“. Oben die Weiche: „Blender-Modell“ – aus den Wörtern wird Kamera, Abstand und Licht, Blender rendert die Puppe genau so, dann macht FLUX.2 Klein ein Foto daraus, im gewählten Raum. „Prompt-Treue“: wie frei die KI den Text umsetzen darf (Pose, Ausdruck) – niedrig bleibt sie beim Render. „Fotorealismus“: ein zweiter Durchgang mit Krea 2, der eine grobe Figur realistisch macht. „AI-Modell“ – FLUX 3 Klein malt jeden Shot direkt: die KI-Person (Eingang „KI-Person“, ein KI-Bild der Art Person) als Vorlage, dazu Kleidung, Raum und die Gegenstände, die der Shot mit @1, @2 … nennt (Eingang „Gegenstände“, die Bilder mit Stern). Die Pose steht im Text („Pose beschreiben“) oder kommt aus der DAZ-Posen-Bibliothek („Blender-Pose“). FLUX 3 Klein nimmt höchstens vier Referenzbilder – was darüber hinausgeht, nennt der Baustein.",
+    hint: "Jede Zeile ein Bild, z. B. „Closeup vom Knopf an der Jacke“ oder „Fernshot von schräg vorne“. Oben die Modellwahl wie im Lichtstudio (FLUX.2 Klein, FLUX 3 Klein, Krea 2). Im Eingang „Modell“ der Schalter „Blender | AI“ und zwei Anschlüsse – orange für das Blender-Modell, grün für die Person; der nicht genutzte ist grau, samt der Bausteine daran. „Blender“ – am orangen Anschluss hängt das Blender-Modell; aus den Wörtern wird Kamera, Abstand und Licht, Blender rendert die Puppe genau so, dann macht FLUX 3 Klein ein Foto daraus, im gewählten Raum. Ein Anker (die ganze Figur von vorne) hält Gesicht und Kleidung in allen Shots gleich. „Prompt-Treue“: wie frei die KI den Text umsetzen darf (Pose, Ausdruck) – niedrig bleibt sie beim Render. „Fotorealismus“: ein zweiter Durchgang mit Krea 2, der eine grobe Figur realistisch macht. „AI“ – am grünen Anschluss hängt die Person (ein Personen-Baustein „Beschreiben | Eigene Bilder“ oder ein KI-Bild der Art Person); FLUX 3 Klein malt jeden Shot direkt mit ihr als Vorlage (mit „Krea 2“ macht Krea 2 ihn danach fotorealistisch), dazu Kleidung, Raum und die Gegenstände, die der Shot mit @1, @2 … nennt (Eingang „Gegenstände“, die Bilder mit Stern). Die Pose steht im Text („Pose beschreiben“) oder kommt aus der DAZ-Posen-Bibliothek („Blender-Pose“). „Shots bauen aufeinander auf“: das Bild von Shot 1 geht bei jedem weiteren Shot mit, so bleibt die Szene gleich (z. B. Shot 1 nah, Shot 2 weiter weg). FLUX 3 Klein nimmt höchstens vier Referenzbilder – was darüber hinausgeht, nennt der Baustein. Unten alle Einstellungen des Bildmodells.",
     inputs: [
       { id: "modell", label: "Modell", type: "modell" },
       { id: "kleidung", label: "Andere Kleidung", type: "bilder", optional: true },
@@ -396,8 +396,9 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
       { id: "gegenstaende", label: "Gegenstände", type: "bilder", optional: true },
     ],
     output: "bilder",
+    // FLUX 3 Klein since 19.11.2026 („3D-Ansicht veredeln“ runs on it) – Hendrik 22.11.2026
     ki: [
-      "Blender + FLUX.2 Klein AI",
+      "Blender + FLUX 3 Klein AI",
       "rendert jeden Shot und macht ein Foto daraus",
     ],
     only: [],
@@ -500,7 +501,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   raum: {
     title: "Raum",
-    hint: "Der Hintergrund der Shots: eins der Beispiele anklicken, ein eigenes Bild hineinziehen (dann verschwinden die Beispiele) – oder unter den Beispielen „Einfarbig“ wählen, dann steht die Figur vor einer einfarbigen Fläche (Standard: Weiß). Die Beispiele liegen in ~/ki-studio/werkstatt-raeume und lassen sich dort austauschen.",
+    hint: "Der Hintergrund der Shots. Oben der Schalter „Beschreiben | Eigene Bilder“. „Eigene Bilder“: eins der Beispiele anklicken, ein eigenes Bild hineinziehen (dann verschwinden die Beispiele) – oder unter den Beispielen „Einfarbig“ wählen, dann steht die Figur vor einer einfarbigen Fläche (Standard: Weiß). Die Beispiele liegen in ~/ki-studio/werkstatt-raeume und lassen sich dort austauschen. „Beschreiben“: das Menü „Bild erzeugen“ (Modell, Übersetzung, Format) malt den Raum; die Bilder bleiben im Baustein – mit Stern gemerkt, ohne Stern fällt bei vollem Archiv das älteste heraus.",
     inputs: [],
     output: "bild",
     only: [],
@@ -1250,6 +1251,9 @@ export type FlowBlock = {
   name?: string
   /** a block holding several pictures, pulled wider at its right edge (otherwise its kind's width) */
   w?: number
+  /** Raum or Sammelordner with the picture menu of the AI Studio (Runde 3): its own width, pulled at a
+      corner – the wide one of the menu when not set; `w` stays the width of „Eigene Bilder“ */
+  wBild?: number
   /** Werbe-Szene: the new background; Video: what happens in the clip; Sammelordner: what its
       pictures show; Fotoserie: light, mood and small things for every picture */
   prompt?: string
@@ -1305,6 +1309,17 @@ export type FlowBlock = {
   shotsPose?: ShotsPoseArt
   /** Shots with „Blender-Pose“: each shot's DAZ pose, in the order of the shots (null: none) */
   shotPosen?: (ShotPose | null)[]
+  /** Shots (Hendrik 22.11.2026, AI Studio): pose and face of the Blender figure are inputs of the Shots,
+      not of the Blender-Modell – each with its switch „übernehmen“. Not set: as the Blender-Modell
+      had them (flows saved before keep their choice, see shotsFigur in lib/studio/shots-ki.ts). */
+  shotsFigurPose?: { an: boolean; dazPose?: string; locker?: boolean }
+  shotsFigurMimik?: { an: boolean; mimik?: string }
+  /** Shots with „AI-Modell“ (Hendrik 22.11.2026): the shots build on each other – shot 1's picture
+      goes along with every later shot, so the scene stays (not set: on; false: off) */
+  shotsKette?: boolean
+  /** Shots (Runde 3, Hendrik 22.11.2026): the picture model chosen at the top of the block, like the
+      Lichtstudio – FLUX 3 Klein when not set (lib/studio/shots-ki.ts, shotsKi) */
+  shotsKi?: LichtKi
   /** Lichtstufen: head and shoulders or the head alone (old runs; the block now always shows Porträt) */
   ausschnitt?: Ausschnitt
   /** Lichtstufen: how fine – Entwurf/Normal (EEVEE) or Fein (Cycles); the AI takes more steps for finer */
@@ -1319,6 +1334,10 @@ export type FlowBlock = {
   lichtVerhaeltnis?: [number, number]
   /** Lichtstufen: the AI for the photos (FLUX 3 Klein when not set) */
   lichtKi?: LichtKi
+  /** Lichtstufen, Shots and the picture menus of the AI Studio (Hendrik 22.11.2026): the settings of
+      each picture model changed by hand, by the model's key in the block (Lichtstufen: its LichtKi,
+      Shots: „blender“ / „ki“, picture menus: the model's id) – what is missing runs at the standard */
+  kiWerte?: Record<string, Record<string, string | number | boolean>>
   /** Lichtstufen: how the Blender pictures and the AI photos are compared */
   vergleich?: LichtVergleich
   /** Lichter: where each lamp of the Lichtstufen stands (licht-setup.ts), standard when missing */
@@ -1347,6 +1366,10 @@ export type FlowBlock = {
   farbe?: string
   /** Raum: the chosen example room (its file name) – an own picture (image) takes its place */
   raumBeispiel?: string
+  /** Raum (Hendrik 22.11.2026): „Beschreiben“ – its picture comes from the picture menu (model, words,
+      format) like a KI-Bild, with the archive (kiBilder); not set: „Eigene Bilder“ (examples, an own
+      picture or „Einfarbig“) */
+  raumQuelle?: "beschreiben"
   /** KI-Bild (AI Studio): what it paints – Person if not set */
   kiArt?: KiBildArt
   /** KI-Bild: the picture model (FLUX 3 Klein if not set or gone) */
@@ -1474,12 +1497,12 @@ export const FLOWS: { id: FlowPreset; title: string; hint: string }[] = [
   },
   {
     id: "lichtstudio",
-    title: "Tutorial Licht",
+    title: "Lichtstudio",
     hint: "Eine 3D-Figur aus Blender Schritt für Schritt belichten: Führungslicht, dazu Aufhelllicht, Streiflicht und Hintergrundlicht – vier Bilder nebeneinander, als Porträt oder Close-up, auf Wunsch fotorealistisch.",
   },
   {
     id: "brennweitenstudio",
-    title: "Tutorial Brennweite",
+    title: "Brennweitenstudio",
     hint: "Kleine gegen große Brennweite an einer Blender-Figur: was Weitwinkel und Tele mit Gesicht, Perspektive und Hintergrund machen – jeweils Blender und darunter fotorealistisch.",
   },
   {
@@ -1489,12 +1512,12 @@ export const FLOWS: { id: FlowPreset; title: string; hint: string }[] = [
   },
   {
     id: "tiefenschaerfestudio",
-    title: "Tutorial Tiefenschärfe",
+    title: "Schärfentiefestudio",
     hint: "Mit gegen ohne Schärfentiefe, Fokus auf den Augen – die Figur im Raum, jeweils Blender und darunter fotorealistisch.",
   },
   {
     id: "positionsstudio",
-    title: "Positions-Studio",
+    title: "Kamerapositionsstudio",
     hint: "Aufsicht, Augenhöhe und Untersicht: wie die Kamerahöhe die Wirkung einer Person verändert – jeweils Blender und darunter fotorealistisch.",
   },
 ]
@@ -1519,7 +1542,7 @@ export type WorkshopEntry = {
 const BUILT_IN_ENTRIES: WorkshopEntry[] = [
   {
     id: "lichtstudio",
-    title: "Tutorial Licht",
+    title: "Lichtstudio",
     icon: "sun",
     preset: "lichtstudio",
   },
@@ -1530,7 +1553,7 @@ const BUILT_IN_ENTRIES: WorkshopEntry[] = [
 const STUDIO_ENTRIES: WorkshopEntry[] = [
   {
     id: "brennweitenstudio",
-    title: "Tutorial Brennweite",
+    title: "Brennweitenstudio",
     icon: "zoom",
     preset: "brennweitenstudio",
   },
@@ -1543,13 +1566,13 @@ const STUDIO_ENTRIES: WorkshopEntry[] = [
   },
   {
     id: "tiefenschaerfestudio",
-    title: "Tutorial Tiefenschärfe",
+    title: "Schärfentiefestudio",
     icon: "aperture",
     preset: "tiefenschaerfestudio",
   },
   {
     id: "positionsstudio",
-    title: "Positions-Studio",
+    title: "Kamerapositionsstudio",
     icon: "angle",
     preset: "positionsstudio",
     hidden: true,
@@ -1616,12 +1639,47 @@ function istTutorial(state: Partial<FlowState>, key: string): boolean {
 /** Workflows put away with the clean-up of 18.11.2026 – under "Abgelegt", nothing deleted. */
 const SHELVED = ["anprobe", "fotoserie", "photoshoot"]
 
-/** The clean-up of 19.11.2026 (Hendrik): the teaching studios are called "Tutorial …" – a name
-    changed by hand since stays as it is. */
+/** The clean-up of 19.11.2026 (Hendrik): the teaching studios were called "Tutorial …" – a name
+    changed by hand since stays as it is. Since 22.11.2026 straight to their studio names (STUDIO_NAMEN). */
 const RENAMED: Record<string, [from: string, to: string]> = {
-  lichtstudio: ["Licht-Studio", "Tutorial Licht"],
-  brennweitenstudio: ["Brennweiten-Studio", "Tutorial Brennweite"],
-  tiefenschaerfestudio: ["Tiefenschärfe-Studio", "Tutorial Tiefenschärfe"],
+  lichtstudio: ["Licht-Studio", "Lichtstudio"],
+  brennweitenstudio: ["Brennweiten-Studio", "Brennweitenstudio"],
+  tiefenschaerfestudio: ["Tiefenschärfe-Studio", "Schärfentiefestudio"],
+}
+
+/** Hendrik 22.11.2026 (version 21): the Tutorials are studios again, in one word – „Tutorial Licht“ →
+    „Lichtstudio“, „Tutorial Brennweite“ → „Brennweitenstudio“, „Tutorial Tiefenschärfe“ →
+    „Schärfentiefestudio“, „Tutorial Kameraposition“ → „Kamerapositionsstudio“. By the recipe, so a copy
+    made with „+“ is renamed too; a name without „Tutorial“ (given by hand) stays. */
+const STUDIO_NAMEN: Record<string, string> = {
+  lichtstudio: "Lichtstudio",
+  brennweitenstudio: "Brennweitenstudio",
+  tiefenschaerfestudio: "Schärfentiefestudio",
+  positionsstudio: "Kamerapositionsstudio",
+}
+const ALTE_STUDIO_NAMEN = new Set([
+  "Licht-Studio",
+  "Brennweiten-Studio",
+  "Tiefenschärfe-Studio",
+  "Positions-Studio",
+])
+/** the four names as the sidebar showed them – also renamed when the recipe is unknown */
+const TUTORIAL_TITEL: Record<string, string> = {
+  "Tutorial Licht": "Lichtstudio",
+  "Tutorial Studio": "Lichtstudio",
+  "Tutorial Brennweite": "Brennweitenstudio",
+  "Tutorial Tiefenschärfe": "Schärfentiefestudio",
+  "Tutorial Kameraposition": "Kamerapositionsstudio",
+}
+function studioName(entry: WorkshopEntry): WorkshopEntry {
+  const neu = STUDIO_NAMEN[entry.preset ?? entry.id]
+  if (
+    neu &&
+    (/^Tutorial\b/.test(entry.title) || ALTE_STUDIO_NAMEN.has(entry.title))
+  )
+    return { ...entry, title: neu }
+  const nachTitel = TUTORIAL_TITEL[entry.title]
+  return nachTitel ? { ...entry, title: nachTitel } : entry
 }
 
 /** …the Einstellungs- and Positions-Studio go under "Abgelegt" (one shown again by hand since –
@@ -2430,7 +2488,9 @@ export const useFashionFlows = create<FlowState>()(
       // 19: „Blender-Modelle“ is called „Blender-Modelle Kleiderschrank“ (Hendrik 20.11.2026)
       // 20: „Goldener Workflow“ → „Blender Studio“, „CCAII“ → „AI Studio“; the Blender Studio loses its
       //     Position block – the Kamera block moves the person (Hendrik 21.11.2026)
-      version: 20,
+      // 21: the Tutorials are called „Lichtstudio“, „Brennweitenstudio“, „Schärfentiefestudio“ and
+      //     „Kamerapositionsstudio“ (Hendrik 22.11.2026, see STUDIO_NAMEN)
+      version: 21,
       migrate: (stored, version) => {
         const state = stored as Partial<FlowState>
         try {
@@ -2559,6 +2619,8 @@ export const useFashionFlows = create<FlowState>()(
                   ? { ...e, title: "AI Studio" }
                   : e
             )
+          if (version < 21 && state?.entries)
+            state.entries = state.entries.map(studioName)
           // 20: the Position block is gone – the Kamera block links straight into the light
           const gw20 = state.flows?.[GOLDEN_ENTRY.id]
           if (version < 20 && gw20?.blocks && gw20.links) {

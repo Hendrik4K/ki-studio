@@ -15,7 +15,9 @@ Das Rezept (JSON) nennt Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/
   kleidung_farbe     Liste von Material-Presets (.duf) für Kleidung – jede Farbe landet auf den Teilen, die ihre
                      Materialnamen tragen (optional; ohne: die Farbe, mit der das Stück geliefert wird)
   brauen             Augenbrauenfarbe, id aus aussehen.json („brauen“) – ersetzt die an die Haarfarbe gekoppelte (optional)
-  lippen, makeup, lidstrich   ids aus aussehen.json – Make-up-Schichten übereinander auf dem Kopf (optional)
+  lippen, makeup, lidstrich   ids aus aussehen.json – Make-up-Schichten übereinander auf dem Kopf (optional);
+                     lidstrich darf auch "#rrggbb" sein (eigene Farbe)
+  grundierung, rouge, lidschatten   Make-up in Einzelteilen, ids aus aussehen.json (22.11.2026, optional)
   brauenform         Brauen-Stil, id aus aussehen.json („brauenform“) – ersetzt die Brauen der Figur (optional)
   feinregler         {"lippenfuelle", "lippenglanz", "naegelglanz", "hautstruktur", "wangenroete": Wert} – siehe
                      daz_feinregler.py (optional)
@@ -43,7 +45,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from daz_gemeinsam import (ABSTAND_STANDARD, INHALT, abstand_setzen, aktiv, argumente, augen_setzen,  # noqa: E402
                            aussehen_eintrag, ctrlmd_reparieren, duf_laden, formen_einbacken, formen_werte,
                            fusspose_anwenden, fusspose_aus_kleidung, importer, log, naegel_setzen, pfad_in_bibliothek,
-                           schicht_vorschlag, schminke_setzen, treiber_merken, treiber_wiederherstellen)
+                           schicht_vorschlag, schminke_schichten, schminke_setzen, treiber_merken,
+                           treiber_wiederherstellen)
 import daz_materialien  # noqa: E402
 import daz_feinregler  # noqa: E402  (Kleiderschrank K4)
 
@@ -510,8 +513,7 @@ def main():
         log("Augenfarbe Iris", rezept["augen"], ":", augen_setzen(rig, rezept["augen"]), "Bilder getauscht")
     if rezept.get("naegel"):
         log("Nagellack", rezept["naegel"], "auf", naegel_setzen(rig, body, rezept["naegel"]))
-    schichten = [e["preset"] for e in (aussehen_eintrag(art, rezept.get(art)) for art in ("makeup", "lippen", "lidstrich"))
-                 if e]
+    schichten = schminke_schichten(rezept)  # 22.11.2026: Grundierung, Rouge, Lidschatten, (Set), Lippen, Lidstrich
     rouge = daz_feinregler.rouge_preset(rezept.get("feinregler"), schichten)  # K4: Wangenröte ohne eigenes Rouge
     if rouge:
         schichten.insert(0, rouge)

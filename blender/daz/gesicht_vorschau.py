@@ -2,7 +2,8 @@
 
 Ein kleines Porträt (Kopf und Schultern, ohne Haare) einer schon gebauten DAZ-Figur ohne eigenes Aussehen – darauf kommt
 die Wahl aus dem Studio, nur für dieses Bild (die .blend wird nie gespeichert):
-  augen, brauen (sonst wie die Haarfarbe), lippen, makeup, lidstrich, kopf (Kopf-Mischung).
+  augen, brauen (sonst wie die Haarfarbe), grundierung, rouge, lidschatten, lippen, makeup, lidstrich (auch "#rrggbb"),
+  kopf (Kopf-Mischung).
 Der Körper (Größe, Proportionen) und der Nagellack sind im Porträt nicht zu sehen und bleiben weg.
 
 Klares, ruhiges Porträtlicht (großes weiches Hauptlicht schräg von vorn, Aufheller, Kantenlicht), neutral grauer
@@ -27,7 +28,8 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import daz_materialien  # noqa: E402
 from daz_gemeinsam import (argumente, augen_setzen, aussehen_eintrag, cycles_einrichten, formen_einbacken,  # noqa: E402
-                           formen_werte, importer, log, pfad_in_bibliothek, schminke_setzen)
+                           formen_werte, importer, log, pfad_in_bibliothek, schminke_schichten,
+                           schminke_setzen)
 
 # wie daz_auftrag.py: Brauen „wie Haar“
 BRAUEN = "People/Genesis 9/Anatomy/Daz Originals/Base Anatomy/Eyebrows Card/Materials/G9 Eyebrows Color %s.duf"
@@ -71,8 +73,7 @@ if WAHL.get("augen"):
     except ValueError:
         log("Augenfarbe ungültig:", WAHL["augen"])
 
-schichten = [e["preset"] for e in (aussehen_eintrag(art, WAHL.get(art)) for art in ("makeup", "lippen", "lidstrich"))
-             if e]
+schichten = schminke_schichten(WAHL)  # 22.11.2026: Grundierung, Rouge, Lidschatten, (Set), Lippen, Lidstrich
 if schichten:
     log("Make-up:", schminke_setzen(rig, body, schichten))
 

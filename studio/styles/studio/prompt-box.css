@@ -71,6 +71,14 @@
   height: var(--q-prompt-box-aside-row, 7.75rem); /* the prompt row: 124px (light field since 20.11.2026) */
 }
 
+/* The gauges as high as the folded dock (measured in studio-prompt-box.tsx): when the picture
+   strip opens, the dock grows upwards and the gauges keep their height at the bottom
+   (Hendrik 22.11.2026). */
+.q-prompt-box-pair[data-aside-row] > .q-prompt-box-aside {
+  align-self: flex-end;
+  height: var(--q-prompt-box-aside-row);
+}
+
 /* With a folding aside: the prompt surface and the handle on the dock's dark rim. */
 @utility q-prompt-box-dock-row {
   display: flex;

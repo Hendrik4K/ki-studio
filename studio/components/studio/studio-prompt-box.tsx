@@ -1148,15 +1148,11 @@ function AudioChip({ item, label }: { item: MediaItem; label: string }) {
 const controlClass =
   "absolute z-10 flex size-5 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[popup-open]:opacity-100"
 
-/** Image tools with a source and references (Bild bearbeiten, Hintergrund tauschen): the
-    references get a tile of their own, left of "Source image", in place of the small "+". */
-function referenceTile(model: ModelEntry): boolean {
-  return (
-    !!model.tool &&
-    !!model.roles.source &&
-    !!model.roles.reference &&
-    roleKind("reference", model) === "image"
-  )
+/** Tools that take exactly one reference beside their source (Hintergrund tauschen, Person
+    tauschen, Bewegung übertragen …): that picture gets a labelled area of its own in the strip,
+    like the source, instead of the "Max." group (Hendrik 22.11.2026). */
+function singleReferenceArea(model: ModelEntry, inputMode?: string): boolean {
+  return !!model.tool && inputRoles(model, inputMode).reference === 1
 }
 
 /** "Bild erzeugen" from a picture (Krea 2, Z-Image: "Vorlage" with "Stärke"): the picture sits in
@@ -1177,12 +1173,40 @@ function stripKinds(model: ModelEntry, inputMode?: string): MediaKind[] {
   )
 }
 
-/** The picture strip on top of the prompt: for generators that take pictures – references
-    (FLUX 3 Klein …) or a Vorlage (Krea 2). It shows even while empty, with a "+" for what may
-    still go in, "Max." and how the model uses the pictures. Tools keep their tiles. */
+/** The picture strip on top of the prompt, for every model that takes pictures, videos or
+    sounds: references (FLUX 3 Klein …), a Vorlage (Krea 2) and – since 22.11.2026 also in the
+    tools and video models – the labelled areas for source, start and end (Hendrik: the same look
+    everywhere, no small "SOURCE IMAGE" tiles beside Generate any more). It shows even while
+    empty, with a "+" for what may still go in. Code keeps its own "Bild +" / "Video +". */
 function hasStrip(model: ModelEntry, inputMode?: string): boolean {
-  if (model.surface === "code" || model.tool) return false
-  return vorlageInStrip(model) || stripKinds(model, inputMode).length > 0
+  if (model.surface === "code") return false
+  return (
+    vorlageInStrip(model) ||
+    mediaSlots(model, inputMode).length > 0 ||
+    stripKinds(model, inputMode).length > 0
+  )
+}
+
+/** How a tool uses its group of pictures (the bubble right of "Max."), by tool id. */
+const TOOL_PICTURE_USE: Record<string, { title: string; detail: string }> = {
+  charakter: {
+    title: "als Figur",
+    detail: "1. Bild = Hauptbild, weitere = andere Seiten",
+  },
+  charakterkachel: {
+    title: "als Figur",
+    detail: "1. Bild = Hauptbild, weitere = andere Seiten",
+  },
+  bearbeiten: { title: "als Vorlagen", detail: "im Prompt @Bild2, @Bild3 …" },
+  veredeln: { title: "als Vorlagen", detail: "Model, Kleidung oder Raum" },
+  storyboard: {
+    title: "Bild 1 = die Person",
+    detail: "@Bild2 Startbild, @Bild3 Endbild",
+  },
+  startend: {
+    title: "als Kette",
+    detail: "je zwei Bilder = ein Abschnitt",
+  },
 }
 
 /** How the model uses the pictures, in two short lines for laypeople (the bubble right of "Max."). */
@@ -1196,6 +1220,9 @@ function pictureUse(
       detail: "wird übermalt – „Stärke“ sagt, wie sehr",
     }
   const kinds = stripKinds(model, inputMode)
+  if (!kinds.length) return null
+  const own = model.tool ? TOOL_PICTURE_USE[model.tool.id] : undefined
+  if (own) return own
   if (kinds.includes("image"))
     return model.surface === "video"
       ? { title: "als Referenz", detail: "Aussehen von Figur, Ort oder Stil" }
@@ -1210,6 +1237,8 @@ function pictureUse(
   return null
 }
 
+/** The roles that get a labelled area of their own in the strip (one picture each): source,
+    start, end, a single video or sound – and a tool's single reference. */
 function mediaSlots(model: ModelEntry, inputMode?: string): MediaRole[] {
   const limits = inputRoles(model, inputMode)
   return MEDIA_ROLES.filter(
@@ -1219,8 +1248,73 @@ function mediaSlots(model: ModelEntry, inputMode?: string): MediaRole[] {
       (role === "start" ||
         role === "end" ||
         role === "source" ||
+        (role === "reference" && singleReferenceArea(model, inputMode)) ||
         ((role === "video" || role === "audio") && limits[role] === 1))
   )
+}
+
+type SlotText = { title: string; detail: string }
+
+/** What each labelled area in the strip is for, by tool – the two lines in it (white title,
+    green detail), like "Max. 4 · Bilder 0/4" beside the references. */
+const TOOL_SLOT_TEXT: Record<string, Partial<Record<MediaRole, SlotText>>> = {
+  bearbeiten: { source: { title: "Zu bearbeiten", detail: "im Prompt @Bild1" } },
+  hintergrund: {
+    source: { title: "Person / Motiv", detail: "bleibt gleich · @Bild1" },
+    reference: { title: "Neuer Hintergrund", detail: "als Foto · @Bild2" },
+  },
+  person: {
+    source: { title: "Szene", detail: "die Person darin wird ersetzt" },
+    reference: { title: "Neue Person", detail: "Foto der Person, die hinein soll" },
+  },
+  fashion: { source: { title: "Outfit", detail: "Foto mit der Kleidung" } },
+  hochskalieren: { source: { title: "Bild", detail: "wird vergrößert" } },
+  freistellen: { source: { title: "Bild", detail: "Motiv wird ausgeschnitten" } },
+  veredeln: { source: { title: "3D-Ansicht", detail: "wird ein Foto · @Bild1" } },
+  verlaengern: { source: { title: "Video", detail: "wird fortgesetzt" } },
+  "video-freistellen": {
+    source: { title: "Video", detail: "Motiv bleibt, Hintergrund weg" },
+  },
+  schaerfer: { source: { title: "Video", detail: "wird schärfer" } },
+  sprechen: {
+    reference: { title: "Porträt", detail: "die Person, die spricht" },
+    audio: { title: "Sprachaufnahme", detail: "WAV – lippensynchron" },
+  },
+  kamera: { start: { title: "Startbild", detail: "von hier fährt die Kamera" } },
+  bewegung: {
+    source: { title: "Bewegungsvideo", detail: "diese Bewegung" },
+    reference: { title: "Figur", detail: "macht sie nach" },
+  },
+  "video-person": {
+    source: { title: "Video", detail: "Bewegung, Szene und Licht" },
+    reference: { title: "Neue Person", detail: "Foto der Person" },
+  },
+  kleidung: {
+    source: { title: "Video", detail: "Person mit der Kleidung" },
+    reference: { title: "Neue Kleidung", detail: "Foto als Vorlage" },
+  },
+}
+
+function slotText(model: ModelEntry, role: MediaRole): SlotText {
+  const own = model.tool ? TOOL_SLOT_TEXT[model.tool.id]?.[role] : undefined
+  if (own) return own
+  const video = roleKind(role, model) === "video"
+  switch (role) {
+    case "start":
+      return { title: "Startbild", detail: "das erste Bild des Videos" }
+    case "end":
+      return { title: "Endbild", detail: "das letzte Bild des Videos" }
+    case "source":
+      return video
+        ? { title: "Video", detail: "wird verwendet" }
+        : { title: "Bild", detail: "wird bearbeitet" }
+    case "video":
+      return { title: "Video", detail: "als Bewegungs-Vorlage" }
+    case "audio":
+      return { title: "Ton", detail: "Stimme oder Musik" }
+    default:
+      return { title: "Referenz", detail: "Bild als Vorlage" }
+  }
 }
 
 /** Code: in the rail left of the chat bar "Bild +" and "Video +" instead of the switch between
@@ -1308,7 +1402,7 @@ function ReferencePicker({
     (total, count) => total + count,
     0
   )
-  if (!kinds.length || referenceTile(model)) return null
+  if (!kinds.length) return null
   return (
     <AssetLibraryModal
       items={library.items}
@@ -1349,9 +1443,36 @@ function MentionBadge({ number }: { number: number }) {
   )
 }
 
-/** A wide, flat wedge above Generate: pointing down it folds the picture strip away, pointing up
-    it brings it back (it also comes back by itself as soon as a picture is added). */
-function StripWedge({
+/** One chevron of the fold: just the two legs, thick and white (Hendrik 22.11.2026). */
+function FoldChevron({ up, shown }: { up: boolean; shown: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 12"
+      aria-hidden
+      className={cn(
+        "absolute inset-x-0 top-1/2 mx-auto h-3 w-5 -translate-y-1/2 transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none",
+        shown
+          ? "opacity-100"
+          : cn("opacity-0", up ? "translate-y-[calc(-50%+5px)]" : "translate-y-[calc(-50%-5px)]")
+      )}
+    >
+      <path
+        d={up ? "M3 9.5 L10 2.5 L17 9.5" : "M3 2.5 L10 9.5 L17 2.5"}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={3.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+/** The fold of the picture strip, top right in the light field (above the wand – Hendrik
+    22.11.2026, round 2): folded, a white chevron pointing up ("ausklappen"); a click fades it out
+    and the one pointing down ("einklappen") fades in. The strip also comes back by itself as soon
+    as a picture is added. */
+function StripFold({
   open,
   count,
   onToggle,
@@ -1363,7 +1484,7 @@ function StripWedge({
   const label = open
     ? "Bildleiste einklappen"
     : count
-      ? `Bildleiste ausklappen – ${count} ${count === 1 ? "Bild" : "Bilder"} drin`
+      ? `Bildleiste ausklappen – ${count} ${count === 1 ? "Datei" : "Dateien"} drin`
       : "Bildleiste ausklappen"
   return (
     <button
@@ -1372,33 +1493,17 @@ function StripWedge({
       aria-expanded={open}
       aria-label={label}
       title={label}
-      className={cn(
-        "flex h-4 w-[var(--q-prompt-box-generate-width)] shrink-0 items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:w-full",
-        // folded it sits in the box's top margin: the box keeps its old, low height
-        !open && "absolute -top-3 right-0",
-        // folded with pictures in: green, so one sees something is attached
-        !open && count
-          ? "text-primary/70 hover:text-primary"
-          : "text-white/20 hover:text-white/45"
-      )}
+      className="relative mt-0.5 size-8 shrink-0 rounded-full text-white/85 outline-none transition-colors hover:bg-white/5 hover:text-white focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <svg
-        viewBox="0 0 112 10"
-        preserveAspectRatio="none"
-        aria-hidden
-        className={cn(
-          "h-2.5 w-full transition-transform duration-300 motion-reduce:transition-none",
-          !open && "rotate-180"
-        )}
-      >
-        <path
-          d="M3 1.5 L109 1.5 L56 8.5 Z"
-          fill="currentColor"
-          stroke="currentColor"
-          strokeWidth={2}
-          strokeLinejoin="round"
+      <FoldChevron up shown={!open} />
+      <FoldChevron up={false} shown={open} />
+      {/* folded with something in it: a small green dot, so one sees it is not empty */}
+      {!open && count ? (
+        <span
+          aria-hidden
+          className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary"
         />
-      </svg>
+      ) : null}
     </button>
   )
 }
@@ -1556,7 +1661,6 @@ function MediaInputs({
   onMediaRemove,
   onMediaRoleChange,
   library,
-  tilesOnly = false,
 }: Pick<
   StudioPromptBoxProps,
   | "model"
@@ -1566,24 +1670,18 @@ function MediaInputs({
   | "onMediaRemove"
   | "onMediaRoleChange"
   | "library"
-> & { tilesOnly?: boolean }) {
-  const allSlots = mediaSlots(model, inputMode)
-  const slots = allSlots.filter(
-    (role) =>
-      (role === "start" || role === "end" || role === "source") === tilesOnly
-  )
+>) {
+  const slots = mediaSlots(model, inputMode)
   const hasReferenceImages = !!model.roles.reference
-  const strip = !tilesOnly && hasStrip(model, inputMode)
+  const strip = hasStrip(model, inputMode)
   // Krea 2 / Z-Image: the Vorlage sits in the strip, first, where references sit elsewhere
-  const vorlage =
-    !tilesOnly && vorlageInStrip(model)
-      ? media.find((item) => item.role === "source")
-      : undefined
-  const references = tilesOnly
-    ? []
-    : media.filter(
-        (item) => !allSlots.includes(item.role) && item.role !== "source"
-      )
+  const vorlage = vorlageInStrip(model)
+    ? media.find((item) => item.role === "source")
+    : undefined
+  const references = media.filter(
+    (item) => !slots.includes(item.role) && item.role !== "source"
+  )
+  const required = model.requiredRoles ?? []
   const imageRoles = (["reference", "start", "end"] as const).filter(
     (role) => model.roles[role]
   )
@@ -1644,116 +1742,102 @@ function MediaInputs({
       <Trash2 className="size-3.5" />
     </button>
   )
-  const referenceItems = media.filter((item) => item.role === "reference")
-  const referenceMax = model.roles.reference ?? 0
   const content = (
     <>
-      {tilesOnly && referenceTile(model) ? (
-        // the references (@Bild2 …) left of the picture being edited, as a tile of their own
-        <div className="group relative shrink-0">
-          <AssetLibraryModal
-            items={library.items}
-            onUpload={library.onUpload}
-            accept={["image"]}
-            maxSelections={Math.max(0, referenceMax - referenceItems.length)}
-            excludeIds={media.map((entry) => entry.url)}
-            onSelectMany={(selection) => onMediaAdd("reference", selection)}
-            trigger={
-              <PromptBox.Upload
-                label={
-                  referenceItems.length
-                    ? `Ref. ${referenceItems.length}/${referenceMax}`
-                    : "Reference"
-                }
-                src={referenceItems[0]?.url}
-                alt={referenceItems[0]?.name ?? "Referenzbild"}
-                disabled={referenceItems.length >= referenceMax}
-                aria-label={
-                  referenceItems.length >= referenceMax
-                    ? "Alle Referenzplätze belegt"
-                    : "Referenzbilder hinzufügen"
-                }
-                title={
-                  referenceItems.length >= referenceMax
-                    ? `Alle ${referenceMax} Plätze belegt – oben eins entfernen`
-                    : "Referenzbilder hinzufügen – im Prompt @Bild2, @Bild3 …"
-                }
-              />
-            }
-          />
-        </div>
-      ) : null}
       {slots.map((role) => {
+        // a labelled area per picture the tool or video model needs: "Person / Motiv",
+        // "Neuer Hintergrund", "Startbild" … – like "Max." beside the references
         const item = media.find((entry) => entry.role === role)
-        const label =
-          role === "video"
-            ? "Video"
-            : role === "audio"
-              ? "Audio"
-              : roleLabel(role, model)
+        const kind = roleKind(role, model)
+        const text = slotText(model, role)
+        // the picture being edited is @Bild1, a tool's single reference @Bild2 (image tools)
+        const mention =
+          kind === "image" && model.tool && model.surface === "image"
+            ? role === "source"
+              ? 1
+              : role === "reference"
+                ? model.roles.source
+                  ? 2
+                  : 1
+                : undefined
+            : undefined
+        const optional = !required.includes(role)
         return (
-          <div key={role} className="group relative shrink-0">
-            <AssetLibraryModal
-              items={library.items}
-              onUpload={library.onUpload}
-              accept={[roleKind(role, model)]}
-              excludeIds={media
-                .filter((entry) => entry.role !== role)
-                .map((entry) => entry.url)}
-              onSelect={(selection) => onMediaAdd(role, [selection])}
-              trigger={
-                tilesOnly ? (
-                  <PromptBox.Upload
-                    label={label}
-                    src={item?.url}
-                    mediaType={roleKind(role, model)}
-                    alt={item?.name ?? label}
-                    aria-label={`${label} ${item ? "ersetzen" : "hinzufügen"}`}
-                  />
-                ) : (
+          <div
+            key={role}
+            data-media-role={role}
+            title={`${text.title}: ${item ? (item.name ?? item.url) : text.detail}`}
+            className={cn(
+              "flex h-12 shrink-0 items-center gap-2.5 rounded-xl border pr-3 leading-tight transition-colors",
+              item
+                ? "border-primary/40 bg-primary/[0.06]"
+                : "border-white/10 bg-white/[0.04]"
+            )}
+          >
+            <div className="group relative -my-px -ml-px shrink-0">
+              <AssetLibraryModal
+                items={library.items}
+                onUpload={library.onUpload}
+                accept={[kind]}
+                excludeIds={media
+                  .filter((entry) => entry.role !== role)
+                  .map((entry) => entry.url)}
+                onSelect={(selection) => onMediaAdd(role, [selection])}
+                trigger={
                   <button
                     type="button"
-                    aria-label={`${label} ${item ? "ersetzen" : "hinzufügen"}`}
-                    className="flex h-12 items-center gap-2 rounded-xl border border-white/10 bg-white/5 pr-3 text-q-caption-sm-medium"
+                    aria-label={`${text.title} ${item ? "ersetzen" : "hinzufügen"}`}
+                    className={cn(
+                      "relative flex size-12 items-center justify-center overflow-hidden rounded-xl transition-colors",
+                      item
+                        ? "bg-white/5"
+                        : "border border-dashed border-white/20 bg-white/[0.03] text-q-icon-secondary hover:border-white/40 hover:bg-white/[0.06] hover:text-foreground"
+                    )}
+                    style={
+                      item && mention
+                        ? {
+                            boxShadow: `inset 0 0 0 2px ${mentionColor(mention - 1)}`,
+                          }
+                        : undefined
+                    }
                   >
-                    <span
-                      className="relative flex size-12 items-center justify-center overflow-hidden rounded-xl"
-                      style={
-                        item && model.tool && role === "source"
-                          ? { boxShadow: `inset 0 0 0 2px ${mentionColor(0)}` }
-                          : undefined
-                      }
-                    >
-                      {item ? (
-                        <MediaPreview item={item} />
+                    {item ? (
+                      kind === "audio" ? (
+                        <AudioLines className="size-5 text-foreground" />
                       ) : (
-                        <Plus className="size-4 text-q-icon-secondary" />
-                      )}
-                      {item && model.tool && role === "source" ? (
-                        <MentionBadge number={1} />
-                      ) : null}
-                    </span>
-                    {label}
+                        <MediaPreview item={item} />
+                      )
+                    ) : (
+                      <Plus className="size-4" />
+                    )}
+                    {item && mention ? <MentionBadge number={mention} /> : null}
+                    {item && kind === "video" ? (
+                      <Play className="pointer-events-none absolute bottom-1 left-1 size-3 fill-white text-white drop-shadow" />
+                    ) : null}
                   </button>
-                )
-              }
-            />
-            {item && tilesOnly && model.tool && role === "source" ? (
-              // the picture being edited: @Bild1, framed in its colour
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-0 rounded-[var(--hf-radius-300)]"
-                style={{ boxShadow: `inset 0 0 0 2px ${mentionColor(0)}` }}
-              >
-                <MentionBadge number={1} />
+                }
+              />
+              {item ? (
+                <>
+                  {roleMenu(item)}
+                  {remove(item)}
+                </>
+              ) : null}
+            </div>
+            <span className="flex flex-col justify-center">
+              <span className="text-q-body-sm-medium whitespace-nowrap text-foreground">
+                {text.title}
+                {optional ? (
+                  <span className="font-normal text-q-text-secondary">
+                    {" "}
+                    (optional)
+                  </span>
+                ) : null}
               </span>
-            ) : null}
-            {item ? (
-              <>
-                {roleMenu(item)}
-                {remove(item)}
-              </>
-            ) : null}
+              <span className="text-q-caption-sm-regular whitespace-nowrap text-primary">
+                {text.detail}
+              </span>
+            </span>
           </div>
         )
       })}
@@ -1842,6 +1926,9 @@ function MediaInputs({
               (item) => (item.kind ?? ROLE_KIND[item.role]) === kind
             ).length
         if (!max || (!count && !strip)) return null
+        // a single video or sound (or a tool's one reference) has its own labelled area
+        if (!vorlageInStrip(model) && slots.includes(REFERENCE_ROLE[kind]))
+          return null
         const full = count >= max
         const noun = vorlageInStrip(model)
           ? "Vorlage"
@@ -1890,12 +1977,17 @@ function MediaInputs({
         )
       })}
       {strip ? <PictureUse model={model} inputMode={inputMode} /> : null}
-      {!tilesOnly && !strip && media.length > 1 ? clearAll : null}
+      {/* only labelled areas (Hintergrund tauschen, Start- und Endbild …): "remove all" at the end */}
+      {strip &&
+      media.length > 1 &&
+      !vorlageInStrip(model) &&
+      !stripKinds(model, inputMode).includes("image")
+        ? clearAll
+        : null}
+      {!strip && media.length > 1 ? clearAll : null}
     </>
   )
-  return tilesOnly ? (
-    <PromptBox.Uploads>{content}</PromptBox.Uploads>
-  ) : (
+  return (
     <div
       className="flex max-h-36 flex-wrap items-center gap-2 overflow-y-auto p-1"
       aria-label="Angehängte Medien"
@@ -1965,11 +2057,29 @@ export function StudioPromptBox({
         column.getBoundingClientRect().bottom -
         light.getBoundingClientRect().bottom
       column.style.paddingBottom = stacked ? "" : `${Math.max(0, below)}px`
+      // The gauges beside the dock: exactly as high as the folded dock, and they keep that
+      // height while the picture strip is open (Hendrik 22.11.2026) – the dock from the light
+      // field down, plus the top paddings it has when folded (its bottom ones are the same).
+      const pair = dock?.closest<HTMLElement>(".q-prompt-box-pair")
+      if (dock && surface && pair) {
+        const pad =
+          parseFloat(getComputedStyle(dock).paddingBottom) +
+          parseFloat(getComputedStyle(surface).paddingBottom)
+        const row =
+          dock.getBoundingClientRect().bottom -
+          light.getBoundingClientRect().top +
+          pad
+        pair.style.setProperty("--q-prompt-box-aside-row", `${Math.round(row)}px`)
+        pair.dataset.asideRow = ""
+      }
     }
+    const dock = light.closest<HTMLElement>(".q-prompt-box-dock")
+    const surface = light.closest<HTMLElement>(".q-prompt-box-dock-surface")
     align()
     const watch = new ResizeObserver(align)
     watch.observe(light)
     if (column.parentElement) watch.observe(column.parentElement)
+    if (dock) watch.observe(dock)
     return () => watch.disconnect()
   }, [])
   // The field grows with its text instead of scrolling: from the fourth line on it grows upwards,
@@ -1986,7 +2096,7 @@ export function StudioPromptBox({
     field.style.transition = ""
     field.style.height = `${target}px`
   }, [prompt])
-  // The picture strip on top: open by default; the wedge above Generate folds it away, and it
+  // The picture strip on top: open by default; the chevron top right in the light field folds it away, and it
   // opens again by itself as soon as a picture comes in (Professor-Feedback 20.11.2026).
   const strip = hasStrip(model, inputMode)
   const [stripOpen, setStripOpen] = useState(true)
@@ -2337,9 +2447,9 @@ export function StudioPromptBox({
           {/* the only light area of the box: where one types */}
           <div
             ref={lightFieldRef}
-            className="rounded-xl bg-white/[0.08] px-1.5 py-1 transition-colors focus-within:bg-white/[0.1]"
+            className="flex items-end gap-1 rounded-xl bg-white/[0.08] px-1.5 py-1 transition-colors focus-within:bg-white/[0.1]"
           >
-            <div className="relative">
+            <div className="relative min-w-0 flex-1">
               {colored ? (
                 <MentionHighlight text={prompt} scrollTop={fieldScroll} />
               ) : null}
@@ -2427,6 +2537,55 @@ export function StudioPromptBox({
                 }}
               />
             </div>
+            {/* right in the light field: the fold of the picture strip at the top, the wand at the
+                bottom – the row under the field belongs to the settings, and Generate sits
+                right beside the field (Hendrik 22.11.2026) */}
+            {strip || canImprove ? (
+              <div className="flex shrink-0 flex-col items-center justify-between self-stretch">
+                {strip ? (
+                  <StripFold
+                    open={stripOpen}
+                    count={media.length}
+                    onToggle={() => setStripOpen((open) => !open)}
+                  />
+                ) : (
+                  <span aria-hidden />
+                )}
+              {canImprove ? (
+                <button
+                  type="button"
+                  onClick={() => void improve()}
+                  disabled={improving || (!showsImproved && !prompt.trim())}
+                  aria-label={
+                    showsImproved ? "Zurück zu deinem Text" : "Prompt verbessern"
+                  }
+                  title={
+                    improving
+                      ? "Gemma 4 verbessert deinen Prompt …"
+                      : showsImproved
+                        ? "Zurück zu deinem Text"
+                        : prompt.trim()
+                          ? "Prompt verbessern – Gemma 4 macht deinen Text klarer und bildhafter (lokal)"
+                          : "Prompt verbessern – schreib zuerst etwas ins Feld"
+                  }
+                  className={cn(
+                    "mb-0.5 flex size-8 shrink-0 items-center justify-center rounded-full transition-[color,background-color,filter,opacity]",
+                    showsImproved
+                      ? "text-red-400 hover:bg-white/5"
+                      : "text-primary hover:bg-white/5 hover:drop-shadow-[0_0_6px_color-mix(in_oklab,var(--primary)_60%,transparent)]",
+                    "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:drop-shadow-none",
+                    improving && "animate-pulse disabled:opacity-100"
+                  )}
+                >
+                  {showsImproved ? (
+                    <Undo2 className="size-4" />
+                  ) : (
+                    <WandSparkles className="size-4" />
+                  )}
+                </button>
+              ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
         {uploading ? (
@@ -2566,83 +2725,31 @@ export function StudioPromptBox({
               }
             />
           ) : null}
-          {canImprove ? (
-            <button
-              type="button"
-              onClick={() => void improve()}
-              disabled={improving || (!showsImproved && !prompt.trim())}
-              aria-label={
-                showsImproved ? "Zurück zu deinem Text" : "Prompt verbessern"
-              }
-              title={
-                improving
-                  ? "Gemma 4 verbessert deinen Prompt …"
-                  : showsImproved
-                    ? "Zurück zu deinem Text"
-                    : prompt.trim()
-                      ? "Prompt verbessern – Gemma 4 macht deinen Text klarer und bildhafter (lokal)"
-                      : "Prompt verbessern – schreib zuerst etwas ins Feld"
-              }
-              className={cn(
-                "ml-auto flex size-8 shrink-0 items-center justify-center rounded-full transition-[color,background-color,filter,opacity]",
-                showsImproved
-                  ? "text-red-400 hover:bg-white/5"
-                  : "text-primary hover:bg-white/5 hover:drop-shadow-[0_0_6px_color-mix(in_oklab,var(--primary)_60%,transparent)]",
-                "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:drop-shadow-none",
-                improving && "animate-pulse disabled:opacity-100"
-              )}
-            >
-              {showsImproved ? (
-                <Undo2 className="size-4" />
-              ) : (
-                <WandSparkles className="size-4" />
-              )}
-            </button>
-          ) : null}
         </PromptBox.Actions>
       </PromptBox.Body>
-      <MediaInputs
-        tilesOnly
-        {...{
-          model,
-          inputMode,
-          media,
-          onMediaAdd,
-          onMediaRemove,
-          onMediaRoleChange,
-          library,
-        }}
-      />
-      {/* Generate at the bottom; above it, top right, the wedge that folds the picture strip */}
+      {/* Generate at the bottom, its foot on the light field's foot, right beside the field */}
       <div
         ref={generateColumnRef}
-        className="relative flex shrink-0 flex-col items-end gap-1.5 self-stretch max-sm:w-full"
+        className="relative flex shrink-0 flex-col self-stretch max-sm:w-full"
       >
-        {strip ? (
-          <StripWedge
-            open={stripOpen}
-            count={media.length}
-            onToggle={() => setStripOpen((open) => !open)}
-          />
-        ) : null}
-        <PromptBox.Generate
-          // its bottom on the light field's bottom: the settings row (28 px + 4 px gap) runs
-          // under the field only (Hendrik 21.11.2026)
-          className="mt-auto"
-          cost={generating ? undefined : cost}
-          onClick={generating ? onCancel : onGenerate}
-          disabled={canceling || (!generating && generateDisabled)}
-          title={!generating && generateDisabled ? disabledReason : undefined}
-        >
-          {canceling ? (
-            // the label fills the button's width; the long word gets a smaller size
-            <span className="text-[0.62em]">Cancelling…</span>
-          ) : generating ? (
-            "Cancel"
-          ) : (
-            "Generate"
-          )}
-        </PromptBox.Generate>
+        <div className="mt-auto flex items-center max-sm:w-full">
+          <PromptBox.Generate
+            className="max-sm:flex-1"
+            cost={generating ? undefined : cost}
+            onClick={generating ? onCancel : onGenerate}
+            disabled={canceling || (!generating && generateDisabled)}
+            title={!generating && generateDisabled ? disabledReason : undefined}
+          >
+            {canceling ? (
+              // the label fills the button's width; the long word gets a smaller size
+              <span className="text-[0.62em]">Cancelling…</span>
+            ) : generating ? (
+              "Cancel"
+            ) : (
+              "Generate"
+            )}
+          </PromptBox.Generate>
+        </div>
       </div>
       {aside != null ? (
         <PromptBox.Aside

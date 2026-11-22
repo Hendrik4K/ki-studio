@@ -2,7 +2,15 @@
 
 import { cookies } from "next/headers"
 
-import { MODELS, getModel, parseSettings, registerAutoModels } from "./catalog"
+import {
+  MODELS,
+  getModel,
+  needsFaehigkeiten,
+  parseFaehigkeiten,
+  parseSettings,
+  registerAutoModels,
+  registerFaehigkeiten,
+} from "./catalog"
 import { parseAutoModels } from "./catalog/auto-models"
 import type { GenerationPlane } from "./catalog/types"
 import {
@@ -68,13 +76,19 @@ function localCredentials() {
 export async function loadAutoModels(): Promise<unknown> {
   const answer = await (await localClient()).autoModels()
   registerAutoModels(parseAutoModels(answer))
+  // KI-Kiste: FILM, MMAudio, Wan S2V – the settings that come with them (catalog: registerFaehigkeiten)
+  registerFaehigkeiten(parseFaehigkeiten(answer))
   return answer
 }
 
-/** A freshly unlocked "auto-…" model may not be in this server's catalog yet. */
+/** A freshly unlocked "auto-…" model may not be in this server's catalog yet; Wan 14B and
+    Sprechen lassen need to know what the bridge on KI-Kiste can do. */
 async function ensureModel(id: string) {
-  if (id.startsWith("auto-") && !MODELS.some((m) => m.id === id))
-    await loadAutoModels()
+  if (
+    (id.startsWith("auto-") && !MODELS.some((m) => m.id === id)) ||
+    needsFaehigkeiten(id)
+  )
+    await loadAutoModels().catch(() => undefined)
 }
 
 export async function submitGeneration(plane: GenerationPlane) {

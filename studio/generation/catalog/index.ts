@@ -99,6 +99,67 @@ export function registerAutoModels(specs: AutoModelSpec[]): boolean {
   return true
 }
 
+/** What the bridge on KI-Kiste finds in its model folders (answer of /local/models/auto, field
+    "faehigkeiten", bridge: kiste_faehigkeiten) – elsewhere it reports nothing and nothing changes:
+    fluessiger – FILM: Wan 2.2 14B can make 32 instead of 16 frames per second;
+    wan_ton – MMAudio: Wan 2.2 14B gets the loudspeaker (setting "ton", as LTX-2.5);
+    s2v – Wan 2.2 S2V: "Sprechen lassen" offers LTX-2.5 (default) or Wan S2V. */
+export type Faehigkeiten = { fluessiger?: boolean; wan_ton?: boolean; s2v?: boolean }
+
+export function parseFaehigkeiten(value: unknown): Faehigkeiten {
+  const raw = (value as { faehigkeiten?: unknown } | null)?.faehigkeiten
+  if (!raw || typeof raw !== "object") return {}
+  const read = (key: keyof Faehigkeiten) => (raw as Record<string, unknown>)[key] === true
+  return { fluessiger: read("fluessiger"), wan_ton: read("wan_ton"), s2v: read("s2v") }
+}
+
+/** "Sprechen lassen" on KI-Kiste with Wan S2V there: which model makes the video (bridge: speak_workflow). */
+export const SPRECH_MODELLE = ["LTX-2.5 (schnell, mit Ton)", "Wan S2V"] as const
+export const WAN_FLUESSIGER = "32 (flüssiger)"
+const FAEHIG_MODELLE = new Set(["labor-wan-2.2-14b", "labor-tool-sprechen"])
+const ohneFaehigkeiten = new Map<string, ModelEntry>()
+let faehigBekannt: string | null = null
+
+function mitFaehigkeiten(model: ModelEntry, faehig: Faehigkeiten): ModelEntry {
+  if (model.id === "labor-wan-2.2-14b") {
+    const settings = { ...model.settings }
+    if (faehig.fluessiger)
+      settings.fps = { type: "enum", values: ["16", WAN_FLUESSIGER], default: "16" }
+    if (faehig.wan_ton) settings.ton = { type: "boolean", default: false }
+    return { ...model, settings }
+  }
+  if (model.id === "labor-tool-sprechen" && faehig.s2v)
+    return {
+      ...model,
+      settings: {
+        modell: { type: "enum", values: SPRECH_MODELLE, default: SPRECH_MODELLE[0] },
+        ...model.settings,
+      },
+    }
+  return model
+}
+
+/** Applies what the bridge reported to the catalog entries (new objects, so the dock redraws);
+    answers whether anything changed. */
+export function registerFaehigkeiten(faehig: Faehigkeiten): boolean {
+  const key = JSON.stringify(faehig)
+  if (key === faehigBekannt) return false
+  faehigBekannt = key
+  MODELS.forEach((model, i) => {
+    if (!FAEHIG_MODELLE.has(model.id)) return
+    const base = ohneFaehigkeiten.get(model.id) ?? model
+    ohneFaehigkeiten.set(model.id, base)
+    MODELS[i] = mitFaehigkeiten(base, faehig)
+  })
+  return true
+}
+
+/** Not asked yet (server just started): a request for these models first asks the bridge, or
+    "ton"/"32 (flüssiger)"/"modell" would fall back to their defaults. */
+export function needsFaehigkeiten(id: string): boolean {
+  return faehigBekannt === null && FAEHIG_MODELLE.has(id)
+}
+
 export function getModel(id: string): ModelEntry {
   const model = MODELS.find((entry) => entry.id === id)
   if (!model) throw new Error(`Unknown model: ${id}`)

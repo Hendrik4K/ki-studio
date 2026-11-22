@@ -33,8 +33,14 @@ export type VorlageDaz = {
       built; none = as before: eyebrow colour (else the hair's), lip colour, make-up set, eyeliner */
   brauen?: string
   lippen?: string
+  /** a complete make-up set (Eight, Amelia komplett) – only older Vorlagen still wear one (22.11.2026: in parts) */
   makeup?: string
+  /** eyeliner: an id from aussehen.json „lidstrich“ or a colour of its own "#rrggbb" (22.11.2026) */
   lidstrich?: string
+  /** the make-up in its parts (Kleiderschrank 22.11.2026): ids from aussehen.json „grundierung“, „rouge“, „lidschatten“ */
+  grundierung?: string
+  rouge?: string
+  lidschatten?: string
   /** eyebrow style (Kleiderschrank K4): id from blender/daz/aussehen.json „brauenform“, none = the figure's own */
   brauenform?: string
   /** fine sliders of the looks (K4): lip fullness and gloss, nail gloss, skin structure, blush – id → value, only

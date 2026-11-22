@@ -362,6 +362,17 @@ export function KameraKetten({
         const b = punktVon(paar.objektiv)
         const an = !!paar.reihe.kameraKette
         const Icon = an ? Link2 : Unlink2
+        // the chain link stands free on the line (Hendrik 22.11.2026, Runde 2, Punkt 14): the line
+        // leaves a gap for it instead of a dark disc behind it
+        const mitte = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+        const laenge = Math.hypot(b.x - a.x, b.y - a.y)
+        const luecke = Math.min(15, laenge / 2)
+        const ux = laenge ? (b.x - a.x) / laenge : 0
+        const uy = laenge ? (b.y - a.y) / laenge : 0
+        const stuecke = [
+          [a, { x: mitte.x - ux * luecke, y: mitte.y - uy * luecke }],
+          [{ x: mitte.x + ux * luecke, y: mitte.y + uy * luecke }, b],
+        ] as const
         return (
           <Fragment key={paar.reihe.id}>
             <svg
@@ -370,22 +381,25 @@ export function KameraKetten({
               width={1}
               height={1}
             >
-              <line
-                x1={a.x}
-                y1={a.y}
-                x2={b.x}
-                y2={b.y}
-                stroke={an ? EINSTELL_ORANGE : "rgba(255,255,255,0.22)"}
-                strokeWidth={an ? 2 : 1.5}
-                strokeDasharray={an ? undefined : "4 5"}
-                strokeLinecap="round"
-                style={{
-                  filter: an
-                    ? `drop-shadow(0 0 4px ${mitAlpha(EINSTELL_ORANGE, 0.7)})`
-                    : "none",
-                  transition: "stroke 0.4s, filter 0.4s",
-                }}
-              />
+              {stuecke.map(([von, bis], i) => (
+                <line
+                  key={i}
+                  x1={von.x}
+                  y1={von.y}
+                  x2={bis.x}
+                  y2={bis.y}
+                  stroke={an ? EINSTELL_ORANGE : "rgba(255,255,255,0.22)"}
+                  strokeWidth={an ? 2 : 1.5}
+                  strokeDasharray={an ? undefined : "4 5"}
+                  strokeLinecap="round"
+                  style={{
+                    filter: an
+                      ? `drop-shadow(0 0 4px ${mitAlpha(EINSTELL_ORANGE, 0.7)})`
+                      : "none",
+                    transition: "stroke 0.4s, filter 0.4s",
+                  }}
+                />
+              ))}
             </svg>
             <button
               type="button"
@@ -409,14 +423,16 @@ export function KameraKetten({
                 onPatch(an ? ketteAus(paar) : ketteAn(paar))
               }}
               className={cn(
-                "absolute z-20 flex size-8 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-2 bg-[#141416] transition-[border-color,color,box-shadow] duration-300 disabled:cursor-default disabled:opacity-50",
+                // no disc and no rim (Hendrik 22.11.2026, Punkt 14): chained a strong orange link,
+                // loose a strong white broken one
+                "absolute z-20 flex size-8 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full transition-[color,filter,transform] duration-300 hover:scale-110 disabled:cursor-default disabled:opacity-50",
                 an
-                  ? "border-[#e87d0d] text-[#e87d0d] shadow-[0_0_12px_rgba(232,125,13,0.55)]"
-                  : "border-white/20 text-white/50 hover:border-white/50 hover:text-white"
+                  ? "text-[#ff8a1a] drop-shadow-[0_0_6px_rgba(232,125,13,0.7)]"
+                  : "text-white"
               )}
-              style={{ left: (a.x + b.x) / 2, top: (a.y + b.y) / 2 }}
+              style={{ left: mitte.x, top: mitte.y }}
             >
-              <Icon className="size-4" />
+              <Icon className="size-5" strokeWidth={2.5} />
             </button>
           </Fragment>
         )

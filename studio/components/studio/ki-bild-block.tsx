@@ -80,8 +80,9 @@ function Wahl({
   )
 }
 
-/** Stern und Papierkorb über einem Bild; der Papierkorb fragt im Bild selbst nach. */
-function BildKnoepfe({
+/** Stern und Papierkorb über einem Bild; der Papierkorb fragt im Bild selbst nach (auch die Bildmenüs
+    des AI Studios, ablauf-bild-menue.tsx). */
+export function BildKnoepfe({
   eintrag,
   marke,
   disabled,
@@ -189,32 +190,32 @@ function BildKnoepfe({
 }
 
 /**
- * Baustein „KI-Bild mit Archiv“ (AI Studio, Hendrik 21.11.2026): oben die Art, darunter das große,
- * gewählte Bild, darunter das ausklappbare Archiv (3 × 4), dann Referenzbilder, Prompt, Modell und
- * „Bild erzeugen“. Die Logik des Archivs steht in lib/studio/ki-bild.ts.
+ * Das große, gewählte Bild und darunter das ausklappbare Archiv (3 × 4) – geteilt vom KI-Bild und
+ * den Bildmenüs des AI Studios (Raum, Andere Kleidung, Hendrik 22.11.2026). Die Logik: lib/studio/ki-bild.ts.
  */
-export function KiBildBlock({
+export function KiBildArchivAnsicht({
   block,
   disabled,
+  titel,
+  malt,
+  malText,
+  leerText,
+  leereFelder = true,
   onPatch,
-  onErzeugen,
-  referenzen,
 }: {
   block: FlowBlock
   disabled: boolean
+  /** die leeren Plätze des Archivs gestrichelt zeigen (die Bildmenüs: nur was da ist) */
+  leereFelder?: boolean
+  /** für die Beschreibung des großen Bilds */
+  titel: string
+  malt: boolean
+  /** solange gemalt wird (der Fortschritt des Bausteins geht vor) */
+  malText: string
+  leerText: string
   onPatch: (patch: Partial<FlowBlock>) => void
-  /** malt ein neues Bild (nur dieser Schritt, über die Warteschlange der Brücke) */
-  onErzeugen: () => void
-  /** die Ablage der Referenzbilder (die des Studios) – nur bei Modellen, die welche nehmen */
-  referenzen: ReactNode
 }) {
   const [archivOffen, setArchivOffen] = useState(true)
-  const art = kiBildArt(block)
-  const arten = KI_BILD_ARTEN[art]
-  const modelle = kiBildModelle()
-  const modell = kiBildModell(block)
-  const modellName = kiBildModellName(modell)
-  const vorlagenMax = kiBildVorlagenMax(modell)
   const gross = kiBildGross(block)
   const archiv = kiBildArchiv(block)
   const marken = kiBildMarken(block)
@@ -222,40 +223,11 @@ export function KiBildBlock({
     const i = marken.findIndex((b) => b.url === url)
     return i >= 0 ? i + 1 : undefined
   }
-  const malt = block.status === "running"
-  const prompt = block.prompt?.trim() ?? ""
-  const format = kiBildFormat(block, modell)
+  const format = kiBildFormat(block, kiBildModell(block))
   const [fw, fh] = format.split(":").map(Number)
-  const leer = Math.max(0, KI_BILD_ARCHIV_MAX - archiv.length)
-
+  const leer = leereFelder ? Math.max(0, KI_BILD_ARCHIV_MAX - archiv.length) : 0
   return (
-    <div className="flex flex-col gap-2">
-      {/* die Art: Titel, Beispiel und Zusatz richten sich danach */}
-      <div
-        role="radiogroup"
-        aria-label="Was soll entstehen?"
-        className="grid grid-cols-4 rounded-lg border border-white/10 bg-black/30 p-0.5"
-      >
-        {ARTEN.map((a) => (
-          <button
-            key={a}
-            type="button"
-            role="radio"
-            aria-checked={art === a}
-            disabled={disabled}
-            onClick={() => onPatch({ kiArt: a, kiFormat: undefined })}
-            className={cn(
-              "rounded-md px-1 py-1.5 text-[11px] leading-none font-semibold transition-colors disabled:opacity-50",
-              art === a
-                ? "bg-primary text-black"
-                : "text-q-text-secondary hover:text-foreground"
-            )}
-          >
-            {KI_BILD_ARTEN[a].name}
-          </button>
-        ))}
-      </div>
-
+    <>
       {/* das große, gewählte Bild – der Ausgang des Bausteins */}
       {malt ? (
         <div
@@ -264,7 +236,7 @@ export function KiBildBlock({
         >
           <Loader2 className="size-6 animate-spin text-primary" />
           <span className="text-q-caption-sm-regular text-q-text-secondary">
-            {block.progress ?? `${modellName} malt das Bild …`}
+            {block.progress ?? malText}
           </span>
         </div>
       ) : gross ? (
@@ -280,7 +252,7 @@ export function KiBildBlock({
             {/* eslint-disable-next-line @next/next/no-img-element -- the bridge's own files */}
             <img
               src={gross.url}
-              alt={`${arten.titel}: gewähltes Bild`}
+              alt={`${titel}: gewähltes Bild`}
               className="block max-h-[420px] w-auto max-w-full object-contain"
             />
           </a>
@@ -300,7 +272,7 @@ export function KiBildBlock({
             Noch kein Bild
           </span>
           <span className="text-q-caption-sm-regular text-q-text-tertiary">
-            Unten beschreiben und „Bild erzeugen“ klicken.
+            {leerText}
           </span>
         </div>
       )}
@@ -385,6 +357,79 @@ export function KiBildBlock({
           </>
         ) : null}
       </div>
+
+    </>
+  )
+}
+
+/**
+ * Baustein „KI-Bild mit Archiv“ (AI Studio, Hendrik 21.11.2026): oben die Art, darunter das große,
+ * gewählte Bild, darunter das ausklappbare Archiv (3 × 4), dann Referenzbilder, Prompt, Modell und
+ * „Bild erzeugen“. Die Logik des Archivs steht in lib/studio/ki-bild.ts.
+ */
+export function KiBildBlock({
+  block,
+  disabled,
+  onPatch,
+  onErzeugen,
+  referenzen,
+}: {
+  block: FlowBlock
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+  /** malt ein neues Bild (nur dieser Schritt, über die Warteschlange der Brücke) */
+  onErzeugen: () => void
+  /** die Ablage der Referenzbilder (die des Studios) – nur bei Modellen, die welche nehmen */
+  referenzen: ReactNode
+}) {
+  const art = kiBildArt(block)
+  const arten = KI_BILD_ARTEN[art]
+  const modelle = kiBildModelle()
+  const modell = kiBildModell(block)
+  const modellName = kiBildModellName(modell)
+  const vorlagenMax = kiBildVorlagenMax(modell)
+  const gross = kiBildGross(block)
+  const malt = block.status === "running"
+  const prompt = block.prompt?.trim() ?? ""
+  const format = kiBildFormat(block, modell)
+
+  return (
+    <div className="flex flex-col gap-2">
+      {/* die Art: Titel, Beispiel und Zusatz richten sich danach */}
+      <div
+        role="radiogroup"
+        aria-label="Was soll entstehen?"
+        className="grid grid-cols-4 rounded-lg border border-white/10 bg-black/30 p-0.5"
+      >
+        {ARTEN.map((a) => (
+          <button
+            key={a}
+            type="button"
+            role="radio"
+            aria-checked={art === a}
+            disabled={disabled}
+            onClick={() => onPatch({ kiArt: a, kiFormat: undefined })}
+            className={cn(
+              "rounded-md px-1 py-1.5 text-[11px] leading-none font-semibold transition-colors disabled:opacity-50",
+              art === a
+                ? "bg-primary text-black"
+                : "text-q-text-secondary hover:text-foreground"
+            )}
+          >
+            {KI_BILD_ARTEN[a].name}
+          </button>
+        ))}
+      </div>
+
+      <KiBildArchivAnsicht
+        block={block}
+        disabled={disabled}
+        titel={arten.titel}
+        malt={malt}
+        malText={`${modellName} malt das Bild …`}
+        leerText="Unten beschreiben und „Bild erzeugen“ klicken."
+        onPatch={onPatch}
+      />
 
       {vorlagenMax > 0 ? (
         <div className="flex flex-col gap-1">

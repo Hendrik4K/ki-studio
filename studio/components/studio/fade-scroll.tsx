@@ -20,6 +20,7 @@ export function FadeScroll({
   children,
   behind = 0,
   fade = true,
+  fadeEnd = true,
   thin = false,
   className,
   style,
@@ -29,6 +30,9 @@ export function FadeScroll({
   behind?: number
   /** off e.g. while one item fills the list – nothing of it should be dimmed */
   fade?: boolean
+  /** off: the lower end does not fade – what stands below brings its own, lighter scrim (3D, where
+      the results show beside the narrow window like the pictures in Bild) */
+  fadeEnd?: boolean
   /** a slimmer, quieter thumb (side panels) */
   thin?: boolean
   className?: string
@@ -120,7 +124,7 @@ export function FadeScroll({
         aria-hidden
         className={cn(
           "pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-b from-transparent via-background/70 to-background transition-opacity duration-200",
-          fade ? "opacity-100" : "opacity-0"
+          fade && fadeEnd ? "opacity-100" : "opacity-0"
         )}
         style={{ height: 64 + behind }}
       />

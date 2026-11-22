@@ -316,12 +316,30 @@ async function einlesen(roh: unknown): Promise<Response> {
     scripts check them against the list and leave out what they do not know. */
 function aussehenVon(daz: Record<string, unknown>) {
   const raus: Record<string, unknown> = {}
-  for (const feld of ["brauen", "lippen", "makeup", "lidstrich"]) {
+  // 22.11.2026: the make-up in its parts (grundierung, rouge, lidschatten) and the eyebrow style – before, the
+  // eyebrow style and the fine sliders (K4) were lost on saving
+  for (const feld of [
+    "brauen",
+    "lippen",
+    "makeup",
+    "lidstrich",
+    "grundierung",
+    "rouge",
+    "lidschatten",
+    "brauenform",
+  ]) {
     const wert = daz[feld]
     if (typeof wert === "string" && /^[a-z0-9]{1,20}$/.test(wert))
       raus[feld] = wert
+    // an eyeliner of its own colour
+    else if (
+      feld === "lidstrich" &&
+      typeof wert === "string" &&
+      /^#[0-9a-f]{6}$/i.test(wert)
+    )
+      raus[feld] = wert.toLowerCase()
   }
-  for (const feld of ["kopf", "koerper"]) {
+  for (const feld of ["kopf", "koerper", "feinregler"]) {
     const wert = daz[feld]
     if (!wert || typeof wert !== "object") continue
     const zahlen = Object.fromEntries(

@@ -51,21 +51,28 @@ import type { GwBibliothek } from "@/lib/studio/goldener-workflow"
 import { useEigenePosen } from "@/lib/studio/posen-namen"
 import { cn } from "@/lib/utils"
 import {
+  AussehenKoerper,
+  BodyTransformer,
   DazAnziehen,
   DazAussehen,
   dazBedeckung,
   dazFsk18,
   istSet,
   ohneSets,
+  useSeitwaertsZiehen,
 } from "./blender-modelle-daz"
-import { GesichtVorschau } from "./blender-modelle-gesicht"
+import {
+  ABBRECHEN_PILLE,
+  GesichtVorschau,
+  LiveRenderSchalter,
+} from "./blender-modelle-gesicht"
 import {
   NahBild,
   StoffMenue,
   useNahbild,
   useNahModus,
 } from "./blender-modelle-stoff"
-import { TeileAnziehen } from "./blender-modelle-teile"
+import { TeileAnziehen, teileVon } from "./blender-modelle-teile"
 import { Fsk18, useFsk18Fest } from "./fsk18"
 import { NoFab } from "./no-fab"
 import {
@@ -127,12 +134,44 @@ const usePersonenReihenfolge = create<{
   })
 )
 
-/** „Live-Render“ (K1 Punkt 8, Hendrik 21.11.2026): on, every change is rendered – kept in this browser */
-const useLiveRender = create<{ an: boolean; setAn: (an: boolean) => void }>()(
-  persist((set) => ({ an: false, setAn: (an) => set({ an }) }), {
+/** „Live-Render“ (K1 Punkt 8, Hendrik 21.11.2026): on, every change is rendered – kept in this browser. Punkt 16
+    (22.11.2026): on in ONE place only – the picture of the figure („kleidung“) or the face („aussehen“). */
+type LiveOrt = "kleidung" | "aussehen" | null
+const useLiveRender = create<{ wo: LiveOrt; setWo: (wo: LiveOrt) => void }>()(
+  persist((set) => ({ wo: null, setWo: (wo) => set({ wo }) }), {
     name: "ki.kleiderschrank-live-render",
+    version: 1,
+    // before: { an: true } – that was the figure's picture
+    migrate: (alt) => ({
+      wo:
+        alt && typeof alt === "object" && (alt as { an?: unknown }).an === true
+          ? "kleidung"
+          : null,
+    }),
   })
 )
+/** Punkt 20 (Hendrik 22.11.2026): how many pieces a Blender model of one's own has (read when it was chosen) –
+    kept in this browser, so the characters show „X Items“ without Blender reading every model again */
+const useItemZahlen = create<{
+  je: Record<string, number>
+  setze: (person: string, zahl: number) => void
+}>()(
+  persist(
+    (set) => ({
+      je: {},
+      setze: (person, zahl) => set((s) => ({ je: { ...s.je, [person]: zahl } })),
+    }),
+    { name: "ki.kleiderschrank-items" }
+  )
+)
+/** „12 Items“ – unknown yet (a model never chosen here): „Items …“ */
+const itemsText = (zahl: number | null) =>
+  zahl === null ? "Items …" : `${zahl} Item${zahl === 1 ? "" : "s"}`
+
+/** Punkt 22 (Hendrik 22.11.2026): the first pose after „Grundhaltung“ is „12 Standing“ (DAZ's first is a running
+    one) – the order of the Kleiderschrank only, the poses themselves stay */
+const ERSTE_POSE = /G9 Base Pose 12 Standing/i
+
 /** Live-Render waits this long after the last change, so a few clicks make one render */
 const LIVE_WARTEN_MS = 1200
 
@@ -472,6 +511,20 @@ export function BlenderModelle() {
   }, [quelleKey])
   const check = gelesen?.key === quelleKey ? (gelesen.check ?? null) : null
   const lesefehler = gelesen?.key === quelleKey ? gelesen.fehler : undefined
+  // Punkt 20: the pieces a person can wear – a DAZ figure: every piece and hair of the library (a set counts by its
+  // parts, colours do not count); a Blender model: its pieces, kept once it was read
+  const gewaehltId = gewaehlt?.id
+  useEffect(() => {
+    if (check && gewaehltId && !gewaehltId.startsWith(DAZ))
+      useItemZahlen.getState().setze(gewaehltId, teileVon(check).length)
+  }, [check, gewaehltId])
+  const itemZahlen = useItemZahlen((s) => s.je)
+  const dazItems = bib
+    ? bib.kleidung.filter((k) => !istSet(k, bib.kleidung)).length +
+      bib.haare.length
+    : null
+  const itemsVon = (id: string) =>
+    id.startsWith(DAZ) ? dazItems : (itemZahlen[id] ?? null)
   // DAZ figures of the library are Genesis 9
   const posenFigur = check?.daz ?? (istDaz ? "Genesis 9" : undefined)
   useEffect(() => {
@@ -488,12 +541,33 @@ export function BlenderModelle() {
       aktuell = false
     }
   }, [posenFigur])
-  // with the names given in the studio (lib/studio/posen-namen.ts) – the same as in the workflows
-  const posen = useEigenePosen(
+  // with the names given in the studio (lib/studio/posen-namen.ts) – the same as in the workflows; „12 Standing“
+  // first (Punkt 22)
+  const posenRoh = useEigenePosen(
     posenVon && posenVon.figur === posenFigur ? posenVon.posen : KEINE_POSEN
+  )
+  const posen = useMemo(
+    () => [
+      ...posenRoh.filter((p) => ERSTE_POSE.test(p.pfad)),
+      ...posenRoh.filter((p) => !ERSTE_POSE.test(p.pfad)),
+    ],
+    [posenRoh]
   )
   const standardFarben = useMemo(() => gwStandardFarben(bib), [bib])
   const hdVon = (figur: string) => bib?.figuren.find((f) => f.id === figur)?.hd
+  // „Kopf wie …“ (Punkt 8, Runde 2): the faces of Kat, Amala, Laura – the pictures of the character strip above,
+  // by the first word of the name („Kat 9“ → kat); the DAZ library's portraits first
+  const gesichter = useMemo(() => {
+    const raus: Record<string, string> = {}
+    for (const p of [
+      ...(bib?.figuren ?? []).map((f) => ({ name: f.name, bild: f.bild })),
+      ...personen,
+    ]) {
+      const schluessel = p.name.split(" ")[0]?.toLowerCase()
+      if (schluessel && p.bild && !raus[schluessel]) raus[schluessel] = p.bild
+    }
+    return raus
+  }, [bib, personen])
   /** what a DAZ Vorlage's figure and picture are made from */
   const bauKey = (e: Entwurf | BlenderVorlage | undefined) =>
     e?.daz
@@ -936,7 +1010,8 @@ export function BlenderModelle() {
     entwurfJetzt.current = entwurf
     arbeitJetzt.current = arbeit
   })
-  const live = useLiveRender((s) => s.an)
+  const liveWo = useLiveRender((s) => s.wo)
+  const live = liveWo === "kleidung"
 
   // K3 (Hendrik 21.11.2026): the piece whose fabric sliders are folded out – with Live-Render on, the picture
   // turns into a close-up of it from a Live-Blender session; folded in again, the whole figure (live, until the
@@ -1098,9 +1173,7 @@ export function BlenderModelle() {
                       </span>
                     )}
                     <span className="truncate px-1 py-0.5 text-[11px] text-foreground">
-                      {ihre.length
-                        ? `${ihre.length} Style${ihre.length > 1 ? "s" : ""}`
-                        : "ohne Style"}
+                      {itemsText(itemsVon(gewaehlt.id))}
                     </span>
                   </button>
                 ) : !sammlung && !geladen ? (
@@ -1362,10 +1435,9 @@ export function BlenderModelle() {
                             {p.name}
                           </span>
                         </span>
+                        {/* Punkt 20 (22.11.2026): the pieces it can wear, not its Styles (they show in the title) */}
                         <span className="truncate px-1 py-0.5 text-[10px] text-q-text-tertiary">
-                          {anzahl
-                            ? `${anzahl} Style${anzahl > 1 ? "s" : ""}`
-                            : "ohne Style"}
+                          {itemsText(itemsVon(p.id))}
                         </span>
                       </button>
                     )
@@ -1488,39 +1560,19 @@ export function BlenderModelle() {
                       the rest of the line „Anpassung anzeigen“ – all changes rendered once; while
                       Blender renders it says „Abbrechen“: the render is thrown away, the old
                       picture stays */}
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={live}
-                  onClick={() => useLiveRender.getState().setAn(!live)}
-                  title={
+              <div className="flex items-center gap-1.5">
+                {/* Punkt 10 (Hendrik 22.11.2026): round, like Live-Blender in the studios */}
+                <LiveRenderSchalter
+                  an={live}
+                  onAn={(an) =>
+                    useLiveRender.getState().setWo(an ? "kleidung" : null)
+                  }
+                  titel={
                     live
                       ? "Live-Render an: jede Änderung wird gleich gerendert. Klick: aus"
-                      : `Live-Render: jede Änderung gleich rendern${istDaz ? " (eine DAZ-Figur wird dafür jedes Mal neu angezogen – auf dem Prozessor, ein paar Minuten)" : ""}`
+                      : `Live-Render: jede Änderung gleich rendern${istDaz ? " (eine DAZ-Figur wird dafür jedes Mal neu angezogen – auf dem Prozessor, ein paar Minuten)" : ""} – dann ist es beim Gesicht aus`
                   }
-                  className={cn(
-                    "flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1.5 text-[12px] font-bold transition-colors duration-200",
-                    live
-                      ? "border-[#f5b56a] bg-[#f5b56a] text-black hover:bg-[#f8c283]"
-                      : "border-[#e87d0d]/45 bg-[#6b3405] text-[#ffd3a1] hover:bg-[#7d3d06]"
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "flex size-4 items-center justify-center rounded-[4px] border transition-colors duration-200",
-                      live ? "border-black/60" : "border-[#ffd3a1]/55"
-                    )}
-                  >
-                    {live ? (
-                      <Check
-                        className="size-3.5 animate-in duration-200 zoom-in-50 fade-in motion-reduce:animate-none"
-                        strokeWidth={3.5}
-                      />
-                    ) : null}
-                  </span>
-                  Live-Render
-                </button>
+                />
                 {rendert ? (
                   <button
                     key="abbrechen"
@@ -1530,7 +1582,7 @@ export function BlenderModelle() {
                       setNotiz("Abgebrochen – das alte Bild bleibt.")
                     }}
                     title="Den Render abbrechen – das alte Bild bleibt"
-                    className="flex min-w-0 flex-1 animate-in items-center justify-center gap-1.5 rounded-md border border-red-400/60 bg-red-500/10 px-2 py-1.5 text-[12px] font-semibold text-red-100 transition-colors duration-200 fade-in hover:bg-red-500 hover:text-black motion-reduce:animate-none"
+                    className={ABBRECHEN_PILLE}
                   >
                     <X className="size-3.5 shrink-0" strokeWidth={2.75} />
                     Abbrechen
@@ -1611,16 +1663,30 @@ export function BlenderModelle() {
                   className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/30 px-2 py-1 text-[12px] text-foreground outline-none focus:border-[#e87d0d]/70"
                 />
               </label>
-              {/* K3 Punkt 10: the pieces worn, each with its fabric sliders */}
+              {/* K3 Punkt 10: the pieces worn, each with its fabric sliders – Punkt 11 (Runde 2): the list fills
+                  the column down to the Body Transformer and scrolls there (it never makes the column longer) */}
               {istDaz && entwurf.daz && bib ? (
-                <div className="mt-2">
-                  <StoffMenue
-                    bib={bib}
+                <div className="relative mt-2 min-h-[8.5rem] flex-1">
+                  <div className="absolute inset-0">
+                    <StoffMenue
+                      fuellen
+                      bib={bib}
+                      wert={entwurf.daz}
+                      onChange={(daz) => setEntwurf({ ...entwurf, daz })}
+                      offen={offenesTeil}
+                      onOffen={stoffAufklappen}
+                      live={live}
+                    />
+                  </div>
+                </div>
+              ) : null}
+              {/* Punkt 21 (Hendrik 22.11.2026): height, legs and upper body belong to the whole figure – at the
+                  bottom of the column; Runde 2, Punkt 10: always shown, no fold-out */}
+              {istDaz && entwurf.daz ? (
+                <div className="mt-auto pt-2">
+                  <BodyTransformer
                     wert={entwurf.daz}
                     onChange={(daz) => setEntwurf({ ...entwurf, daz })}
-                    offen={offenesTeil}
-                    onOffen={stoffAufklappen}
-                    live={live}
                   />
                 </div>
               ) : null}
@@ -1736,18 +1802,48 @@ export function BlenderModelle() {
                     the standard pose below (Hendrik 20.11.2026) */}
             {istDaz && entwurf.daz && bib ? (
               <div className="mt-3 flex w-full gap-4 border-t border-white/8 pt-4">
-                <div className="flex w-72 shrink-0 flex-col gap-3">
-                  <span className="flex h-10 items-center text-[24px] leading-none font-black tracking-wide text-[#f0a050] uppercase">
-                    Aussehen
-                  </span>
-                  <div className="sticky top-2">
-                    <GesichtVorschau daz={entwurf.daz} />
+                <div className="flex w-72 shrink-0 flex-col">
+                  {/* title and face stay top left while the looks scroll (Hendrik 21.11.2026) */}
+                  <div className="sticky top-2 flex flex-col gap-3">
+                    <span className="flex h-10 items-center text-[24px] leading-none font-black tracking-wide text-[#f0a050] uppercase">
+                      Aussehen
+                    </span>
+                    {/* Punkt 16 (Hendrik 22.11.2026): Live-Render and „Anpassung anzeigen“ for the face, then only
+                        „Speichern“ – it builds the figure with the face, so the picture above shows it too */}
+                    <GesichtVorschau
+                      daz={entwurf.daz}
+                      live={liveWo === "aussehen"}
+                      onLive={(an) =>
+                        useLiveRender.getState().setWo(an ? "aussehen" : null)
+                      }
+                    >
+                      <button
+                        type="button"
+                        disabled={!!arbeit || (!!entwurf.id && !geaendert)}
+                        onClick={() => void speichern(false)}
+                        title={
+                          entwurf.id
+                            ? "Ändert diese Vorlage – die Figur wird mit dem neuen Aussehen gebaut, das Bild oben zeigt es danach"
+                            : "Diese Auswahl als Vorlage anlegen"
+                        }
+                        className="flex items-center justify-center gap-1.5 rounded-md border border-white/10 bg-black/30 px-3 py-1.5 text-[12px] text-foreground hover:border-[#e87d0d]/60 disabled:opacity-40"
+                      >
+                        <Save className="size-3.5" />
+                        Speichern
+                      </button>
+                    </GesichtVorschau>
+                    {/* Punkt 9 (Runde 2): skin and shoulders – the Body Transformer of the face, folded out */}
+                    <AussehenKoerper
+                      wert={entwurf.daz}
+                      onChange={(daz) => setEntwurf({ ...entwurf, daz })}
+                    />
                   </div>
                 </div>
-                <div className="flex min-w-64 flex-1 flex-col gap-2 pt-[3.25rem]">
+                <div className="flex min-w-64 flex-1 flex-col gap-2">
                   <DazAussehen
                     wert={entwurf.daz}
                     onChange={(daz) => setEntwurf({ ...entwurf, daz })}
+                    gesichter={gesichter}
                   />
                 </div>
               </div>
@@ -1986,6 +2082,8 @@ function KleidGross({ bild, sichtbar }: { bild: string; sichtbar: boolean }) {
     out under „Person“.) */
 function WaagerechteReihe({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
+  // Punkt 15 (22.11.2026): press and drag it sideways
+  const ziehen = useSeitwaertsZiehen()
   useEffect(() => {
     const el = box.current
     if (!el) return
@@ -2007,7 +2105,8 @@ function WaagerechteReihe({ children }: { children: ReactNode }) {
   return (
     <div
       ref={box}
-      className="flex [scrollbar-width:none] gap-2 overflow-x-auto overscroll-x-contain pb-1 [&::-webkit-scrollbar]:hidden"
+      {...ziehen}
+      className="flex [scrollbar-width:none] gap-2 overflow-x-auto overscroll-x-contain pb-1 select-none [&::-webkit-scrollbar]:hidden"
     >
       {children}
     </div>

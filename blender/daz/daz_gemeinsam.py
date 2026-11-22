@@ -296,6 +296,23 @@ GROESSE_SKALA = 0.08  # Größe ±1 = ±8 %: DAZ skaliert dafür die ganze Figur
 GROESSE_FORM = 0.32  # passender Wert für die Form „body_bs_ProportionHeight“ (DAZ: 1 = +25 % Größe)
 
 
+def mimik_rezept(mid):
+    """Das FACS-Rezept eines Gesichtsausdrucks aus mimik.json (Regler -> Wert). Runde 3 (Hendrik 22.11.2026): Augen und
+    Mund lassen sich verbinden – mehrere ids mit „+“ (z. B. „flirtaugen05+flirtmund11“) legen ihre Rezepte zusammen;
+    nutzen zwei denselben Regler, gilt der spätere (der Mund). Ein einzelner Ausdruck wie bisher gilt unverändert.
+    None, wenn ein Teil unbekannt ist."""
+    if not isinstance(mid, str) or not mid:
+        return None
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mimik.json"), encoding="utf-8") as fh:
+        rezepte = {a.get("id"): a.get("rezept") or {} for a in json.load(fh).get("ausdruecke", [])}
+    zusammen = {}
+    for teil in mid.split("+"):
+        if teil not in rezepte:
+            return None
+        zusammen.update(rezepte[teil])
+    return zusammen
+
+
 def aussehen_eintrag(art, id_):
     """Ein Eintrag aus aussehen.json ({"id", "name", …}) oder None."""
     try:
@@ -304,6 +321,39 @@ def aussehen_eintrag(art, id_):
     except (OSError, ValueError):
         return None
     return next((e for e in liste if e.get("id") == id_), None)
+
+
+# Make-up in Einzelteilen (Kleiderschrank 22.11.2026): Grundierung, Rouge, Lidschatten je für sich, darüber die alten
+# Komplett-Sets („makeup“, nur noch für ältere Vorlagen), Lippen und Lidstrich – in dieser Reihenfolge übereinander.
+SCHMINK_ARTEN = ("grundierung", "rouge", "lidschatten", "makeup", "lippen", "lidstrich")
+# eine eigene Lidstrich-Farbe „#rrggbb“: die Maske des schwarzen Eight-Lidstrichs in dieser Farbe
+LIDSTRICH_MASKE = "People/Genesis 9/Characters/Chrryt/Eight/Iray/CHT Eight 9 EyeLiner Black.duf"
+
+
+def hex_farbe(wert):
+    """„#rrggbb“ → [r, g, b] (sRGB 0…1) oder None."""
+    if not (isinstance(wert, str) and len(wert) == 7 and wert.startswith("#")):
+        return None
+    try:
+        return [int(wert[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    except ValueError:
+        return None
+
+
+def schminke_schichten(wahl):
+    """Die Make-up-Schichten einer Wahl (Rezept oder Gesichts-Vorschau) für schminke_setzen: Presets (auch Listen) und
+    für eine eigene Lidstrich-Farbe {"preset": …, "farbe": [r, g, b]}."""
+    schichten = []
+    for art in SCHMINK_ARTEN:
+        wert = wahl.get(art)
+        farbe = hex_farbe(wert) if art == "lidstrich" else None
+        if farbe:
+            schichten.append({"preset": LIDSTRICH_MASKE, "farbe": farbe})
+            continue
+        e = aussehen_eintrag(art, wert) if wert else None
+        if e and e.get("preset"):
+            schichten.append(e["preset"])
+    return schichten
 
 
 def _formeln(pfad):
@@ -565,7 +615,7 @@ def schminke_setzen(rig, body, presets):
     flach = []
     for p in presets or []:
         flach += [x for x in p if x] if isinstance(p, (list, tuple)) else [p] if p else []
-    presets = flach
+    presets = flach  # ein Eintrag {"preset", "farbe"}: das Preset in einer eigenen Farbe (Lidstrich, 22.11.2026)
     slot = next((s for s in body.material_slots if s.material and s.material.use_nodes
                  and (s.material.name.split(".")[0] in ("Head", "KI Head"))), None)
     if slot is None or not presets:
@@ -623,12 +673,17 @@ def schminke_setzen(rig, body, presets):
         return aus
 
     for preset in presets:
+        eigene_farbe = preset.get("farbe") if isinstance(preset, dict) else None
+        preset = preset.get("preset") if isinstance(preset, dict) else preset
         pfad = pfad_in_bibliothek(preset)
         if not pfad:
             log("Make-up fehlt:", preset)
             continue
         name = os.path.basename(pfad)[:-4]
         teile = schminke_teile(pfad)
+        if eigene_farbe:  # nur die Maske des Presets, die Farbe eigen (kein Farbbild)
+            name += " #" + "".join("%02x" % round(x * 255) for x in eigene_farbe)
+            teile = [{**t, "farbe": list(eigene_farbe), "farbbild": None} for t in teile if not t.get("glanz")]
         for teil in teile:
             if teil.get("glanz"):  # Lipgloss (DAZ Top Coat) → Klarlack-Schicht (Coat) des Principled BSDF
                 g = teil["glanz"]

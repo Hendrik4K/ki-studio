@@ -359,6 +359,16 @@ function MakeThreeD({
   const setTurn = useThreeDOptions((state) => state.setTurn)
   // the result shown large (like a picture in Bild): arrows go to its neighbours, Esc closes
   const [openId, setOpenId] = useState<string | null>(null)
+  // the window floats over the results: they get its height as room at the end
+  const dockRef = useRef<HTMLDivElement>(null)
+  const [dockHeight, setDockHeight] = useState(240)
+  useEffect(() => {
+    const node = dockRef.current
+    if (!node) return
+    const observer = new ResizeObserver(() => setDockHeight(node.offsetHeight))
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
 
   const reload = useCallback(() => {
     listThreeD(art)
@@ -504,267 +514,288 @@ function MakeThreeD({
           <SelectToggle onClick={() => setSelecting(true)} />
         ) : null}
       </Title>
-      <FadeScroll
-        behind={UNDER_WINDOW}
-        className="min-h-48 flex-1"
-        style={{ marginBottom: -(16 + UNDER_WINDOW) }}
-      >
-        <div className="flex flex-1 flex-col gap-2">
-          {/* handed to the bridge right now: the card is there from the click on */}
-          {starting && !running ? <PendingResult job={null} art={art} /> : null}
-          {pending.map((j) => (
-            <PendingResult key={j.id} job={j} art={art} />
-          ))}
-          {results.length === 0 && !pending.length && !starting ? (
-            <p className="text-sm text-q-text-tertiary">
-              Noch nichts – die Ergebnisse erscheinen hier und liegen unter
-              Ergebnisse/KI-3D.
-            </p>
-          ) : null}
-          {results.map((result) => (
-            <ResultRow
-              key={result.id}
-              result={result}
-              picking={selecting}
-              picked={picked.has(result.id)}
-              onPick={() =>
-                setPicked((old) => {
-                  const next = new Set(old)
-                  if (next.has(result.id)) next.delete(result.id)
-                  else next.add(result.id)
-                  return next
-                })
-              }
-              onOpen={() => setOpenId(result.id)}
-              onBlender={() => act(result, "blender")}
-              onFolder={() => act(result, "zeigen")}
-              onRemove={() => act(result, "loeschen")}
-              uvJob={uvJobs[result.id]}
-              uvStarting={Boolean(startet[`uv:${result.id}`])}
-              onTidy={() => tidy(result)}
-              onTidyCancel={() => {
-                const uvJob = uvJobs[result.id]
-                if (uvJob) stopThreeD(uvJob.id)
-              }}
-              onBlenderUv={() => act(result, "blender", "uv")}
-            />
-          ))}
-        </div>
-      </FadeScroll>
-
-      {/* one piece like Vocals: the lighter surface with the source and the button, the
-          settings in the dark drawer beside it. A file can be dropped anywhere on it, like
-          on the prompt box in Bild – the drop area lies over the whole window meanwhile */}
-      <div
-        {...drop.handlers}
-        className={cn(
-          "relative z-10 shrink-0 rounded-[26px] border border-white/10 bg-[#151515] p-1.5 shadow-[0_10px_40px_-12px_rgba(0,0,0,0.8)] transition-transform duration-200",
-          drop.armed && "scale-[1.01]"
-        )}
-      >
-        {drop.over || drop.armed ? (
-          <DropGlow
-            over={drop.over}
-            label={
-              art === "objekt" ? "Bild hier ablegen" : "Video hier ablegen"
-            }
-          />
-        ) : null}
-        <div className="grid lg:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="relative z-10 flex min-w-0 flex-col gap-4 rounded-[21px] bg-white/[0.05] p-4 lg:shadow-[8px_0_18px_-8px_rgba(0,0,0,0.7)]">
-            <div className="flex min-w-0 gap-4">
-              <AssetLibraryModal
-                items={library}
-                onUpload={upload}
-                accept={[accept]}
-                onSelect={setSource}
-                trigger={
-                  <button
-                    type="button"
-                    className={cn(
-                      "relative flex size-52 shrink-0 flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl text-sm transition-colors",
-                      "text-q-text-secondary hover:text-foreground"
-                    )}
-                  >
-                    {/* the moving dashed frame invites a picture until there is one */}
-                    {source ? null : <MarchingBorder radius={16} />}
-                    {source ? (
-                      art === "objekt" ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={source.src}
-                          alt={source.name ?? "Bild"}
-                          className="absolute inset-0 size-full object-cover"
-                        />
-                      ) : (
-                        <video
-                          src={source.src}
-                          muted
-                          loop
-                          autoPlay
-                          playsInline
-                          className="absolute inset-0 size-full object-cover"
-                        />
-                      )
-                    ) : busy ? (
-                      <Loader2 className="size-6 animate-spin" />
-                    ) : (
-                      <>
-                        <Plus className="size-7" />
-                        <span className="font-bold text-foreground/70">
-                          {art === "objekt" ? "Bild" : "Video"}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                }
-              />
-              <div className="flex min-w-0 flex-1 flex-col gap-2 text-sm text-q-text-secondary">
-                {source ? (
-                  <span className="flex items-center gap-2 text-foreground">
-                    <span className="truncate font-medium">
-                      {source.name ?? (art === "objekt" ? "Bild" : "Video")}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSource(null)}
-                      aria-label="Entfernen"
-                      title="Entfernen"
-                      className="flex size-7 shrink-0 items-center justify-center rounded-full text-q-text-secondary hover:bg-white/10 hover:text-foreground"
-                    >
-                      <X className="size-4" />
-                    </button>
-                  </span>
-                ) : null}
-                {art === "objekt" ? (
-                  <p>
-                    Am besten <b className="text-foreground">ein</b> Objekt oder
-                    eine Figur, ganz im Bild und frei stehend – der Hintergrund
-                    wird automatisch entfernt. Die Rückseite denkt sich die KI
-                    dazu.
-                  </p>
-                ) : (
-                  <p>
-                    Eine Person, ganz im Bild, ruhige Kamera. Heraus kommen eine{" "}
-                    <b className="text-foreground">BVH-Datei</b> (Blender: Datei
-                    › Importieren › BVH), eine animierte Figur und ein
-                    Vorschauvideo.
-                  </p>
-                )}
-                {/* at the bottom, right beside the picture: the model; at the far right: build */}
-                <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
-                  <EngineSelect art={art} />
-                  <div className="ml-auto flex items-center gap-2">
-                    {art === "objekt" ? (
-                      <>
-                        <OptionSwitch
-                          label="360°-Vorschau"
-                          on={turn}
-                          disabled={running}
-                          onChange={setTurn}
-                          title={
-                            turn
-                              ? "Nach dem Bauen dreht Blender das Modell einmal ganz herum – das Video spielt beim Darüberfahren und groß beim Anklicken (etwa 10 Sekunden mehr)"
-                              : "Ohne Drehvideo – nur das Vorschaubild"
-                          }
-                        />
-                        <OptionSwitch
-                          label="Automatische UV"
-                          on={uvAfter}
-                          disabled={running}
-                          onChange={setUvAfter}
-                          title={
-                            uvAfter
-                              ? "Gleich nach dem Bauen wird die UV-Karte aufgeräumt: wenige, erkennbare Teile statt vieler Schnipsel, die Textur wird übertragen – mit Blender, etwa eine halbe Minute mehr"
-                              : "Die UV-Karte bleibt, wie TRELLIS.2 sie baut – aufräumen geht später auch an der Ergebniszeile"
-                          }
-                        />
-                      </>
-                    ) : null}
-                    {running ? (
-                      <button
-                        type="button"
-                        onClick={() => stopThreeD(job.id)}
-                        className="flex items-center gap-1.5 rounded-full border border-red-400/40 px-4 py-2 text-sm text-red-300 hover:bg-red-500/10"
-                      >
-                        <Square className="size-3.5 fill-current" />
-                        Abbrechen
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      disabled={!source || running || starting}
-                      onClick={start}
-                      className="flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-black hover:brightness-110 disabled:opacity-40"
-                    >
-                      {running || starting ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : art === "objekt" ? (
-                        <Box className="size-4" />
-                      ) : (
-                        <PersonStanding className="size-4" />
-                      )}
-                      {art === "objekt" ? "3D-Objekt bauen" : "Bewegung holen"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-            {error || notice ? (
-              <p className="text-sm text-red-300" role="alert">
-                {error ?? notice}
+      {/* Hendrik 22.11.2026: like Bild – the results run on behind the window, which floats at the
+          bottom in the middle, compact; beside it they stay visible under a dark scrim */}
+      <div className="relative flex min-h-48 flex-1 flex-col">
+        <FadeScroll behind={dockHeight + 16} fadeEnd={false} className="flex-1">
+          <div className="flex flex-1 flex-col gap-2">
+            {/* handed to the bridge right now: the card is there from the click on */}
+            {starting && !running ? (
+              <PendingResult job={null} art={art} />
+            ) : null}
+            {pending.map((j) => (
+              <PendingResult key={j.id} job={j} art={art} />
+            ))}
+            {results.length === 0 && !pending.length && !starting ? (
+              <p className="text-sm text-q-text-tertiary">
+                Noch nichts – die Ergebnisse erscheinen hier und liegen unter
+                Ergebnisse/KI-3D.
               </p>
             ) : null}
+            {results.map((result) => (
+              <ResultRow
+                key={result.id}
+                result={result}
+                picking={selecting}
+                picked={picked.has(result.id)}
+                onPick={() =>
+                  setPicked((old) => {
+                    const next = new Set(old)
+                    if (next.has(result.id)) next.delete(result.id)
+                    else next.add(result.id)
+                    return next
+                  })
+                }
+                onOpen={() => setOpenId(result.id)}
+                onBlender={() => act(result, "blender")}
+                onFolder={() => act(result, "zeigen")}
+                onRemove={() => act(result, "loeschen")}
+                uvJob={uvJobs[result.id]}
+                uvStarting={Boolean(startet[`uv:${result.id}`])}
+                onTidy={() => tidy(result)}
+                onTidyCancel={() => {
+                  const uvJob = uvJobs[result.id]
+                  if (uvJob) stopThreeD(uvJob.id)
+                }}
+                onBlenderUv={() => act(result, "blender", "uv")}
+              />
+            ))}
           </div>
+        </FadeScroll>
 
-          <div className="overflow-hidden">
-            <div className="flex animate-[q-drawer-out_420ms_cubic-bezier(0.2,0.7,0.2,1)] flex-col gap-4 px-5 pt-4 pb-3 motion-reduce:animate-none">
-              {art === "objekt" ? (
-                <Setting label="Qualität">
-                  <ToolPills
-                    dense
-                    thin
-                    className="border-white/10 bg-black/40"
-                    entries={[
-                      { key: "schnell", label: "Schnell" },
-                      { key: "fein", label: "Fein" },
-                    ].map((entry) => ({
-                      ...entry,
-                      active: quality === entry.key,
-                      onClick: () => setQuality(entry.key),
-                    }))}
-                  />
-                  <span className="text-[11px] text-q-text-tertiary">
-                    {quality === "fein"
-                      ? "Form auf 1024 nach oben gerechnet, feineres Netz – braucht länger und mehr Grafikspeicher."
-                      : "Form aus der ersten Stufe, etwa 300 000 Flächen – der sichere Weg auf 16 GB."}
-                  </span>
-                </Setting>
-              ) : (
-                <Setting label="Länge">
-                  <ToolPills
-                    dense
-                    thin
-                    className="border-white/10 bg-black/40"
-                    entries={[5, 10, 20].map((value) => ({
-                      key: String(value),
-                      label: `${value} s`,
-                      active: length === value,
-                      onClick: () => setLength(value),
-                    }))}
-                  />
-                  <span className="text-[11px] text-q-text-tertiary">
-                    Die ersten Sekunden des Videos – längere brauchen länger.
-                  </span>
-                </Setting>
-              )}
-              <Setting label="Ergebnis">
-                <span className="text-sm text-q-text-secondary">
-                  {art === "objekt"
-                    ? "GLB mit Farbe, Rauheit, Metall, Schatten und Normalen – Blender lädt es mit „In Blender öffnen“."
-                    : "BVH (Bewegung), GLB (animierte Figur) und ein Vorschauvideo mit der erkannten Figur."}
-                </span>
-              </Setting>
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pt-24"
+          style={{
+            // the same scrim as under the dock in Bild: dims the results, doesn't hide them
+            backgroundImage:
+              "linear-gradient(to bottom, transparent 0%, color-mix(in oklab, var(--background) 80%, transparent) 40%, color-mix(in oklab, var(--background) 92%, transparent) 100%)",
+          }}
+        >
+          {/* one piece like Vocals: the lighter surface with the source and the buttons, the
+              settings in the dark drawer beside it. A file can be dropped anywhere on it, like
+              on the prompt box in Bild – the drop area lies over the whole window meanwhile */}
+          <div
+            ref={dockRef}
+            {...drop.handlers}
+            className={cn(
+              "pointer-events-auto relative w-full max-w-[820px] rounded-[26px] border border-white/10 bg-[#151515] p-1.5 shadow-[0_10px_40px_-12px_rgba(0,0,0,0.8)] transition-transform duration-200",
+              drop.armed && "scale-[1.01]"
+            )}
+          >
+            {drop.over || drop.armed ? (
+              <DropGlow
+                over={drop.over}
+                label={
+                  art === "objekt" ? "Bild hier ablegen" : "Video hier ablegen"
+                }
+              />
+            ) : null}
+            <div className="grid sm:grid-cols-[minmax(0,1fr)_280px]">
+              <div className="relative z-10 flex min-w-0 flex-col gap-3 rounded-[21px] bg-white/[0.05] p-3 sm:shadow-[8px_0_18px_-8px_rgba(0,0,0,0.7)]">
+                <div className="flex min-w-0 gap-3">
+                  {/* left: the picture (or clip) */}
+                  <div className="relative shrink-0">
+                    <AssetLibraryModal
+                      items={library}
+                      onUpload={upload}
+                      accept={[accept]}
+                      onSelect={setSource}
+                      trigger={
+                        <button
+                          type="button"
+                          title={
+                            source?.name ??
+                            (art === "objekt"
+                              ? "Bild wählen oder hineinziehen"
+                              : "Video wählen oder hineinziehen")
+                          }
+                          className={cn(
+                            "relative flex size-48 shrink-0 flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl text-sm transition-colors",
+                            "text-q-text-secondary hover:text-foreground"
+                          )}
+                        >
+                          {/* the moving dashed frame invites a picture until there is one */}
+                          {source ? null : <MarchingBorder radius={16} />}
+                          {source ? (
+                            art === "objekt" ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={source.src}
+                                alt={source.name ?? "Bild"}
+                                className="absolute inset-0 size-full object-cover"
+                              />
+                            ) : (
+                              <video
+                                src={source.src}
+                                muted
+                                loop
+                                autoPlay
+                                playsInline
+                                className="absolute inset-0 size-full object-cover"
+                              />
+                            )
+                          ) : busy ? (
+                            <Loader2 className="size-6 animate-spin" />
+                          ) : (
+                            <>
+                              <Plus className="size-7" />
+                              <span className="font-bold text-foreground/70">
+                                {art === "objekt" ? "Bild" : "Video"}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      }
+                    />
+                    {source ? (
+                      <button
+                        type="button"
+                        onClick={() => setSource(null)}
+                        aria-label="Entfernen"
+                        title="Entfernen"
+                        className="absolute top-1.5 right-1.5 z-10 flex size-7 items-center justify-center rounded-full bg-black/60 text-white/80 backdrop-blur-sm hover:bg-black/80 hover:text-white"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    ) : null}
+                  </div>
+                  {/* right of it: the model on top, under it the switches and the button, all
+                      the same width – the button a little higher and bolder (Hendrik 22.11.2026) */}
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <EngineSelect art={art} />
+                    <div className="mt-auto flex flex-col gap-2">
+                      {art === "objekt" ? (
+                        <>
+                          <OptionSwitch
+                            label="360°-Vorschau"
+                            on={turn}
+                            disabled={running}
+                            onChange={setTurn}
+                            className="w-full justify-between"
+                            title={
+                              turn
+                                ? "Nach dem Bauen dreht Blender das Modell einmal ganz herum – das Video spielt beim Darüberfahren und groß beim Anklicken (etwa 10 Sekunden mehr)"
+                                : "Ohne Drehvideo – nur das Vorschaubild"
+                            }
+                          />
+                          <OptionSwitch
+                            label="Automatische UV"
+                            on={uvAfter}
+                            disabled={running}
+                            onChange={setUvAfter}
+                            className="w-full justify-between"
+                            title={
+                              uvAfter
+                                ? "Gleich nach dem Bauen wird die UV-Karte aufgeräumt: wenige, erkennbare Teile statt vieler Schnipsel, die Textur wird übertragen – mit Blender, etwa eine halbe Minute mehr"
+                                : "Die UV-Karte bleibt, wie TRELLIS.2 sie baut – aufräumen geht später auch an der Ergebniszeile"
+                            }
+                          />
+                        </>
+                      ) : null}
+                      {running ? (
+                        <button
+                          type="button"
+                          onClick={() => stopThreeD(job.id)}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-full border border-red-400/40 px-4 py-2 text-sm text-red-300 hover:bg-red-500/10"
+                        >
+                          <Square className="size-3.5 fill-current" />
+                          Abbrechen
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={!source || running || starting}
+                        onClick={start}
+                        title={
+                          art === "objekt"
+                            ? "Heraus kommt ein GLB mit Farbe, Rauheit, Metall, Schatten und Normalen – Blender lädt es mit „In Blender öffnen“."
+                            : "Heraus kommen BVH (Bewegung), GLB (animierte Figur) und ein Vorschauvideo mit der erkannten Figur."
+                        }
+                        className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary px-5 text-base font-bold text-black hover:brightness-110 disabled:opacity-40"
+                      >
+                        {running || starting ? (
+                          <Loader2 className="size-5 animate-spin" />
+                        ) : art === "objekt" ? (
+                          <Box className="size-5" strokeWidth={2.5} />
+                        ) : (
+                          <PersonStanding className="size-5" strokeWidth={2.5} />
+                        )}
+                        {art === "objekt" ? "3D-Objekt bauen" : "Bewegung holen"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                {error || notice ? (
+                  <p className="text-sm text-red-300" role="alert">
+                    {error ?? notice}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="overflow-hidden">
+                <div className="flex h-full animate-[q-drawer-out_420ms_cubic-bezier(0.2,0.7,0.2,1)] flex-col gap-3 px-4 pt-3.5 pb-3 motion-reduce:animate-none">
+                  {art === "objekt" ? (
+                    <Setting label="Qualität" strong>
+                      <ToolPills
+                        dense
+                        thin
+                        className="border-white/10 bg-black/40"
+                        entries={[
+                          { key: "schnell", label: "Schnell" },
+                          { key: "fein", label: "Fein" },
+                        ].map((entry) => ({
+                          ...entry,
+                          active: quality === entry.key,
+                          onClick: () => setQuality(entry.key),
+                        }))}
+                      />
+                      {/* only the chosen stage: what gets computed (THREED_QUALITY in the bridge) */}
+                      <span className="text-xs leading-snug text-q-text-secondary">
+                        {quality === "fein" ? (
+                          <>
+                            <b className="text-foreground">Fein:</b> Die Form
+                            wird in einer zweiten Stufe auf 1024 feiner
+                            nachgerechnet, das Netz bekommt etwa 600 000
+                            Flächen – dauert länger und braucht mehr
+                            Grafikspeicher.
+                          </>
+                        ) : (
+                          <>
+                            <b className="text-foreground">Schnell:</b> Die
+                            Form kommt direkt aus der ersten Stufe, das Netz
+                            bekommt etwa 300 000 Flächen – der sichere Weg auf
+                            16 GB Grafikspeicher.
+                          </>
+                        )}
+                      </span>
+                    </Setting>
+                  ) : (
+                    <Setting label="Länge" strong>
+                      <ToolPills
+                        dense
+                        thin
+                        className="border-white/10 bg-black/40"
+                        entries={[5, 10, 20].map((value) => ({
+                          key: String(value),
+                          label: `${value} s`,
+                          active: length === value,
+                          onClick: () => setLength(value),
+                        }))}
+                      />
+                      <span className="text-xs leading-snug text-q-text-secondary">
+                        Die ersten Sekunden des Videos – längere brauchen
+                        länger.
+                      </span>
+                    </Setting>
+                  )}
+                  {/* what makes a good source – short, at the bottom of the drawer */}
+                  <p className="mt-auto text-[11px] leading-snug text-q-text-tertiary">
+                    {art === "objekt"
+                      ? "Am besten ein Objekt oder eine Figur, ganz im Bild und frei stehend – der Hintergrund wird automatisch entfernt, die Rückseite denkt sich die KI dazu."
+                      : "Eine Person, ganz im Bild, ruhige Kamera. Heraus kommen eine BVH-Datei (Blender: Datei › Importieren › BVH), eine animierte Figur und ein Vorschauvideo."}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -990,10 +1021,26 @@ function ResultDetail({
   )
 }
 
-function Setting({ label, children }: { label: string; children: ReactNode }) {
+function Setting({
+  label,
+  strong,
+  children,
+}: {
+  label: string
+  /** an important control (Qualität): the label white and bold (Hendrik 22.11.2026) */
+  strong?: boolean
+  children: ReactNode
+}) {
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+      <span
+        className={cn(
+          "tracking-wide uppercase",
+          strong
+            ? "text-sm font-bold text-foreground"
+            : "text-xs font-medium text-muted-foreground"
+        )}
+      >
         {label}
       </span>
       {children}
@@ -1351,12 +1398,14 @@ function OptionSwitch({
   disabled,
   onChange,
   title,
+  className,
 }: {
   label: string
   on: boolean
   disabled?: boolean
   onChange: (on: boolean) => void
   title: string
+  className?: string
 }) {
   return (
     <button
@@ -1366,7 +1415,10 @@ function OptionSwitch({
       disabled={disabled}
       onClick={() => onChange(!on)}
       title={title}
-      className="flex items-center gap-2 rounded-full border border-white/10 py-1.5 pr-1.5 pl-3 text-sm text-q-text-secondary hover:text-foreground disabled:opacity-40"
+      className={cn(
+        "flex items-center gap-2 rounded-full border border-white/10 py-1.5 pr-1.5 pl-3 text-sm text-q-text-secondary hover:text-foreground disabled:opacity-40",
+        className
+      )}
     >
       {label}
       <span

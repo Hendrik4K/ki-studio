@@ -48,9 +48,14 @@ export function defaultShown(model: ModelEntry): string[] {
   // "style": e.g. the Fashion-Sheet's look (Flatlay, unsichtbare Puppe …) – right in the dock
   // "qualitaet": Schnell/Fein of the big video models on kiste – right in the dock
   // "uebergang"/"kamera": Storyboard and LTX-2.5 on KI-Kiste – how sections join, how the camera moves
-  const basics = ["style", "uebergang", "aspectRatio", "resolution", "qualitaet", "kamera", "strength"].filter((k) =>
-    keys.includes(k)
+  // "modell": Sprechen lassen on KI-Kiste – LTX-2.5 or Wan S2V (only offered when S2V lies there)
+  const basics = ["style", "modell", "uebergang", "aspectRatio", "resolution", "qualitaet", "kamera", "strength"].filter(
+    (k) => keys.includes(k)
   )
+  // Wan 2.2 14B on KI-Kiste with FILM: "32 (flüssiger)" right in the dock
+  const fps = model.settings.fps
+  if (fps?.type === "enum" && fps.values.some((v) => v.startsWith("32 (")))
+    basics.push("fps")
   if (basics.length) return basics
   const firstEnum = keys.find((k) => model.settings[k]!.type === "enum")
   return firstEnum ? [firstEnum] : []

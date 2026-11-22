@@ -205,13 +205,20 @@ const SETTING_TEXT: Record<string, [label: string, hint?: string]> = {
   duration: ["Dauer", "Sekunden"],
   fps: [
     "Bilder pro Sekunde",
-    "mehr = flüssiger, aber langsamer · „fest“: das Modell rechnet immer mit dieser Bildrate",
+    "mehr = flüssiger, aber langsamer · „fest“: das Modell rechnet immer mit dieser Bildrate · „32 (flüssiger)“: FILM rechnet zwischen je zwei Bildern eines dazu",
   ],
   qualitaet: [
     "Qualität",
     "Schnell: 4 Schritte, der kürzeste Weg zu einem guten Video · Fein: 8 Schritte – feinere Details, rechnet etwa doppelt so lange",
   ],
-  ton: ["Ton", "passender Ton zum Video (Geräusche, Stimmung)"],
+  ton: [
+    "Ton",
+    "passender Ton zum Video (Geräusche, Stimmung) – bei Wan entsteht er danach mit MMAudio",
+  ],
+  modell: [
+    "Modell",
+    "LTX-2.5: schnell, bis 10 Sekunden · Wan S2V: Lippen genauer, aber langsam (einige Minuten), knapp 5 Sekunden",
+  ],
   kamera: [
     "Kamera",
     "Kamerafahrt, die das Video machen soll – wird dem Text als Anweisung angehängt",

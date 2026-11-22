@@ -1,6 +1,13 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react"
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import type { ReactNode, SyntheticEvent } from "react"
 import {
   AudioLines,
@@ -49,7 +56,8 @@ import type { AssetLibraryItem } from "@/lib/studio/uploads"
 import { nominalGb, useSystem } from "@/lib/studio/use-system"
 import { cn } from "@/lib/utils"
 
-import { MODELS } from "@/generation/catalog"
+import { MODELS, SPRECH_MODELLE } from "@/generation/catalog"
+import { useAutoModels } from "@/generation/stores/auto-models"
 import type {
   GenerationPlane,
   MediaItem,
@@ -93,10 +101,13 @@ const LIP_MODEL = "labor-tool-sprechen"
 const LIP_READY = MODELS.some((model) => model.id === LIP_MODEL)
 /** Wan 2.2 S2V makes one stretch of 77 frames – a little under 5 seconds. */
 const LIP_SECONDS = 4.8
+/** On KI-Kiste LTX-2.5 makes the video (Wan S2V only when chosen): up to 10 seconds. */
+const LTX_SECONDS = 10
+const KI_KISTE = process.env.NEXT_PUBLIC_KI_STANDORT === "ki-kiste"
 
 /** A voice being spoken for a video: once it is there, the video is started with it. Kept
     outside the page, so it still goes on when another page is open meanwhile. */
-type LipOrder = { image: MediaItem; resolution: string }
+type LipOrder = { image: MediaItem; resolution: string; modell?: string }
 const lipOrders = new Map<string, LipOrder>()
 let lipSubmit: ((plane: GenerationPlane) => Promise<unknown>) | null = null
 let lipFail: ((message: string) => void) | null = null
@@ -118,7 +129,11 @@ function lipPlane(order: LipOrder, audioUrl: string): GenerationPlane {
         },
       ],
     },
-    settings: { resolution: order.resolution },
+    settings: {
+      resolution: order.resolution,
+      // KI-Kiste with Wan S2V there: LTX-2.5 or Wan S2V (bridge: speak_workflow)
+      ...(order.modell ? { modell: order.modell } : {}),
+    },
   }
 }
 
@@ -309,6 +324,23 @@ export function VocalsWorkspace({
     fromVideo: boolean
   } | null>(null)
   const [resolution, setResolution] = useState("480p")
+  // KI-Kiste: which model makes the video – a choice only once the bridge reports Wan S2V there
+  const [lipModel, setLipModel] = useState<string>(SPRECH_MODELLE[0])
+  const autoVersion = useAutoModels((state) => state.version)
+  const lipChoices = useMemo(() => {
+    const field = MODELS.find((model) => model.id === LIP_MODEL)?.settings
+      .modell
+    return field?.type === "enum" ? field.values : null
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- autoVersion: MODELS changed
+  }, [autoVersion])
+  const lipEngine: LipEngine = lipChoices
+    ? lipModel.startsWith("Wan")
+      ? "s2v"
+      : "ltx"
+    : KI_KISTE
+      ? "ltx"
+      : "s2v"
+  const lipSeconds = lipEngine === "ltx" ? LTX_SECONDS : LIP_SECONDS
   // Fertige Aufnahme: one already made in Vocals speaks in the video
   const [takeId, setTakeId] = useState<string | null>(null)
   useEffect(() => {
@@ -567,6 +599,7 @@ export function VocalsWorkspace({
               name: person.name,
             },
             resolution,
+            modell: lipChoices ? lipModel : undefined,
           }
         : null
     // a recording that is already there goes straight to the video
@@ -979,10 +1012,11 @@ export function VocalsWorkspace({
               </div>
               {video ? (
                 <LipNote
+                  engine={lipEngine}
                   long={
                     voiceSource === "aufnahme"
-                      ? (take?.sekunden ?? 0) > LIP_SECONDS + 0.3
-                      : text.trim().length > 80
+                      ? (take?.sekunden ?? 0) > lipSeconds + 0.3
+                      : text.trim().length > (lipEngine === "ltx" ? 160 : 80)
                   }
                 />
               ) : null}
@@ -1000,6 +1034,13 @@ export function VocalsWorkspace({
                   <ResolutionPicker
                     value={resolution}
                     onChange={setResolution}
+                  />
+                ) : null}
+                {video && lipChoices ? (
+                  <LipModelPicker
+                    values={lipChoices}
+                    value={lipModel}
+                    onChange={setLipModel}
                   />
                 ) : null}
                 {video && voiceSource === "aufnahme" ? (
@@ -1375,21 +1416,65 @@ function TakePicker({
   )
 }
 
+/** Which model makes the lip-sync video: LTX-2.5 (KI-Kiste, default there) or Wan 2.2 S2V. */
+type LipEngine = "ltx" | "s2v"
+
 /** Below the buttons of Video sprechen lassen: where it computes and what comes out. */
-function LipNote({ long }: { long: boolean }) {
+function LipNote({ long, engine }: { long: boolean; engine: LipEngine }) {
+  const seconds = engine === "ltx" ? 10 : 5
   return (
     <p className="text-xs text-q-text-tertiary">
-      Rechnet auf der KI-Kiste mit Wan 2.2 S2V (14 Mrd. Parameter): ein Video
-      von knapp 5 Sekunden, das dauert einige Minuten. Es erscheint oben und im
-      Bereich Video.
+      {engine === "ltx"
+        ? "Rechnet auf der KI-Kiste mit LTX-2.5 (22 Mrd. Parameter): ein Video bis 10 Sekunden, das dauert etwa ein bis drei Minuten."
+        : "Rechnet auf der KI-Kiste mit Wan 2.2 S2V (14 Mrd. Parameter): ein Video von knapp 5 Sekunden, das dauert einige Minuten."}{" "}
+      Es erscheint oben und im Bereich Video.
       {long ? (
         <span className="text-amber-200">
           {" "}
-          Die Sprache ist länger als etwa 5 Sekunden – der Rest wird
+          Die Sprache ist länger als etwa {seconds} Sekunden – der Rest wird
           abgeschnitten.
         </span>
       ) : null}
     </p>
+  )
+}
+
+/** Video sprechen lassen on KI-Kiste with Wan S2V there: which model makes the video. */
+function LipModelPicker({
+  values,
+  value,
+  onChange,
+}: {
+  values: readonly string[]
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field label="Modell">
+      <div className="flex gap-1.5">
+        {values.map((option) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={value === option}
+            onClick={() => onChange(option)}
+            title={
+              option.startsWith("Wan")
+                ? "Wan 2.2 S2V: Lippen genauer, aber langsam (einige Minuten) – knapp 5 Sekunden"
+                : "LTX-2.5: schnell, mit Ton – bis 10 Sekunden"
+            }
+            className={cn(
+              "flex-1 rounded-full border px-3 py-1.5 text-sm transition-colors",
+              value === option
+                ? "border-primary/60 bg-primary/10 text-primary"
+                : "border-white/15 text-q-text-secondary hover:bg-white/5"
+            )}
+          >
+            {option}
+          </button>
+        ))}
+      </div>
+    </Field>
   )
 }
 

@@ -108,7 +108,38 @@ export const KI_BILD_VORLAGEN_SATZ =
   "Übernimm Aussehen, Farben und Details aus den Referenzbildern."
 
 export function kiBildArt(block: FlowBlock): KiBildArt {
-  return block.kiArt && block.kiArt in KI_BILD_ARTEN ? block.kiArt : "person"
+  if (block.kiArt && block.kiArt in KI_BILD_ARTEN) return block.kiArt
+  // the picture menu of a Raum or a Sammelordner (AI Studio): what it is for
+  if (block.kind === "raum") return "hintergrund"
+  if (block.kind === "sammelordner") {
+    const name = (block.name ?? "").toLowerCase()
+    if (/raum|ort|hintergrund|kulisse|ambiente/.test(name)) return "hintergrund"
+    if (/person|model|frau|mann|gesicht/.test(name)) return "person"
+    if (/ding|gegenstand|tasche|schmuck/.test(name)) return "gegenstand"
+    return "kleidung"
+  }
+  return "person"
+}
+
+/** AI Studio (Hendrik 22.11.2026): a Raum on „Beschreiben“, and a Sammelordner on „Beschreiben“ in a
+    flow with Shots, paint with the picture menu („Bild erzeugen“: model, words, translation, format)
+    and keep what they made in their archive – like a KI-Bild. Elsewhere a Sammelordner „Beschreiben“
+    stays as it was (Gemma writes, Krea 2 paints). */
+export function mitBildMenue(
+  block: FlowBlock,
+  flow: { blocks: Pick<FlowBlock, "kind">[] }
+): boolean {
+  if (block.kind === "raum") return block.raumQuelle === "beschreiben"
+  return (
+    block.kind === "sammelordner" &&
+    block.quelle === "beschreiben" &&
+    flow.blocks.some((b) => b.kind === "shots")
+  )
+}
+
+/** A Raum stands for a plain colour: „Einfarbig“ chosen – not while it paints its own picture. */
+export function raumEinfarbig(block: FlowBlock | undefined): boolean {
+  return !!block?.raumAus && block.raumQuelle !== "beschreiben"
 }
 
 /** The local picture models, as on the Bild page – FLUX 3 Klein first (no tools, nothing on the

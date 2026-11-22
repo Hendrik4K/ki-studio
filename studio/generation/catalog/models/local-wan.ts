@@ -92,6 +92,10 @@ const laborWan14b: ModelEntry = {
       resolution: plane.settings.resolution,
       qualitaet: plane.settings.qualitaet,
       duration: plane.settings.duration,
+      // only on KI-Kiste, once the bridge reports FILM / MMAudio (catalog: registerFaehigkeiten):
+      // "32 (flüssiger)" and the loudspeaker; elsewhere "16 (fest)" and no sound
+      fps: plane.settings.fps,
+      ton: plane.settings.ton,
       start_image_url: plane.media.start?.[0]?.url,
       end_image_url: plane.media.end?.[0]?.url,
     },
@@ -259,7 +263,7 @@ const videoTools = [
   videoTool(
     "sprechen",
     "Sprechen lassen",
-    "Ein Porträt und eine Sprachaufnahme (WAV) hinzufügen – die Person spricht lippensynchron (Labor: knapp 5 Sekunden, KI-Kiste: bis 10 Sekunden).",
+    "Ein Porträt und eine Sprachaufnahme (WAV) hinzufügen – die Person spricht lippensynchron (Labor: knapp 5 Sekunden, KI-Kiste mit LTX-2.5: bis 10 Sekunden, mit Wan S2V: knapp 5 Sekunden).",
     { reference: 1, audio: 1 },
     ["reference", "audio"],
     false,

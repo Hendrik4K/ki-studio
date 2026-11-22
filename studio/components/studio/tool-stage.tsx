@@ -169,7 +169,8 @@ const STAGES: Record<string, Stage> = {
     slots: [
       {
         role: "source",
-        title: "Bild",
+        // the same name as its area in the strip of the dock below (Hendrik 22.11.2026)
+        title: "Person / Motiv",
         hint: "Foto mit Person oder Motiv – den neuen Hintergrund unten beschreiben",
         example: "/beispiele/hintergrund-vorher.webp",
       },
@@ -432,6 +433,32 @@ function useRatio(src: string | undefined, fallback: number): number {
   return (src && ratios.get(src)) || fallback
 }
 
+/** The widest shape among pictures (each loaded once) – `fallback` until one is known. */
+function useWidestRatio(srcs: string[], fallback: number): number {
+  const [, setLoaded] = useState(0)
+  const key = srcs.join("\n")
+  useEffect(() => {
+    let alive = true
+    for (const src of key ? key.split("\n") : []) {
+      if (ratios.has(src)) continue
+      const image = new Image()
+      image.onload = () => {
+        if (!image.naturalWidth || !image.naturalHeight) return
+        ratios.set(src, image.naturalWidth / image.naturalHeight)
+        if (alive) setLoaded((n) => n + 1)
+      }
+      image.src = src
+    }
+    return () => {
+      alive = false
+    }
+  }, [key])
+  const known = srcs
+    .map((src) => ratios.get(src))
+    .filter((ratio): ratio is number => !!ratio)
+  return known.length ? Math.max(...known) : fallback
+}
+
 /** Width and height of a field as large as the old 3:4 one of width `base`, in the shape `ratio`
     – a wide sheet gets wider and lower, the area stays (Hendrik 21.11.2026). */
 function fieldSize(base: string, ratio: number) {
@@ -572,14 +599,50 @@ function LeafDots({
   onIndex,
   label,
   className,
+  still = false,
+  paused = false,
 }: {
   count: number
   index: number
   onIndex: (i: number) => void
   label: string
   className?: string
+  /** only shows where the run-through is (it moves on by itself) – nothing to click */
+  still?: boolean
+  /** the run-through is held: the filling bar stops where it is */
+  paused?: boolean
 }) {
   if (count < 2) return null
+  if (still)
+    // the current bar fills with white from left to right while its example is shown, like a
+    // progress bar – full, the next one comes (Hendrik 22.11.2026, round 2)
+    return (
+      <span
+        role="img"
+        aria-label={`${label}: Beispiel ${index + 1} von ${count}`}
+        className={cn("flex items-center justify-center", className)}
+      >
+        {Array.from({ length: count }, (_, i) => (
+          <span key={i} className="flex h-4 items-center px-0.5">
+            <span
+              className={cn(
+                "relative block h-1.5 overflow-hidden rounded-full bg-white/35 shadow-[0_0_3px_rgb(0_0_0/0.6)] transition-[width] duration-300 motion-reduce:transition-none",
+                i === index ? "w-6" : "w-1.5"
+              )}
+            >
+              {i === index ? (
+                <span
+                  // keyed by the example: each one starts empty
+                  key={index}
+                  style={{ animationPlayState: paused ? "paused" : "running" }}
+                  className="absolute inset-y-0 left-0 w-full animate-[q-width-open_4500ms_linear_forwards] rounded-full bg-foreground [--to:100%] motion-reduce:animate-none"
+                />
+              ) : null}
+            </span>
+          </span>
+        ))}
+      </span>
+    )
   return (
     <span className={cn("flex items-center justify-center", className)}>
       {Array.from({ length: count }, (_, i) => (
@@ -615,6 +678,10 @@ type FieldExamples = {
   index: number
   onIndex: (i: number) => void
   ratio: number
+  /** the run-through of the styles: it moves on by itself, the dots only show where it is */
+  auto?: boolean
+  /** the run-through is held (pointer over "So funktioniert's") */
+  paused?: boolean
 }
 
 /** Charakter-Sheet: one large area – a tile per image, "+" for the next, grey squares
@@ -725,7 +792,7 @@ function DropArea({
         ))}
         {showcase && beispiel ? (
           <LeafBox
-            count={beispiel.srcs.length}
+            count={beispiel.auto ? 0 : beispiel.srcs.length}
             index={beispiel.index}
             onIndex={beispiel.onIndex}
             style={{
@@ -755,17 +822,21 @@ function DropArea({
                 Hierher ziehen oder klicken
               </span>
             </button>
-            <LeafArrows
-              count={beispiel.srcs.length}
-              index={beispiel.index}
-              onIndex={beispiel.onIndex}
-              label={slot.title}
-            />
+            {beispiel.auto ? null : (
+              <LeafArrows
+                count={beispiel.srcs.length}
+                index={beispiel.index}
+                onIndex={beispiel.onIndex}
+                label={slot.title}
+              />
+            )}
             <LeafDots
               count={beispiel.srcs.length}
               index={beispiel.index}
               onIndex={beispiel.onIndex}
               label={slot.title}
+              still={beispiel.auto}
+              paused={beispiel.paused}
               className="absolute inset-x-0 bottom-1.5 z-10"
             />
           </LeafBox>
@@ -954,7 +1025,7 @@ function DropSlot({
       )}
     >
       <LeafBox
-        count={beispiel && !item ? beispiel.srcs.length : 0}
+        count={beispiel && !item && !beispiel.auto ? beispiel.srcs.length : 0}
         index={beispiel?.index ?? 0}
         onIndex={beispiel?.onIndex ?? noIndex}
         style={size ? { height: size.height } : undefined}
@@ -1024,23 +1095,29 @@ function DropSlot({
             <FadeImg
               src={(beispiel && beispiel.srcs[beispiel.index]) ?? slot.example}
               className={cn(
-                "pointer-events-none absolute inset-0 size-full object-cover grayscale",
+                "pointer-events-none absolute inset-0 size-full grayscale",
+                // in the run-through the field keeps one shape: each example whole inside it
+                beispiel?.auto ? "object-contain" : "object-cover",
                 beispiel ? "opacity-[0.16]" : "opacity-[0.13]"
               )}
             />
             {beispiel ? (
               <>
-                <LeafArrows
-                  count={beispiel.srcs.length}
-                  index={beispiel.index}
-                  onIndex={beispiel.onIndex}
-                  label={slot.title}
-                />
+                {beispiel.auto ? null : (
+                  <LeafArrows
+                    count={beispiel.srcs.length}
+                    index={beispiel.index}
+                    onIndex={beispiel.onIndex}
+                    label={slot.title}
+                  />
+                )}
                 <LeafDots
                   count={beispiel.srcs.length}
                   index={beispiel.index}
                   onIndex={beispiel.onIndex}
                   label={slot.title}
+                  still={beispiel.auto}
+                  paused={beispiel.paused}
                   className="absolute inset-x-0 bottom-1.5 z-10"
                 />
               </>
@@ -1100,23 +1177,42 @@ function Thumb({
   src,
   checker,
   wide,
+  frame,
+  children,
 }: {
   src: string
   checker?: boolean
   wide?: boolean
+  /** a fixed room as wide as this shape (the widest example of a run-through): the picture sits
+      in its middle, so nothing beside it moves when the next example comes */
+  frame?: number
+  /** laid over the room – e.g. the style's name above it */
+  children?: ReactNode
 }) {
   // the box takes the picture's shape (softly, when another style or example comes); the
   // picture in it cross-fades
   const ratio = useRatio(src, wide ? 16 / 9 : 3 / 4)
-  return (
+  const width = (shape: number) =>
+    `calc(clamp(96px,20vh,213px) * ${shape.toFixed(4)})`
+  const picture = (
     <span
-      style={{ width: `calc(clamp(96px,20vh,213px) * ${ratio.toFixed(4)})` }}
+      style={{ width: width(ratio) }}
       className={cn(
         "relative h-[clamp(96px,20vh,213px)] shrink-0 overflow-hidden rounded-xl transition-[width] duration-500 ease-out motion-reduce:transition-none",
         checker && "q-checker"
       )}
     >
       <FadeImg src={src} className="absolute inset-0 size-full object-cover" />
+    </span>
+  )
+  if (!frame && !children) return picture
+  return (
+    <span
+      style={frame ? { width: width(Math.max(frame, ratio)) } : undefined}
+      className="relative flex shrink-0 justify-center"
+    >
+      {picture}
+      {children}
     </span>
   )
 }
@@ -1200,6 +1296,76 @@ function stylesOf(
     hidden: false,
   }))
   return [...builtin, ...own]
+}
+
+/** "So funktioniert's" of the style tools runs through the styles by itself – one example per
+    style instead of three of the same (Hendrik 22.11.2026). Order as Hendrik listed them; the
+    number picks which of the style's examples, so the figures and outfits take turns. Styles not
+    named here (own ones with pictures) follow at the end. */
+const TOUR: Record<string, [name: string, example: number][]> = {
+  charakter: [
+    ["3D-Animationsfilm", 0],
+    ["Fotorealistisch", 0],
+    ["Aquarell-Skizze", 2],
+    ["Comic", 0],
+    ["Anime", 1],
+    ["Standard", 2],
+  ],
+  fashion: [
+    ["Getragen (vorne + hinten)", 0],
+    ["Unsichtbare Puppe", 1],
+    ["Standard", 2],
+    ["Flat-Lay", 0],
+    ["Modezeichnung", 1],
+    ["Technische Zeichnung", 2],
+  ],
+}
+/** how long each example of the run-through stays – the filling dot (LeafDots) takes as long:
+    change both together (4500ms there) */
+const TOUR_MS = 4500
+
+/** One stop of the run-through: a style with one of its examples and its explanation. */
+type TourStop = {
+  key: string
+  name: string
+  example: StyleExample
+  caption: string
+}
+
+/** The run-through of a style tool: from the styles (bridge) when known – hidden ones left out,
+    own ones with pictures at the end – else from the built-in examples alone. */
+function tourOf(toolId: string, stage: Stage, styles: Style[] | null): TourStop[] {
+  const order = TOUR[toolId] ?? []
+  const known: Style[] =
+    styles?.filter((style) => !style.hidden) ??
+    Object.entries(stage.modes ?? {}).map(([name, mode]) => ({
+      key: `vorlage:${name}`,
+      name,
+      text: "",
+      examples: mode.examples,
+      caption: mode.caption ?? (name === "Standard" ? stage.howto.caption : undefined),
+      hidden: false,
+    }))
+  const stops: TourStop[] = []
+  const used = new Set<string>()
+  const add = (style: Style, pick: number) => {
+    if (!style.examples.length || used.has(style.key)) return
+    used.add(style.key)
+    stops.push({
+      key: style.key,
+      name: style.name,
+      example: style.examples[pick % style.examples.length]!,
+      caption: style.own
+        ? `Eigener Stil „${style.name}“: ein Bild, das damit entstanden ist.`
+        : (style.caption ?? stage.howto.caption),
+    })
+  }
+  for (const [name, pick] of order) {
+    const style = known.find((entry) => entry.name === name)
+    if (style) add(style, pick)
+  }
+  for (const style of known) add(style, 0)
+  return stops
 }
 
 /** The style a prompt text is, if any – otherwise it is the user's own ("Eigener Prompt"). */
@@ -1659,6 +1825,13 @@ function HowTo({
   count = 1,
   index = 0,
   onIndex = noIndex,
+  styleName,
+  styleActive = false,
+  auto = false,
+  paused = false,
+  onHover,
+  captions,
+  frames,
 }: {
   howto: Stage["howto"]
   prompt?: PromptControls
@@ -1666,6 +1839,21 @@ function HowTo({
   count?: number
   index?: number
   onIndex?: (i: number) => void
+  /** the run-through of the styles: the style of the example shown, named above the sheet */
+  styleName?: string
+  /** that style is the tool's prompt right now */
+  styleActive?: boolean
+  /** it moves on by itself: no arrows, the dots only show where it is */
+  auto?: boolean
+  /** the run-through is held: the filling dot stops */
+  paused?: boolean
+  /** the pointer over the box holds the run-through */
+  onHover?: (over: boolean) => void
+  /** all texts of the run-through: the longest one sets the text's height, so the box keeps
+      its size from example to example (Hendrik 22.11.2026, round 2) */
+  captions?: string[]
+  /** fixed rooms for the pictures of the run-through (their widest shapes) */
+  frames?: { input: number; result: number }
 }) {
   const parts: ReactNode[] = []
   howto.inputs.forEach((src, index) => {
@@ -1677,7 +1865,9 @@ function HowTo({
         />
       )
     // keyed by place, not picture: a new mode cross-fades instead of swapping
-    parts.push(<Thumb key={`eingang-${index}`} src={src} />)
+    parts.push(
+      <Thumb key={`eingang-${index}`} src={src} frame={frames?.input} />
+    )
   })
   if (howto.prompt)
     parts.push(
@@ -1692,8 +1882,21 @@ function HowTo({
         „{howto.prompt}“
       </span>
     )
+  const activeNote =
+    prompt?.own && !prompt.editing ? (
+      <span className="text-foreground">
+        {prompt.presetName
+          ? ` · Stil „${prompt.presetName}“ aktiv`
+          : " · eigener Prompt aktiv"}
+      </span>
+    ) : null
+  const fixedText = !prompt?.editing && !!captions && captions.length > 1
   return (
-    <div className="flex min-w-0 flex-col gap-3 rounded-3xl border border-white/8 bg-white/[0.02] p-5">
+    <div
+      onPointerEnter={onHover ? () => onHover(true) : undefined}
+      onPointerLeave={onHover ? () => onHover(false) : undefined}
+      className="flex min-w-0 flex-col gap-3 rounded-3xl border border-white/8 bg-white/[0.02] p-5"
+    >
       {prompt?.editing ? (
         <span className="flex items-center gap-2 text-q-body-sm-medium text-foreground">
           Aktueller Prompt
@@ -1716,7 +1919,7 @@ function HowTo({
           results below stay where they are. */}
       <div className="relative">
         <LeafBox
-          count={prompt?.editing ? 0 : count}
+          count={prompt?.editing || auto ? 0 : count}
           index={index}
           onIndex={onIndex}
           className={cn(
@@ -1733,8 +1936,23 @@ function HowTo({
             src={howto.result}
             checker={howto.transparent}
             wide={howto.wide}
-          />
-          {prompt?.editing ? null : (
+            frame={frames?.result}
+          >
+            {styleName ? (
+              // which style this example shows, centred above the sheet in the heading's row –
+              // it changes with the run-through (Hendrik 22.11.2026, round 2)
+              <span
+                key={styleName}
+                className="absolute bottom-[calc(100%+0.625rem)] left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-q-caption-sm-medium whitespace-nowrap text-foreground animate-in duration-300 fade-in motion-reduce:animate-none"
+              >
+                Stil: {styleName}
+                {styleActive ? (
+                  <span className="text-primary">· aktiv</span>
+                ) : null}
+              </span>
+            ) : null}
+          </Thumb>
+          {prompt?.editing || auto ? null : (
             <LeafArrows
               count={count}
               index={index}
@@ -1758,12 +1976,36 @@ function HowTo({
           index={index}
           onIndex={onIndex}
           label="So funktioniert's"
+          still={auto}
+          paused={paused}
           className="-my-1.5"
         />
       )}
       <span className="flex items-end justify-between gap-3">
-        <span className="max-w-md text-q-body-sm-regular text-q-text-secondary">
-          {prompt?.editing ? (
+        <span
+          className={cn(
+            "max-w-md text-q-body-sm-regular text-q-text-secondary",
+            fixedText && "grid"
+          )}
+        >
+          {fixedText && captions
+            ? captions.map((text, i) => (
+                // unseen: all texts of the run-through on one spot – the longest sets the height
+                <span key={i} aria-hidden className="invisible [grid-area:1/1]">
+                  {text}
+                  {activeNote}
+                </span>
+              ))
+            : null}
+          {fixedText ? (
+            <span
+              key={howto.caption}
+              className="[grid-area:1/1] animate-in duration-300 fade-in motion-reduce:animate-none"
+            >
+              {howto.caption}
+              {activeNote}
+            </span>
+          ) : prompt?.editing ? (
             <>
               {"{prompt}"} = dein Text aus dem Eingabefeld, „image 1“, „image 2“
               = die Bilder in den Feldern
@@ -1778,15 +2020,11 @@ function HowTo({
               ) : null}
             </>
           ) : (
-            howto.caption
+            <>
+              {howto.caption}
+              {activeNote}
+            </>
           )}
-          {prompt?.own && !prompt.editing ? (
-            <span className="text-foreground">
-              {prompt.presetName
-                ? ` · Stil „${prompt.presetName}“ aktiv`
-                : " · eigener Prompt aktiv"}
-            </span>
-          ) : null}
         </span>
         {prompt ? (
           <button
@@ -1879,26 +2117,81 @@ export function ToolStage({
     }, 15000)
     return () => window.clearInterval(timer)
   }, [ownInUse])
-  // the saved style brings its examples (empty fields and "So funktioniert's"); an own one
-  // without pictures yet shows the standard ones
+  // Charakter-Sheet and Fashion: "So funktioniert's" and the empty field run through the styles
+  // by themselves, one example each, starting at the style in use (Hendrik 22.11.2026)
+  const tour = styleTool && stage ? tourOf(toolId, stage, styles) : []
+  const touring = tour.length > 0
+  const tourStart = Math.max(
+    0,
+    tour.findIndex((stop) => stop.key === savedStyle?.key)
+  )
+  const tourKey = `${tour.map((stop) => stop.key).join("|")}#${savedStyle?.key ?? ""}`
+  const [tourAt, setTourAt] = useState({ key: "", index: 0 })
+  if (touring && tourAt.key !== tourKey)
+    setTourAt({ key: tourKey, index: tourStart })
+  // held while the pointer is over "So funktioniert's" and while the prompt is edited; a hold
+  // keeps the time already spent on the example, so the filling dot and the change stay together
+  // (after editing the example starts afresh – its dots were away meanwhile)
+  const [tourHeld, setTourHeld] = useState(false)
+  const tourLength = tour.length
+  const tourSpent = useRef({ stop: "", ms: 0 })
+  useEffect(() => {
+    if (tourLength < 2) return
+    const stop = `${tourAt.key}#${tourAt.index}`
+    const spent = tourSpent.current
+    if (spent.stop !== stop || editing) {
+      spent.stop = stop
+      spent.ms = 0
+    }
+    if (tourHeld || editing) return
+    const started = Date.now()
+    const timer = window.setTimeout(
+      () =>
+        setTourAt((now) => ({ ...now, index: (now.index + 1) % tourLength })),
+      Math.max(0, TOUR_MS - spent.ms)
+    )
+    return () => {
+      window.clearTimeout(timer)
+      spent.ms += Date.now() - started
+    }
+  }, [tourLength, tourAt.key, tourAt.index, tourHeld, editing])
+  // other tools: the saved style brings its examples (empty fields and "So funktioniert's"); an
+  // own one without pictures yet shows the standard ones
   const shown = savedStyle?.examples.length ? savedStyle : styles?.[0]
-  const examples = shown?.examples ?? []
+  const examples = touring
+    ? tour.map((stop) => stop.example)
+    : (shown?.examples ?? [])
   const [leaf, setLeaf] = useState({ key: "", index: 0 })
   const shownKey = shown?.key ?? ""
   if (leaf.key !== shownKey) setLeaf({ key: shownKey, index: 0 })
-  const at = Math.min(leaf.index, Math.max(0, examples.length - 1))
+  const at = Math.min(
+    touring ? tourAt.index : leaf.index,
+    Math.max(0, examples.length - 1)
+  )
   const example = examples[at] as StyleExample | undefined
+  const stop = touring ? tour[at] : undefined
   const fieldRatio = useRatio(
     example?.result,
     stage?.howto.wide ? 16 / 9 : 3 / 4
   )
+  // the run-through's pictures keep fixed rooms, as wide as the widest of them
+  const inputFrame = useWidestRatio(
+    tour.flatMap((stop) => stop.example.inputs),
+    3 / 4
+  )
+  const resultFrame = useWidestRatio(
+    tour.map((stop) => stop.example.result),
+    stage?.howto.wide ? 16 / 9 : 3 / 4
+  )
 
   if (!stage) return null
-  const caption = savedStyle?.own
-    ? savedStyle.examples.length
-      ? `Eigener Stil „${savedStyle.name}“: ${savedStyle.examples.length === 1 ? "das letzte Bild" : `die letzten ${savedStyle.examples.length} Bilder`}, die damit entstanden sind.`
-      : `Eigener Stil „${savedStyle.name}“ – noch kein Bild damit erzeugt. Das nächste Ergebnis wird seine Vorschau.`
-    : (shown?.caption ?? stage.howto.caption)
+  const caption = stop
+    ? stop.caption
+    : savedStyle?.own
+      ? savedStyle.examples.length
+        ? `Eigener Stil „${savedStyle.name}“: ${savedStyle.examples.length === 1 ? "das letzte Bild" : `die letzten ${savedStyle.examples.length} Bilder`}, die damit entstanden sind.`
+        : `Eigener Stil „${savedStyle.name}“ – noch kein Bild damit erzeugt. Das nächste Ergebnis wird seine Vorschau.`
+      : (shown?.caption ?? stage.howto.caption)
   const howto: Stage["howto"] = example
     ? {
         ...stage.howto,
@@ -1907,14 +2200,20 @@ export function ToolStage({
         caption,
       }
     : stage.howto
-  const setIndex = (index: number) => setLeaf({ key: shownKey, index })
+  const setIndex = (index: number) =>
+    touring
+      ? setTourAt({ key: tourKey, index })
+      : setLeaf({ key: shownKey, index })
   const fieldExamples: FieldExamples | undefined =
-    styles && examples.length
+    (styles || touring) && examples.length
       ? {
           srcs: examples.map((e) => e.result),
           index: at,
           onIndex: setIndex,
-          ratio: fieldRatio,
+          // the run-through keeps the field's shape (the widest example), so nothing jumps
+          ratio: touring ? resultFrame : fieldRatio,
+          auto: touring,
+          paused: tourHeld,
         }
       : undefined
   const slots = stage.slots
@@ -2056,6 +2355,15 @@ export function ToolStage({
           count={examples.length || 1}
           index={at}
           onIndex={setIndex}
+          styleName={stop?.name}
+          styleActive={!!stop && stop.key === savedStyle?.key}
+          auto={touring}
+          paused={tourHeld}
+          onHover={touring ? setTourHeld : undefined}
+          captions={touring ? tour.map((stop) => stop.caption) : undefined}
+          frames={
+            touring ? { input: inputFrame, result: resultFrame } : undefined
+          }
         />
       </div>
       {styleTool ? (

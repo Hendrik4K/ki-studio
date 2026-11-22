@@ -3,14 +3,25 @@
 /* eslint-disable @next/next/no-img-element -- local results bypass the image proxy */
 
 import type { CSSProperties } from "react"
-import { ChevronDown, ImageIcon, Loader2 } from "lucide-react"
+import { ImageIcon, Loader2 } from "lucide-react"
 
-import { LICHT_KIS } from "@/lib/studio/fashion-flow"
+import {
+  istFluxKi,
+  LICHT_KIS,
+  LICHT_QUALITAETEN,
+} from "@/lib/studio/fashion-flow"
 import type { FlowBlock, LichtKi } from "@/lib/studio/fashion-flow"
+import {
+  gueltigeWerte,
+  kiWertPatch,
+  kiWerteVon,
+  modellFelder,
+} from "@/lib/studio/modell-werte"
 import {
   kreaVon,
   lichtWahlVon,
   realismusVon,
+  reihePromptStandard,
   reiheVon,
   seitenVon,
   wahlVon,
@@ -18,19 +29,85 @@ import {
 import type { ReiheTeil } from "@/lib/studio/studio-reihen"
 import { cn } from "@/lib/utils"
 import { Slider } from "@/components/ui/slider"
+import { ModellEinstellungen } from "@/components/studio/modell-einstellungen"
+import { PromptFeld } from "@/components/studio/prompt-feld"
 
 import {
   KiEinstellungen,
-  lichtKiName,
+  kiModell,
   naeheOfRealismus,
   Schieber,
   Schild,
 } from "./licht-stufen-block"
 
+/** The catalog model behind the Vergleich's AI (Hendrik 22.11.2026, Runde 3: model choice, all
+    settings and the prompt as in the Licht-Studio) – Krea 2 Turbo runs at its own standard steps. */
+export function reiheModell(block: FlowBlock) {
+  const { lichtKi, lichtQualitaet } = lichtWahlVon(block)
+  return kiModell(lichtKi, lichtQualitaet)
+}
+
+/** The Vergleich's AI settings changed by hand – only those its model has. */
+export function reiheKiWerte(block: FlowBlock) {
+  const { ki, model, felder, ausser } = reiheModell(block)
+  return gueltigeWerte(
+    modellFelder(model, felder, ausser),
+    kiWerteVon(block, ki)
+  )
+}
+
+/** Which AI made the Vergleich's photos, and how – photos made otherwise are not carried on (reiheRun
+    in fashion-workshop.tsx keeps it as result.kiKey). Without an own prompt or own settings it is
+    exactly the key of before, so saved results stay valid: a series in the Licht-Studio's way
+    [ki, steps, Nähe or strength], one of the classic way (Krea 2) none at all. */
+export function reiheKiKey(block: FlowBlock): string | undefined {
+  const reihe = reiheVon(block)
+  const { lichtKi: ki, lichtQualitaet } = lichtWahlVon(block)
+  const weg = istFluxKi(ki)
+    ? (naeheOfRealismus(realismusVon(block)) ?? "nah")
+    : kreaVon(block)
+  const prompt = block.prompt?.trim()
+  const werte = reiheKiWerte(block)
+  const eigen =
+    prompt || Object.keys(werte).length
+      ? [
+          {
+            ...(prompt ? { prompt } : {}),
+            ...(Object.keys(werte).length ? { werte } : {}),
+          },
+        ]
+      : []
+  if (reihe.kiWie === "licht")
+    return JSON.stringify([
+      ki,
+      LICHT_QUALITAETEN[lichtQualitaet].schritte,
+      weg,
+      ...eigen,
+    ])
+  if (ki === "krea" && !eigen.length) return undefined
+  return JSON.stringify([ki, weg, ...eigen])
+}
+
+/** The AI that made the block's photos (from result.kiKey); while it works or before the first run
+    the one chosen. A classic series' result without a key: Krea 2. */
+export function reiheKiVon(block: FlowBlock, working?: boolean): LichtKi {
+  if (working || !block.result) return lichtWahlVon(block).lichtKi
+  try {
+    const ki = (JSON.parse(block.result.kiKey ?? "") as unknown[])[0]
+    if (ki === "flux" || ki === "flux2" || ki === "krea") return ki
+  } catch {
+    // an old result
+  }
+  return reiheVon(block).kiWie === "licht" && block.result.kiKey
+    ? "flux"
+    : "krea"
+}
+
 /**
  * Baustein „Vergleich“ (the professor's teaching studios, see lib/studio/studio-reihen.ts): the
- * series' choices as pills, what it teaches, and "Realismus der Figur" – on the left the Blender
- * pictures stay as they are, further right Krea 2 makes a photo of each.
+ * series' choices as pills, what it teaches, "Realismus der Figur" – on the left the Blender pictures
+ * stay as they are, further right the AI chosen in the header makes a photo of each –, all settings
+ * of that AI and the prompt (Hendrik 22.11.2026, Runde 3: as in the Licht-Studio).
  */
 export function ReiheEditor({
   block,
@@ -47,6 +124,9 @@ export function ReiheEditor({
   const krea = kreaVon(block)
   // the AI and quality shown: what was chosen, else the series' kiVorgabe
   const lichtWahl = lichtWahlVon(block)
+  const wieLicht = reihe.kiWie === "licht"
+  const mitKi = krea > 0
+  const rm = reiheModell(block)
   return (
     <div className="flex flex-col gap-2">
       <p
@@ -57,7 +137,7 @@ export function ReiheEditor({
       </p>
       {(reihe.wahl ?? []).map((w) => (
         <div key={w.id} className="flex flex-col gap-1">
-          <span className="text-q-caption-sm-regular text-q-text-secondary">
+          <span className="text-[13px] font-semibold text-zinc-200">
             {w.label}
           </span>
           <div
@@ -77,10 +157,10 @@ export function ReiheEditor({
                   onPatch({ reiheWahl: { ...block.reiheWahl, [w.id]: v.wert } })
                 }
                 className={cn(
-                  "flex-1 rounded-md px-2 py-1 text-[11px] whitespace-nowrap transition-colors disabled:opacity-50",
+                  "flex-1 rounded-md px-2 py-1 text-[12.5px] whitespace-nowrap transition-colors disabled:opacity-50",
                   wahl[w.id] === v.wert
-                    ? "bg-primary/20 font-semibold text-foreground"
-                    : "text-q-text-secondary hover:text-foreground"
+                    ? "bg-primary/20 font-bold text-foreground"
+                    : "font-medium text-zinc-300 hover:text-foreground"
                 )}
               >
                 {v.label}
@@ -92,19 +172,61 @@ export function ReiheEditor({
       <RealismusRegler
         realismus={realismus}
         krea={krea}
-        ki={reihe.kiWie === "licht" ? lichtWahl.lichtKi : undefined}
+        ki={lichtWahl.lichtKi}
+        kiMax={reihe.kiMax}
         disabled={disabled}
         onChange={(realismus) => onPatch({ realismus })}
-        onKi={(lichtKi) => onPatch({ lichtKi })}
       />
-      {/* Tutorial Kameraposition: Qualität, Format and Auflösung as in the Lichtstufen */}
-      {reihe.kiWie === "licht" ? (
+      {/* Tiefenschärfe and Kameraposition: Qualität, Format and Auflösung as in the Lichtstufen */}
+      {wieLicht ? (
         <KiEinstellungen
           block={{ ...block, ...lichtWahl }}
           disabled={disabled}
           onPatch={onPatch}
         />
       ) : null}
+      {/* everything the chosen AI can, under each other (Hendrik 22.11.2026, Runde 3) */}
+      <div className={cn("transition-opacity", !mitKi && "opacity-50")}>
+        <ModellEinstellungen
+          titel={rm.titel}
+          model={rm.model}
+          felder={rm.felder}
+          ausser={rm.ausser}
+          standard={rm.standard}
+          werte={kiWerteVon(block, rm.ki)}
+          hinweis={
+            !mitKi
+              ? "Gilt erst mit „Realismus der Figur“ – ganz links bleibt das Blender-Bild."
+              : wieLicht
+                ? `Format, Auflösung und Realismus stehen oben${istFluxKi(rm.ki) ? "; das Licht kommt aus Blender" : ""}.`
+                : `Format und Auflösung gibt die Reihe vor, der Realismus steht oben${istFluxKi(rm.ki) ? "; das Licht kommt aus Blender" : ""}.`
+          }
+          disabled={disabled}
+          onChange={(key, wert) => onPatch(kiWertPatch(block, rm.ki, key, wert))}
+          onZuruecksetzen={() => {
+            const alle = { ...block.kiWerte }
+            delete alle[rm.ki]
+            onPatch({
+              kiWerte: Object.keys(alle).length ? alle : undefined,
+            })
+          }}
+        />
+      </div>
+      <PromptFeld
+        value={block.prompt}
+        onChange={(prompt) => onPatch({ prompt })}
+        hilfe="vergleich"
+        standard={reihePromptStandard(reihe)}
+        placeholder="z. B. „Fotorealistisches Foto, genau wie die Vorlage, echte Haut mit Poren, hellgraue Studiowand“ – leer gilt der Standard"
+        disabled={disabled}
+        hinweisImInfo
+        unten={
+          <span className="text-[11px] leading-tight text-q-text-tertiary">
+            Danach hängt jedes Bild seine eigene Variante an (Brennweite, Blende,
+            Kameraposition …). Gilt nur mit „Realismus der Figur“.
+          </span>
+        }
+      />
     </div>
   )
 }
@@ -123,56 +245,39 @@ function leuchten(naehe: number): CSSProperties {
   }
 }
 
-/** "Realismus der Figur" in the Licht-Studio's look: the AI centred above the slider, under it
-    "wie in Blender" and "fotorealistisch" – the nearer the slider, the brighter the word. */
+/** "Realismus der Figur" in the Licht-Studio's look: above the slider what the AI chosen in the
+    header does now (Krea 2's strength or FLUX Klein's Nähe), under it "wie in Blender" and
+    "fotorealistisch" – the nearer the slider, the brighter the word. */
 function RealismusRegler({
   realismus,
   krea,
   ki,
+  kiMax,
   disabled,
   onChange,
-  onKi,
 }: {
   realismus: number
   krea: number
-  /** a series with the Licht-Studio's AI settings (kiWie): the AI to choose above the slider */
-  ki?: LichtKi
+  ki: LichtKi
+  /** Krea 2 goes at most this far in this series */
+  kiMax?: number
   disabled: boolean
   onChange: (realismus: number) => void
-  onKi?: (ki: LichtKi) => void
 }) {
   const naehe = naeheOfRealismus(realismus)
+  const name = LICHT_KIS[ki].name
   return (
     <div
       className="flex flex-col"
-      title={
-        ki
-          ? `Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht ${LICHT_KIS[ki].name} aus jedem Bild ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert, damit sich nur die Variante unterscheidet.${ki !== "krea" ? " Danach kommt das Licht aus Blender zurück aufs Foto." : ` Krea 2 geht dabei höchstens bis ${krea || "zur Obergrenze der Reihe"}.`}${naehe && ki !== "krea" ? ` Jetzt: Nähe „${naehe}“.` : ""}`
-          : "Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht Krea 2 aus jedem Bild ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert, damit sich nur die Variante unterscheidet. Stärker = realistischer, weicht aber etwas mehr ab."
-      }
+      title={`Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht ${name} (oben im Kopf gewählt) aus jedem Bild ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert, damit sich nur die Variante unterscheidet.${istFluxKi(ki) ? ` Danach kommt das Licht aus Blender zurück aufs Foto.${naehe ? ` Jetzt: Nähe „${naehe}“.` : ""}` : ` Krea 2 geht dabei höchstens bis ${kiMax ?? "zur Obergrenze der Reihe"}.`}`}
     >
-      {ki ? (
-        <label className="relative mx-auto flex items-center">
-          <select
-            value={ki}
-            disabled={disabled}
-            aria-label="KI für die Fotos"
-            onChange={(event) => onKi?.(event.target.value as LichtKi)}
-            className="cursor-pointer appearance-none bg-transparent pr-4 text-center text-q-caption-sm-medium font-semibold text-primary outline-none disabled:opacity-50"
-          >
-            {(Object.keys(LICHT_KIS) as LichtKi[]).map((k) => (
-              <option key={k} value={k} className="bg-zinc-900 text-foreground">
-                {LICHT_KIS[k].name}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-0 size-3 text-primary" />
-        </label>
-      ) : (
-        <span className="mx-auto text-q-caption-sm-medium font-semibold text-primary">
-          {krea ? `Krea 2 · ${krea}` : "nur Blender"}
-        </span>
-      )}
+      <span className="mx-auto text-[13px] font-bold text-primary">
+        {!krea
+          ? "nur Blender"
+          : istFluxKi(ki)
+            ? `${name} · Nähe „${naehe ?? "nah"}“`
+            : `${name} · ${krea}`}
+      </span>
       <Slider
         aria-label="Realismus der Figur"
         min={0}
@@ -308,20 +413,17 @@ export function ReiheGrid({
   // with AI: Blender over the photo, each pair side by side, or one picture with a slider (the
   // Vergleich buttons in the port row, as in the Licht-Studio)
   const vergleich = krea ? (block.vergleich ?? "uebereinander") : undefined
-  const ki = wieLicht
-    ? working
-      ? lichtWahlVon(block).lichtKi
-      : lichtKiName(block.result?.kiKey) === LICHT_KIS.krea.name
-        ? "krea"
-        : lichtKiName(block.result?.kiKey) === LICHT_KIS.flux2.name
-          ? "flux2"
-          : "flux"
-    : "krea"
-  const kiName = !wieLicht
-    ? `Krea 2 · ${krea}`
-    : ki === "krea"
-      ? `${LICHT_KIS.krea.name} · ${krea}`
-      : `${LICHT_KIS.flux.name} + Licht aus Blender`
+  // the AI that made the photos – since Runde 3 every series can have FLUX Klein (Hendrik 22.11.2026)
+  const ki = reiheKiVon(block, working)
+  const kiName = istFluxKi(ki)
+    ? `${LICHT_KIS[ki].name} + Licht aus Blender`
+    : `${LICHT_KIS.krea.name} · ${krea}`
+  // Blender's row as a band of its own (Hendrik 22.11.2026, „Variante 3“): the Blender pictures in
+  // an orange-tinted capsule – so the row reads as what Blender rendered (the orange frame of every
+  // Blender element). Only where Blender has a row of its own: the pairs side by side and the slider
+  // keep the layout of before. The tab with the Blender symbol that hung out on the left is gone
+  // again (Runde 3: „sah ohne besser aus“) – „Modell“ sits by the names as before.
+  const band = !krea || vergleich === "uebereinander"
   return (
     <div className={cn("flex flex-col gap-3", seitlich && "pl-3.5")}>
       {teile.map((teil, t) => {
@@ -337,6 +439,54 @@ export function ReiheGrid({
           vergleich === "nebeneinander"
             ? Math.min(teil.varianten.length, 2)
             : Math.min(Math.max(teil.varianten.length, 1), 6)
+        const raster = {
+          gridTemplateColumns: `repeat(${spalten}, minmax(0, 1fr))`,
+        }
+        const bilderVon = (i: number) => {
+          const n = start === undefined || teil.aus ? -1 : start + i
+          return {
+            render: n < 0 ? undefined : renders[n],
+            foto: n < 0 ? undefined : bilder[n],
+          }
+        }
+        const blenderBild = (v: ReiheTeil["varianten"][number], i: number, anker?: string) => {
+          const { render, foto } = bilderVon(i)
+          return (
+            <Picture
+              url={krea ? render : (foto ?? render)}
+              alt={`${reihe.titel} ${i + 1} aus Blender: ${v.name}`}
+              title={`${v.name} – Blender, ohne KI – groß ansehen`}
+              aspect={aspect}
+              schild="Blender"
+              blender
+              working={working && !teil.aus}
+              anker={anker}
+            />
+          )
+        }
+        const kiBild = (v: ReiheTeil["varianten"][number], i: number, anker?: string) => (
+          <Picture
+            url={bilderVon(i).foto}
+            alt={`${reihe.titel} ${i + 1} fotorealistisch: ${v.name}`}
+            title={`${v.name} – mit ${kiName} – groß ansehen`}
+            aspect={aspect}
+            schild={kiName}
+            working={working && !teil.aus}
+            anker={anker}
+          />
+        )
+        const ueberschrift = (v: ReiheTeil["varianten"][number], anker?: string) => (
+          <span
+            data-port-anker={anker}
+            className="block truncate text-center text-[12px] leading-tight font-semibold text-foreground"
+            title={v.name}
+          >
+            {v.kurz}
+          </span>
+        )
+        // more than six variants wrap: each line of them is a band of its own
+        const stuecke: number[] = []
+        for (let k = 0; k < teil.varianten.length; k += spalten) stuecke.push(k)
         return (
           <section
             key={teil.teil}
@@ -360,84 +510,87 @@ export function ReiheGrid({
                 </span>
               </header>
             ) : null}
-            <div
-              className="grid gap-x-1.5 gap-y-1.5"
-              style={{
-                gridTemplateColumns: `repeat(${spalten}, minmax(0, 1fr))`,
-              }}
-            >
-              {teil.varianten.map((v, i) => {
-                const n = start === undefined || teil.aus ? -1 : start + i
+            {band ? (
+              stuecke.map((k) => {
+                const zeile = teil.varianten.slice(k, k + spalten)
                 return (
-                  <figure
-                    key={`${v.kurz}-${i}`}
-                    className="flex min-w-0 flex-col gap-1"
-                  >
-                    <figcaption
-                      data-port-anker={
-                        seitlich && t === 0 && i === 0 ? "modell" : undefined
-                      }
-                      className="truncate text-center text-[12px] leading-tight font-semibold text-foreground"
-                      title={v.name}
-                    >
-                      {v.kurz}
-                    </figcaption>
-                    {(() => {
-                      const render = n < 0 ? undefined : renders[n]
-                      const foto = n < 0 ? undefined : bilder[n]
-                      const anker = i === 0 ? zeilenAnker : undefined
-                      if (vergleich === "schieber" && render && foto)
-                        return (
-                          <div data-port-anker={anker}>
-                            <Schieber
-                              vorher={render}
-                              nachher={foto}
-                              alt={`${reihe.titel} ${i + 1}: ${v.name}`}
-                              kiName={kiName}
-                            />
-                          </div>
-                        )
-                      const blender = (
-                        <Picture
-                          url={krea ? render : (foto ?? render)}
-                          alt={`${reihe.titel} ${i + 1} aus Blender: ${v.name}`}
-                          title={`${v.name} – Blender, ohne KI – groß ansehen`}
-                          aspect={aspect}
-                          schild="Blender"
-                          blender
-                          working={working && !teil.aus}
-                          anker={vergleich === "schieber" ? undefined : anker}
-                        />
-                      )
-                      if (!krea) return blender
-                      const ki = (
-                        <Picture
-                          url={foto}
-                          alt={`${reihe.titel} ${i + 1} fotorealistisch: ${v.name}`}
-                          title={`${v.name} – mit ${kiName} – groß ansehen`}
-                          aspect={aspect}
-                          schild={kiName}
-                          working={working && !teil.aus}
-                          anker={vergleich === "schieber" ? anker : undefined}
-                        />
-                      )
-                      if (vergleich === "schieber") return ki
-                      return vergleich === "nebeneinander" ? (
-                        <div className="grid grid-cols-2 gap-1">
-                          {blender}
-                          {ki}
+                  <div key={k} className="flex flex-col gap-1.5">
+                    {/* the names – the block's output stays up here, where it was */}
+                    <div className="grid gap-x-1.5 px-[5px]" style={raster}>
+                      {zeile.map((v, j) => (
+                        <div key={`${v.kurz}-${k + j}`} className="min-w-0">
+                          {ueberschrift(
+                            v,
+                            seitlich && t === 0 && k === 0 && j === 0
+                              ? "modell"
+                              : undefined
+                          )}
                         </div>
-                      ) : (
-                        <>
-                          {blender}
-                          {ki}
-                        </>
-                      )
-                    })()}
-                  </figure>
+                      ))}
+                    </div>
+                    {/* Blender's band: the series' input stays in its middle (Hendrik 19.11.2026) */}
+                    <div
+                      data-port-anker={k === 0 ? zeilenAnker : undefined}
+                      className="relative rounded-xl border border-orange-500/70 bg-orange-500/[0.08] p-1 shadow-[0_0_16px_-4px_rgba(249,115,22,0.55)]"
+                    >
+                      <div className="grid gap-x-1.5" style={raster}>
+                        {zeile.map((v, j) => (
+                          <div key={`${v.kurz}-${k + j}`} className="min-w-0">
+                            {blenderBild(v, k + j)}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    {krea ? (
+                      <div className="grid gap-x-1.5 px-[5px]" style={raster}>
+                        {zeile.map((v, j) => (
+                          <div key={`${v.kurz}-${k + j}`} className="min-w-0">
+                            {kiBild(v, k + j)}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                 )
-              })}
-            </div>
+              })
+            ) : (
+              <div className="grid gap-x-1.5 gap-y-1.5" style={raster}>
+                {teil.varianten.map((v, i) => {
+                  const { render, foto } = bilderVon(i)
+                  const anker = i === 0 ? zeilenAnker : undefined
+                  return (
+                    <figure
+                      key={`${v.kurz}-${i}`}
+                      className="flex min-w-0 flex-col gap-1"
+                    >
+                      <figcaption>
+                        {ueberschrift(
+                          v,
+                          seitlich && t === 0 && i === 0 ? "modell" : undefined
+                        )}
+                      </figcaption>
+                      {vergleich === "schieber" && render && foto ? (
+                        <div data-port-anker={anker}>
+                          <Schieber
+                            vorher={render}
+                            nachher={foto}
+                            alt={`${reihe.titel} ${i + 1}: ${v.name}`}
+                            kiName={kiName}
+                          />
+                        </div>
+                      ) : vergleich === "schieber" ? (
+                        kiBild(v, i, anker)
+                      ) : (
+                        <div className="grid grid-cols-2 gap-1">
+                          {blenderBild(v, i, anker)}
+                          {kiBild(v, i)}
+                        </div>
+                      )}
+                    </figure>
+                  )
+                })}
+              </div>
+            )}
           </section>
         )
       })}

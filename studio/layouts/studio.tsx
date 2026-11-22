@@ -84,7 +84,12 @@ import {
   previewWorkflow,
   saveCurrentWorkflow,
 } from "@/generation/actions"
-import { MODELS, getModel, parseSettings } from "@/generation/catalog"
+import {
+  MODELS,
+  getModel,
+  parseFaehigkeiten,
+  parseSettings,
+} from "@/generation/catalog"
 import type {
   GenerationPlane,
   MediaItem,
@@ -874,7 +879,9 @@ export function StudioTemplate({
   useEffect(() => {
     const refresh = () =>
       void loadAutoModels()
-        .then((answer) => applyAutoModels(parseAutoModels(answer)))
+        .then((answer) =>
+          applyAutoModels(parseAutoModels(answer), parseFaehigkeiten(answer))
+        )
         .catch(() => undefined)
     refresh()
     const timer = window.setInterval(refresh, 20_000)
