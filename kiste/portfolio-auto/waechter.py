@@ -116,7 +116,7 @@ def main():
             g.log(LOG, f"Merker {m} liegt vor – nichts zu tun (Ablauf läuft nicht ein zweites Mal). Beenden.")
             return 0
     g.log(LOG, f"Wächter gestartet: {RUHE_MINUTEN} ruhige Minuten am Stück nötig (GPU < {GRENZE_LAST} %, "
-               f"KI_User < {GRENZE_KI_CPU} s CPU/min, Warteschlangen leer){' – SIMULATION' if SIM else ''}")
+               f"KI_User < {GRENZE_KI_CPU} s CPU/min, Warteschlangen leer, ohne fremde Prozesse ≥ {GRENZE_VRAM_FREI:g} GB VRAM frei){' – SIMULATION' if SIM else ''}")
     status = g.json_lesen("status.json", {}) or {}
     status.update(zustand="wartet", gestartet=time.strftime("%Y-%m-%d %H:%M:%S"), ruhige_minuten=0)
     status.setdefault("minuten_gesamt", 0)

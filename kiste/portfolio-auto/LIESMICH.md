@@ -4,7 +4,7 @@ Lokaler GPU-Wächter für die Portfolio-Testreihen aus `PORTFOLIO-TESTPLAN.md`. 
 
 | Datei | Aufgabe |
 |---|---|
-| `waechter.py` | jede Minute 12 Proben: GPU < 5 %, KI_User < 3 s CPU/min, eigene Warteschlangen leer; nach 60 Minuten am Stück startet er `ablauf.py` genau einmal |
+| `waechter.py` | jede Minute 12 Proben: GPU < 5 %, KI_User < 3 s CPU/min, eigene Warteschlangen leer, ohne fremde Prozesse ≥ 30 GB VRAM frei; nach 60 Minuten am Stück startet er `ablauf.py` genau einmal |
 | `ablauf.py` | Vorbereitungen prüfen → kein Doppellauf → Fassung `pc-20261122-08fb46e` einspielen (mit Sicherung und Rückweg) → Dienste prüfen → Reihen 1–4, 7 → Reihe 6 (`portfolio.py`) → Vergleich |
 | `reihen.py` | Blender-Render (`/local/modell`), KI (`/local/tool/veredeln`, FLUX Klein), Hybrid (`/local/licht-uebertragen`) |
 | `reihen-dump.mjs` | liest die Reihen-Werte direkt aus `studio/lib/studio/*.ts` |
