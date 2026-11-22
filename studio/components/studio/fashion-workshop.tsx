@@ -171,6 +171,7 @@ import {
   kettenLinie,
   kettenPort,
   kettenStandVon,
+  modellLinien,
 } from "@/lib/studio/kamera-kette"
 import { downloadMedia } from "@/lib/studio/download-media"
 import type { RunRecord } from "@/lib/studio/history"
@@ -245,7 +246,7 @@ import {
   shotsPoseArt,
 } from "@/lib/studio/shots-ki"
 import type { ShotsKiEingaenge } from "@/lib/studio/shots-ki"
-import { ergebnisNamen } from "@/lib/studio/ergebnis-namen"
+import { ergebnisNamen, vergleichsBild } from "@/lib/studio/ergebnis-namen"
 import { anotherWindowAtWork, runningHere } from "@/lib/studio/werkstatt-speicher"
 import { lichtSetupKurz } from "@/lib/studio/licht-setup"
 import { LichterKacheln, LiveKopf } from "./licht-panel"
@@ -274,10 +275,12 @@ import {
 } from "./licht-stufen-block"
 import {
   GW_FLOW,
+  GW_ERGEBNIS_EVENT,
   GW_LIVE_BAUSTEINE,
   GwAnbindung,
   GwBaustein,
   GwLiveKopf,
+  GwRenderKopf,
 } from "./goldener-workflow"
 import { CharakterBlatt, CharakterFelder, aktiveFelder } from "./charakter-bausteine"
 import { STARTBILD_ZUSATZ } from "@/lib/studio/charakter-workflow"
@@ -1013,6 +1016,8 @@ export function FashionWorkshop(props: WorkshopProps) {
           submit={(plane) =>
             props.submit(plane, { titel: "Blender Studio", icon: "crown" })
           }
+          // Abbrechen in the Render stops its AI photo in the bridge too (Runde 4, 22.11.2026)
+          cancel={props.cancel}
         />
       </>
     )
@@ -1050,6 +1055,12 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     refresh: refreshProjects,
     remove: removeProject,
   } = useProjects()
+  // Blender Studio: a finished render became a project – its Ergebnis box shows it (Runde 4, 22.11.2026)
+  useEffect(() => {
+    const neu = () => void refreshProjects()
+    window.addEventListener(GW_ERGEBNIS_EVENT, neu)
+    return () => window.removeEventListener(GW_ERGEBNIS_EVENT, neu)
+  }, [refreshProjects])
   const [showProjects, setShowProjects] = useState(false)
   /** all workflow projects in place of the canvas (folder at the bottom left, „Alle Projekte“) */
   const openProjects = () => {
@@ -3899,6 +3910,9 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           // the Lichtstufen also with the light – Blender and the AI photo of a stage side by side
           // ("01 Führungslicht – Blender", "02 Führungslicht – FLUX.2 Klein"): lib/studio/ergebnis-namen.ts
           ...(maker ? { namen: ergebnisNamen(maker, SHOTS_START) } : {}),
+          // Runde 4, Punkt 11: Lichtstudio and Vergleich – all pictures in one labelled picture
+          // („00 Vergleich.jpg“), laid out as the block shows them (lib/studio/ergebnis-namen.ts)
+          ...(maker ? { vergleichsbild: vergleichsBild(maker, flow) } : {}),
           ...(log
             ? {
                 ansichten: log.ansichten,
@@ -4669,7 +4683,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
   // building blocks are this flow's too
   const flowProjects = projects.filter((p) => p.ablauf === active)
   const result = running ? undefined : flowProjects[0]
-  const last = flow.blocks.reduce<FlowBlock | undefined>(
+  // Blender Studio: right of the Render, wherever it stands (Hendrik 22.11.2026, Runde 4 Punkt 8)
+  const last = flow.blocks.find((b) => b.kind === "gwrender") ?? flow.blocks.reduce<FlowBlock | undefined>(
     (a, b) => (!a || b.x > a.x ? b : a),
     undefined
   )
@@ -4913,14 +4928,45 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                   width={width}
                   height={height}
                 >
-                  {flow.links.map((l) => {
+                  {flow.links.flatMap((l) => {
                     const a = byId.get(l.from)
                     const b = byId.get(l.to)
-                    if (!a || !b) return null
+                    if (!a || !b) return []
                     // Brennweiten-Studio chained: Objektiv → Vergleich is gone, both blink on the switch
                     const kette = kettenLinie(flow, l)
-                    if (kette.versteckt) return null
-                    const d = curve(outPoint(a), inPoint(b, l.port))
+                    if (kette.versteckt) return []
+                    // Brennweiten-Studio (Hendrik 22.11.2026, Runde 4, Punkt 14): the Blender-Modell
+                    // feeds both series – two lines, one to each row; a series switched off loses
+                    // its line (blinking, see modellLinien in lib/studio/kamera-kette.ts)
+                    const zweiLinien =
+                      l.port === "modell" && b.kind === "studioreihe"
+                        ? modellLinien(flow, b.id)
+                        : undefined
+                    const zweiteLage = portLagen[b.id]?.["modell-objektiv"]
+                    const ziele = (
+                      zweiLinien
+                        ? [
+                            {
+                              key: l.id,
+                              ende: inPoint(b, l.port),
+                              sicht: zweiLinien.wandert,
+                            },
+                            ...(zweiteLage !== undefined
+                              ? [
+                                  {
+                                    key: `${l.id}-objektiv`,
+                                    ende: { x: b.x, y: b.y + zweiteLage },
+                                    sicht: zweiLinien.objektiv,
+                                  },
+                                ]
+                              : []),
+                          ]
+                        : [{ key: l.id, ende: inPoint(b, l.port), sicht: kette }]
+                    )
+                      .filter((z) => !z.sicht.versteckt)
+                      .map((z) => ({ ...z, l, a, b }))
+                    return ziele
+                  }).map(({ key, ende, sicht, l, a, b }) => {
                     const einstell = EINSTELL_TYPEN.has(
                       BLOCKS[a.kind].output ?? ""
                     )
@@ -4929,18 +4975,19 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                       !flowing &&
                       valueOf(a) !== undefined &&
                       !flow.links.some((o) => o.from === b.id)
+                    const d = curve(outPoint(a), ende)
                     return (
                       <g
-                        key={l.id}
+                        key={key}
                         // Shots: a line to the input the switch does not use is faint
                         className={cn(
                           "group",
                           portUnbenutzt(b, l.port) && "opacity-30"
                         )}
                         style={
-                          kette.animation
+                          sicht.animation
                             ? {
-                                animation: kette.animation,
+                                animation: sicht.animation,
                                 pointerEvents: "none",
                               }
                             : undefined
@@ -5146,11 +5193,13 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                     className="absolute cursor-grab active:cursor-grabbing"
                     style={{ left: resultAt.x, top: resultAt.y }}
                   >
-                    <ProjectResult
-                      project={result}
-                      onDelete={(id) => void removeProject(id)}
-                      onShowAll={openProjects}
-                    />
+                    <Fsk18Bereich.Provider value={flowFsk18}>
+                      <ProjectResult
+                        project={result}
+                        onDelete={(id) => void removeProject(id)}
+                        onShowAll={openProjects}
+                      />
+                    </Fsk18Bereich.Provider>
                   </div>
                 ) : null}
                 {flow.blocks.length === 0 ? (
@@ -5516,6 +5565,15 @@ function BlockCard({
     block.kind,
     usePortLagen((s) => s.lagen[block.id])
   )
+  // Brennweiten-Studio (Hendrik 22.11.2026, Runde 4, Punkt 14): the Blender-Modell's line into each
+  // series – the second ends by the names of „Objektiv wechselt“, at a dot of its own
+  const modellZiele =
+    block.kind === "studioreihe" ? modellLinien(flow, block.id) : undefined
+  const zweiterModellPunkt =
+    modellZiele &&
+    flow.links.some((l) => l.to === block.id && l.port === "modell")
+      ? lagen?.["modell-objektiv"]
+      : undefined
   useLayoutEffect(() => {
     const root = rahmen.current
     if (!root || !SEITLICH.has(block.kind)) return
@@ -5599,7 +5657,11 @@ function BlockCard({
             // the block's own glyph is left out; only what it is doing shows (at work, done, paused) –
             // Beleuchtung shows no lamp when done (Hendrik 19.11.2026)
             // Lichtstufen neither (Professor 20.11.2026): only the spinner while it works
-            block.status === "running" ||
+            // Lichtstufen and Vergleich not even that (Hendrik 22.11.2026, Runde 4, Punkt 12): their
+            // pictures have spinners of their own
+            (block.status === "running" &&
+              block.kind !== "lichtstufen" &&
+              block.kind !== "studioreihe") ||
               (block.status === "done" &&
                 block.kind !== "lichter" &&
                 block.kind !== "lichtstufen" &&
@@ -5636,6 +5698,10 @@ function BlockCard({
           // Goldener Workflow: Live-Blender left in the header of Kamera, Position and Beleuchtung –
           // only one at a time (Hendrik 19.11.2026)
           <GwLiveKopf block={block} />
+        ) : null}
+        {block.kind === "gwrender" ? (
+          // Blender Studio: „Render vs. AI“ on the left, the AI chooser beside it (Hendrik 22.11.2026, Runde 4)
+          <GwRenderKopf block={block} />
         ) : null}
         {block.kind === "kamerabogen" ? (
           // Tutorial Kameraposition: everything back to the start – 3 pictures, their angles, the whole
@@ -5750,6 +5816,8 @@ function BlockCard({
               bildMenue ? TITLE_LINKS : TITLE_CENTER,
               // Goldener Workflow: Live-Blender and its quality fill the left – the name moves right
               GW_LIVE_BAUSTEINE.includes(block.kind) && "left-auto text-right",
+              // Blender Studio's Render: like the AI blocks no title – its chooser says it („Nur Render“ …)
+              block.kind === "gwrender" && "hidden",
               // bigger, „Blender“ bold (Hendrik 21.11.2026)
               block.kind === "blendermodell" && !block.name && "text-[17px]"
             )}
@@ -5913,7 +5981,13 @@ function BlockCard({
           <div
             key={port.id}
             className={cn(
-              unbenutzt && !linking && !shotsModellZeile && "opacity-35"
+              unbenutzt && !linking && !shotsModellZeile && "opacity-35",
+              // Brennweiten-Studio: „Kamera wandert“ off – the model's line there is gone, its dot faint
+              port.id === "modell" &&
+                !linking &&
+                zweiterModellPunkt !== undefined &&
+                modellZiele?.wandert.versteckt &&
+                "opacity-35"
             )}
           >
             <span
@@ -6002,6 +6076,30 @@ function BlockCard({
           </div>
         )
       })}
+      {modellZiele && zweiterModellPunkt !== undefined ? (
+        // Brennweiten-Studio: where the Blender-Modell's second line ends – by the names of „Objektiv
+        // wechselt“; it is the same input („Modell“), so it can be regrabbed and dropped on as well
+        <span
+          data-port="modell"
+          data-block={block.id}
+          data-type="modell"
+          onPointerDown={(event) => !running && onRegrab(event, "modell")}
+          title={
+            modellZiele.objektiv.versteckt
+              ? "Modell – „Objektiv wechselt“ ist aus, die Linie ist ausgeblendet"
+              : "Modell – auch für „Objektiv wechselt“. Ziehen, um die Verbindung umzustecken"
+          }
+          className={cn(
+            "absolute -left-[7px] size-3.5 cursor-grab rounded-full border-2 border-[#e87d0d] bg-[#e87d0d] transition-[transform,opacity,border-color]",
+            modellZiele.objektiv.versteckt && !linking && "opacity-35",
+            linking &&
+              (accepts("modell", linking.type) && linking.from !== block.id
+                ? "scale-125 border-primary"
+                : "opacity-30")
+          )}
+          style={{ top: zweiterModellPunkt - 7 }}
+        />
+      ) : null}
       {spec.output ? (
         <>
           <span
@@ -6625,7 +6723,10 @@ function BlockCard({
           />
         ) : null}
 
-        {block.status !== "paused" && (label || block.error) ? (
+        {block.status !== "paused" &&
+        (label || block.error) &&
+        // Blender Studio: no „Wartet auf den Schritt davor.“ (Hendrik 22.11.2026, Runde 4 Punkt 5)
+        !(gold && block.status === "blocked") ? (
           // cn would merge the type style away against the colour (both text-…)
           <span
             role={block.status === "error" ? "alert" : undefined}

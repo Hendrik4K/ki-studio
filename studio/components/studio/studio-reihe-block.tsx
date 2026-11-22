@@ -2,7 +2,6 @@
 
 /* eslint-disable @next/next/no-img-element -- local results bypass the image proxy */
 
-import type { CSSProperties } from "react"
 import { ImageIcon, Loader2 } from "lucide-react"
 
 import {
@@ -28,7 +27,6 @@ import {
 } from "@/lib/studio/studio-reihen"
 import type { ReiheTeil } from "@/lib/studio/studio-reihen"
 import { cn } from "@/lib/utils"
-import { Slider } from "@/components/ui/slider"
 import { ModellEinstellungen } from "@/components/studio/modell-einstellungen"
 import { PromptFeld } from "@/components/studio/prompt-feld"
 
@@ -36,6 +34,8 @@ import {
   KiEinstellungen,
   kiModell,
   naeheOfRealismus,
+  PLATZHALTER,
+  RealismusLeiste,
   Schieber,
   Schild,
 } from "./licht-stufen-block"
@@ -231,23 +231,9 @@ export function ReiheEditor({
   )
 }
 
-/** how much a word under the slider stands out: the nearer the slider, the brighter (as in the
-    Licht-Studio) */
-function leuchten(naehe: number): CSSProperties {
-  const t = Math.min(1, Math.max(0, (naehe - 0.2) / 0.7))
-  const anteil = t * t * (3 - 2 * t)
-  return {
-    color: `color-mix(in oklab, var(--color-primary) ${Math.round(anteil * 100)}%, var(--color-zinc-500))`,
-    textShadow:
-      anteil > 0.15
-        ? `0 0 ${Math.round(anteil * 8)}px color-mix(in oklab, var(--color-primary) ${Math.round(anteil * 55)}%, transparent)`
-        : undefined,
-  }
-}
-
 /** "Realismus der Figur" in the Licht-Studio's look: above the slider what the AI chosen in the
-    header does now (Krea 2's strength or FLUX Klein's Nähe), under it "wie in Blender" and
-    "fotorealistisch" – the nearer the slider, the brighter the word. */
+    header does now (Krea 2's strength or FLUX Klein's Nähe), under it the bar of the Licht-Studio
+    (RealismusLeiste: „wie in Blender“, „fotorealistisch“, „neuer Mensch“). */
 function RealismusRegler({
   realismus,
   krea,
@@ -266,10 +252,16 @@ function RealismusRegler({
 }) {
   const naehe = naeheOfRealismus(realismus)
   const name = LICHT_KIS[ki].name
+  // Krea 2 stops at the series' kiMax (kreaVon): the slider only goes as far as that strength – a
+  // value stored further right gives the same pictures and is shown at the limit
+  const bis =
+    !istFluxKi(ki) && kiMax !== undefined
+      ? Math.min(1, Math.max(0.05, Math.ceil(((kiMax - 0.15) / 0.35) * 100) / 100))
+      : undefined
   return (
     <div
       className="flex flex-col"
-      title={`Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht ${name} (oben im Kopf gewählt) aus jedem Bild ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert, damit sich nur die Variante unterscheidet.${istFluxKi(ki) ? ` Danach kommt das Licht aus Blender zurück aufs Foto.${naehe ? ` Jetzt: Nähe „${naehe}“.` : ""}` : ` Krea 2 geht dabei höchstens bis ${kiMax ?? "zur Obergrenze der Reihe"}.`}`}
+      title={`Ganz links bleibt die Figur genau wie in Blender. Zur Mitte („fotorealistisch“) macht ${name} (oben im Kopf gewählt) aus jedem Bild ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert, damit sich nur die Variante unterscheidet.${istFluxKi(ki) ? ` Danach kommt das Licht aus Blender zurück aufs Foto. Rechts („neuer Mensch“) wird freier gemalt und weicht mehr von der Figur ab.${naehe ? ` Jetzt: Nähe „${naehe}“.` : ""}` : ` Krea 2 geht dabei höchstens bis ${kiMax ?? "zur Obergrenze der Reihe"} – der Regler endet dort.`}`}
     >
       <span className="mx-auto text-[13px] font-bold text-primary">
         {!krea
@@ -278,20 +270,18 @@ function RealismusRegler({
             ? `${name} · Nähe „${naehe ?? "nah"}“`
             : `${name} · ${krea}`}
       </span>
-      <Slider
-        aria-label="Realismus der Figur"
-        min={0}
-        max={1}
-        step={0.01}
+      {/* three areas, „fotorealistisch“ in the middle (Hendrik 22.11.2026, Runde 4, Punkt 13) */}
+      <RealismusLeiste
+        realismus={realismus}
+        bis={bis}
+        bisText={
+          bis === undefined
+            ? undefined
+            : `Krea 2 geht in dieser Reihe höchstens bis ${kiMax} – weiter rechts ändert sich nichts`
+        }
         disabled={disabled}
-        value={[realismus]}
-        onValueChange={(next) => onChange(Array.isArray(next) ? next[0] : next)}
-        className="cursor-pointer [&_[data-slot=slider-thumb]]:size-4! [&_[data-slot=slider-track]]:h-2! [&>div]:py-3"
+        onChange={onChange}
       />
-      <span className="-mt-1.5 flex justify-between text-[12px] leading-none font-semibold transition-colors">
-        <span style={leuchten(1 - realismus)}>wie in Blender</span>
-        <span style={leuchten(realismus)}>fotorealistisch</span>
-      </span>
     </div>
   )
 }
@@ -338,17 +328,34 @@ function Picture({
       ) : (
         // still empty (never run, or the result is outdated): a grey stock picture where the render
         // will go, so the block shows what will come (Hendrik 21.11.2026)
-        <div className="flex size-full items-center justify-center rounded-[5px] bg-zinc-700">
+        // – bigger, on a darker ground (Runde 4, Punkt 12, as in the Licht-Studio)
+        <div
+          className={cn(
+            PLATZHALTER,
+            "aspect-auto size-full rounded-[5px]"
+          )}
+        >
           {working ? (
-            <Loader2 className="size-4 animate-spin text-primary/70" />
+            <Loader2 className="size-7 animate-spin text-primary/70" />
           ) : (
-            <ImageIcon aria-hidden className="size-6 text-white/25" />
+            <ImageIcon
+              aria-hidden
+              className="h-auto w-1/3 max-w-14 text-white/20"
+              strokeWidth={1.5}
+            />
           )}
         </div>
       )}
       <Schild>{schild}</Schild>
     </div>
   )
+}
+
+/** The place of the Blender-Modell's line by a series' names: „modell“ at the first (the block's
+    input), „modell-<series>“ at the others – the Brennweiten-Studio draws a line to each series that
+    is on (modellLinien in lib/studio/kamera-kette.ts). */
+function modellAnker(t: number, teil: ReiheTeil): string {
+  return t === 0 ? "modell" : `modell-${teil.teil}`
 }
 
 /** Where a series' pictures start in the block's result – undefined when the result was made with
@@ -521,8 +528,10 @@ export function ReiheGrid({
                         <div key={`${v.kurz}-${k + j}`} className="min-w-0">
                           {ueberschrift(
                             v,
-                            seitlich && t === 0 && k === 0 && j === 0
-                              ? "modell"
+                            // the Blender-Modell's line into each series: „modell“ at
+                            // the first, „modell-objektiv“ … at the others (Runde 4, Punkt 14)
+                            seitlich && k === 0 && j === 0
+                              ? modellAnker(t, teil)
                               : undefined
                           )}
                         </div>
@@ -566,7 +575,7 @@ export function ReiheGrid({
                       <figcaption>
                         {ueberschrift(
                           v,
-                          seitlich && t === 0 && i === 0 ? "modell" : undefined
+                          seitlich && i === 0 ? modellAnker(t, teil) : undefined
                         )}
                       </figcaption>
                       {vergleich === "schieber" && render && foto ? (

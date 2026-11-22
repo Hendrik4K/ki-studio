@@ -9,6 +9,11 @@ export const CLAUDE_ORDNER = "/home/hendrik/ki-studio"
 export const KONSOLE_MODI = ["chat", "bearbeiten"] as const
 export type KonsoleModus = (typeof KONSOLE_MODI)[number]
 export const BILD_MAX_BYTES = 10 * 1024 * 1024
+/** Festes lokales API-Budget in US-Dollar (Anthropic rechnet in USD ab). Lokale Schutzgrenze, kein Live-Kontostand. */
+export const BUDGET_USD = 100
+export const EFFORT_TEXT: Record<(typeof CLAUDE_EFFORT)[number], string> = {
+  low: "Niedrig", medium: "Mittel", high: "Hoch", xhigh: "Sehr hoch", max: "Maximum",
+}
 
 export type KonsoleEreignis = {
   art: "text" | "werkzeug" | "fehler" | "hinweis"
@@ -26,6 +31,8 @@ export type KonsoleJob = {
   modell: string
   effort: string
   modus: KonsoleModus
+  /** „Alles erlauben“: nur im Bearbeiten-Modus wirksam. */
+  auto?: boolean
   chat_titel?: string
   session?: string
   zugang: "abo" | "api"
@@ -50,6 +57,8 @@ export type KonsoleStand = {
   heute_usd: number
   letzte_usd: number
   budget_eur: number
+  /** Festes lokales Budget in USD (siehe BUDGET_USD). */
+  budget_usd: number
   rate: number
   ordner: string[]
   job: string | null

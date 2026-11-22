@@ -1,34 +1,44 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   Aperture,
   Camera,
   Check,
   Crosshair,
   Eye,
-  FolderOpen,
   Image as ImageIcon,
   Lightbulb,
   Loader2,
+  PersonStanding,
   Play,
+  RefreshCw,
   RotateCcw,
   RotateCw,
-  Sparkles,
   Square,
-  Undo2,
-  Wand2,
   X,
 } from "lucide-react"
 import { create } from "zustand"
 
 import type { GenerationPlane } from "@/generation/catalog"
 import { getModel } from "@/generation/catalog"
+import { makeProject } from "@/generation/actions"
 import { useBlenderVorlagen } from "@/lib/studio/blender-vorlagen"
 import type { BlenderVorlage } from "@/lib/studio/blender-vorlagen"
-import { useFashionFlows } from "@/lib/studio/fashion-flow"
+import {
+  fluxVeredeln,
+  LICHT_KI_STANDARD,
+  LICHT_KIS,
+  useFashionFlows,
+} from "@/lib/studio/fashion-flow"
+import type { LichtKi } from "@/lib/studio/fashion-flow"
 import { useLiveAn, useLiveVorschau } from "@/lib/studio/live-vorschau"
-import { Slider } from "@/components/ui/slider"
+import {
+  gueltigeWerte,
+  kiWertPatch,
+  kiWerteVon,
+  modellFelder,
+} from "@/lib/studio/modell-werte"
 import type { FlowBlock } from "@/lib/studio/fashion-flow"
 import {
   GW_FORMATE,
@@ -37,12 +47,12 @@ import {
   GW_STANDARD,
   gwFigurAuftrag,
   gwStandardFarben,
-  gwTestmotiv,
   gwZimmerStart,
   useGoldenerWorkflow,
   type GwAuswahl,
   type GwBibliothek,
   type GwEintrag,
+  type GwErgebnis,
   type GwRaum,
   type GwVariante,
   type GwZimmer,
@@ -52,6 +62,15 @@ import { cn } from "@/lib/utils"
 import { Fsk18Sticker, useFsk18An } from "./fsk18"
 import { dazFsk18 } from "./blender-modelle-daz"
 import { HdriWahl } from "./hdri-wahl"
+import { QualitaetsRegler } from "./licht-panel"
+import {
+  kiModell,
+  lichtKrea,
+  naeheOfRealismus,
+  RealismusRegler,
+} from "./licht-stufen-block"
+import { ModellEinstellungen } from "./modell-einstellungen"
+import { PromptFeld } from "./prompt-feld"
 
 /**
  * The "Goldener Workflow" as blocks on the canvas (Hendrik 19.11.2026): Blender-Modell (a Vorlage of
@@ -63,6 +82,8 @@ import { HdriWahl } from "./hdri-wahl"
 type Props = {
   records: RunRecord[]
   submit: (plane: GenerationPlane) => Promise<RunRecord | null>
+  /** stops a picture job in the bridge (the AI photo of the Render) – optional for older callers */
+  cancel?: (id: string) => Promise<void>
 }
 
 const API = "/api/goldener-workflow"
@@ -102,16 +123,20 @@ type GwLauf = Props & {
   vorschau: Vorschau
   /** the slider being dragged right now (its number grows in the live picture) */
   ziehen: string | null
-  /** who was moved last in the Kamera block (Hendrik 21.11.2026): the camera or the figure – that
-      one is big on the plan, the other small */
+  /** who was moved last in the Kamera block (Hendrik 21.11.2026): the camera or the figure – its
+      numbers glow in the live picture */
   fokus: Ton
+  /** „Kamera | Person“ under the plan (Hendrik 22.11.2026, Runde 4 Punkt 2): what the mouse moves on
+      the plan – that one is big there, the other small */
+  ziel: Ton
   /** the sliders touched last, newest first (their `zieh`) – the live picture shows them big */
   verlauf: string[]
   /** how long a preview took last time, per quality step (ms) – the progress circle fills in that time */
   dauer: Record<number, number>
   lauft: { text: string } | null
+  /** the AI photo's job while it runs (Abbrechen stops it in the bridge) */
+  kiAuftrag: string | null
   gross: string | null
-  ordnerOffen: boolean
   setze: (teil: Partial<GwLauf>) => void
 }
 
@@ -123,11 +148,12 @@ const useGwLauf = create<GwLauf>()((set) => ({
   vorschau: { laeuft: false },
   ziehen: null,
   fokus: "kamera",
+  ziel: "kamera",
   verlauf: ["brennweite", "kamerahoehe"],
   dauer: {},
   lauft: null,
+  kiAuftrag: null,
   gross: null,
-  ordnerOffen: false,
   setze: (teil) => set(teil),
 }))
 
@@ -138,7 +164,7 @@ const lauf = { vorschau: 0, rendert: false, halt: false }
 export const GW_LIVE_BAUSTEINE: string[] = ["gwkamera", "gwposition", "gwlicht"]
 
 /** The quality steps of the live picture: its long side and Cycles' samples – „Fein“ costs clearly
-    more on the CPU. 640 px (the green dot) is what the preview always had. */
+    more on the CPU. 640 px (the green piece on the track, QualitaetsRegler) is what the preview always had. */
 const LIVE_STUFEN = [
   { kurz: "320 px", lang: 320, samples: 4 },
   { kurz: "480 px", lang: 480, samples: 6 },
@@ -293,13 +319,13 @@ async function zeichne(v: GwVorlage | undefined) {
 /** Next to the canvas of the Goldener Workflow: hands the studio's generation over to the blocks,
     reads the library, draws the live picture a moment after the last change, and shows a picture
     big. */
-export function GwAnbindung({ records, submit }: Props) {
-  const { setze, gross, ordnerOffen, bib } = useGwLauf()
+export function GwAnbindung({ records, submit, cancel }: Props) {
+  const { setze, gross, bib } = useGwLauf()
   const v = useGwVorlage()
   // the one live block of this workflow (only one at a time – lib/studio/live-vorschau)
   const live = useLiveVorschau((s) => (s.an?.flow === GW_FLOW ? s.an.block : null))
   const stufe = useGwStufe()
-  useEffect(() => setze({ records, submit }), [records, submit, setze])
+  useEffect(() => setze({ records, submit, cancel }), [records, submit, cancel, setze])
   useEffect(() => {
     if (!useGwLauf.getState().bib) bibLaden()
     if (!useBlenderVorlagen.getState().geladen) void useBlenderVorlagen.getState().laden()
@@ -319,13 +345,6 @@ export function GwAnbindung({ records, submit }: Props) {
   }, [kern, live, bib])
   return (
     <>
-      {ordnerOffen && bib ? (
-        <OrdnerDialog
-          ordner={bib.ordner}
-          zu={() => setze({ ordnerOffen: false })}
-          fertig={(neu) => setze({ bib: neu, ordnerOffen: false })}
-        />
-      ) : null}
       {gross ? (
         <div className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-black/90 p-6" onClick={() => setze({ gross: null })}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -356,7 +375,7 @@ export function GwBaustein({ block }: { block: FlowBlock }) {
     case "gwlicht":
       return <GwLicht bib={bib} block={block} />
     case "gwrender":
-      return <GwRender bib={bib} />
+      return <GwRender bib={bib} block={block} />
     default:
       return null
   }
@@ -365,11 +384,14 @@ export function GwBaustein({ block }: { block: FlowBlock }) {
 /** The live picture of Kamera, Position and Beleuchtung – one picture, drawn for the block whose
     Live-Blender is on; the others show it paused. `zahlen`: what the block's sliders set, big in
     the picture (orange). */
-function GwLive({ block, breite, hoehe, zahlen }: {
+function GwLive({ block, breite, hoehe, zahlen, voll }: {
   block: FlowBlock; breite?: number; hoehe?: number; zahlen?: LiveZahlen
+  /** as wide as the block, in the render's format (Beleuchtung, Hendrik 22.11.2026, Runde 4 Punkt 4) */
+  voll?: boolean
 }) {
   const { vorschau, setze } = useGwLauf()
   const ansicht = useGoldenerWorkflow((s) => s.auswahl.ansicht)
+  const format = useGoldenerWorkflow((s) => s.auswahl.render.format)
   const aendern = useGoldenerWorkflow((s) => s.aendern)
   const v = useGwVorlage()
   const an = useLiveAn(GW_FLOW, block.id)
@@ -377,7 +399,8 @@ function GwLive({ block, breite, hoehe, zahlen }: {
   return (
     <LiveBild vorschau={vorschau} an={an} anderer={anderer} ansicht={ansicht}
       setAnsicht={(ansicht) => aendern({ ansicht })} zeichne={() => void zeichne(v)} bereit={!fehltNoch(v)}
-      gross={(gross) => setze({ gross })} breite={breite} hoehe={hoehe} zahlen={zahlen} fsk18={dazFsk18(v?.daz)} />
+      gross={(gross) => setze({ gross })} breite={breite} hoehe={hoehe} zahlen={zahlen} fsk18={dazFsk18(v?.daz)}
+      seiten={voll ? format.replace(":", " / ") : undefined} />
   )
 }
 
@@ -391,9 +414,6 @@ export function GwLiveKopf({ block }: { block: FlowBlock }) {
   const hatBild = useGwLauf((s) => !!s.vorschau.bild)
   const live = useLiveVorschau.getState
   const setStufe = (q: number) => live().merke(GW_FLOW, { qualitaet: q })
-  const n = LIVE_STUFEN.length
-  // the slider's thumb (12 px) stays inside the track: its middle runs from 6 px to the width − 6 px
-  const lage = (i: number) => `calc(6px + (100% - 12px) * ${i / (n - 1)})`
   return (
     // the header moves the block: the switch and the slider only switch and slide
     <div className="relative z-10 flex items-center gap-x-4" onPointerDown={(e) => e.stopPropagation()}>
@@ -415,19 +435,10 @@ export function GwLiveKopf({ block }: { block: FlowBlock }) {
             className={cn("size-2.5 rounded-full", laeuft ? "animate-pulse bg-[#f0a050]" : "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]")} />
         ) : null}
       </button>
-      <div className={cn("flex items-center gap-2 transition-opacity duration-300", an ? "opacity-100" : "pointer-events-none opacity-0")} aria-hidden={!an}
-        title="Qualität der Live-Ansicht: links klein und schnell, rechts groß, ganz rechts „Fein“ (deutlich langsamer). Der grüne Punkt: wie bisher, 640 px.">
-        <span className="text-[12px] font-bold text-white/55">Qual.</span>
-        <div className="relative w-32">
-          <Slider aria-label="Qualität der Live-Ansicht" min={0} max={n - 1} step={1} value={[stufe]}
-            onValueChange={(next) => setStufe(Array.isArray(next) ? next[0] : next)}
-            className="cursor-pointer [&_[data-slot=slider-range]]:bg-[#e87d0d] [&_[data-slot=slider-thumb]]:border-[#e87d0d] [&_[data-slot=slider-track]]:bg-white/15 [&>div]:py-3" />
-          <button type="button" onClick={() => setStufe(LIVE_EMPFOHLEN)} aria-label="Empfohlene Qualität wählen"
-            title={`Empfohlen: ${LIVE_STUFEN[LIVE_EMPFOHLEN].kurz}`}
-            className="absolute bottom-0 size-2 -translate-x-1/2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)] transition-transform hover:scale-150"
-            style={{ left: lage(LIVE_EMPFOHLEN) }} />
-        </div>
-        <span className="w-12 text-[12px] font-bold text-white tabular-nums">{LIVE_STUFEN[stufe].kurz}</span>
+      {/* the quality like the Lichtstudio's (Hendrik 22.11.2026, Runde 4 Punkt 1): the good range is an
+          orange-green piece ON the track, no dot under it – the same slider (licht-panel.tsx) */}
+      <div className={cn("transition-opacity duration-300", an ? "opacity-100" : "pointer-events-none opacity-0")} aria-hidden={!an}>
+        <QualitaetsRegler wert={stufe} onWert={setStufe} stand={null} />
       </div>
     </div>
   )
@@ -498,15 +509,17 @@ function GwKamera({ bib, block }: { bib: GwBibliothek; block: FlowBlock }) {
   const { a, raum, zimmer } = useRaum(bib)
   const aendern = useGoldenerWorkflow((s) => s.aendern)
   const fokus = useGwLauf((s) => s.fokus)
+  const ziel = useGwLauf((s) => s.ziel)
   const verlauf = useGwLauf((s) => s.verlauf)
   if (!raum || !zimmer) return ohneZimmer
   const [w, h] = karteGroesse(zimmer)
   const k = a.kamera
   const frei = !k.aufPerson
   // Kamera and Position der Figur in one view (Hendrik 21.11.2026): left the plan with both dots and
-  // under it only the switches, right the live picture and under it every slider. Who is moved
-  // glows: the camera big with its orange view, or the figure big and the camera a small dot.
-  const person = fokus === "person"
+  // under it only the switches, right the live picture and under it every slider. What the mouse
+  // moves on the plan is chosen right under it („Kamera | Person“, Hendrik 22.11.2026, Runde 4):
+  // the camera big with its orange view, or the figure big and the camera a small dot.
+  const person = ziel === "person"
   const abstand = Math.hypot(a.ort.x - k.x, a.ort.y - k.y)
   // what the live picture can show big – the slider turned last on top, the one before below
   const werte: Record<string, LiveZahl> = {
@@ -536,12 +549,15 @@ function GwKamera({ bib, block }: { bib: GwBibliothek; block: FlowBlock }) {
             : { kamera: { ...GW_STANDARD.kamera, ...gwZimmerStart(zimmer).kamera } })}>
           <Karte raum={raum} zimmer={zimmer} a={a} zieh="beide" setze={() => undefined}
             beide={{
-              fokus,
+              fokus: ziel,
               greife: (wer) => greife("abstand", wer),
               kamera: (x, y) => aendern({ kamera: { ...k, x, y } }),
               person: (x, y) => aendern({ ort: { x, y } }),
             }} />
         </MitZuruecksetzen>
+        <ZielSchalter ziel={ziel} links="Kamera" rechts="Person"
+          titel="Was die Maus im Grundriss bewegt: die Kamera (orange) oder die Person (grün)"
+          waehle={(wer) => useGwLauf.getState().setze({ ziel: wer, fokus: wer })} />
         <GrossSchalter an={k.aufPerson} icon={Crosshair} titel="Kamera schaut zur Person"
           text={k.aufPerson ? "Zielt von selbst auf die Person." : "Frei: Drehen und Neigen von Hand."}
           onClick={() => {
@@ -560,6 +576,13 @@ function GwKamera({ bib, block }: { bib: GwBibliothek; block: FlowBlock }) {
             if (k.blende === null) beruehrt("blende", "kamera")
             else useGwLauf.getState().setze({ fokus: "kamera" })
             aendern({ kamera: { ...k, blende: k.blende === null ? 2.8 : null } })
+          }} />
+        {/* Hendrik 22.11.2026 (Runde 4 Punkt 3): a row like the switches above – the arrow on the
+            right turns her once, no switch */}
+        <GrossKnopf ton="person" icon={Camera} titel="Zur Kamera drehen" text="Richtet die Person zur Kamera aus"
+          onClick={() => {
+            beruehrt("drehung", "person")
+            aendern({ drehung: Math.round(((Math.atan2(k.x - a.ort.x, -(k.y - a.ort.y)) * 180) / Math.PI + 360) % 360) })
           }} />
       </div>
       <div className="flex flex-col items-center gap-3" style={spalte}>
@@ -588,13 +611,6 @@ function GwKamera({ bib, block }: { bib: GwBibliothek; block: FlowBlock }) {
             setze={(drehung) => aendern({ drehung })} />
           <Regler gross ton="person" titel="Anheben (z. B. aufs Bett)" wert={a.hoehe} min={0} max={1.5} schritt={0.01} einheit=" m" zieh="anheben"
             setze={(hoehe) => aendern({ hoehe })} />
-          <Knopf className={cn("self-center text-[13px]", TOENE.person.knopf)}
-            onClick={() => {
-              beruehrt("drehung", "person")
-              aendern({ drehung: Math.round(((Math.atan2(k.x - a.ort.x, -(k.y - a.ort.y)) * 180) / Math.PI + 360) % 360) })
-            }}>
-            <Camera className="size-4" /> Zur Kamera drehen
-          </Knopf>
         </div>
       </div>
     </div>
@@ -611,115 +627,285 @@ function GwPosition({ bib, block }: { bib: GwBibliothek; block: FlowBlock }) {
 function GwLicht({ bib, block }: { bib: GwBibliothek; block: FlowBlock }) {
   const { a, raum, zimmer } = useRaum(bib)
   const aendern = useGoldenerWorkflow((s) => s.aendern)
+  // Hendrik 22.11.2026 (Runde 4 Punkt 4): the live picture big on top in the middle, the settings
+  // under it – left the light (template, sliders, HDRI), right the room's lamps
   return (
-    <div className="flex flex-wrap items-start gap-3">
-      <div className="flex w-64 flex-col gap-2">
-        <Schalter an={a.lichtAn} onClick={() => aendern({ lichtAn: !a.lichtAn })}>Eigene Beleuchtung</Schalter>
-        <div className={cn("flex flex-col gap-2", !a.lichtAn && "pointer-events-none opacity-40")}>
-          <div className="grid grid-cols-2 gap-1">
-            {GW_LICHTVORLAGEN.map((v) => (
-              <Chip key={v.id} an={a.licht.vorlage === v.id} title={v.hint}
-                onClick={() => aendern({ licht: { ...a.licht, vorlage: v.id } })}>{v.name}</Chip>
-            ))}
+    <div className="flex flex-col gap-3">
+      {zimmer ? <GwLive block={block} voll /> : null}
+      <div className="grid grid-cols-2 items-start gap-3">
+        <div className="flex min-w-0 flex-col gap-2">
+          <Schalter an={a.lichtAn} onClick={() => aendern({ lichtAn: !a.lichtAn })}>Eigene Beleuchtung</Schalter>
+          <div className={cn("flex flex-col gap-2", !a.lichtAn && "pointer-events-none opacity-40")}>
+            <div className="grid grid-cols-2 gap-1">
+              {GW_LICHTVORLAGEN.map((v) => (
+                <Chip key={v.id} an={a.licht.vorlage === v.id} title={v.hint}
+                  onClick={() => aendern({ licht: { ...a.licht, vorlage: v.id } })}>{v.name}</Chip>
+              ))}
+            </div>
+            <Regler titel="Hauptlicht auf der Person" wert={a.licht.haupt} min={0} max={600} schritt={10} einheit=" W"
+              setze={(haupt) => aendern({ licht: { ...a.licht, haupt } })} />
+            <Regler titel="Tageslicht" wert={a.licht.tag} min={0} max={3} schritt={0.05} einheit="×"
+              setze={(tag) => aendern({ licht: { ...a.licht, tag } })} />
+            <Regler titel="Alle Lampen im Raum" wert={a.licht.lampen} min={0} max={5} schritt={0.1} einheit="×"
+              setze={(lampen) => aendern({ licht: { ...a.licht, lampen } })} />
+            <Knopf onClick={() => aendern({ licht: GW_LICHT_STANDARD })}>
+              <RotateCcw className="size-3.5" /> Zurück auf Standard
+            </Knopf>
           </div>
-          <Regler titel="Hauptlicht auf der Person" wert={a.licht.haupt} min={0} max={600} schritt={10} einheit=" W"
-            setze={(haupt) => aendern({ licht: { ...a.licht, haupt } })} />
-          <Regler titel="Tageslicht" wert={a.licht.tag} min={0} max={3} schritt={0.05} einheit="×"
-            setze={(tag) => aendern({ licht: { ...a.licht, tag } })} />
-          <Regler titel="Alle Lampen im Raum" wert={a.licht.lampen} min={0} max={5} schritt={0.1} einheit="×"
-            setze={(lampen) => aendern({ licht: { ...a.licht, lampen } })} />
-          <Knopf onClick={() => aendern({ licht: GW_LICHT_STANDARD })}>
-            <RotateCcw className="size-3.5" /> Zurück auf Standard
-          </Knopf>
+          {/* HDRI-Umgebung (21.11.2026): statt Himmel und Sonne der Lichtvorlage – Hauptlicht und Lampen bleiben */}
+          <div className={cn("flex flex-col", !a.lichtAn && "pointer-events-none opacity-40")}>
+            <HdriWahl
+              hinweis="Natürliches Licht von außen statt Himmel und Sonne – man sieht es auch durch die Fenster. Hauptlicht und Lampen bleiben."
+              wert={{ hdri: a.licht.hdri ?? null, staerke: a.licht.hdriStaerke ?? 1, drehung: a.licht.hdriDrehung ?? 0 }}
+              setze={(w) => aendern({ licht: { ...a.licht, hdri: w.hdri, hdriStaerke: w.staerke, hdriDrehung: w.drehung } })}
+            />
+          </div>
         </div>
+        {raum?.lampen?.length ? (
+          <div className={cn("flex min-w-0 flex-col gap-1", !a.lichtAn && "pointer-events-none opacity-40")}>
+            <span className="text-xs font-medium text-white/60">Lampen im Raum</span>
+            {lampenVon(raum, zimmer, a).map((l) => {
+              const wert = a.licht.einzeln[l.name] ?? 1
+              const setze = (w: number) => aendern({ licht: { ...a.licht, einzeln: { ...a.licht.einzeln, [l.name]: w } } })
+              return (
+                <div key={l.name} className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-2 py-1">
+                  <button type="button" onClick={() => setze(wert > 0 ? 0 : 1)} title={wert > 0 ? "Ausschalten" : "Einschalten"}
+                    className={cn("flex size-6 shrink-0 items-center justify-center rounded-full", wert > 0 ? "bg-amber-300/90 text-black" : "bg-white/10 text-white/40")}>
+                    <Lightbulb className="size-3.5" />
+                  </button>
+                  <span className="w-28 truncate text-xs text-white/75" title={l.name}>{l.titel}</span>
+                  {l.imBild ? <span className="rounded bg-emerald-400/15 px-1 text-[10px] text-emerald-300">im Bild</span> : null}
+                  <input type="range" min={0} max={5} step={0.1} value={wert} onChange={(e) => setze(Number(e.target.value))}
+                    className="h-1 min-w-0 flex-1" style={{ accentColor: ORANGE }} />
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <p className="text-xs text-white/45">Lampen zum Schalten erscheinen, sobald ein Raum gewählt ist.</p>
+        )}
       </div>
-      {raum?.lampen?.length ? (
-        <div className={cn("flex w-64 flex-col gap-1", !a.lichtAn && "pointer-events-none opacity-40")}>
-          <span className="text-xs font-medium text-white/60">Lampen im Raum</span>
-          {lampenVon(raum, zimmer, a).map((l) => {
-            const wert = a.licht.einzeln[l.name] ?? 1
-            const setze = (w: number) => aendern({ licht: { ...a.licht, einzeln: { ...a.licht.einzeln, [l.name]: w } } })
-            return (
-              <div key={l.name} className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-2 py-1">
-                <button type="button" onClick={() => setze(wert > 0 ? 0 : 1)} title={wert > 0 ? "Ausschalten" : "Einschalten"}
-                  className={cn("flex size-6 items-center justify-center rounded-full", wert > 0 ? "bg-amber-300/90 text-black" : "bg-white/10 text-white/40")}>
-                  <Lightbulb className="size-3.5" />
-                </button>
-                <span className="w-24 truncate text-xs text-white/75" title={l.name}>{l.titel}</span>
-                {l.imBild ? <span className="rounded bg-emerald-400/15 px-1 text-[10px] text-emerald-300">im Bild</span> : null}
-                <input type="range" min={0} max={5} step={0.1} value={wert} onChange={(e) => setze(Number(e.target.value))}
-                  className="h-1 min-w-0 flex-1" style={{ accentColor: ORANGE }} />
-              </div>
-            )
-          })}
-        </div>
-      ) : (
-        <p className="max-w-56 text-xs text-white/45">Lampen zum Schalten erscheinen, sobald ein Raum gewählt ist.</p>
-      )}
-      {/* HDRI-Umgebung (21.11.2026): statt Himmel und Sonne der Lichtvorlage – Hauptlicht und Lampen bleiben */}
-      <div className={cn("flex w-64 flex-col", !a.lichtAn && "pointer-events-none opacity-40")}>
-        <HdriWahl
-          hinweis="Natürliches Licht von außen statt Himmel und Sonne – man sieht es auch durch die Fenster. Hauptlicht und Lampen bleiben."
-          wert={{ hdri: a.licht.hdri ?? null, staerke: a.licht.hdriStaerke ?? 1, drehung: a.licht.hdriDrehung ?? 0 }}
-          setze={(w) => aendern({ licht: { ...a.licht, hdri: w.hdri, hdriStaerke: w.staerke, hdriDrehung: w.drehung } })}
-        />
-      </div>
-      {zimmer ? <GwLive block={block} /> : null}
     </div>
   )
 }
 
-/** The Blender picture as a photo: Krea 2 over it, through the bridge's waiting list. */
-async function kiFoto(url: string, a: GwAuswahl): Promise<string> {
-  const { submit } = useGwLauf.getState()
-  const modell = "local-krea-2"
-  const start = Object.fromEntries(
-    Object.entries(getModel(modell).settings).map(([k, f]) => [k, f.default])
-  )
-  const prompt =
-    "Photorealistic photograph of exactly this scene: the same person, the same pose, the same clothing, the same room and the same camera angle. Natural skin texture, real fabric, realistic hair, fine detail." +
-    (a.render.lichtUebernehmen
-      ? " Keep the lighting exactly as it is in the picture."
-      : " Relight the scene with beautiful, soft, cinematic light.")
-  const staerke =
-    Math.round((0.15 + a.render.realismus * 0.35 + (a.render.lichtUebernehmen ? 0 : 0.05)) * 100) / 100
-  const record = await submit({
-    model: modell,
-    prompt: { text: prompt },
-    media: { source: [{ id: url, url, role: "source", kind: "image" }] },
-    settings: { ...start, strength: staerke },
-    translate: false,
-  } as GenerationPlane)
-  if (!record) throw new Error("KI-Render konnte nicht starten – läuft die Brücke?")
-  const ende = Date.now() + 15 * 60_000
-  while (Date.now() < ende) {
-    if (lauf.halt) throw new Error("Abgebrochen.")
-    const r = useGwLauf.getState().records.find((x) => x.requestId === record.requestId)
-    if (r?.status === "completed" && r.urls[0]) return r.urls[0]
-    if (r && r.status !== "running" && r.status !== "completed" && r.error) throw new Error(r.error)
-    await new Promise((x) => setTimeout(x, 700))
-  }
-  throw new Error("Der KI-Render hat zu lange gebraucht.")
+/** The words the Render's AI gets when its prompt field is left as it is (the bridge translates them). */
+const GW_PROMPT =
+  "Fotorealistisches Foto genau dieser Szene: dieselbe Person, dieselbe Pose, dieselbe Kleidung, derselbe Raum und derselbe Blickwinkel. Echte Haut mit Poren, echte Haare mit einzelnen Strähnen, echter Stoff mit sichtbarer Struktur, feine Einzelheiten."
+
+/** „Realismus“ of the Render's AI while the block has none (like the old „Fotorealismus“, 40 %). */
+const GW_REALISMUS = 0.4
+
+/** The Render's AI chooser in its header (Hendrik 22.11.2026, Runde 4 Punkt 6). */
+const GW_MODELLE: ["nur" | LichtKi, string][] = [
+  ["nur", "Nur Render"],
+  ["flux2", "FLUX.2 Klein"],
+  ["flux", "FLUX 3 Klein"],
+  ["krea", "Krea 2"],
+]
+
+/** After a result project was made: the canvas reads its projects again (fashion-workshop.tsx), so
+    the Ergebnis box right of the Render shows it. */
+export const GW_ERGEBNIS_EVENT = "ki-gw-ergebnis"
+
+/** The Render block with a Realismus set – the Lichtstudio's slider reads none as „wie in Blender“. */
+function mitRealismus(block: FlowBlock): FlowBlock {
+  return block.realismus === undefined ? { ...block, realismus: GW_REALISMUS } : block
 }
 
-function GwRender({ bib }: { bib: GwBibliothek }) {
-  const { auswahl: a, verlauf, ergebnisse, aendern, zurueck, zuruecksetzen, ergebnis, ergebnisWeg } =
-    useGoldenerWorkflow()
+const gwKi = (block: FlowBlock): LichtKi => block.lichtKi ?? LICHT_KI_STANDARD
+
+/** The catalog model behind the Render's AI, as the Lichtstudio has it (licht-stufen-block.tsx). */
+function gwKiModell(block: FlowBlock) {
+  return kiModell(gwKi(block), "normal", lichtKrea(block.realismus ?? GW_REALISMUS).schritte)
+}
+
+/** The AI settings changed by hand – only those its model has. */
+function gwKiWerte(block: FlowBlock) {
+  const { ki, model, felder, ausser } = gwKiModell(block)
+  return gueltigeWerte(modellFelder(model, felder, ausser), kiWerteVon(block, ki))
+}
+
+/** The Render block as it is now (the canvas keeps it). */
+const renderBlock = (id: string) =>
+  useFashionFlows.getState().flows[GW_FLOW]?.blocks.find((b) => b.id === id)
+
+const patchRender = (id: string, patch: Partial<FlowBlock>) =>
+  useFashionFlows.getState().patchBlock(GW_FLOW, id, patch)
+
+/** One picture job in the bridge's waiting list, waited for; Abbrechen stops it (kiAuftrag). */
+async function kiAuftragLaufen(plane: GenerationPlane): Promise<string> {
+  const { submit, setze } = useGwLauf.getState()
+  const record = await submit(plane)
+  if (!record) throw new Error("Die AI konnte nicht starten – läuft die Brücke?")
+  setze({ kiAuftrag: record.id })
+  try {
+    const ende = Date.now() + 15 * 60_000
+    while (Date.now() < ende) {
+      if (lauf.halt) throw new Error("Abgebrochen.")
+      const r = useGwLauf.getState().records.find((x) => x.requestId === record.requestId)
+      if (r?.status === "completed" && r.urls[0]) return r.urls[0]
+      if (r?.status === "failed") throw new Error(r.error || "Die AI ist gescheitert.")
+      await new Promise((x) => setTimeout(x, 700))
+    }
+    throw new Error("Die AI hat zu lange gebraucht.")
+  } finally {
+    setze({ kiAuftrag: null })
+  }
+}
+
+/** The Blender picture as a photo, the way the Lichtstudio makes its photos (Hendrik 22.11.2026,
+    Runde 4 Punkt 6): FLUX.2 Klein and FLUX 3 Klein refine it („3D-Ansicht veredeln“, Realismus →
+    Nähe), Krea 2 paints over it (Realismus → strength). With „Licht aus Blender übernehmen“ the
+    render's light goes back on the photo afterwards (the bridge's licht-uebertragen). */
+async function kiFoto(url: string, a: GwAuswahl, block: FlowBlock): Promise<string> {
+  const ki = gwKi(block)
+  const realismus = Math.max(0.05, block.realismus ?? GW_REALISMUS)
+  const prompt = block.prompt?.trim() || GW_PROMPT
+  const mp = block.lichtMp ?? 1
+  const werte = gwKiWerte(block)
+  const start = (modell: string) =>
+    Object.fromEntries(Object.entries(getModel(modell).settings).map(([k, f]) => [k, f.default]))
+  const quelle = { source: [{ id: url, url, role: "source" as const, kind: "image" as const }] }
+  const krea = lichtKrea(realismus)
+  const foto =
+    ki === "krea"
+      ? await kiAuftragLaufen({
+          model: "local-krea-2",
+          prompt: { text: `${krea.basis} ${prompt}` },
+          media: quelle,
+          settings: {
+            ...start("local-krea-2"), strength: krea.staerke, steps: krea.schritte, ...werte,
+            aspectRatio: a.render.format, resolution: `${mp} MP`,
+          },
+          translate: true,
+        } as GenerationPlane)
+      : await kiAuftragLaufen({
+          model: "local-tool-veredeln",
+          prompt: { text: prompt },
+          media: quelle,
+          settings: {
+            ...start("local-tool-veredeln"), naehe: naeheOfRealismus(realismus) ?? "nah", licht: "wie 3D",
+            ...fluxVeredeln(ki, "normal"), ...werte, resolution: `${mp} MP`,
+          },
+          translate: true,
+        } as GenerationPlane)
+  if (!a.render.lichtUebernehmen || lauf.halt) return foto
+  try {
+    const antwort = await fetch("/api/werkstatt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ aktion: "licht", ki: foto, vorlage: url, ...(ki === "krea" && krea.weich ? { weich: true } : {}) }),
+    })
+    const daten = (await antwort.json().catch(() => null)) as { url?: string } | null
+    return antwort.ok && daten?.url ? daten.url : foto
+  } catch {
+    return foto // the photo without Blender's light is still a result
+  }
+}
+
+/** Every finished render as a project of its own (Hendrik 22.11.2026, Runde 4 Punkt 8): under
+    Ergebnisse/Workflows/Blender Studio, newest on top, named after what it shows – the AI photo
+    first (the cover), the Blender render beside it. */
+async function ergebnisProjekt(e: { quelle: string; ki?: string; kiName?: string; a: GwAuswahl; bib: GwBibliothek }) {
+  const raum = e.bib.raeume.find((r) => r.id === e.a.raum)
+  const wo = !raum
+    ? "Fotostudio"
+    : (raum.zimmer?.length ?? 0) > 1 && e.a.zimmer
+      ? `${raum.name}, ${e.a.zimmer}`
+      : raum.name
+  const titel = `${e.ki ? `Blender + ${e.kiName}` : "Blender-Render"} – ${wo}, ${Math.round(e.a.kamera.brennweite)} mm, Format ${e.a.render.format.replace(":", "x")}`
+  try {
+    await makeProject({
+      ablauf: GW_FLOW,
+      titel,
+      bilder: e.ki ? [e.ki, e.quelle] : [e.quelle],
+      namen: e.ki ? [`Foto – ${e.kiName}`, "Render – Blender"] : ["Render – Blender"],
+    })
+    window.dispatchEvent(new Event(GW_ERGEBNIS_EVENT))
+  } catch {
+    // the pictures are in the block and in the gallery anyway; only the project is missing
+  }
+}
+
+/** Left in the Render's header (Hendrik 22.11.2026, Runde 4 Punkt 6): „Render vs. AI“ – a switch like
+    Live-Blender: on, both are seen as a slider; then the AI as in the AI blocks: „Nur Render | FLUX.2
+    Klein | FLUX 3 Klein | Krea 2“. */
+export function GwRenderKopf({ block }: { block: FlowBlock }) {
+  const render = useGoldenerWorkflow((s) => s.auswahl.render)
+  const aendern = useGoldenerWorkflow((s) => s.aendern)
+  const laeuft = useGwLauf((s) => !!s.lauft)
+  const wahl = render.art === "blender" ? "nur" : gwKi(block)
+  const stelle = Math.max(0, GW_MODELLE.findIndex(([k]) => k === wahl))
+  const mitKi = render.art === "ki"
+  const an = mitKi && render.vergleich
+  return (
+    // the header moves the block: the switch and the chooser only switch
+    <div className="relative z-10 flex min-w-0 flex-[20] items-center gap-4" onPointerDown={(e) => e.stopPropagation()}>
+      <button type="button" role="switch" aria-checked={an} disabled={!mitKi}
+        onClick={() => aendern({ render: { ...render, vergleich: !render.vergleich } })}
+        title={mitKi ? "Render vs. AI: an – Blender-Bild und AI-Foto übereinander, mit der Maus den Balken schieben; aus – nur das AI-Foto" : "Erst eine AI wählen – „Nur Render“ hat nichts zu vergleichen"}
+        className="flex shrink-0 items-center gap-2.5 disabled:opacity-40">
+        <span aria-hidden className={cn("relative h-6 w-11 shrink-0 rounded-full border transition-colors",
+          an ? "border-[#e87d0d] bg-[#e87d0d] shadow-[0_0_12px_rgba(232,125,13,0.5)]" : "border-[#e87d0d] bg-white/[0.12]")}>
+          <span className={cn("absolute top-0.5 size-[18px] rounded-full shadow transition-[left,background-color]",
+            an ? "left-[22px] bg-white" : "left-0.5 bg-[#8a8a8e]")} />
+        </span>
+        <span className="text-[14px] font-bold whitespace-nowrap">
+          <span className="text-[#f0a050]">Render</span> <span className="text-white/55">vs.</span> <span className="text-primary">AI</span>
+        </span>
+      </button>
+      <div role="radiogroup" aria-label="AI für das Foto"
+        className={cn("relative grid w-full max-w-[520px] min-w-0 grid-cols-4 rounded-lg border border-white/15 bg-white/[0.06] p-0.5", laeuft && "opacity-50")}>
+        <span aria-hidden
+          className={cn("absolute inset-y-0.5 left-0.5 w-[calc((100%-4px)/4)] rounded-md shadow transition-transform duration-300 ease-out",
+            wahl === "nur" ? "bg-[#e87d0d]" : "bg-primary")}
+          style={{ transform: `translateX(${stelle * 100}%)` }} />
+        {GW_MODELLE.map(([k, text]) => (
+          <button key={k} type="button" role="radio" aria-checked={wahl === k} disabled={laeuft}
+            onClick={() => {
+              if (k === "nur") return aendern({ render: { ...render, art: "blender" } })
+              if (render.art !== "ki") aendern({ render: { ...render, art: "ki" } })
+              if (k !== gwKi(block)) patchRender(block.id, { lichtKi: k })
+            }}
+            title={k === "nur" ? "Nur Blender rendert – keine AI" : `Blender rendert, dann macht ${LICHT_KIS[k].name} ein Foto daraus`}
+            className={cn("relative h-6 min-w-0 truncate px-1.5 text-[12.5px] font-bold whitespace-nowrap transition-colors duration-300",
+              wahl === k ? (k === "nur" ? "text-white" : "text-black") : "text-q-text-secondary hover:text-foreground")}>
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function GwRender({ bib, block }: { bib: GwBibliothek; block: FlowBlock }) {
+  const { auswahl: a, ergebnisse, aendern, ergebnis, ergebnisWeg } = useGoldenerWorkflow()
   const { lauft, setze } = useGwLauf()
   const v = useGwVorlage()
   const fehlt = fehltNoch(v)
+  const [gewaehlt, setGewaehlt] = useState<string | null>(null)
+  const gezeigt = ergebnisse.find((e) => e.id === gewaehlt) ?? ergebnisse[0]
+  const mitKi = a.render.art === "ki"
+  const kiBlock = mitRealismus(block)
+  const m = gwKiModell(kiBlock)
+  const patch = (p: Partial<FlowBlock>) => patchRender(block.id, p)
 
-  const starten = useCallback(async () => {
+  async function starten() {
     if (fehlt || !v || useGwLauf.getState().lauft) return
     lauf.halt = false
     lauf.rendert = true
     lauf.vorschau++ // a preview still drawing gives way
     setze({ vorschau: { ...useGwLauf.getState().vorschau, laeuft: false }, lauft: { text: "Blender startet …" } })
+    setGewaehlt(null)
     const begonnen = Date.now()
     const id = `gw-${begonnen}`
     const fsk18 = dazFsk18(v.daz) // the result keeps it: covered even after the figure is changed
     const jetzt = useGoldenerWorkflow.getState().auswahl
     const art = jetzt.render.art
+    const rb = mitRealismus(renderBlock(block.id) ?? block)
+    const kiName = art === "ki" ? LICHT_KIS[gwKi(rb)].name : undefined
+    let gemacht: GwErgebnis | undefined
     try {
       const { auftrag } = await ruf<{ auftrag: string }>({
         aktion: "render",
@@ -735,88 +921,64 @@ function GwRender({ bib }: { bib: GwBibliothek }) {
         else setze({ lauft: { text: `${s.text} (${Math.round((Date.now() - begonnen) / 1000)} s)` } })
       }
       const bild = fertig.bild!.replace("frisch=1&", "")
-      ergebnis({ id, bild, art, zeit: Date.now(), sekunden: fertig.sekunden, fsk18 })
+      const quelle = fertig.quelle
+      gemacht = { id, bild, quelle, art, zeit: Date.now(), sekunden: fertig.sekunden, fsk18, kiName }
+      ergebnis(gemacht)
+      let ki: string | undefined
       if (art === "ki" && !lauf.halt) {
-        setze({ lauft: { text: "Krea 2 macht daraus ein Foto … (Grafikkarte, etwa 1 Minute)" } })
-        if (!fertig.quelle) throw new Error("Die Brücke ist nicht eingerichtet – der KI-Render braucht sie.")
-        const ki = await kiFoto(fertig.quelle, jetzt)
-        ergebnis({ id, bild, ki, art, zeit: Date.now(), sekunden: fertig.sekunden, fsk18 })
+        setze({ lauft: { text: `${kiName} macht daraus ein Foto … (Grafikkarte, etwa 1 Minute)` } })
+        if (!quelle) throw new Error("Die Brücke ist nicht eingerichtet – die AI braucht sie.")
+        ki = await kiFoto(quelle, jetzt, rb)
+        gemacht = { ...gemacht, ki, zeit: Date.now() }
+        ergebnis(gemacht)
       }
+      if (quelle && !lauf.halt) void ergebnisProjekt({ quelle, ki, kiName, a: jetzt, bib })
     } catch (e) {
       const text = e instanceof Error ? e.message : "Der Render ist gescheitert."
-      if (text !== "Abgebrochen.") ergebnis({ id, bild: "", art, zeit: Date.now(), fehler: text })
+      // a Blender picture already made stays – with the note what went wrong after it
+      if (text !== "Abgebrochen.") ergebnis({ ...(gemacht ?? { id, bild: "", art, zeit: Date.now() }), fehler: text })
     } finally {
       lauf.rendert = false
       setze({ lauft: null })
     }
-  }, [fehlt, v, bib, setze, ergebnis])
+  }
 
   function abbrechen() {
     lauf.halt = true
     void ruf({ aktion: "abbrechen" }).catch(() => undefined)
-  }
-
-  /** "Zauberstab": tasteful start values that fit the room – nothing that could break. */
-  function vorschlag() {
-    const vorlagen = ["abend", "tag", "studio"]
-    const l = vorlagen[Math.floor(Math.random() * vorlagen.length)]
-    aendern({
-      lichtAn: true,
-      licht: { ...GW_LICHT_STANDARD, vorlage: l, haupt: l === "studio" ? 220 : 140, lampen: l === "tag" ? 1 : 1.6 },
-      kamera: { ...a.kamera, brennweite: [28, 35, 50][Math.floor(Math.random() * 3)], aufPerson: true },
-      augenkontakt: true,
-      render: { ...a.render, qualitaet: 0.75, realismus: 0.45 },
-    })
-  }
-
-  // the test motif sets the scene; the figure stays the one of the Blender-Modell block
-  const testmotiv = () => {
-    const m = gwTestmotiv(bib)
-    aendern({
-      pose: m.pose, posenGruppe: m.posenGruppe, posenGespiegelt: m.posenGespiegelt, raum: m.raum, zimmer: m.zimmer,
-      ort: m.ort, drehung: m.drehung, hoehe: m.hoehe, kamera: m.kamera, augenkontakt: m.augenkontakt,
-    })
+    const { kiAuftrag, cancel } = useGwLauf.getState()
+    if (kiAuftrag && cancel) void cancel(kiAuftrag).catch(() => undefined)
   }
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-1.5">
-        <Knopf onClick={zurueck} disabled={!verlauf.length} title="Die letzte Änderung zurücknehmen – in allen Bausteinen">
-          <Undo2 className="size-3.5" /> Schritt zurück
-        </Knopf>
-        <Knopf onClick={zuruecksetzen} title="Pose, Raum, Kamera, Position, Licht und Render auf die Startwerte – mit „Schritt zurück“ kommt es wieder">
-          <RotateCcw className="size-3.5" /> Zurücksetzen
-        </Knopf>
-        <Knopf onClick={testmotiv} title="Kampfpose im Schlafzimmer der Lotus Suite">
-          <Sparkles className="size-3.5" /> Testmotiv
-        </Knopf>
-        <Knopf onClick={() => setze({ ordnerOffen: true })} title="Ordner mit gekauften Assets verlinken">
-          <FolderOpen className="size-3.5" /> Bibliothek: {bib.ordner.length} Ordner
-        </Knopf>
+      {/* the result big and in the middle (Hendrik 22.11.2026, Runde 4 Punkt 6) */}
+      <div className="flex min-h-56 flex-col items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-black/30 p-2">
+        {gezeigt ? (
+          <GwErgebnisGross e={gezeigt} vergleich={a.render.vergleich} laeuft={!!lauft && gezeigt.id === ergebnisse[0]?.id} />
+        ) : (
+          <p className="text-sm text-white/35">Hier erscheint das Ergebnis, groß.</p>
+        )}
       </div>
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="flex w-64 flex-col gap-2">
-          <div className="grid grid-cols-2 gap-1">
-            <Chip an={a.render.art === "blender"} onClick={() => aendern({ render: { ...a.render, art: "blender" } })}>Blender-Render</Chip>
-            <Chip an={a.render.art === "ki"} onClick={() => aendern({ render: { ...a.render, art: "ki" } })}>KI-Render</Chip>
-          </div>
+      {ergebnisse.length > 1 ? (
+        // the renders before: small, a click shows one big
+        <div className="flex gap-1.5 overflow-x-auto pb-1">
+          {ergebnisse.map((e) => (
+            <GwDaumen key={e.id} e={e} an={e.id === gezeigt?.id} zeige={() => setGewaehlt(e.id)} weg={() => ergebnisWeg(e.id)} />
+          ))}
+        </div>
+      ) : null}
+      <div className={cn("grid items-start gap-4", mitKi ? "grid-cols-2" : "grid-cols-1 justify-items-center")}>
+        {/* Nur Render: the render's options; with AI also its settings and the prompt */}
+        <div className="flex w-full max-w-sm flex-col gap-2">
+          <span className="text-[13px] font-bold text-[#f0a050]">Render in Blender</span>
           <Regler titel="Qualität" wert={a.render.qualitaet} min={0} max={1} schritt={0.05} prozent
             setze={(qualitaet) => aendern({ render: { ...a.render, qualitaet } })} />
-          <div className={cn("flex flex-col gap-2", a.render.art !== "ki" && "pointer-events-none opacity-40")}>
-            <Regler titel="Fotorealismus" wert={a.render.realismus} min={0} max={1} schritt={0.05} prozent
-              setze={(realismus) => aendern({ render: { ...a.render, realismus } })} />
-            <Schalter an={a.render.lichtUebernehmen} onClick={() => aendern({ render: { ...a.render, lichtUebernehmen: !a.render.lichtUebernehmen } })}>
-              Licht aus Blender übernehmen
-            </Schalter>
-          </div>
           <div className="flex flex-wrap gap-1">
             {GW_FORMATE.map((f) => (
               <Chip key={f} an={a.render.format === f} onClick={() => aendern({ render: { ...a.render, format: f } })}>{f}</Chip>
             ))}
           </div>
-          <Knopf onClick={vorschlag} title="Setzt Licht, Brennweite und Qualität auf schöne Werte – mit „Schritt zurück“ wieder weg">
-            <Wand2 className="size-3.5" /> Schöne Einstellungen vorschlagen
-          </Knopf>
           {lauft ? (
             <button type="button" onClick={abbrechen}
               className="flex items-center justify-center gap-2 rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-200">
@@ -826,42 +988,150 @@ function GwRender({ bib }: { bib: GwBibliothek }) {
             <button type="button" onClick={() => void starten()} disabled={!!fehlt}
               className="flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-black disabled:opacity-40"
               style={{ background: GOLD }}>
-              <Play className="size-4" /> Render starten
+              <Play className="size-4" /> {mitKi ? `Render + ${LICHT_KIS[gwKi(block)].name} starten` : "Render starten"}
             </button>
           )}
           {lauft ? (
-            <p className="flex items-center gap-2 text-xs text-white/60"><Loader2 className="size-3.5 animate-spin" /> {lauft.text}</p>
+            <p className="flex items-center gap-2 text-xs text-white/60"><Loader2 className="size-3.5 shrink-0 animate-spin" /> {lauft.text}</p>
           ) : fehlt ? (
             <p className="text-xs text-amber-200/80">{fehlt}</p>
           ) : null}
         </div>
-        <div className="flex min-w-0 flex-1 gap-3 overflow-x-auto pb-2">
-          {ergebnisse.length ? ergebnisse.map((e) => (
-            <figure key={e.id} className="relative flex shrink-0 flex-col gap-1 rounded-xl border border-white/10 bg-white/[0.02] p-1.5">
-              <button type="button" onClick={() => ergebnisWeg(e.id)} title="Aus der Liste nehmen (die Datei bleibt)"
-                className="absolute top-2.5 right-2.5 z-10 rounded-full bg-black/60 p-1 text-white/70 hover:text-white">
-                <X className="size-3" />
-              </button>
-              {e.fehler ? (
-                <div className="flex h-52 w-60 items-center justify-center p-3 text-center text-xs text-red-300">{e.fehler}</div>
-              ) : (
-                <div className="flex gap-1.5">
-                  <Bild src={e.bild} titel="Blender" fsk18={!!e.fsk18} gross={(gross) => setze({ gross })} />
-                  {e.art === "ki" ? (e.ki ? <Bild src={e.ki} titel="KI" fsk18={!!e.fsk18} gross={(gross) => setze({ gross })} /> : (
-                    <div className="flex h-52 w-40 items-center justify-center text-xs text-white/40">KI-Foto fehlt</div>
-                  )) : null}
-                </div>
-              )}
-              <figcaption className="px-1 text-[11px] text-white/45">
-                {new Date(e.zeit).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}
-                {e.sekunden ? ` · Blender ${Math.round(e.sekunden)} s` : ""}
-              </figcaption>
-            </figure>
-          )) : (
-            <p className="self-center text-sm text-white/35">Hier erscheinen die Ergebnisse, nebeneinander.</p>
-          )}
-        </div>
+        {mitKi ? (
+          <div className="flex min-w-0 flex-col gap-2">
+            <span className="text-[13px] font-bold text-primary">Foto mit {m.titel}</span>
+            <RealismusRegler block={kiBlock} disabled={!!lauft} onPatch={patch} />
+            <Schalter an={a.render.lichtUebernehmen}
+              onClick={() => aendern({ render: { ...a.render, lichtUebernehmen: !a.render.lichtUebernehmen } })}>
+              Licht aus Blender übernehmen
+            </Schalter>
+            <div className="flex items-center gap-1.5 text-xs text-white/60"
+              title="Größe des AI-Fotos in Megapixeln – 2 MP dauert etwa doppelt so lange">
+              <span className="mr-1">Auflösung</span>
+              {([1, 2] as const).map((mp) => (
+                <Chip key={mp} an={(block.lichtMp ?? 1) === mp} disabled={!!lauft} onClick={() => patch({ lichtMp: mp })}>{mp} MP</Chip>
+              ))}
+            </div>
+            <ModellEinstellungen titel={m.titel} model={m.model} felder={m.felder} ausser={m.ausser} standard={m.standard}
+              werte={kiWerteVon(block, m.ki)} disabled={!!lauft}
+              onChange={(key, wert) => patch(kiWertPatch(block, m.ki, key, wert))}
+              onZuruecksetzen={() => {
+                const alle = { ...block.kiWerte }
+                delete alle[m.ki]
+                patch({ kiWerte: Object.keys(alle).length ? alle : undefined })
+              }} />
+            <PromptFeld value={block.prompt} onChange={(prompt) => patch({ prompt })} hilfe="gwrender"
+              label="Prompt für die AI" placeholder={GW_PROMPT} standard={GW_PROMPT} disabled={!!lauft} />
+          </div>
+        ) : null}
       </div>
+    </div>
+  )
+}
+
+/** The result shown big: with „Render vs. AI“ on the slider (Blender under the AI photo), else the AI
+    photo alone – or the Blender render when there is no AI. FSK 18: blurred under the sticker. */
+function GwErgebnisGross({ e, vergleich, laeuft }: { e: GwErgebnis; vergleich: boolean; laeuft: boolean }) {
+  const setze = useGwLauf((s) => s.setze)
+  const zu = useFsk18An() && !!e.fsk18
+  const kiName = e.kiName ?? "Krea 2"
+  if (!e.bild)
+    return <p className="max-w-md p-6 text-center text-sm text-red-300">{e.fehler ?? "Kein Bild."}</p>
+  const bildKlasse = cn("block max-h-[520px] w-auto max-w-full rounded-lg object-contain transition-[filter] duration-500",
+    zu && "blur-xl brightness-75 saturate-50")
+  return (
+    <>
+      {e.ki && vergleich ? (
+        <GwSchieber blender={e.bild} ki={e.ki} kiName={kiName} zu={zu} gross={(gross) => setze({ gross })} />
+      ) : (
+        <button type="button" disabled={zu} onClick={() => setze({ gross: e.ki ?? e.bild })}
+          className={cn("relative max-w-full overflow-hidden rounded-lg", zu ? "cursor-not-allowed" : "cursor-zoom-in")}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={e.ki ?? e.bild} alt={e.ki ? `Foto von ${kiName}` : "Blender-Render"} className={bildKlasse} />
+          {zu ? <Fsk18Sticker /> : null}
+          <span className={cn("absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1.5 text-[11px] font-bold", e.ki ? "text-white" : "text-[#f0a050]")}>
+            {e.ki ? kiName : "Blender"}
+          </span>
+        </button>
+      )}
+      <p className="text-[11px] text-white/45">
+        {new Date(e.zeit).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}
+        {e.sekunden ? ` · Blender ${Math.round(e.sekunden)} s` : ""}
+        {e.art === "ki" ? ` · ${kiName}` : ""}
+        {e.art === "ki" && !e.ki && !e.fehler ? (laeuft ? " – das Foto kommt gleich …" : " – Foto fehlt") : ""}
+      </p>
+      {e.fehler ? <p className="max-w-md text-center text-xs text-red-300">{e.fehler}</p> : null}
+    </>
+  )
+}
+
+/** Blender under the AI photo, cut where the bar stands (like the Lichtstudio's Schieber, for any
+    format): the bar follows the mouse, dragging and the arrow keys work too. Top corners: each
+    picture big. */
+function GwSchieber({ blender, ki, kiName, zu, gross }: {
+  blender: string; ki: string; kiName: string; zu: boolean; gross: (s: string) => void
+}) {
+  const [teil, setTeil] = useState(50)
+  const bild = cn("transition-[filter] duration-500", zu && "blur-xl brightness-75 saturate-50")
+  return (
+    <div className="group/schieber relative max-w-full overflow-hidden rounded-lg select-none"
+      onPointerMove={(ev) => {
+        const box = ev.currentTarget.getBoundingClientRect()
+        if (box.width > 0) setTeil(Math.round(klemme((ev.clientX - box.left) / box.width, 0, 1) * 100))
+      }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={blender} alt="Blender-Render" draggable={false} className={cn("block max-h-[520px] w-auto max-w-full", bild)} />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={ki} alt={`Foto von ${kiName}`} draggable={false} className={cn("absolute inset-0 size-full object-cover", bild)}
+        style={{ clipPath: `inset(0 0 0 ${teil}%)` }} />
+      <span aria-hidden className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_6px_rgba(0,0,0,0.8)]"
+        style={{ left: `${teil}%` }}>
+        <span className="absolute top-1/2 left-1/2 flex size-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-black/60 text-[11px] font-bold text-white">
+          ⇆
+        </span>
+      </span>
+      <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded bg-black/65 px-1.5 text-[11px] font-bold text-[#f0a050]">Blender</span>
+      <span className="pointer-events-none absolute right-1.5 bottom-1.5 rounded bg-black/65 px-1.5 text-[11px] font-bold text-white">{kiName}</span>
+      {zu ? <Fsk18Sticker /> : null}
+      <input type="range" min={0} max={100} value={teil} onChange={(ev) => setTeil(Number(ev.target.value))}
+        onPointerDown={(ev) => ev.stopPropagation()} aria-label={`Blender und ${kiName} vergleichen`}
+        className="absolute inset-0 size-full cursor-ew-resize opacity-0" />
+      {zu ? null : (
+        <>
+          <button type="button" onClick={() => gross(blender)} title="Blender-Render groß ansehen"
+            className="absolute top-1.5 left-1.5 z-10 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-[#f0a050] opacity-0 transition-opacity group-hover/schieber:opacity-100 focus-visible:opacity-100">
+            Blender groß
+          </button>
+          <button type="button" onClick={() => gross(ki)} title={`Foto von ${kiName} groß ansehen`}
+            className="absolute top-1.5 right-1.5 z-10 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white opacity-0 transition-opacity group-hover/schieber:opacity-100 focus-visible:opacity-100">
+            {kiName} groß
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** A render before, small: a click shows it big above; the X takes it out of the list (the file
+    and its project stay). */
+function GwDaumen({ e, an, zeige, weg }: { e: GwErgebnis; an: boolean; zeige: () => void; weg: () => void }) {
+  const zu = useFsk18An() && !!e.fsk18
+  const src = e.ki ?? e.bild
+  return (
+    <div className="group/daumen relative shrink-0">
+      <button type="button" onClick={zeige} title={new Date(e.zeit).toLocaleString("de-DE")}
+        className={cn("block overflow-hidden rounded-md border-2 transition-colors", an ? "border-[#d6a84b]" : "border-transparent hover:border-white/30")}>
+        {src ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={src} alt="" className={cn("h-14 w-auto max-w-28 object-cover", zu && "blur-md")} />
+        ) : (
+          <span className="flex h-14 w-20 items-center justify-center bg-red-500/10 text-[10px] text-red-300">Fehler</span>
+        )}
+      </button>
+      <button type="button" onClick={weg} title="Aus der Liste nehmen (die Datei bleibt)"
+        className="absolute top-0.5 right-0.5 rounded-full bg-black/70 p-0.5 text-white/70 opacity-0 transition-opacity group-hover/daumen:opacity-100 hover:text-white">
+        <X className="size-3" />
+      </button>
     </div>
   )
 }
@@ -946,6 +1216,64 @@ function GrossSchalter({ an, titel, text, icon: Icon, onClick, ton = "kamera" }:
       <span aria-hidden className={cn("relative h-6 w-11 shrink-0 rounded-full border transition-colors",
         an ? t.schalter : "border-white/20 bg-white/[0.06]")}>
         <span className={cn("absolute top-0.5 size-[18px] rounded-full bg-white shadow transition-[left]", an ? "left-[22px]" : "left-0.5")} />
+      </span>
+    </button>
+  )
+}
+
+/** „Kamera | Person“ (Hendrik 22.11.2026, Runde 4 Punkt 2): as wide as the rows under it – the camera
+    chosen: orange with white letters; the person chosen: green with white letters (the camera then
+    only orange letters on dark). It says what the mouse moves on the plan – more reliable than
+    hitting the dots. `links`/`rechts`: the names (Beleuchtung could say „Licht | Person“). */
+function ZielSchalter({ ziel, links, rechts, titel, waehle }: {
+  ziel: Ton; links: string; rechts: string; titel: string; waehle: (wer: Ton) => void
+}) {
+  const seiten: [Ton, string, React.ComponentType<{ className?: string }>][] = [
+    ["kamera", links, Camera],
+    ["person", rechts, PersonStanding],
+  ]
+  return (
+    <div role="radiogroup" aria-label={titel} title={titel}
+      className="grid w-full grid-cols-2 gap-1 rounded-xl border border-white/10 bg-white/[0.02] p-1">
+      {seiten.map(([wer, name, Icon]) => {
+        const an = ziel === wer
+        return (
+          <button key={wer} type="button" role="radio" aria-checked={an} onClick={() => waehle(wer)}
+            className={cn("flex h-9 items-center justify-center gap-2 rounded-lg text-[14px] font-bold transition-colors",
+              an
+                ? wer === "kamera"
+                  ? "bg-[#e87d0d] text-white shadow-[0_0_12px_rgba(232,125,13,0.45)]"
+                  : "bg-emerald-500 text-white shadow-[0_0_12px_rgba(16,185,129,0.45)]"
+                : wer === "kamera"
+                  ? "text-[#f0a050] hover:bg-white/[0.04]"
+                  : "text-[#6ee7b7] hover:bg-white/[0.04]")}>
+            <Icon className="size-4" /> {name}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** A row like GrossSchalter that does something once (Hendrik 22.11.2026, Runde 4 Punkt 3): its sign,
+    name and what it does – on the right a refresh arrow instead of a switch. */
+function GrossKnopf({ titel, text, icon: Icon, onClick, ton = "kamera" }: {
+  titel: string; text: string; icon: React.ComponentType<{ className?: string }>; onClick: () => void
+  ton?: Ton
+}) {
+  const t = TOENE[ton]
+  return (
+    <button type="button" onClick={onClick} title={text}
+      className="group/knopf flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.02] px-2.5 py-2 text-left transition-colors hover:border-white/25 active:scale-[0.99]">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-white/55 transition-colors group-hover/knopf:text-white/85">
+        <Icon className="size-4" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-[13px] leading-tight font-semibold text-white/80">{titel}</span>
+        <span className="text-[11px] leading-snug text-white/45">{text}</span>
+      </span>
+      <span aria-hidden className={cn("flex h-6 w-11 shrink-0 items-center justify-center rounded-full border transition-colors", t.knopf)}>
+        <RefreshCw className="size-3.5 transition-transform duration-500 group-active/knopf:rotate-180" />
       </span>
     </button>
   )
@@ -1055,22 +1383,6 @@ function Kacheln({ liste, gewaehlt, waehle, klein, winzig, gesperrt }: {
   )
 }
 
-/** A result picture. FSK 18 (Hendrik 20.11.2026): made with a figure without clothes for the upper body
-    or the hips, it lies blurred under the „18“ sticker while the protection is on – and does not open big. */
-function Bild({ src, titel, gross, fsk18 }: { src: string; titel: string; gross: (s: string) => void; fsk18?: boolean }) {
-  const zu = useFsk18An() && !!fsk18
-  return (
-    <button type="button" onClick={() => !zu && gross(src)} disabled={zu}
-      className={cn("relative overflow-hidden rounded-lg", zu ? "cursor-not-allowed" : "cursor-zoom-in")}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={titel} aria-hidden={zu || undefined}
-        className={cn("h-52 w-auto max-w-[26rem] object-contain transition-[filter] duration-500", zu && "blur-xl brightness-75 saturate-50")} />
-      {zu ? <Fsk18Sticker /> : null}
-      <span className="absolute bottom-1 left-1 rounded bg-black/65 px-1.5 text-[10px] text-white/85">{titel}</span>
-    </button>
-  )
-}
-
 /** Blender's viewport shading as round buttons: wireframe, solid, rendered (with colours). */
 const ANSICHTEN: { id: GwAuswahl["ansicht"]; titel: string; bild: React.ReactNode }[] = [
   {
@@ -1143,10 +1455,12 @@ function Ueberblenden({ zahl: z, className, children }: {
 /** German numbers: a comma, a fixed number of places. */
 const zahl = (n: number, stellen: number) => n.toFixed(stellen).replace(".", ",")
 
-function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, zeichne, bereit, gross, breite = 320, hoehe = 180, zahlen, fsk18 }: {
+function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, zeichne, bereit, gross, breite = 320, hoehe = 180, zahlen, fsk18, seiten }: {
   vorschau: Vorschau; an: boolean; anderer: boolean
   ansicht: GwAuswahl["ansicht"]; setAnsicht: (a: GwAuswahl["ansicht"]) => void; zeichne: () => void; bereit: boolean
   gross: (s: string) => void; breite?: number; hoehe?: number; zahlen?: LiveZahlen
+  /** set („16 / 9“): the picture fills the width in this shape, at most 440 px high */
+  seiten?: string
   /** the figure misses clothes for the upper body or the hips: blurred under the „18“ sticker */
   fsk18?: boolean
 }) {
@@ -1163,8 +1477,9 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, zeichne, bereit,
   // shading circles, top middle „draw again“ (both only while the mouse is over the picture), top
   // right the big number; while Blender draws, a grey circle in the middle fills with orange.
   return (
-    <div className="flex shrink-0 flex-col gap-1.5" style={{ width: breite }}>
-      <div className="group relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/50" style={{ height: hoehe }}>
+    <div className={cn("flex flex-col gap-1.5", seiten ? "w-full items-center" : "shrink-0")} style={seiten ? undefined : { width: breite }}>
+      <div className={cn("group relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/50", seiten && "max-w-full")}
+        style={seiten ? { aspectRatio: seiten, maxHeight: 440, width: "100%" } : { height: hoehe }}>
         {vorschau.bild ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={vorschau.bild} alt="Vorschau aus Blender" onClick={() => !zu && gross(vorschau.bild!)} aria-hidden={zu || undefined}
@@ -1327,8 +1642,8 @@ function karteGroesse(zimmer: GwZimmer): [number, number] {
 
 function Karte({ raum, zimmer, a, zieh, setze, beide }: {
   raum: GwRaum; zimmer: GwZimmer; a: GwAuswahl; zieh: "kamera" | "person" | "beide"; setze: (x: number, y: number) => void
-  /** zieh "beide" (Kamera and Position in one, Hendrik 21.11.2026): the dot nearer to the click is
-      dragged; `fokus` is the one moved last – big and glowing, the other small */
+  /** zieh "beide" (Kamera and Position in one, Hendrik 21.11.2026): `fokus` is the one chosen with
+      „Kamera | Person“ – the mouse drags it anywhere on the plan; big and glowing, the other small */
   beide?: { fokus: Ton; greife: (wer: Ton) => void; kamera: (x: number, y: number) => void; person: (x: number, y: number) => void }
 }) {
   const b = zimmer.x[1] - zimmer.x[0], h = zimmer.y[1] - zimmer.y[0]
@@ -1350,11 +1665,9 @@ function Karte({ raum, zimmer, a, zieh, setze, beide }: {
   const fasse = (e: React.PointerEvent<SVGSVGElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId)
     if (beide) {
-      const r = e.currentTarget.getBoundingClientRect()
-      const mx = e.clientX - r.left, my = e.clientY - r.top
-      const zurKamera = Math.hypot(mx - px(a.kamera.x), my - py(a.kamera.y))
-      const zurPerson = Math.hypot(mx - px(a.ort.x), my - py(a.ort.y))
-      gefasst.current = zurPerson < zurKamera ? "person" : "kamera"
+      // the switch under the plan says who moves (Hendrik 22.11.2026, Runde 4) – no guessing by
+      // which dot is nearer
+      gefasst.current = beide.fokus
       beide.greife(gefasst.current)
     }
     bewege(e)
@@ -1549,40 +1862,6 @@ function PositionTeil({ raum, zimmer, a, aendern, block }: {
         <Knopf className={cn("self-center", TOENE.person.knopf)} onClick={() => aendern({ drehung: Math.round(((Math.atan2(a.kamera.x - a.ort.x, -(a.kamera.y - a.ort.y)) * 180) / Math.PI + 360) % 360) })}>
           <Camera className="size-3.5" /> Zur Kamera drehen
         </Knopf>
-      </div>
-    </div>
-  )
-}
-
-function OrdnerDialog({ ordner, zu, fertig }: { ordner: string[]; zu: () => void; fertig: (b: GwBibliothek) => void }) {
-  const [text, setText] = useState(ordner.join("\n"))
-  const [fehler, setFehler] = useState("")
-  const [laedt, setLaedt] = useState(false)
-  const zeilen = useMemo(() => text.split("\n").map((z) => z.trim()).filter(Boolean), [text])
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6" onClick={zu}>
-      <div className="flex w-full max-w-xl flex-col gap-3 rounded-2xl border border-white/15 bg-[#15171c] p-4" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-semibold text-foreground">Bibliothek: Ordner verlinken</h2>
-        <p className="text-xs text-white/55">
-          Ein Ordner je Zeile. Gemeint ist der DAZ-Inhaltsordner, in dem „People“, „Environments“ und „data“ liegen.
-          Das Studio liest nur – es verändert oder kopiert dort nichts.
-        </p>
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} spellCheck={false}
-          className="rounded-xl border border-white/15 bg-black/40 p-2 font-mono text-xs text-white/85 outline-none focus:border-white/35" />
-        {fehler ? <p className="text-xs text-red-300">{fehler}</p> : null}
-        <div className="flex justify-end gap-2">
-          <Knopf onClick={zu}>Abbrechen</Knopf>
-          <Knopf disabled={laedt || !zeilen.length} className="border-emerald-400/50 text-emerald-200"
-            onClick={() => {
-              setLaedt(true)
-              ruf<GwBibliothek>({ aktion: "ordner", ordner: zeilen })
-                .then(fertig)
-                .catch((e: unknown) => setFehler(e instanceof Error ? e.message : "Das hat nicht geklappt."))
-                .finally(() => setLaedt(false))
-            }}>
-            {laedt ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Speichern und neu einlesen
-          </Knopf>
-        </div>
       </div>
     </div>
   )

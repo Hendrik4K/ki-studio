@@ -254,3 +254,68 @@ export function kettenPort(
   if (port === "wandert") return { label: KOMBI_TITEL }
   return undefined
 }
+
+/* ---- the Blender-Modell's two lines into the Vergleich (Hendrik 22.11.2026, Runde 4, Punkt 14) -------- */
+
+/** How one of the Blender-Modell's lines into the Vergleich is drawn. */
+export type LinienSicht = { versteckt?: boolean; animation?: string }
+
+const WEG = "fw-kette-weg 1.2s ease-in-out forwards"
+const ZURUECK = "fw-kette-zurueck 1.2s ease-in-out both"
+
+/** when a camera series was switched on or off last, by its block – only while the page is open. The
+    first look only notes the state (no blinking on load); undo blinks like a click. */
+const geschaltet = new Map<string, { off: boolean; zeit: number }>()
+
+function schaltStand(block: FlowBlock): { off: boolean; frisch: boolean } {
+  const off = !!block.off
+  const alt = geschaltet.get(block.id)
+  if (!alt) {
+    geschaltet.set(block.id, { off, zeit: 0 })
+    return { off, frisch: false }
+  }
+  if (alt.off !== off) {
+    geschaltet.set(block.id, { off, zeit: Date.now() })
+    return { off, frisch: true }
+  }
+  return { off, frisch: Date.now() - alt.zeit < DAUER_MS }
+}
+
+/**
+ * Brennweiten-Studio: the Blender-Modell feeds both series, so its link into the Vergleich is drawn as
+ * two lines – one to the row of „Kamera wandert“ (the input „modell“, at the names of the first
+ * series), one to the row of „Objektiv wechselt“ (at the names of the second, the place
+ * „modell-objektiv“ in ReiheGrid). A series switched off loses its line, blinking out with the chain's
+ * pattern (and blinking in again when switched on); chained, Objektiv's line goes with its series.
+ * With no series on, the first line stays, so the model still shows as linked. Undefined: not a
+ * Vergleich with both camera blocks – one line as before.
+ */
+export function modellLinien(
+  flow: Pick<Flow, "blocks" | "links">,
+  reiheId: string
+): { wandert: LinienSicht; objektiv: LinienSicht } | undefined {
+  const paar = kettenPaare(flow).find((p) => p.reihe.id === reiheId)
+  if (!paar) return undefined
+  const w = schaltStand(paar.wandert)
+  const o = schaltStand(paar.objektiv)
+  const sicht = (s: { off: boolean; frisch: boolean }): LinienSicht =>
+    s.off
+      ? s.frisch
+        ? { animation: WEG }
+        : { versteckt: true }
+      : s.frisch
+        ? { animation: ZURUECK }
+        : {}
+  const an = !!paar.reihe.kameraKette
+  const k = gewechselt.get(paar.reihe.id)
+  const ketteFrisch = !!k && k.an === an && Date.now() - k.zeit < DAUER_MS
+  const objektiv: LinienSicht = an
+    ? ketteFrisch
+      ? { animation: WEG }
+      : { versteckt: true }
+    : ketteFrisch && !o.off
+      ? { animation: ZURUECK }
+      : sicht(o)
+  const eineAn = an ? !w.off : !w.off || !o.off
+  return { wandert: eineAn ? sicht(w) : {}, objektiv }
+}

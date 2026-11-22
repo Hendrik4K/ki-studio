@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { PointerEvent, ReactNode, RefObject } from "react"
 import {
   Check,
+  EyeOff,
   FolderOpen,
   Link,
   Loader2,
@@ -42,7 +43,7 @@ import {
 import type { BlenderVorlage } from "@/lib/studio/blender-vorlagen"
 import { useEigenePosen } from "@/lib/studio/posen-namen"
 import { cn } from "@/lib/utils"
-import { dazFsk18 } from "./blender-modelle-daz"
+import { ArchivZeile, dazFsk18 } from "./blender-modelle-daz"
 import { Fsk18 } from "./fsk18"
 import { NoFab } from "./no-fab"
 import { PoseName } from "./pose-name"
@@ -1887,6 +1888,9 @@ export function BlenderModelInput({
   ].filter(
     (p) => !personAusgeblendet(p) && vorlagen.some((v) => v.person === p)
   )
+  // Punkt 9 (Hendrik 22.11.2026, Runde 4): people hidden in this flow's block – they wait in its archive
+  const personenAus = block.personenAus ?? []
+  const sichtbarePersonen = personen.filter((p) => !personenAus.includes(p))
   const vorlagenVon = (person: string) =>
     vorlagen.filter((v) => v.person === person)
   const standardVon = (person: string) =>
@@ -1896,6 +1900,13 @@ export function BlenderModelInput({
     sammlung?.modelle.find((m) => personVon(m) === person)?.vorschau ??
     standardVon(person)?.vorschau
   const vorlageBild = (v: BlenderVorlage) => v.vorschau ?? personBild(v.person)
+  const archivPersonen = personen
+    .filter((p) => personenAus.includes(p))
+    .map((p) => ({
+      id: p,
+      name: standardVon(p)?.personName ?? p,
+      bild: personBild(p) ?? null,
+    }))
   const legacy = sammlung?.modelle.find(
     (m) => m.ordner === check?.ordner && m.blend === check?.blend
   )
@@ -1925,16 +1936,16 @@ export function BlenderModelInput({
           bildVon={vorlageBild}
           onMarkiere={setMarkiert}
         />
-      ) : personen.length ? (
+      ) : sichtbarePersonen.length ? (
         // big tiles like the Vorlagen row (Hendrik 19.11.2026) – as many per line as the block is wide
         <div className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
-          {personen.map((person) => {
+          {sichtbarePersonen.map((person) => {
             const an = person === gewaehltePerson
             const standard = standardVon(person)
             const bild = personBild(person)
             const ohne = sammlung.modelle.find((m) => personVon(m) === person)
             return (
-              <div key={person} className="relative min-w-0">
+              <div key={person} className="group/person relative min-w-0">
                 <button
                   type="button"
                   aria-pressed={an}
@@ -1978,10 +1989,35 @@ export function BlenderModelInput({
                     {standard?.personName ?? person}
                   </span>
                 </button>
+                {/* Punkt 9: like a piece of clothing – a bar slides up from the bottom edge, „Ausblenden“
+                    puts the person into this flow's archive (the chosen one stays) */}
+                {!an && !disabled ? (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-9 overflow-hidden rounded-b-lg">
+                    <div className="flex size-full translate-y-full bg-[#161616] transition-transform duration-300 ease-out group-focus-within/person:translate-y-0 group-hover/person:translate-y-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPatch({ personenAus: [...personenAus, person] })
+                        }
+                        title={`„${standard?.personName ?? person}“ in diesem Ablauf ausblenden – das Archiv über „Vorlage wählen“ holt sie zurück`}
+                        aria-label="Ausblenden"
+                        className="pointer-events-auto flex flex-1 items-center justify-center gap-1.5 text-[11px] text-white transition-colors hover:bg-red-600 hover:text-black"
+                      >
+                        <EyeOff className="size-4.5" />
+                        Ausblenden
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             )
           })}
         </div>
+      ) : personen.length ? (
+        <span className="text-q-caption-sm-regular text-q-text-tertiary">
+          Alle Personen sind in diesem Ablauf ausgeblendet – im Archiv
+          zurückholen.
+        </span>
       ) : (
         <span className="text-q-caption-sm-regular text-q-text-tertiary">
           {vorlagenGeladen
@@ -1989,6 +2025,16 @@ export function BlenderModelInput({
             : "Vorlagen werden gelesen …"}
         </span>
       )}
+      {/* Punkt 9: over „Vorlage wählen“ the archive of the people hidden in this flow – only while there are some */}
+      {!waehlen && archivPersonen.length ? (
+        <ArchivZeile
+          eintraege={archivPersonen}
+          onZurueck={(id) =>
+            onPatch({ personenAus: personenAus.filter((p) => p !== id) })
+          }
+          onAlle={() => onPatch({ personenAus: [] })}
+        />
+      ) : null}
       {gewaehltePerson ? (
         <button
           type="button"

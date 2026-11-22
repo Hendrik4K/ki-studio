@@ -689,9 +689,156 @@ export function FormatZeile({
   )
 }
 
-/** "Realismus der Figur", right under the pictures: under the slider "wie in Blender" and
-    "fotorealistisch" – the nearer the slider, the brighter the word: Blender's orange on the left, the
-    studio's green on the right (Professor 20.11.2026). The AI is chosen in the header (LichtKiSchalter). */
+/** Realismus-Regler (Hendrik 22.11.2026, Runde 4, Punkt 13): three areas on the bar – „wie in Blender“
+    on the left, „fotorealistisch“ in the MIDDLE, „neuer Mensch“ on the right (from KREA_ECHT_AB on Krea
+    paints the person anew). The stored `realismus` (0 … 1) keeps its meaning: only where the slider
+    stands for it changes – 0 … 0.6 fill the left two thirds, 0.6 … 1 the right third. So saved flows
+    give the same pictures and finished pictures' keys (kiKey) stay valid. */
+const NEU_AB = KREA_ECHT_AB
+const DRITTEL = 1 / 3
+
+/** where the slider stands (0 … 1) for a stored „Realismus“ */
+export function realismusStelle(realismus: number): number {
+  const r = Math.min(1, Math.max(0, realismus))
+  return r <= NEU_AB
+    ? (r / NEU_AB) * 2 * DRITTEL
+    : 2 * DRITTEL + ((r - NEU_AB) / (1 - NEU_AB)) * DRITTEL
+}
+
+/** the „Realismus“ stored for a place of the slider (two decimals, as before) */
+export function stelleRealismus(stelle: number): number {
+  const p = Math.min(1, Math.max(0, stelle))
+  const r =
+    p <= 2 * DRITTEL
+      ? (p / (2 * DRITTEL)) * NEU_AB
+      : NEU_AB + ((p - 2 * DRITTEL) / DRITTEL) * (1 - NEU_AB)
+  return Math.round(r * 100) / 100
+}
+
+/** „neuer Mensch“: purple, the third area */
+export const NEU_LILA = "#a855f7"
+
+const glatt = (x: number) => {
+  const t = Math.min(1, Math.max(0, x))
+  return t * t * (3 - 2 * t)
+}
+
+/** how far the slider is into the green and into the purple area (0 … 1, soft at the borders) */
+function bereicheVon(stelle: number) {
+  const breite = 0.14
+  return {
+    gruen: glatt((stelle - (DRITTEL - breite / 2)) / breite),
+    lila: glatt((stelle - (2 * DRITTEL - breite / 2)) / breite),
+  }
+}
+
+/** the bar's colour for a place: orange (Blender) → green (fotorealistisch) → purple (neuer Mensch) */
+export function realismusFarbe(stelle: number): string {
+  const { gruen, lila } = bereicheVon(stelle)
+  return `color-mix(in oklab, color-mix(in oklab, ${BLENDER_ORANGE}, var(--color-primary) ${Math.round(gruen * 100)}%), ${NEU_LILA} ${Math.round(lila * 100)}%)`
+}
+
+/** a word under the slider: in its colour while the slider is in its area, else grey */
+function leuchten(anteil: number, farbe: string): CSSProperties {
+  return {
+    color: `color-mix(in oklab, ${farbe} ${Math.round(anteil * 100)}%, var(--color-zinc-500))`,
+    textShadow:
+      anteil > 0.15
+        ? `0 0 ${Math.round(anteil * 8)}px color-mix(in oklab, ${farbe} ${Math.round(anteil * 55)}%, transparent)`
+        : undefined,
+  }
+}
+
+/** The bar of „Realismus der Figur“ – Lichtstufen and Vergleich (studio-reihe-block.tsx) share it:
+    three faint areas with a thin gap between them, the filled part and the knob in the colour of
+    where it stands, under it „wie in Blender“, „fotorealistisch“ and „neuer Mensch“. */
+export function RealismusLeiste({
+  realismus,
+  bis,
+  bisText,
+  disabled,
+  onChange,
+}: {
+  realismus: number
+  /** the highest „Realismus“ that still changes something (a Vergleich with Krea 2 stops at its
+      series' kiMax): the slider goes only so far, the rest of the bar is shaded */
+  bis?: number
+  /** why it stops there (shown on the shaded part) */
+  bisText?: string
+  disabled: boolean
+  onChange: (realismus: number) => void
+}) {
+  const grenze = bis === undefined ? 1 : Math.min(1, Math.max(0, bis))
+  const ende = realismusStelle(grenze)
+  const stelle = realismusStelle(Math.min(realismus, grenze))
+  const { gruen, lila } = bereicheVon(stelle)
+  const farbe = realismusFarbe(stelle)
+  const zonen = `linear-gradient(90deg, color-mix(in oklab, ${BLENDER_ORANGE} 24%, transparent) 0 33.33%, color-mix(in oklab, var(--color-primary) 20%, transparent) 33.33% 66.67%, color-mix(in oklab, ${NEU_LILA} 28%, transparent) 66.67% 100%)`
+  return (
+    <>
+      <div
+        className="relative"
+        style={{ "--regler": farbe, "--zonen": zonen } as CSSProperties}
+      >
+        <Slider
+          aria-label="Realismus der Figur"
+          min={0}
+          max={1}
+          step={0.01}
+          disabled={disabled}
+          value={[Math.round(stelle * 1000) / 1000]}
+          onValueChange={(next) =>
+            onChange(
+              Math.min(
+                grenze,
+                stelleRealismus(Array.isArray(next) ? next[0] : next)
+              )
+            )
+          }
+          className="cursor-pointer [&_[data-slot=slider-range]]:[background:var(--regler)] [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:size-4! [&_[data-slot=slider-thumb]]:[border-color:var(--regler)] [&_[data-slot=slider-thumb]]:border-2 [&_[data-slot=slider-track]]:h-2! [&_[data-slot=slider-track]]:[background:var(--zonen)] [&>div]:py-3"
+        />
+        {/* the borders of the three areas: a thin gap in the bar */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2"
+        >
+          {[DRITTEL, 2 * DRITTEL].map((x) => (
+            <span
+              key={x}
+              className="absolute inset-y-0 w-[3px] -translate-x-1/2 bg-zinc-950"
+              style={{ left: `${x * 100}%` }}
+            />
+          ))}
+          {ende < 0.995 ? (
+            // beyond what the series allows: shaded, striped
+            <span
+              className="absolute inset-y-0 right-0 rounded-r-full bg-[repeating-linear-gradient(135deg,rgba(9,9,11,0.82)_0_4px,rgba(9,9,11,0.55)_4px_8px)]"
+              style={{ left: `${ende * 100}%` }}
+              title={bisText}
+            />
+          ) : null}
+        </span>
+      </div>
+      <span className="-mt-1.5 grid grid-cols-3 text-[12px] leading-none font-semibold transition-colors">
+        <span className="text-left" style={leuchten(1 - gruen, BLENDER_ORANGE)}>
+          wie in Blender
+        </span>
+        <span
+          className="text-center"
+          style={leuchten(gruen * (1 - lila), "var(--color-primary)")}
+        >
+          fotorealistisch
+        </span>
+        <span className="text-right" style={leuchten(lila, NEU_LILA)}>
+          neuer Mensch
+        </span>
+      </span>
+    </>
+  )
+}
+
+/** "Realismus der Figur", right under the pictures (RealismusLeiste: three areas, Hendrik 22.11.2026,
+    Runde 4). The AI is chosen in the header (LichtKiSchalter). */
 export function RealismusRegler({
   block,
   disabled,
@@ -704,47 +851,20 @@ export function RealismusRegler({
   const realismus = block.realismus ?? 0
   const ki = block.lichtKi ?? LICHT_KI_STANDARD
   const naehe = naeheOfRealismus(realismus)
-  const leuchten = (naehe: number, farbe: string): CSSProperties => {
-    // the nearer word stands out clearly in its colour, the other one fades to grey
-    const t = Math.min(1, Math.max(0, (naehe - 0.2) / 0.7))
-    const anteil = t * t * (3 - 2 * t)
-    return {
-      color: `color-mix(in oklab, ${farbe} ${Math.round(anteil * 100)}%, var(--color-zinc-500))`,
-      textShadow:
-        anteil > 0.15
-          ? `0 0 ${Math.round(anteil * 8)}px color-mix(in oklab, ${farbe} ${Math.round(anteil * 55)}%, transparent)`
-          : undefined,
-    }
-  }
   return (
     <div
       className="flex flex-col"
       title={
         ki === "krea"
-          ? `Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht Krea 2 aus jedem der vier Bilder ein Foto, nah an Blender. Ab gut der Mitte malt Krea die Person neu als echten, fotografierten Menschen – Pose, Bildausschnitt, Kleidung und Lichtrichtung bleiben – und zwar EIN Foto aus der hellsten Stufe; jede Stufe bekommt ihr Licht aus Blender darauf, so unterscheiden sich die Bilder wirklich nur im Licht.${realismus >= 0.05 ? ` Jetzt: Stärke ${lichtKrea(realismus).staerke}.` : ""}`
-          : `Ganz links bleibt die Figur genau wie in Blender. Weiter rechts macht ${LICHT_KIS[ki].name} aus jedem der vier Bilder ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert. Danach kommt das Licht der Stufe aus Blender zurück auf das Foto, damit sich die Bilder wirklich nur im Licht unterscheiden. Weiter rechts = freier gemalt, weicht aber etwas mehr von der Figur ab.${naehe ? ` Jetzt: Nähe „${naehe}“.` : ""}`
+          ? `Links („wie in Blender“) bleibt die Figur nah an Blender – ganz links genau wie in Blender. In der Mitte („fotorealistisch“) macht Krea 2 aus jedem der vier Bilder ein Foto, nah an Blender. Rechts („neuer Mensch“) malt Krea die Person neu als echten, fotografierten Menschen – Pose, Bildausschnitt, Kleidung und Lichtrichtung bleiben – und zwar EIN Foto aus der hellsten Stufe; jede Stufe bekommt ihr Licht aus Blender darauf, so unterscheiden sich die Bilder wirklich nur im Licht.${realismus >= 0.05 ? ` Jetzt: Stärke ${lichtKrea(realismus).staerke}.` : ""}`
+          : `Ganz links bleibt die Figur genau wie in Blender. Zur Mitte („fotorealistisch“) macht ${LICHT_KIS[ki].name} aus jedem der vier Bilder ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert. Danach kommt das Licht der Stufe aus Blender zurück auf das Foto, damit sich die Bilder wirklich nur im Licht unterscheiden. Rechts („neuer Mensch“) = freier gemalt, weicht aber mehr von der Figur ab.${naehe ? ` Jetzt: Nähe „${naehe}“.` : ""}`
       }
     >
-      <Slider
-        aria-label="Realismus der Figur"
-        min={0}
-        max={1}
-        step={0.01}
+      <RealismusLeiste
+        realismus={realismus}
         disabled={disabled}
-        value={[realismus]}
-        onValueChange={(next) =>
-          onPatch({ realismus: Array.isArray(next) ? next[0] : next })
-        }
-        className="cursor-pointer [&_[data-slot=slider-thumb]]:size-4! [&_[data-slot=slider-track]]:h-2! [&>div]:py-3"
+        onChange={(realismus) => onPatch({ realismus })}
       />
-      <span className="-mt-1.5 flex justify-between text-[12px] leading-none font-semibold transition-colors">
-        <span style={leuchten(1 - realismus, BLENDER_ORANGE)}>
-          wie in Blender
-        </span>
-        <span style={leuchten(realismus, "var(--color-primary)")}>
-          fotorealistisch
-        </span>
-      </span>
     </div>
   )
 }
@@ -929,6 +1049,10 @@ export function Schild({ children }: { children: ReactNode }) {
   )
 }
 
+/** an empty place for a picture (Lichtstufen and Vergleich): dark, the picture symbol big in it */
+export const PLATZHALTER =
+  "flex aspect-[4/5] w-full items-center justify-center rounded-md bg-zinc-900 ring-1 ring-white/[0.06] ring-inset"
+
 export function Picture({
   url,
   alt,
@@ -966,12 +1090,13 @@ export function Picture({
     </a>
   ) : (
     <div className={rahmen}>
-      {/* still empty: a grey stock picture where the photo will go (Hendrik 21.11.2026) */}
-      <div className="flex aspect-[4/5] w-full items-center justify-center rounded-md bg-zinc-700">
+      {/* still empty: a stock picture where the photo will go (Hendrik 21.11.2026) – bigger, on a
+          darker ground (Runde 4, Punkt 12) */}
+      <div className={PLATZHALTER}>
         {working ? (
-          <Loader2 className="size-4 animate-spin text-primary/70" />
+          <Loader2 className="size-7 animate-spin text-primary/70" />
         ) : (
-          <ImageIcon aria-hidden className="size-6 text-white/25" />
+          <ImageIcon aria-hidden className="h-auto w-1/3 max-w-14 text-white/20" strokeWidth={1.5} />
         )}
       </div>
       <Schild>{schild}</Schild>

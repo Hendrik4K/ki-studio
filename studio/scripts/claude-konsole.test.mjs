@@ -25,7 +25,8 @@ class MockSicherungsFehler extends Error {}
 function rig(plans, options={}) {
   const files=new Map()
   if(options.key !== false) files.set(keyFile,secret)
-  if(options.budget !== undefined) files.set(ledgerFile,JSON.stringify({spent_usd:0,budget_eur:options.budget,rate:1,entries:[]}))
+  // Festes Budget 100 USD: options.budget = verbleibende USD, also bereits verbraucht = 100 - budget.
+  if(options.budget !== undefined) files.set(ledgerFile,JSON.stringify({spent_usd:Math.max(0,100-options.budget),budget_eur:100,rate:1,entries:[]}))
   const fstat={isFile:()=>true,isDirectory:()=>true,isSymbolicLink:()=>false}
   const mockFs={
     async open(file) { if(!files.has(file)) throw Object.assign(new Error('missing'),{code:'ENOENT'}); return {stat:async()=>fstat,chmod:async()=>{},readFile:async()=>files.get(file),close:async()=>{}} },
@@ -224,7 +225,7 @@ await test('Abo ohne Key und bei API-Budget 0; keine API-Kosten',async()=>{
  const r=rig([{events:[ok()]}],{key:false,budget:0});const j=await r.finish((await r.start()).id)
  assert.equal(j.status,'fertig');assert.equal(j.zugang,'abo');assert.equal(j.kosten_usd,0)
  assert.equal(r.calls[0].opts.env.ANTHROPIC_API_KEY,undefined);assert.equal(r.calls[0].opts.env.ANTHROPIC_AUTH_TOKEN,undefined);assert.equal(r.calls[0].opts.env.CLAUDE_CODE_USE_BEDROCK,undefined)
- assert.ok(!r.calls[0].args.includes('--max-budget-usd'));assert.equal(JSON.parse(r.files.get(ledgerFile)).spent_usd,0)
+ assert.ok(!r.calls[0].args.includes('--max-budget-usd'));assert.equal(JSON.parse(r.files.get(ledgerFile)).spent_usd,100) // unverändert: nichts gebucht
 })
 await test('rejected -> API --resume derselben Sitzung; nur API gebucht',async()=>{
  const r=rig([{events:[limit(1795053600),bad],code:1},{events:[ok(1.25)]}]);const j=await r.finish((await r.start()).id)

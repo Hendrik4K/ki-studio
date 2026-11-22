@@ -350,9 +350,9 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   gwrender: {
     title: "Render",
-    hint: "Blender rendert die Szene; der KI-Render macht danach mit Krea 2 ein Foto daraus. Die Ergebnisse stehen nebeneinander.",
+    hint: "Blender rendert die Szene. Oben im Kopf die AI: „Nur Render“ oder Blender und danach FLUX.2 Klein, FLUX 3 Klein oder Krea 2, die ein Foto daraus machen – mit allen Einstellungen des Modells und eigenem Prompt. „Render vs. AI“ zeigt beides als Schieber: das Blender-Bild unter dem AI-Foto. Jedes fertige Bild kommt als Projekt in den Ergebnis-Ordner rechts.",
     inputs: [{ id: "szene", label: "Szene", type: "szene" }],
-    ki: ["Blender + Krea 2 AI", "rendert die Szene, auf Wunsch fotorealistisch"],
+    ki: ["Blender + FLUX/Krea AI", "rendert die Szene, auf Wunsch fotorealistisch"],
     only: ["goldener"],
   },
   chfigur: {
@@ -1296,6 +1296,9 @@ export type FlowBlock = {
   stoffe?: Partial<Record<GarmentKind, FabricChoice>>
   /** Blender-Modell: the folder and what is left out */
   modell?: ModelChoice
+  /** Blender-Modell (Hendrik 22.11.2026, Runde 4 Punkt 9): the people hidden in this flow's block with
+      „Ausblenden“ – they wait in its „Archiv“ over „Vorlage wählen“ (only this flow, not the others) */
+  personenAus?: string[]
   /** Shots: one picture per entry, in this order */
   shots?: string[]
   /** Shots: how freely the picture model follows the words (0 stays at the render, 1 free) */

@@ -158,7 +158,13 @@ export type GwAuswahl = {
   lichtAn: boolean
   licht: GwLicht
   render: {
+    /** „Nur Render“ (blender) or Blender + an AI (ki) – which AI, its settings, its prompt and its
+        Realismus live on the Render block itself (FlowBlock lichtKi, kiWerte, prompt, realismus,
+        lichtMp), like the Lichtstudio (Hendrik 22.11.2026, Runde 4 Punkt 6) */
     art: "blender" | "ki"
+    /** „Render vs. AI“ in the block's header: on – both, as a slider (Blender under the AI photo);
+        off – only the AI photo */
+    vergleich: boolean
     lichtUebernehmen: boolean
     qualitaet: number
     realismus: number
@@ -205,6 +211,7 @@ export const GW_STANDARD: GwAuswahl = {
   licht: GW_LICHT_STANDARD,
   render: {
     art: "blender",
+    vergleich: true,
     lichtUebernehmen: true,
     qualitaet: 0.5,
     realismus: 0.4,
@@ -218,6 +225,10 @@ export type GwErgebnis = {
   bild: string
   /** the KI photo made of it, once there */
   ki?: string
+  /** which AI made it („FLUX.2 Klein“ …) – older results: Krea 2 */
+  kiName?: string
+  /** the Blender picture as the bridge serves it – for the result project */
+  quelle?: string
   art: "blender" | "ki"
   zeit: number
   sekunden?: number

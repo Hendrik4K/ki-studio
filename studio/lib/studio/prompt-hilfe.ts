@@ -17,6 +17,19 @@ export type PromptHilfe = {
 }
 
 export const PROMPT_HILFE = {
+  // Blender Studio, Render with AI (Hendrik 22.11.2026, Runde 4 Punkt 6): words for the photo made of the render
+  gwrender: {
+    thema:
+      "the words for turning a Blender render of a person in a room into a real photograph: the photo look (camera, lens, film or digital), real skin with pores, real hair and fabric texture, the colour mood and the atmosphere of the room. Keep the person, pose, clothing, room and camera angle exactly as they are – do not invent new objects.",
+    zweck:
+      "a prompt that turns a Blender render of a person in a room into a photorealistic photograph without changing person, pose, clothing, room or camera angle: photo look, real skin, hair and fabric, colour mood and atmosphere.",
+    geprueft: false,
+    beispiele: [
+      "Fotorealistisches Foto genau dieser Szene, Vollformatkamera mit 35-mm-Objektiv. Echte Haut mit Poren, einzelne Haarsträhnen, Stoff mit sichtbarer Webung. Warme Abendstimmung, weiches Licht der Lampen im Raum.",
+      "Natürliches Reportagefoto dieser Szene, 28 mm, leichtes Filmkorn. Echte Haut, echte Haare, matte Stoffe. Kühles Tageslicht durch die Fenster, ruhige, klare Farben.",
+      "Editorial-Foto genau dieser Szene, 50 mm bei Blende 2,8. Lebendige Augen mit Glanzlicht, natürliche Hautunebenheiten, feine Einzelheiten an Möbeln und Stoffen. Elegante, gedämpfte Farbstimmung.",
+    ],
+  },
   lichtstufen: {
     thema:
       "the base words of a photorealistic studio portrait (head and shoulders) that are put in front of every light stage. Describe the photo look and the mood: camera and lens, real skin with pores, real hair and fabric texture, the colour of the plain studio wall, the colour mood of the picture and the person's calm expression. Do NOT say where lamps stand or where the light comes from – every stage adds its own light afterwards.",

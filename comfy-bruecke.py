@@ -8526,6 +8526,148 @@ def make_project(data):
     return {"projekt": stamp, "ablage": project["ablage_bild"].replace(os.path.expanduser("~"), "~", 1)}
 
 
+VERGLEICH_SCHRIFTEN = ("/usr/share/fonts/rsms-inter-fonts/Inter-Bold.ttf",
+                       "/usr/share/fonts/google-noto/NotoSans-Bold.ttf",
+                       "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf")
+
+
+def vergleichsbild(data, ziel):
+    """Runde 4, Punkt 11 (Hendrik 22.11.2026): alle Bilder einer Reihe (Lichtstudio, Brennweite, Schärfentiefe,
+    Kameraposition …) als ein beschriftetes Vergleichsbild. „uebereinander“ (auch beim Schieber): jede Reihe
+    (Blender, die KI) eine Zeile, die Stufen/Varianten als Spalten; „nebeneinander“: Blender und KI als Spalten,
+    eine Zeile je Stufe. Mehrere Abschnitte (Brennweiten-Studio mit zwei Reihen) stehen untereinander, jeder mit
+    seinem Namen. Das Studio schickt die Angaben (lib/studio/ergebnis-namen.ts, vergleichsBild). True: das Bild
+    liegt als JPEG unter `ziel`."""
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
+    angaben = data.get("vergleichsbild")
+    if not isinstance(angaben, dict):
+        return False
+    quer = angaben.get("anordnung") == "nebeneinander"
+    abschnitte = []
+    for ab in (angaben.get("abschnitte") or [])[:6]:
+        if not isinstance(ab, dict):
+            continue
+        reihen = []
+        for reihe in (ab.get("reihen") or [])[:4]:
+            if not isinstance(reihe, dict):
+                continue
+            pfade = [url_to_path(u) if isinstance(u, str) else None for u in (reihe.get("bilder") or [])[:24]]
+            if any(pfade):
+                reihen.append((str(reihe.get("name") or "")[:60], pfade))
+        if not reihen:
+            continue
+        spalten = [str(s or "")[:60] for s in (ab.get("spalten") or [])[:24]]
+        anzahl = max(len(spalten), *(len(p) for _, p in reihen))
+        spalten += [f"Bild {i + 1:02d}" for i in range(len(spalten), anzahl)]
+        reihen = [(name, p + [None] * (anzahl - len(p))) for name, p in reihen]
+        if quer:  # Blender und KI als Spalten, eine Zeile je Stufe
+            kopf, links = [name for name, _ in reihen], spalten
+            zellen = [[p[i] for _, p in reihen] for i in range(anzahl)]
+        else:
+            kopf, links = spalten, [name for name, _ in reihen]
+            zellen = [p for _, p in reihen]
+        abschnitte.append((str(ab.get("titel") or "")[:80], kopf, links, zellen))
+    if not abschnitte:
+        return False
+
+    def schrift(groesse):
+        for pfad in VERGLEICH_SCHRIFTEN:
+            if os.path.isfile(pfad):
+                return ImageFont.truetype(pfad, groesse)
+        return ImageFont.load_default(groesse)
+
+    # die Zelle: so geformt wie das erste Bild, höchstens ~6000 px breit insgesamt
+    erstes = next(p for _, _, _, z in abschnitte for zeile in z for p in zeile if p)
+    with Image.open(erstes) as bild:
+        b, h = ImageOps.exif_transpose(bild).size
+    spalten_max = max(len(k) for _, k, _, _ in abschnitte)
+    hoehe = 720
+    breite = max(1, round(hoehe * b / h))
+    if spalten_max * breite > 5600:
+        breite = 5600 // spalten_max
+        hoehe = max(1, round(breite * h / b))
+    titel_s, abschnitt_s, kopf_s, zeile_s = schrift(46), schrift(34), schrift(28), schrift(30)
+    rand, luecke, kopf_h = 40, 14, 64
+    messen = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+
+    def umbrechen(text, font, max_breite):
+        zeilen, jetzt = [], ""
+        for wort in text.split():
+            probe = f"{jetzt} {wort}".strip()
+            if jetzt and messen.textlength(probe, font=font) > max_breite:
+                zeilen.append(jetzt)
+                jetzt = wort
+            else:
+                jetzt = probe
+        return [*zeilen, jetzt] if jetzt else zeilen
+
+    # die Spalte der Zeilennamen: so breit wie der längste Name, höchstens 320 px (dann umgebrochen)
+    links_b = min(320, max([160, *(int(messen.textlength(t, font=zeile_s)) + 2 * 24
+                                  for _, _, links, _ in abschnitte for t in links)]))
+    titel = str(angaben.get("titel") or "Vergleich")[:90]
+    gesamt_b = rand + links_b + spalten_max * (breite + luecke) - luecke + rand
+    gesamt_h = rand + 60 + 24
+    for name, _, links, _ in abschnitte:
+        gesamt_h += (56 if name else 0) + kopf_h + len(links) * (hoehe + luecke) + 24
+    gesamt_h += rand - 24
+    leinwand = Image.new("RGB", (gesamt_b, gesamt_h), "#141414")
+    zeichnen = ImageDraw.Draw(leinwand)
+    zeichnen.text((rand, rand), titel, font=titel_s, fill="#d4ff3a")
+    zeichnen.text((gesamt_b - rand, rand + 14), time.strftime("%d.%m.%Y %H:%M"), font=kopf_s,
+                  fill="#8a8a8a", anchor="ra")
+    y = rand + 60 + 24
+
+    def farbe(text):
+        return "#f0a050" if text.lower().startswith("blender") else "#ffffff"
+
+    for name, kopf, links, zellen in abschnitte:
+        if name:
+            zeichnen.text((rand, y + 8), name, font=abschnitt_s, fill="#ffffff")
+            y += 56
+        x0 = rand + links_b
+        for i, text in enumerate(kopf):
+            zeilen = umbrechen(text, kopf_s, breite - 12)[:2]
+            mitte = x0 + i * (breite + luecke) + breite // 2
+            for n, z in enumerate(zeilen):
+                zeichnen.text((mitte, y + kopf_h - 12 - (len(zeilen) - 1 - n) * 32), z, font=kopf_s,
+                              fill=farbe(text), anchor="ms")
+        y += kopf_h
+        for r, text in enumerate(links):
+            zeilen = umbrechen(text, zeile_s, links_b - 2 * 24)[:6]
+            oben = y + hoehe // 2 - (len(zeilen) * 38) // 2
+            for n, z in enumerate(zeilen):
+                zeichnen.text((rand, oben + n * 38), z, font=zeile_s, fill=farbe(text))
+            for c, pfad in enumerate(zellen[r]):
+                x = x0 + c * (breite + luecke)
+                zeichnen.rectangle((x, y, x + breite - 1, y + hoehe - 1), fill="#1f1f1f")
+                if not pfad:
+                    zeichnen.text((x + breite // 2, y + hoehe // 2), "–", font=abschnitt_s, fill="#555555",
+                                  anchor="mm")
+                    continue
+                try:
+                    with Image.open(pfad) as bild:
+                        bild = ImageOps.exif_transpose(bild)
+                        bild = ImageOps.contain(bild.convert("RGBA"), (breite, hoehe), Image.LANCZOS)
+                        leinwand.paste(bild, (x + (breite - bild.width) // 2, y + (hoehe - bild.height) // 2), bild)
+                except OSError:
+                    continue
+            y += hoehe + luecke
+        y += 24
+    leinwand.save(ziel, "JPEG", quality=90, optimize=True)
+    return True
+
+
+def vergleichsbild_dazu(data, tmp, name):
+    """vergleichsbild in den Projektordner: (Pfad, Name) zum Anhängen an die Dateien – [] ohne Angaben oder wenn
+    das Zusammensetzen scheitert (das Projekt entsteht trotzdem)."""
+    ziel = os.path.join(tmp, "vergleich.jpg")
+    try:
+        return [(ziel, name)] if vergleichsbild(data, ziel) else []
+    except Exception as err:  # noqa: BLE001 – nur das Vergleichsbild fehlt dann
+        print(f"Vergleichsbild nicht möglich: {err}", flush=True)
+        return []
+
+
 def projekt_ergaenzen(data, bilder):
     """Lichtstufen „Neu rendern“ (Professor 20.11.2026): die neuen KI-Bilder kommen in das bestehende Projekt (ZIP
     oder Ordner) unter „Neu gerendert 2/“, „… 3/“ – kein neues Projekt, nichts wird ersetzt. Bilder, die schon
@@ -8579,6 +8721,8 @@ def projekt_ergaenzen(data, bilder):
             with open(text, "w") as fh:
                 fh.write(f"{unter} – {time.strftime('%d.%m.%Y %H:%M')}\n\n{notiz}\n")
             dateien.append((text, f"{unter}/Einstellungen.txt"))
+        # Runde 4, Punkt 11: auch der neue Lauf als ein Vergleichsbild aller Bilder
+        dateien += vergleichsbild_dazu(data, tmp, f"{unter}/00 Vergleich.jpg")
         if ordner and os.path.isdir(ordner):
             for pfad, name in dateien:
                 os.makedirs(os.path.dirname(os.path.join(ordner, name)), exist_ok=True)
@@ -8687,6 +8831,8 @@ def series_project(data, bilder):
             with open(protocol, "w") as fh:
                 fh.write("\n".join(lines))
             files.append((protocol, "Protokoll.txt"))
+        # Runde 4, Punkt 11 (Lichtstudio, Vergleich): alle Bilder zusammen als ein beschriftetes Vergleichsbild
+        files += vergleichsbild_dazu(data, tmp, "00 Vergleich.jpg")
         project = save_project(stamp, titel, None, bilder[0], files, ablauf=flow_of(data), art="bilder")
     if project.get("ablage_ordner"):  # das erste Bild liegt schon im Ordner
         project["ablage_bild"] = os.path.join(project["ablage_ordner"], files[0][1])

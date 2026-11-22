@@ -1,6 +1,6 @@
 "use client"
 
-import { Link2, Unlink2 } from "lucide-react"
+import { Link, Unlink } from "lucide-react"
 import { Fragment } from "react"
 
 import type { Flow, FlowBlock } from "@/lib/studio/fashion-flow"
@@ -361,7 +361,9 @@ export function KameraKetten({
         const a = punktVon(paar.wandert)
         const b = punktVon(paar.objektiv)
         const an = !!paar.reihe.kameraKette
-        const Icon = an ? Link2 : Unlink2
+        // the chain link of the Blender-Modell's little blocks (blender-model-block.tsx, Hendrik 22.11.2026,
+        // Runde 4, Punkt 14) instead of the flat link
+        const Icon = an ? Link : Unlink
         // the chain link stands free on the line (Hendrik 22.11.2026, Runde 2, Punkt 14): the line
         // leaves a gap for it instead of a dark disc behind it
         const mitte = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }

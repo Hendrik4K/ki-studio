@@ -4,10 +4,16 @@ import {
   kreaOfRealismus,
   shotFromText,
   shotTexts,
+  type Flow,
   type FlowBlock,
 } from "./fashion-flow"
 import { SHOTS_KI_MODELL, shotsModellArt } from "./shots-ki"
-import { kreaVon } from "./studio-reihen"
+import {
+  kameraQuellenVon,
+  kreaVon,
+  reiheVon,
+  studioTeileVon,
+} from "./studio-reihen"
 
 /**
  * The names of a flow's pictures in its project (Ergebnisse/Workflows/…), sent to the bridge as
@@ -103,4 +109,83 @@ export function ergebnisNamen(
   }
 
   return []
+}
+
+/**
+ * Runde 4, Punkt 11 (Hendrik 22.11.2026): one picture of all the pictures of a series, put together by the
+ * bridge (comfy-bruecke.py, vergleichsbild) into the project's folder as „00 Vergleich.jpg“ – with the names
+ * of the stages/variants and of the rows (Blender, the AI). „Übereinander“ (also for the slider): each row a
+ * line, the stages as columns; „Nebeneinander“: Blender and the AI as two columns, a line per stage. A
+ * Brennweiten-Studio with two series gets a section per series. Only the Lichtstudio (Lichtstufen) and the
+ * Vergleich (Brennweite, Schärfentiefe, Kameraposition …) – null for every other block.
+ */
+export type VergleichsBild = {
+  titel: string
+  anordnung: "uebereinander" | "nebeneinander"
+  abschnitte: {
+    titel?: string
+    spalten: string[]
+    reihen: { name: string; bilder: (string | null)[] }[]
+  }[]
+}
+
+export function vergleichsBild(
+  block: FlowBlock,
+  flow: Pick<Flow, "blocks" | "links">
+): VergleichsBild | null {
+  const made = block.result
+  const bilder = made?.bilder ?? []
+  if (!bilder.length) return null
+  const renders = made?.modell?.bilder.map((b) => b.url) ?? []
+  const mitKi = !!made?.krea && renders.length > 0
+  const anordnung =
+    mitKi && block.vergleich === "nebeneinander" ? "nebeneinander" : "uebereinander"
+  const reihenVon = (von: number, bis: number, ki: string) =>
+    mitKi
+      ? [
+          { name: "Blender", bilder: renders.slice(von, bis) },
+          { name: ki, bilder: bilder.slice(von, bis) },
+        ]
+      : [{ name: "Blender", bilder: bilder.slice(von, bis) }]
+  const ersatz = (n: number) => Array.from({ length: n }, (_, i) => `Bild ${nr(i)}`)
+
+  if (block.kind === "lichtstufen") {
+    const ki = lichtKiAusKey(made?.kiKey) ?? "FLUX Klein"
+    return {
+      titel: "Lichtstudio – Lichtstufen",
+      anordnung,
+      abschnitte: [
+        {
+          spalten: bilder.map((_, i) => STUFEN_NAMEN[i] ?? `Stufe ${i + 1}`),
+          reihen: reihenVon(0, bilder.length, ki),
+        },
+      ],
+    }
+  }
+
+  if (block.kind === "studioreihe") {
+    const ki = lichtKiAusKey(made?.kiKey) ?? KREA
+    const teile = studioTeileVon(block, kameraQuellenVon(flow, block))
+    const aufbau = made?.reiheAufbau ?? [{ teil: "reihe", anzahl: bilder.length }]
+    const abschnitte: VergleichsBild["abschnitte"] = []
+    let start = 0
+    for (const a of aufbau) {
+      const teil =
+        teile.find((t) => t.teil === a.teil) ??
+        (aufbau.length === 1 && teile.length === 1 ? teile[0] : undefined)
+      const varianten = teil?.varianten ?? []
+      abschnitte.push({
+        titel: aufbau.length > 1 ? teil?.titel : undefined,
+        spalten:
+          varianten.length === a.anzahl
+            ? varianten.map((v) => v.kurz)
+            : ersatz(a.anzahl),
+        reihen: reihenVon(start, start + a.anzahl, ki),
+      })
+      start += a.anzahl
+    }
+    return { titel: reiheVon(block).titel, anordnung, abschnitte }
+  }
+
+  return null
 }

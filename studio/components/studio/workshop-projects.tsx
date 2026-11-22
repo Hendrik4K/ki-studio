@@ -15,6 +15,7 @@ import { downloadMedia } from "@/lib/studio/download-media"
 import { AUF_KISTE } from "@/lib/studio/zugang-namen"
 import { cn } from "@/lib/utils"
 
+import { Fsk18Ergebnis } from "./fsk18"
 import { GenerationTile, type CardAction } from "./generation-card"
 import { VideoBadge } from "./video-badge"
 import { WaveText } from "./wave-text"
@@ -817,21 +818,34 @@ export function ProjectResult({
       {/* only "Ergebnis" (its letters lift now and then) and how many files – name, date and
           kind are in the tooltip */}
       {/* Hendrik 22.11.2026 (Runde 2, Punkt 16): „Ergebnis“ big and heavy like the page's title
-          („Lichtstudio“), on the left; the number of files on the right */}
+          („Lichtstudio“). Runde 4, Punkt 10: „Ergebnis“ in the middle – as far as the number leaves room,
+          else just left of it (the 1fr columns give way); the number as big as „Ergebnis“ and white,
+          „Dateien“ smaller, white too */}
       <div
-        className="flex items-baseline justify-between gap-3 px-0.5 pt-0.5 uppercase"
+        className="grid grid-cols-[1fr_auto_1fr] items-baseline gap-2 px-0.5 pt-0.5 uppercase"
         title={`${project.titel}\n${projectDate(project.id)} · ${kindOf(project)}`}
       >
+        <span aria-hidden />
         <span className="text-[23px] leading-none font-black tracking-[0.1em] text-primary">
           <WaveText text="Ergebnis" />
         </span>
         {project.zip ? (
-          <span className="text-[12px] leading-none font-bold tracking-[0.12em] text-q-text-secondary">
-            {project.dateien.length + 1} Dateien
+          <span className="flex items-baseline justify-end gap-1 leading-none whitespace-nowrap text-white">
+            <span className="text-[23px] font-black tabular-nums">
+              {project.dateien.length + 1}
+            </span>
+            <span className="text-[11px] font-bold tracking-[0.08em]">
+              Dateien
+            </span>
           </span>
-        ) : null}
+        ) : (
+          <span aria-hidden />
+        )}
       </div>
-      <ProjectPair project={project} hover slideshow />
+      {/* FSK 18: covered like every other result picture of a flow with a figure without clothes */}
+      <Fsk18Ergebnis>
+        <ProjectPair project={project} hover slideshow />
+      </Fsk18Ergebnis>
       <DeleteRow
         label="Ergebnisse löschen"
         onConfirm={() => onDelete(project.id)}

@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto"
 import {
   type KonsoleFrage,
   BILD_MAX_BYTES,
+  BUDGET_USD,
   CLAUDE_EFFORT,
   CLAUDE_MODELLE,
   CLAUDE_ORDNER,
@@ -34,6 +35,28 @@ const CHAT_WERKZEUGE = "Read,Glob,Grep,WebSearch,WebFetch,AskUserQuestion"
 const CHAT_GESPERRT = "Bash,PowerShell,Edit,Write,MultiEdit,NotebookEdit"
 const CHAT_FRAGEN = /^(Read|Glob|Grep|WebSearch|WebFetch|AskUserQuestion)$/
 const SCHREIBWERKZEUGE = /^(Edit|Write|MultiEdit|NotebookEdit)$/
+const AUTOREGEL = " „Alles erlauben“ ist an: Normale Projektarbeit im Projektordner (lesen, Dateien anlegen und ändern, Entwicklungsbefehle, Tests) läuft ohne Rückfrage. Heikle Befehle, Zugriffe außerhalb des Projektordners, auf Geheimnisse oder ins Internet fragen weiterhin."
+// „Alles erlauben“: nur diese Werkzeuge werden ohne Rückfrage freigegeben, und nur innerhalb des Projektordners.
+// Kein bypassPermissions: Hausregel-Hook, Sicherungen und alles Heikle bleiben aktiv.
+const AUTO_WERKZEUGE = /^(Read|Glob|Grep|LS|Edit|Write|MultiEdit|NotebookEdit|TodoWrite|Task|Agent|Bash)$/
+const HEIKEL = /\b(sudo|su|doas|curl|wget|ssh|scp|sftp|rsync|kiste|nc|ncat|telnet|ftp|dd|mkfs\w*|shutdown|reboot|poweroff|systemctl|chown|kill|pkill|killall|crontab|eval|exec)\b|\bgit\s+(push|reset|clean|checkout|restore|rebase|filter-branch|remote|config)\b|\brm\s+-\w*[rf]|\bchmod\s+-\w*R|\b(pip|npm|pnpm|yarn|apt|dnf|cargo|gem)\s+(install|add|publish|remove|uninstall)\b|https?:|\.env|studio-daten|labor|anthropic-api-key|\.ssh|\.config|\.gnupg|secret|passw|token|--device[= ]+cuda|cycles-device/i
+const GEHEIM = /(^|\/)(\.env[^/]*|studio-daten[^/]*|labor[^/]*|\.ssh|\.gnupg|\.config|kiste)(\/|$)|anthropic-api-key|secret|passw|token/i
+export function autoErlaubt(tool: string, input: Record<string, unknown>, project: string) {
+  if (!AUTO_WERKZEUGE.test(tool)) return false
+  const drinnen = (value: unknown) => {
+    if (value === undefined) return true
+    if (typeof value !== "string") return false
+    const ziel = path.resolve(project, value)
+    return innerhalb(ziel, project) && !GEHEIM.test(path.relative(project, ziel))
+  }
+  if (tool === "Bash") {
+    const command = typeof input.command === "string" ? input.command.trim() : ""
+    if (!command || command.length > 4000 || HEIKEL.test(command) || /(^|[\s=])\.\.(\/|\s|$)|~/.test(command)) return false
+    // Absolute Pfade nur im Projektordner oder als harmlose Ziele.
+    return [...command.matchAll(/(?:^|[\s="'])(\/[^\s"';|&<>)]*)/g)].every(([, p]) => innerhalb(p, project) || p === "/dev/null" || innerhalb(p, "/tmp"))
+  }
+  return drinnen(input.file_path) && drinnen(input.notebook_path) && drinnen(input.path)
+}
 // Nur eindeutig lesende Einzelbefehle ohne Shell-Operatoren brauchen keine Vollsicherung.
 export function nurLesend(command: string) {
   const text = command.trim()
@@ -68,6 +91,7 @@ const AKTIONEN = new Set([
   "verlauf",
   "vorschau",
   "website-neu",
+  "nachschieben",
 ])
 type Entry = { time: string; model: string; cost: number; job: string }
 type Ledger = {
@@ -80,6 +104,8 @@ type Ledger = {
 type Job = Omit<KonsoleJob, "naechster"> & {
   child?: ChildProcess
   stoppen?: () => void
+  /** Schreibt eine weitere Nutzernachricht in die laufende Claude-Code-Sitzung (stream-json). false = gerade nicht möglich. */
+  nachschieben?: (text: string) => boolean
   sichern?: Sicherung
   entscheiden?: Map<string, (allow: boolean, antworten?: Record<string, string>) => void>
 }
@@ -283,6 +309,7 @@ async function stand(): Promise<KonsoleStand> {
     letzte_usd: saved.entries.at(-1)?.cost ?? 0,
     heute_usd: saved.entries.filter(entry => new Date(entry.time).toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" }) === new Date().toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" })).reduce((sum, entry) => sum + entry.cost, 0),
     budget_eur: saved.budget_eur,
+    budget_usd: BUDGET_USD,
     rate: saved.rate,
     ordner: await folders(),
     job: running()?.id ?? state.latest ?? null,
@@ -339,14 +366,9 @@ async function bild(data: Record<string, unknown>) {
   })
   return { pfad: `.claude-konsole/bilder/${file}` }
 }
-export function remainingUsd(
-  saved: Pick<Ledger, "budget_eur" | "rate" | "spent_usd">
-) {
-  return (
-    Math.floor(
-      Math.max(0, saved.budget_eur / saved.rate - saved.spent_usd) * 100
-    ) / 100
-  )
+// Festes Budget von 100 USD; der frühere Euro-Wert im Kostenbuch wird nicht mehr verwendet.
+export function remainingUsd(saved: Pick<Ledger, "spent_usd">) {
+  return Math.floor(Math.max(0, BUDGET_USD - saved.spent_usd) * 100) / 100
 }
 // Subscription requests must inherit the CLI's own official login, never an API key.
 export function cliEnvironment(secret?: string) {
@@ -393,6 +415,8 @@ async function senden(data: Record<string, unknown>) {
   if (data.modus !== undefined && !KONSOLE_MODI.some((item) => item === data.modus))
     fail("Ungültiger Modus. Erlaubt sind Chat und Bearbeiten.")
   const modus: KonsoleModus = data.modus === "bearbeiten" ? "bearbeiten" : "chat"
+  // „Alles erlauben“ wirkt nur im Bearbeiten-Modus; im Chat-Modus bleibt alles gesperrt.
+  const auto = modus === "bearbeiten" && data.auto === true
   const project = await projektOrdner(data.ordner)
   let session: string | undefined
   let fork = false
@@ -448,6 +472,7 @@ async function senden(data: Record<string, unknown>) {
     modell: model,
     effort,
     modus,
+    auto,
     session: fork ? undefined : session ?? randomUUID(),
     kopie,
     chat_titel: chatTitel,
@@ -532,7 +557,7 @@ async function senden(data: Record<string, unknown>) {
         "-p",
         "--input-format", "stream-json",
         "--permission-prompt-tool", "stdio",
-        "--append-system-prompt", HAUSREGELN + MODUSREGELN[modus],
+        "--append-system-prompt", HAUSREGELN + MODUSREGELN[modus] + (auto ? AUTOREGEL : ""),
         "--system-prompt-snapshot", "off",
         "--output-format",
         "stream-json",
@@ -597,6 +622,16 @@ async function senden(data: Record<string, unknown>) {
         if (!child.stdin?.destroyed && child.stdin?.writable) child.stdin.write(JSON.stringify(frame) + "\n")
       }
       child.stdin?.on("error", () => { /* close/error handles the terminal state */ })
+      // Nachrichten während der Arbeit: Claude Code nimmt im stream-json-Eingang weitere Nutzernachrichten an
+      // und berücksichtigt sie beim nächsten möglichen Schritt. Die Eingabe bleibt offen, bis danach ein Ergebnis kam.
+      let nachschubOffen = false
+      job.nachschieben = (nachricht) => {
+        if (!initialized || stopped || !child.stdin || child.stdin.writableEnded || child.stdin.destroyed) return false
+        nachschubOffen = true
+        sendFrame({ type: "user", session_id: job.session ?? "", message: { role: "user", content: nachricht }, parent_tool_use_id: null, client_composed: true, origin: { kind: "human" } })
+        emit("hinweis", `Nachgeschoben: ${nachricht.length > 400 ? `${nachricht.slice(0, 400)} …` : nachricht}`)
+        return true
+      }
       const controlReply = (id: string, response: unknown) => sendFrame({ type: "control_response", response: { subtype: "success", request_id: id, response } })
       const ask = (id: string, tool: string, input: Record<string, unknown>, done: (allow: boolean) => void) => {
         if (stopped) { done(false); return }
@@ -681,6 +716,11 @@ async function senden(data: Record<string, unknown>) {
                 return
               }
               if (request.tool_name === "AskUserQuestion") { frage(id, input); return }
+              // „Alles erlauben“: normale Projektarbeit ohne Rückfrage; alles andere fragt wie bisher.
+              if (auto && autoErlaubt(String(request.tool_name), input, project)) {
+                controlReply(id, { behavior: "allow", updatedInput: input })
+                return
+              }
               ask(id, String(request.tool_name), input, allow => controlReply(id, allow ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "Hendrik hat diese Aktion nicht freigegeben." }))
             } else if (request.subtype === "hook_callback" && request.callback_id === "hausregeln") {
               const hook = object(request.input), input = object(hook.tool_input), name = String(hook.tool_name)
@@ -730,7 +770,7 @@ async function senden(data: Record<string, unknown>) {
           }
           if (event.type === "system" && event.subtype === "session_state_changed") {
             idle = event.state === "idle"
-            if (idle && resultSeen && !job.freigaben.length) child.stdin?.end()
+            if (idle && resultSeen && !job.freigaben.length && !nachschubOffen) child.stdin?.end()
           }
           // A Desktop source is only ever opened with --fork-session. Capture the copy's ID.
           if (event.type === "system" && event.subtype === "init" && fork && sessionId(event.session_id)) {
@@ -825,13 +865,16 @@ async function senden(data: Record<string, unknown>) {
             streamed = false
             return
           }
-          if (event.type !== "result" || resultSeen) return
+          // Ein weiteres Ergebnis zählt nur, wenn seit dem letzten eine Nachricht nachgeschoben wurde.
+          if (event.type !== "result" || (resultSeen && !nachschubOffen)) return
           streamText("", true)
           resultSeen = true
+          nachschubOffen = false
           failed = event.is_error === true || event.subtype !== "success"
           if (!failed && !textSeen && typeof event.result === "string")
             emit("text", event.result)
-          if (number(event.total_cost_usd)) cost = event.total_cost_usd
+          // total_cost_usd ist die Summe des ganzen Prozesses; bei mehreren Ergebnissen den höchsten Wert nehmen.
+          if (number(event.total_cost_usd)) cost = Math.max(cost ?? 0, event.total_cost_usd)
           for (const raw of Object.values(object(event.modelUsage))) {
             const fenster = object(raw).contextWindow
             if (number(fenster) && fenster > 0 && job.kontext) job.kontext = { ...job.kontext, fenster: Math.max(job.kontext.fenster ?? 0, fenster) }
@@ -873,6 +916,7 @@ async function senden(data: Record<string, unknown>) {
         if (!stopped && killTimer) clearTimeout(killTimer)
         stopAttempt = undefined
         job.child = undefined
+        job.nachschieben = undefined
         resolve({
           success: initialized && resultSeen && !failed && code === 0,
           rejected,
@@ -1068,6 +1112,7 @@ function status(data: Record<string, unknown>): KonsoleJob {
     modell: job.modell,
     effort: job.effort,
     modus: job.modus,
+    auto: job.auto ?? false,
     session: job.session,
     kosten_usd: job.kosten_usd,
     kontext: job.kontext,
@@ -1197,6 +1242,14 @@ export async function konsoleAktion(
           throw error
         }
         return projektPfadUebernehmen(ziel)
+      }
+      case "nachschieben": {
+        if (typeof data.prompt !== "string" || !data.prompt.trim() || data.prompt.length > 100_000)
+          fail("Bitte eine Nachricht mit höchstens 100.000 Zeichen eingeben.")
+        const job = typeof data.id === "string" ? state.jobs.get(data.id) : undefined
+        if (!job || job.status !== "laeuft" || !job.nachschieben?.(data.prompt.trim()))
+          throw new KonsoleFehler(409, "Sofort einfügen geht gerade nicht (Claude startet noch, wechselt den Zugang oder ist gerade fertig). Die Nachricht bleibt in der Warteschlange und wird danach gesendet.")
+        return { ok: true }
       }
       case "bild":
         return bild(data)

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import Image from "next/image"
-import { AppWindow, ArrowUp, ChevronDown, FilePlus2, Folder, FolderOpen, Laptop, Loader2, Mic, PanelRightClose, PanelRightOpen, Plus, ScanSearch, Square, X } from "lucide-react"
+import { AppWindow, ArrowUp, ChevronDown, FilePlus2, Folder, FolderOpen, KeyRound, Laptop, ListPlus, Loader2, Mic, PanelRightClose, PanelRightOpen, Pencil, Plus, ScanSearch, Send, Square, Trash2, X, Zap } from "lucide-react"
 
 import { ClaudeAntwort } from "./claude-konsole-antwort"
 import { Abschnitt, bloecke, FrageKarte, FreigabeKarte, KleineWahl, SchrittGruppe } from "./claude-konsole-teile"
@@ -29,9 +29,11 @@ import {
 } from "@/generation/actions"
 import {
   BILD_MAX_BYTES,
+  BUDGET_USD,
   CLAUDE_EFFORT,
   CLAUDE_MODELLE,
   CLAUDE_ORDNER,
+  EFFORT_TEXT,
   type KonsoleEreignis,
   type KonsoleJob,
   type KonsoleModus,
@@ -47,12 +49,53 @@ import {
 import type { AssetLibraryItem } from "@/lib/studio/uploads"
 
 type Bild = { id: string; file: File; url: string }
-type Beitrag = { id: string; frage: string; events: KonsoleEreignis[]; dateien?: KonsoleDatei[]; bilder?: { url: string; name: string }[] }
-const euro = (value: number) =>
-  value.toLocaleString("de-DE", { style: "currency", currency: "EUR" })
+// kosten: echte API-Kosten dieser Anfrage aus Claude Codes `total_cost_usd` (derselbe Wert wie im Kostenbuch), nur bei API-Nutzung.
+type Beitrag = { id: string; frage: string; events: KonsoleEreignis[]; dateien?: KonsoleDatei[]; bilder?: { url: string; name: string }[]; kosten?: number }
+// Warteschlange für Nachrichten, die während einer laufenden Anfrage geschrieben werden.
+type Warte = { id: string; text: string; status: "wartend" | "sendet" | "bearbeitung" | "fertig" | "fehler"; job?: string; hinweis?: string }
+const WARTE_TEXT: Record<Warte["status"], string> = { wartend: "Wartend", sendet: "Wird gesendet", bearbeitung: "In Bearbeitung", fertig: "Abgeschlossen", fehler: "Fehlgeschlagen" }
+const WARTE_STIL: Record<Warte["status"], string> = {
+  wartend: "bg-white/10 text-foreground/80", sendet: "bg-sky-400/15 text-sky-300", bearbeitung: "bg-teal-400/15 text-teal-300",
+  fertig: "bg-emerald-400/15 text-emerald-300", fehler: "bg-red-400/15 text-red-300",
+}
+const usd = (value: number) =>
+  value.toLocaleString("de-DE", { style: "currency", currency: "USD" })
 const fehlerText = (error: unknown) =>
   error instanceof Error ? error.message : "Die Aktion ist fehlgeschlagen."
-const decimal = (value: string) => Number(value.trim().replace(",", "."))
+const eingabeFokus = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.getAttribute("role") === "combobox")
+// Tonwelle: neueste Werte rechts, nach links wandernd und ausblendend.
+function welleZeichnen(canvas: HTMLCanvasElement | null, werte: number[], max: number) {
+  const ctx = canvas?.getContext("2d")
+  if (!canvas || !ctx) return
+  const { width: w, height: h } = canvas
+  ctx.clearRect(0, 0, w, h)
+  if (!werte.length) return
+  const schritt = w / (max - 1)
+  const start = w - (werte.length - 1) * schritt
+  const verlauf = ctx.createLinearGradient(0, 0, w, 0)
+  verlauf.addColorStop(0, "rgba(248,113,113,0)")
+  verlauf.addColorStop(0.45, "rgba(248,113,113,0.45)")
+  verlauf.addColorStop(1, "rgba(254,202,202,1)")
+  ctx.fillStyle = verlauf
+  const mitte = h / 2
+  const punkt = (i: number, seite: 1 | -1) => [start + i * schritt, mitte + seite * Math.max(0.75, werte[i] * (mitte - 1))] as const
+  ctx.beginPath()
+  ctx.moveTo(...punkt(0, -1))
+  for (let i = 1; i < werte.length; i++) {
+    const [x0, y0] = punkt(i - 1, -1), [x1, y1] = punkt(i, -1)
+    ctx.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2)
+  }
+  ctx.lineTo(...punkt(werte.length - 1, -1))
+  for (let i = werte.length - 1; i > 0; i--) {
+    const [x0, y0] = punkt(i, 1), [x1, y1] = punkt(i - 1, 1)
+    ctx.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2)
+  }
+  ctx.lineTo(...punkt(0, 1))
+  ctx.closePath()
+  ctx.fill()
+}
+const WELLE_MAX = 110
 
 class ApiFehler extends Error {
   status: number
@@ -109,9 +152,15 @@ export function ClaudeKonsole({
   upload: (file: File) => Promise<AssetLibraryItem>
 }) {
   const [stand, setStand] = useState<KonsoleStand | null>(null)
-  const [rate, setRate] = useState("0,86")
-  const [budget, setBudget] = useState("100")
   const [secret, setSecret] = useState("")
+  const [schluesselOffen, setSchluesselOffen] = useState(false)
+  // „Alles erlauben“: nie gespeichert, bei neuem Chat/Ordner wieder aus, nur im Bearbeiten-Modus wirksam.
+  const [auto, setAuto] = useState(false)
+  const [warteschlange, setWarteschlange] = useState<Warte[]>([])
+  const [schlangePause, setSchlangePause] = useState(false)
+  const [bearbeitet, setBearbeitet] = useState<{ id: string; text: string } | null>(null)
+  const [laufInfo, setLaufInfo] = useState<{ modus: KonsoleModus; auto: boolean; effort: string } | null>(null)
+  const [kurzInfo, setKurzInfo] = useState<string | null>(null)
   const [prompt, setPrompt] = useState("")
   const [modell, setModell] = useState<string>("claude-sonnet-5-5")
   const [effort, setEffort] = useState<string>("medium")
@@ -145,7 +194,6 @@ export function ClaudeKonsole({
   const [websiteName, setWebsiteName] = useState("")
   const [websiteText, setWebsiteText] = useState("")
   const [vergleich, setVergleich] = useState<{ pfad: string; daten: KonsoleVergleich } | null>(null)
-  const [pegel, setPegel] = useState(0)
   const [clock, setClock] = useState<number | null>(null)
   const [aufnahme, setAufnahme] = useState(false)
   const [diktat, setDiktat] = useState<string | null>(null)
@@ -166,11 +214,16 @@ export function ClaudeKonsole({
   const index = useRef(0)
   const hydration = useRef(false)
   const latestSeenJob = useRef<string | null>(null)
+  const welle = useRef<number[]>([])
+  const welleCanvas = useRef<HTMLCanvasElement | null>(null)
+  const schlangeStartet = useRef(false)
+  const kurzTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const applyStand = (next: KonsoleStand) => {
-    setStand(next)
-    setRate(String(next.rate).replace(".", ","))
-    setBudget(String(next.budget_eur).replace(".", ","))
+  const applyStand = (next: KonsoleStand) => setStand(next)
+  const zeigeKurz = (text: string) => {
+    setKurzInfo(text)
+    if (kurzTimer.current) clearTimeout(kurzTimer.current)
+    kurzTimer.current = setTimeout(() => setKurzInfo(null), 2200)
   }
   useEffect(() => {
     let current = true
@@ -246,13 +299,14 @@ export function ClaudeKonsole({
           setModell(next.modell)
           setEffort(next.effort)
           setModus(next.modus === "bearbeiten" ? "bearbeiten" : "chat")
+          setAuto(next.modus === "bearbeiten" && next.auto === true)
         }
         setBeitraege((before) => {
           const existing = before.find((item) => item.id === jobId)
           return existing
             ? before.map((item) =>
                 item.id === jobId
-                  ? { ...item, events: appendEvents(item.events, events), dateien: next.dateien }
+                  ? { ...item, events: appendEvents(item.events, events), dateien: next.dateien, kosten: next.status !== "laeuft" && next.zugang === "api" && typeof next.kosten_usd === "number" ? next.kosten_usd : undefined }
                   : item
               )
             : [
@@ -275,7 +329,13 @@ export function ClaudeKonsole({
         setZugang(next.zugang)
         setAboReset(next.abo_reset)
         setLaeuft(next.status === "laeuft")
+        setLaufInfo(next.status === "laeuft" ? { modus: next.modus, auto: next.auto === true, effort: next.effort } : null)
         if (next.status !== "laeuft") {
+          // Nachrichten dieser Anfrage (auch nachgeschobene) abschließen; nach Stopp/Fehler pausiert die Warteschlange.
+          const ende = next.status === "fertig" ? "fertig" : "fehler"
+          setWarteschlange(before => before.map(item => item.status === "bearbeitung" && item.job === jobId ? { ...item, status: ende } : item))
+          if (ende === "fehler") setSchlangePause(true)
+          setTimeout(() => setWarteschlange(before => before.filter(item => item.status !== "fertig")), 4000)
           setVorschauNeu(n => n + 1)
           setSession(next.session)
           setQuelle("konsole")
@@ -406,57 +466,95 @@ export function ClaudeKonsole({
     urls.current.delete(image.url)
     setBilder((before) => before.filter((item) => item.id !== image.id))
   }
-  const settingsDirty =
-    !!stand &&
-    (decimal(rate) !== stand.rate || decimal(budget) !== stand.budget_eur)
   const blocked = busy || laeuft || !!diktat || aufnahme || !stand
-  const send = () => {
-    if (blocked || !prompt.trim()) return
-    void action(async () => {
-      if (settingsDirty) {
-        if (!rate.trim() || !budget.trim())
-          throw new Error("Bitte Kurs und Budget ausfüllen.")
-        applyStand(
-          await api<KonsoleStand>("einstellungen", {
-            rate: decimal(rate),
-            budget_eur: decimal(budget),
-          })
-        )
-      }
-      const paths: string[] = []
-      for (const image of bilder) {
+  // Das Eingabefeld bleibt während laufender Anfragen nutzbar (Warteschlange).
+  const eingabeGesperrt = busy || !!diktat || aufnahme || !stand
+  const autoAktiv = modus === "bearbeiten" && auto
+  const starten = async (text: string, mitBildern: Bild[]) => {
+    const paths: string[] = []
+    for (const image of mitBildern) {
         const saved = await api<{ pfad: string }>("bild", {
           ordner,
           name: image.file.name,
           daten: await base64(image.file),
         })
         paths.push(saved.pfad)
-      }
-      const started = await api<{ id: string }>("senden", {
-        prompt,
-        modell,
-        effort,
-        modus,
-        ordner,
-        session,
-        quelle,
-        bilder: paths,
-      })
-      index.current = 0
-      latestSeenJob.current = started.id
-      setBeitraege((before) => [
-        ...before,
-        { id: started.id, frage: prompt, events: [], bilder: bilder.map(image => ({ url: image.url, name: image.file.name })) },
-      ])
-      if (!session) setChatTitel("Neuer Chat")
-      setLaeuft(true)
-      setJobId(started.id)
+    }
+    const started = await api<{ id: string }>("senden", {
+      prompt: text,
+      modell,
+      effort,
+      modus,
+      auto: autoAktiv,
+      ordner,
+      session,
+      quelle,
+      bilder: paths,
+    })
+    index.current = 0
+    latestSeenJob.current = started.id
+    setBeitraege((before) => [
+      ...before,
+      { id: started.id, frage: text, events: [], bilder: mitBildern.map(image => ({ url: image.url, name: image.file.name })) },
+    ])
+    if (!session) setChatTitel("Neuer Chat")
+    setLaufInfo({ modus, auto: autoAktiv, effort })
+    setLaeuft(true)
+    setJobId(started.id)
+    return started.id
+  }
+  const schlangeOffen = warteschlange.some(item => item.status === "wartend" || item.status === "sendet")
+  const send = () => {
+    const text = prompt.trim()
+    if (!text || eingabeGesperrt) return
+    // Läuft schon etwas (oder warten noch Nachrichten), kommt die neue Nachricht in die Warteschlange.
+    if (laeuft || schlangeOffen) {
+      if (bilder.length) { setFehler("Bilder bitte nach dem Ende der laufenden Anfrage senden. Dein Text bleibt im Feld."); return }
+      setWarteschlange(before => [...before, { id: crypto.randomUUID(), text, status: "wartend" }])
+      setPrompt("")
+      cursor.current = { start: 0, end: 0 }
+      return
+    }
+    if (blocked) return
+    void action(async () => {
+      await starten(prompt, bilder)
       setPrompt("")
       cursor.current = { start: 0, end: 0 }
       // Keep previews in the message until this chat is cleared or unmounted.
       setBilder([])
     })
   }
+  const warteSetzen = (id: string, patch: Partial<Warte>) =>
+    setWarteschlange(before => before.map(item => item.id === id ? { ...item, ...patch } : item))
+  // „Jetzt senden“: in die laufende Sitzung einfügen (natives stream-json). Geht das nicht, bleibt sie wartend.
+  const jetztSenden = (item: Warte) => {
+    if (!laeuft || !jobId) {
+      setWarteschlange(before => [item, ...before.filter(entry => entry.id !== item.id)])
+      setSchlangePause(false)
+      return
+    }
+    const ziel = jobId
+    warteSetzen(item.id, { status: "sendet", hinweis: undefined })
+    void api("nachschieben", { id: ziel, prompt: item.text })
+      .then(() => warteSetzen(item.id, { status: "bearbeitung", job: ziel }))
+      .catch((error: unknown) => warteSetzen(item.id, { status: "wartend", hinweis: fehlerText(error) }))
+  }
+  // Warteschlange abarbeiten: immer nur die erste wartende Nachricht, erst wenn nichts mehr läuft.
+  useEffect(() => {
+    if (laeuft || busy || !stand || schlangePause || schlangeStartet.current) return
+    const naechste = warteschlange.find(item => item.status === "wartend" || item.status === "sendet")
+    if (!naechste || naechste.status !== "wartend" || bearbeitet?.id === naechste.id) return
+    const timer = setTimeout(() => {
+      if (schlangeStartet.current) return
+      schlangeStartet.current = true
+      warteSetzen(naechste.id, { status: "sendet", hinweis: undefined })
+      void starten(naechste.text, [])
+        .then(id => warteSetzen(naechste.id, { status: "bearbeitung", job: id }))
+        .catch((error: unknown) => { warteSetzen(naechste.id, { status: "fehler", hinweis: fehlerText(error) }); setSchlangePause(true) })
+        .finally(() => { schlangeStartet.current = false })
+    }, 300)
+    return () => clearTimeout(timer)
+  })
   const stopDictation = () => {
     speechGeneration.current++
     if (recorder.current) recorder.current.onstop = null
@@ -468,7 +566,7 @@ export function ClaudeKonsole({
     if (meter.current !== null) cancelAnimationFrame(meter.current)
     void audio.current?.close().catch(() => undefined)
     audio.current = null
-    setPegel(0)
+    welle.current = []
     setDiktat(null)
     if (speechJob.current)
       void cancelVocals(speechJob.current).catch((error: unknown) =>
@@ -564,11 +662,17 @@ export function ClaudeKonsole({
         analyser.fftSize = 256
         context.createMediaStreamSource(stream).connect(analyser)
         const samples = new Uint8Array(analyser.frequencyBinCount)
+        welle.current = []
+        let geglaettet = 0
+        // Ohne React-Neuzeichnen: jeder Bildschirmtakt schiebt einen Pegelwert rechts in die Welle.
         const measure = () => {
           if (!mounted.current || generation !== speechGeneration.current || context.state === "closed") return
           analyser.getByteTimeDomainData(samples)
           const rms = Math.sqrt(samples.reduce((sum, v) => sum + ((v - 128) / 128) ** 2, 0) / samples.length)
-          setPegel(Math.min(100, Math.round(rms * 400)))
+          geglaettet = geglaettet * 0.55 + Math.min(1, rms * 4) * 0.45
+          welle.current.push(geglaettet)
+          if (welle.current.length > WELLE_MAX) welle.current.shift()
+          welleZeichnen(welleCanvas.current, welle.current, WELLE_MAX)
           meter.current = requestAnimationFrame(measure)
         }
         meter.current = requestAnimationFrame(measure)
@@ -596,7 +700,7 @@ export function ClaudeKonsole({
         if (meter.current !== null) cancelAnimationFrame(meter.current)
         void audio.current?.close().catch(() => undefined)
         audio.current = null
-        setPegel(0)
+        welle.current = []
         const type = rec.mimeType || "audio/webm"
         const extension = type.includes("ogg")
           ? "ogg"
@@ -618,7 +722,7 @@ export function ClaudeKonsole({
       if (meter.current !== null) cancelAnimationFrame(meter.current)
       void audio.current?.close().catch(() => undefined)
       audio.current = null
-      setPegel(0)
+      welle.current = []
       holdStarting.current = false
       if (mounted.current && generation === speechGeneration.current) {
         setDiktat(null)
@@ -632,7 +736,18 @@ export function ClaudeKonsole({
       if (event.key === "Escape" && (aufnahme || diktat)) {
         event.preventDefault(); stopDictation()
       }
-      if (event.code === "KeyD" && event.altKey && event.shiftKey && !event.repeat && !blocked) {
+      if (event.key === "Escape" && schluesselOffen) {
+        event.preventDefault(); setSchluesselOffen(false); setSecret("")
+      }
+      // Ziffernblock 1–5 = Denkstufe, nur wenn gerade kein Textfeld den Fokus hat (sonst normale Ziffern).
+      const ziffer = /^Numpad([1-5])$/.exec(event.code)
+      if (ziffer && !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat && !eingabeFokus(event.target) && stand && !busy) {
+        event.preventDefault()
+        const stufe = CLAUDE_EFFORT[Number(ziffer[1]) - 1]
+        setEffort(stufe)
+        zeigeKurz(`Denkstufe: ${EFFORT_TEXT[stufe]}${laeuft ? " – gilt ab der nächsten Nachricht" : ""}`)
+      }
+      if (event.code === "KeyD" && event.altKey && event.shiftKey && !event.repeat && !eingabeGesperrt) {
         event.preventDefault()
         hold.current = true
         holdStarting.current = true
@@ -654,12 +769,16 @@ export function ClaudeKonsole({
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur) }
   })
 
+  // Neue Sitzung: „Alles erlauben“ aus, Warteschlange leer (nichts wird unbemerkt mitgenommen).
+  const sitzungZuruecksetzen = () => {
+    setAuto(false); setWarteschlange([]); setSchlangePause(false); setBearbeitet(null)
+  }
   const neuerProjektChat = (next: string) => {
     setOrdner(next); setPfadEntwurf(next)
     setSession(undefined); setChatTitel(undefined); setQuelle("konsole"); setKopie(false)
     setJobId(null); index.current = 0
     setFreigaben([]); setVergleich(null); setZugang("abo"); setAboReset(undefined); setKontext(undefined)
-    clearBeitraege(); setFehler(null)
+    clearBeitraege(); setFehler(null); sitzungZuruecksetzen()
   }
   const pfadUebernehmen = () => {
     if (blocked || !pfadEntwurf.trim()) return
@@ -675,13 +794,14 @@ export function ClaudeKonsole({
     setChatTitel(chat.titel)
     setSession(chat.id); setQuelle(chat.quelle); setKopie(chat.quelle === "studio" || !!chat.kopie)
     setOrdner(chat.ordner); setPfadEntwurf(chat.ordner); setJobId(null); index.current = 0
-    clearBeitraege(); setVergleich(null); setFehler(null); setFreigaben([]); setKontext(undefined)
+    clearBeitraege(); setVergleich(null); setFehler(null); setFreigaben([]); setKontext(undefined); sitzungZuruecksetzen()
   }
   const alleChats = [...chats.studio, ...chats.konsole]
   const aktuellerChat = alleChats.find(chat => chat.id === session && chat.quelle === quelle)
   const aktuellerTitel = aktuellerChat?.titel || chatTitel || (session ? "Aktueller Chat" : "Neuer Chat")
   const chatWert = session ? `${quelle}:${session}` : null
-  const progress = stand && stand.budget_eur > 0 ? stand.spent_usd * stand.rate / stand.budget_eur : 1
+  const budgetUsd = stand?.budget_usd ?? BUDGET_USD
+  const progress = stand ? stand.spent_usd / budgetUsd : 1
   const remainingSeconds = aboReset && clock ? Math.max(0, Math.ceil(aboReset - clock / 1000)) : null
   const countdown = remainingSeconds === null ? "Reset-Zeit unbekannt" : `${Math.floor(remainingSeconds / 3600)}:${String(Math.floor(remainingSeconds % 3600 / 60)).padStart(2, "0")}:${String(remainingSeconds % 60).padStart(2, "0")}`
   const manualApi = stand?.api_vorzeitig === true
@@ -692,6 +812,16 @@ export function ClaudeKonsole({
     : "Die Abo-Auslastung wurde hier noch nicht vom offiziellen Claude-Client gemeldet. Sie wird nach einer Abo-Anfrage angezeigt."
 
 
+  // Schalter oben: wählt die Vorliebe (API vorzeitig / Abo). Ohne gespeicherten Schlüssel öffnet sich erst das Schlüsselfeld.
+  const zugangGesperrt = busy || laeuft || !stand
+  const zugangWechseln = (nachApi: boolean) => {
+    if (zugangGesperrt || nachApi === manualApi) return
+    if (nachApi && !stand?.schluessel) { setSchluesselOffen(true); return }
+    void action(async () => { setStand(await api<KonsoleStand>("api-modus", { aktiv: nachApi })) })
+  }
+  const zugangTitel = apiActive
+    ? manualApi ? "API-Guthaben ist gewählt. Dein Abo bleibt frei, bis du auf Abo zurückschaltest." : `Abo-Limit erreicht: diese Sitzung nutzt vorübergehend API-Guthaben (${countdown}).`
+    : `Abo ist aktiv. ${usageTitle}${aboReset && !manualApi ? ` · Abo wieder ab ${new Date(aboReset * 1000).toLocaleString("de-DE")}` : ""}`
   const kontextProzent = kontext?.fenster ? Math.min(100, Math.round(kontext.benutzt / kontext.fenster * 100)) : null
   const neuerChat = () => {
     setSession(undefined); setChatTitel(undefined)
@@ -704,6 +834,7 @@ export function ClaudeKonsole({
     setKontext(undefined)
     setJobId(null)
     index.current = 0
+    sitzungZuruecksetzen()
     clearBeitraege()
     setFehler(null)
   }
@@ -731,10 +862,19 @@ export function ClaudeKonsole({
       <Abschnitt titel="Umgebung">
         <ul className="space-y-2 text-sm">
           <li className="flex items-center gap-2"><Laptop aria-hidden="true" className="size-4 text-muted-foreground" />Dieser Computer</li>
-          <li className="flex min-w-0 items-center gap-2">
-            <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate" title={ordner}>{ordner.replace(/^\/home\/[^/]+/, "~")}</span>
-            <Button variant="ghost" size="icon-sm" disabled={blocked} aria-label="Projektordner auswählen" title="Projektordner auswählen" onClick={() => { setPfadEntwurf(ordner); setPfadDialog(true) }}><FolderOpen aria-hidden="true" /></Button>
+          <li>
+            {/* Die ganze Zeile öffnet die Ordnerauswahl; während einer laufenden Anfrage gesperrt. */}
+            <button
+              type="button" disabled={blocked}
+              aria-label={`Projektordner: ${ordner}. Ordner auswählen`}
+              title={blocked ? "Ordnerwechsel erst nach Ende der laufenden Anfrage" : "Projektordner auswählen"}
+              onClick={() => { setPfadEntwurf(ordner); setPfadDialog(true) }}
+              className="-mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-white/60 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">{ordner.replace(/^\/home\/[^/]+/, "~")}</span>
+              <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            </button>
           </li>
         </ul>
         <div className="mt-2 flex flex-wrap gap-1" aria-label="Ordner-Schnellwahl">
@@ -745,27 +885,6 @@ export function ClaudeKonsole({
         {kopie && <p className="mt-2 text-xs text-muted-foreground">Läuft als Kopie – der Chat in der Desktop-App bleibt unverändert.</p>}
       </Abschnitt>
 
-      <Abschnitt titel="Zugang" rechts={
-        <span tabIndex={0} title={usageTitle} aria-label={`${apiActive ? "API-Guthaben" : "Abo"}. ${usageTitle}`}
-          className={apiActive ? "rounded-full bg-orange-400/15 px-2 py-0.5 text-xs text-orange-300" : "rounded-full bg-emerald-400/15 px-2 py-0.5 text-xs text-emerald-300"}>
-          {apiActive ? `API · ${manualApi ? "vorzeitig" : countdown}` : "Abo"}
-        </span>}>
-        <p className="text-xs text-muted-foreground">
-          {usage ? `Abo-Auslastung ${Math.round(usage.auslastung * 100)} % (gemeldet ${new Date(usage.gemeldet).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })})` : "Abo-Auslastung: noch keine Meldung"}
-          {aboReset && !manualApi ? ` · Abo wieder ab ${new Date(aboReset * 1000).toLocaleString("de-DE")}` : ""}
-        </p>
-        <Button
-          variant="outline" size="sm" className="mt-2 w-full"
-          aria-pressed={manualApi}
-          disabled={busy || laeuft || !stand || (!manualApi && (!stand.schluessel || progress >= 1))}
-          title={!stand?.schluessel && !manualApi ? "Zuerst den eigenen API-Schlüssel unten speichern." : !manualApi && progress >= 1 ? "API-Budget aufgebraucht." : "Wechselt ab der nächsten Anfrage; startet keinen Auftrag."}
-          onClick={() => void action(async () => { setStand(await api<KonsoleStand>("api-modus", { aktiv: !manualApi })) })}
-        >
-          {manualApi ? "Abo wieder bevorzugen" : "API vorzeitig aktivieren"}
-        </Button>
-        {manualApi && <p role="status" className="mt-2 text-xs text-orange-300">API vorzeitig aktiv. Dein Abo bleibt frei, bis du zurückschaltest.</p>}
-      </Abschnitt>
-
       <Abschnitt titel="Kontext" rechts={<span className="text-xs tabular-nums text-muted-foreground">{kontextProzent !== null ? `${kontextProzent} %` : kontext ? `${Math.round(kontext.benutzt / 1000)} Tsd. Tokens` : "–"}</span>}>
         <div role="meter" aria-label="Kontext belegt" aria-valuemin={0} aria-valuemax={100} aria-valuenow={kontextProzent ?? 0} className="h-1.5 overflow-hidden rounded-full bg-white/10">
           <div className={`h-full rounded-full ${kontextProzent !== null && kontextProzent >= 80 ? "bg-amber-400" : "bg-sky-400"}`} style={{ width: `${kontextProzent ?? 0}%` }} />
@@ -773,51 +892,14 @@ export function ClaudeKonsole({
         <p className="mt-1 text-xs text-muted-foreground">{kontext ? `${kontext.benutzt.toLocaleString("de-DE")} Tokens belegt${kontext.fenster ? ` von ${kontext.fenster.toLocaleString("de-DE")}` : ""}` : "Wird nach der ersten Antwort angezeigt."}</p>
       </Abschnitt>
 
-      <Abschnitt titel="API-Kosten">
-        <dl className="grid grid-cols-2 gap-y-1 text-sm tabular-nums" aria-live="polite">
-          <dt className="text-muted-foreground">Letzte Anfrage</dt><dd className="text-right">{stand ? euro(stand.letzte_usd * stand.rate) : "…"}</dd>
-          <dt className="text-muted-foreground">Heute</dt><dd className="text-right">{stand ? euro(stand.heute_usd * stand.rate) : "…"}</dd>
-          <dt className="text-muted-foreground">Insgesamt</dt><dd className="text-right">{stand ? `${euro(stand.spent_usd * stand.rate)} / ${euro(stand.budget_eur)}` : "…"}</dd>
-        </dl>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${progress >= 1 ? "bg-red-400" : progress >= 0.8 ? "bg-yellow-400" : "bg-emerald-400"}`} style={{ width: `${Math.min(100, progress * 100)}%` }} /></div>
-        {progress >= 0.8 && <p role="status" className={progress >= 1 ? "mt-2 text-xs text-red-300" : "mt-2 text-xs text-yellow-300"}>
-          {progress >= 1 ? "API-Budget aufgebraucht – API-Fallback gesperrt. Dein Abo bleibt nutzbar." : "80 % des API-Budgets sind verbraucht."}
-        </p>}
-        <details className="mt-2 text-xs">
-          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Kurs und Budget</summary>
-          <div className="mt-2 flex items-end gap-2">
-            <label className="w-20 text-muted-foreground">$→€<Input value={rate} onChange={(event) => setRate(event.target.value)} inputMode="decimal" disabled={busy || laeuft} /></label>
-            <label className="w-24 text-muted-foreground">Budget (€)<Input value={budget} onChange={(event) => setBudget(event.target.value)} inputMode="decimal" disabled={busy || laeuft} /></label>
-            <Button variant="outline" size="sm" disabled={busy || laeuft || !stand || !settingsDirty} onClick={() => void action(async () => {
-              if (!rate.trim() || !budget.trim()) throw new Error("Bitte Kurs und Budget ausfüllen.")
-              applyStand(await api<KonsoleStand>("einstellungen", { rate: decimal(rate), budget_eur: decimal(budget) }))
-            })}>Speichern</Button>
-          </div>
-          <p className="mt-2 text-muted-foreground">Nur API-Nutzung dieser Seite; das Abo wird hier nicht berechnet. Das Budget ist eine lokale Schätzung. Echter Kostenstopp: Ausgabenlimit in der Anthropic-Console, Auto-Reload aus.</p>
-        </details>
-      </Abschnitt>
-
-      <Abschnitt titel="API-Schlüssel" rechts={<span className="text-xs text-muted-foreground">{stand?.schluessel ? `gesetzt (…${stand.ende})` : "nicht gesetzt"}</span>}>
-        <div className="flex items-end gap-2">
-          {!stand?.schluessel && (
-            <Input type="password" aria-label="Eigener Anthropic-API-Schlüssel" placeholder="sk-ant-…" value={secret} onChange={(event) => setSecret(event.target.value)} autoComplete="off" spellCheck={false} disabled={busy || laeuft} />
-          )}
-          {!stand?.schluessel ? (
-            <Button variant="outline" size="sm" disabled={!secret.trim() || busy || laeuft} onClick={() => void action(async () => {
-              const next = await api<KonsoleStand>("schluessel", { schluessel: secret }); setSecret(""); applyStand(next)
-            })}>Speichern</Button>
-          ) : (
-            <Button variant="ghost" size="sm" disabled={busy || laeuft} onClick={() => void action(async () => { applyStand(await api<KonsoleStand>("schluessel-weg")); setSecret("") })}>Entfernen</Button>
-          )}
-        </div>
-      </Abschnitt>
-
+      {/* Änderungen: neueste zuerst, scrollt und verschwindet unten weich hinter den API-Kosten. */}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-10 [mask-image:linear-gradient(to_bottom,black_calc(100%-3.5rem),transparent)]">
       <Abschnitt titel="Änderungen" rechts={<span className="text-xs text-muted-foreground">{verlauf.length ? `${verlauf.length} Anfragen` : ""}</span>}>
         {!verlauf.length ? (
           <p className="text-xs text-muted-foreground">{modus === "bearbeiten" ? "In diesem Ordner hat Claude noch nichts geändert." : "Chat-Modus: Claude ändert keine Dateien. Frühere Änderungen in diesem Ordner erscheinen hier."}</p>
         ) : (
           <ul className="space-y-3">
-            {verlauf.map((eintrag) => (
+            {[...verlauf].sort((a, b) => b.zeit.localeCompare(a.zeit)).map((eintrag) => (
               <li key={eintrag.id} className="text-xs">
                 <p className="truncate text-foreground/90" title={eintrag.auftrag}>{eintrag.auftrag || "Anfrage"}</p>
                 <p className="mb-1 text-muted-foreground">{new Date(eintrag.zeit).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</p>
@@ -839,6 +921,27 @@ export function ClaudeKonsole({
           </ul>
         )}
       </Abschnitt>
+      </div>
+
+      {/* API-Kosten fest unten, auf Höhe des Chatfelds. Lokal berechnet, kein Live-Kontostand von Anthropic. */}
+      <section aria-label="API-Kosten" className="mb-10 shrink-0 rounded-2xl border border-white/15 bg-white/[0.04] px-3 py-2.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-xs font-medium text-muted-foreground">API-Kosten</h2>
+          <span className="text-[11px] text-muted-foreground" title="Aus den Abrechnungsmeldungen von Claude Code lokal aufsummiert. Anthropic bietet hier keinen Live-Kontostand an.">lokal berechnet</span>
+        </div>
+        <div className="mt-1 flex items-baseline justify-between gap-2 tabular-nums" aria-live="polite">
+          <span className="text-base font-semibold">{stand ? usd(stand.spent_usd) : "…"} <span className="text-xs font-normal text-muted-foreground">/ {usd(budgetUsd)}</span></span>
+          <span className="text-xs text-muted-foreground">noch {stand ? usd(Math.max(0, budgetUsd - stand.spent_usd)) : "…"}</span>
+        </div>
+        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${progress >= 1 ? "bg-red-400" : progress >= 0.8 ? "bg-yellow-400" : "bg-emerald-400"}`} style={{ width: `${Math.min(100, progress * 100)}%` }} /></div>
+        <p className="mt-1.5 flex justify-between text-[11px] tabular-nums text-muted-foreground"><span>Heute {stand ? usd(stand.heute_usd) : "…"}</span><span>Letzte {stand ? usd(stand.letzte_usd) : "…"}</span></p>
+        {progress >= 0.8 && <p role="status" className={progress >= 1 ? "mt-1 text-[11px] text-red-300" : "mt-1 text-[11px] text-yellow-300"}>
+          {progress >= 1 ? "Lokales Budget aufgebraucht: die Konsole startet keine API-Anfragen mehr. Das Abo bleibt nutzbar." : "80 % des lokalen Budgets sind verbraucht."}
+        </p>}
+        <p className="mt-1 text-[11px] text-muted-foreground" title="Die Konsole gibt Claude Code nur das Restbudget mit (--max-budget-usd) und sperrt API-Anfragen bei 0 $. Das ist eine lokale Schutzgrenze, keine Sperre bei Anthropic. Die echte Grenze ist das Ausgabenlimit in der Anthropic-Console.">
+          Automatisch aufladen: Aus (manuell angegeben, nicht live verifiziert)
+        </p>
+      </section>
     </>
   )
 
@@ -874,7 +977,7 @@ export function ClaudeKonsole({
                   <SelectItem key={chat.id} value={`konsole:${chat.id}`} label={chat.titel}>
                     <SelectItemContent className="min-w-0">
                       <SelectItemText className="truncate">{chat.titel}</SelectItemText>
-                      <SelectItemDescription>{new Date(chat.datum).toLocaleString("de-DE")} · {euro(chat.kosten_usd * (stand?.rate ?? 0.86))}</SelectItemDescription>
+                      <SelectItemDescription>{new Date(chat.datum).toLocaleString("de-DE")} · {usd(chat.kosten_usd)}</SelectItemDescription>
                     </SelectItemContent>
                   </SelectItem>
                 ))}
@@ -894,13 +997,31 @@ export function ClaudeKonsole({
             </SelectContent>
           </Select>
           <Button variant="ghost" size="icon-sm" aria-label="Neuer Chat" title="Neuer Chat" disabled={blocked} onClick={neuerChat}><Plus aria-hidden="true" /></Button>
-          <div className="ml-auto flex items-center gap-1">
-            <span
-              title={usageTitle}
-              className={apiActive ? "rounded-full bg-orange-400/15 px-2 py-0.5 text-xs text-orange-300" : "rounded-full bg-emerald-400/15 px-2 py-0.5 text-xs text-emerald-300"}
-            >
-              {apiActive ? `API-Guthaben${manualApi ? "" : ` · ${countdown}`}` : "Abo"}
-            </span>
+          <div className="flex min-w-0 flex-1 justify-center px-2">
+            {/* Zugang: eine Blase gleitet zwischen API-Guthaben (orange) und Abo (türkis). Zeigt den tatsächlich aktiven Zugang. */}
+            <div role="radiogroup" aria-label="Zugang" title={zugangTitel} className="relative grid w-64 max-w-full shrink grid-cols-2 rounded-xl bg-white/[0.07] p-1 text-xs">
+              <span aria-hidden="true" className={`pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-lg shadow-md transition-[transform,background-color] duration-300 ease-out motion-reduce:transition-none ${apiActive ? "translate-x-0 bg-orange-500" : "translate-x-full bg-teal-500"}`} />
+              <div className="relative flex min-w-0 items-center">
+                <button type="button" role="radio" aria-checked={apiActive} disabled={zugangGesperrt}
+                  onClick={() => zugangWechseln(true)}
+                  className={`min-w-0 flex-1 truncate rounded-lg py-1 pl-2 text-center transition-colors disabled:cursor-not-allowed ${apiActive ? "font-semibold text-white" : "text-orange-400 hover:text-orange-300"}`}>
+                  API-Guthaben{apiActive && !manualApi ? ` · ${countdown}` : ""}
+                </button>
+                <button type="button" aria-label={stand?.schluessel ? `API-Schlüssel ändern (gespeichert, endet auf …${stand.ende})` : "API-Schlüssel eingeben"}
+                  title={stand?.schluessel ? `API-Schlüssel gespeichert (…${stand.ende}) – ändern oder entfernen` : "API-Schlüssel eingeben"}
+                  onClick={() => { setSecret(""); setSchluesselOffen(true) }}
+                  className={`mr-0.5 grid size-6 shrink-0 place-items-center rounded-md transition-colors hover:bg-black/20 focus-visible:outline-2 focus-visible:outline-white/60 ${apiActive ? "text-white" : stand?.schluessel ? "text-orange-400" : "text-orange-400/60"}`}>
+                  <KeyRound aria-hidden="true" className="size-3.5" />
+                </button>
+              </div>
+              <button type="button" role="radio" aria-checked={!apiActive} disabled={zugangGesperrt}
+                onClick={() => zugangWechseln(false)}
+                className={`relative rounded-lg py-1 text-center transition-colors disabled:cursor-not-allowed ${!apiActive ? "font-semibold text-white" : "text-teal-400 hover:text-teal-300"}`}>
+                Abo
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center gap-1">
             <Button variant="ghost" size="icon-sm" aria-pressed={vorschau} aria-label={vorschau ? "Website-Vorschau schließen" : "Website-Vorschau öffnen"} title="Website-Vorschau des Projektordners" className={vorschau ? "bg-white/10" : ""} onClick={() => setVorschau(!vorschau)}>
               <AppWindow aria-hidden="true" />
             </Button>
@@ -942,6 +1063,11 @@ export function ClaudeKonsole({
                     : teil.art === "schritte"
                       ? <SchrittGruppe key={i} events={teil.events} aktiv={aktiv && i === teile.length - 1 && !freigaben.length} />
                       : <p key={i} className={teil.art === "fehler" ? "rounded-lg border border-red-400/30 bg-red-400/5 p-2 text-xs whitespace-pre-wrap text-red-300" : "text-xs whitespace-pre-wrap text-muted-foreground"}>{teil.text}</p>)}
+                  {beitrag.kosten !== undefined && (
+                    <p className="-mt-2 self-end text-[11px] tabular-nums text-orange-300/80" title="Tatsächliche API-Kosten dieser Anfrage laut Claude Code (alle Schritte zusammen). Einzelne Schritte meldet Claude Code nicht mit Preis.">
+                      API-Kosten dieser Anfrage: {usd(beitrag.kosten)}
+                    </p>
+                  )}
                   {!!beitrag.dateien?.length && (
                     <button type="button" onClick={() => setPanel(true)} className="self-start rounded-md border border-white/10 px-2 py-1 text-xs text-muted-foreground hover:text-foreground">
                       {beitrag.dateien.length === 1 ? "1 Datei geändert" : `${beitrag.dateien.length} Dateien geändert`} · Vergleich und Rücknahme im Seitenmenü
@@ -964,7 +1090,36 @@ export function ClaudeKonsole({
         </div>
 
         <div className="shrink-0 px-4 pb-3">
-          <div className="mx-auto w-full max-w-3xl">
+          <div className={`relative mx-auto w-full max-w-3xl ${schluesselOffen ? "min-h-48" : ""}`}>
+            {schluesselOffen && (
+              // Schlüsselfeld liegt groß über Chatfeld und Diktierbereich. Der Schlüssel bleibt verdeckt und geht nur an den lokalen Server.
+              <div role="dialog" aria-modal="false" aria-labelledby="claude-schluessel-titel" className="absolute inset-0 z-10 flex flex-col justify-center gap-3 rounded-2xl border border-orange-400/40 bg-[#1c1712] px-5 py-4 shadow-xl">
+                <div className="flex items-center gap-2">
+                  <KeyRound aria-hidden="true" className="size-5 text-orange-400" />
+                  <h2 id="claude-schluessel-titel" className="text-base font-semibold">API-Schlüssel hier eingeben</h2>
+                  <span className="ml-auto text-xs text-muted-foreground">{stand?.schluessel ? `Gespeichert: …${stand.ende}` : "Noch kein Schlüssel gespeichert"}</span>
+                </div>
+                <Input
+                  type="password" autoFocus aria-label="Anthropic-API-Schlüssel" placeholder={stand?.schluessel ? "Neuen Schlüssel eingeben (ersetzt den alten)" : "sk-ant-…"}
+                  value={secret} onChange={(event) => setSecret(event.target.value)} autoComplete="off" spellCheck={false}
+                  className="h-12 text-base" disabled={busy || laeuft}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && secret.trim() && !busy && !laeuft) {
+                      event.preventDefault()
+                      void action(async () => { const next = await api<KonsoleStand>("schluessel", { schluessel: secret }); setSecret(""); applyStand(next); setSchluesselOffen(false) })
+                    }
+                  }}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="min-w-0 flex-1 text-xs text-muted-foreground">{laeuft ? "Schlüssel erst nach Ende der laufenden Anfrage ändern." : "Wird privat auf diesem PC gespeichert (nur für dich lesbar) und nie vollständig angezeigt."}</p>
+                  {stand?.schluessel && <Button variant="ghost" size="sm" className="text-red-300" disabled={busy || laeuft} onClick={() => void action(async () => { applyStand(await api<KonsoleStand>("schluessel-weg")); setSecret(""); setSchluesselOffen(false) })}>Entfernen</Button>}
+                  <Button variant="ghost" size="sm" onClick={() => { setSecret(""); setSchluesselOffen(false) }}>Abbrechen</Button>
+                  <Button size="sm" className="bg-orange-500 text-white hover:bg-orange-500/85" disabled={!secret.trim() || busy || laeuft} onClick={() => void action(async () => {
+                    const next = await api<KonsoleStand>("schluessel", { schluessel: secret }); setSecret(""); applyStand(next); setSchluesselOffen(false)
+                  })}>Speichern</Button>
+                </div>
+              </div>
+            )}
             {fehler && (
               <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-red-400/30 bg-red-400/5 p-2 text-sm text-red-300" role="alert">
                 <span className="min-w-0 flex-1">{fehler}</span>
@@ -983,6 +1138,59 @@ export function ClaudeKonsole({
               onDragOver={(event) => event.preventDefault()}
               onDrop={(event) => { event.preventDefault(); addImages(Array.from(event.dataTransfer.files)) }}
             >
+              {!!warteschlange.length && (
+                <div className="mb-2">
+                  {schlangePause && warteschlange.some(item => item.status === "wartend") && (
+                    <p role="status" className="mb-1 flex items-center gap-2 text-xs text-yellow-300">
+                      Warteschlange angehalten (Anfrage gestoppt oder fehlgeschlagen).
+                      <Button variant="ghost" size="xs" onClick={() => setSchlangePause(false)}>Fortsetzen</Button>
+                    </p>
+                  )}
+                  <ul aria-label="Warteschlange" className="max-h-40 space-y-1 overflow-y-auto">
+                    {warteschlange.map(item => {
+                      const offen = item.status === "wartend"
+                      return (
+                        <li key={item.id} className="rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1.5 text-xs">
+                          <div className="flex items-start gap-2">
+                            <span className={`mt-px shrink-0 rounded-full px-1.5 py-px text-[10px] font-medium ${WARTE_STIL[item.status]}`}>
+                              {item.status === "sendet" && <Loader2 aria-hidden="true" className="mr-1 inline size-2.5 motion-safe:animate-spin" />}
+                              {WARTE_TEXT[item.status]}
+                            </span>
+                            {bearbeitet?.id === item.id ? (
+                              <textarea aria-label="Wartende Nachricht bearbeiten" autoFocus value={bearbeitet.text} rows={2} maxLength={100_000}
+                                onChange={(event) => setBearbeitet({ id: item.id, text: event.target.value })}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && bearbeitet.text.trim()) { event.preventDefault(); warteSetzen(item.id, { text: bearbeitet.text.trim() }); setBearbeitet(null) }
+                                  if (event.key === "Escape") { event.stopPropagation(); setBearbeitet(null) }
+                                }}
+                                className="min-w-0 flex-1 resize-none rounded border border-white/15 bg-transparent px-1.5 py-1 text-xs outline-none focus:border-white/30" />
+                            ) : (
+                              <span className="line-clamp-2 min-w-0 flex-1 break-words whitespace-pre-wrap" title={item.text}>{item.text}</span>
+                            )}
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              {bearbeitet?.id === item.id ? (
+                                <>
+                                  <Button variant="ghost" size="xs" disabled={!bearbeitet.text.trim()} onClick={() => { warteSetzen(item.id, { text: bearbeitet.text.trim() }); setBearbeitet(null) }}>Übernehmen</Button>
+                                  <Button variant="ghost" size="xs" onClick={() => setBearbeitet(null)}>Abbrechen</Button>
+                                </>
+                              ) : offen ? (
+                                <>
+                                  <Button variant="ghost" size="xs" className="text-teal-300" title={laeuft ? "Claude bekommt die Nachricht sofort in die laufende Arbeit; nichts wird abgebrochen." : "Als Nächstes senden"} onClick={() => jetztSenden(item)}><Send aria-hidden="true" />Jetzt senden</Button>
+                                  <Button variant="ghost" size="icon-xs" aria-label="Nachricht bearbeiten" title="Bearbeiten" onClick={() => setBearbeitet({ id: item.id, text: item.text })}><Pencil aria-hidden="true" /></Button>
+                                  <Button variant="ghost" size="icon-xs" aria-label="Nachricht entfernen" title="Entfernen" onClick={() => setWarteschlange(before => before.filter(entry => entry.id !== item.id))}><Trash2 aria-hidden="true" /></Button>
+                                </>
+                              ) : item.status === "fehler" ? (
+                                <Button variant="ghost" size="icon-xs" aria-label="Nachricht entfernen" title="Entfernen" onClick={() => setWarteschlange(before => before.filter(entry => entry.id !== item.id))}><X aria-hidden="true" /></Button>
+                              ) : null}
+                            </div>
+                          </div>
+                          {item.hinweis && <p className="mt-1 pl-1 text-[11px] text-muted-foreground">{item.hinweis}</p>}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              )}
               {!!bilder.length && (
                 <div aria-label="Hinzugefügte Bilder" className="mb-2 flex flex-wrap gap-2">
                   {bilder.map((image) => (
@@ -1000,9 +1208,9 @@ export function ClaudeKonsole({
                 rows={1}
                 maxLength={100_000}
                 aria-label="Deine Anfrage. Bilder hier ablegen oder einfügen."
-                disabled={busy || laeuft || !!diktat || aufnahme}
+                disabled={eingabeGesperrt}
                 className="max-h-64 min-h-10 w-full resize-none bg-transparent px-1 text-sm outline-none [field-sizing:content] placeholder:text-muted-foreground"
-                placeholder={aufnahme ? "Hört zu …" : diktat ?? "Antworten oder neue Aufgabe …"}
+                placeholder={aufnahme ? "Hört zu …" : diktat ?? (laeuft ? "Weitere Nachricht – kommt in die Warteschlange …" : "Antworten oder neue Aufgabe …")}
                 onChange={(event) => setPrompt(event.target.value)}
                 onSelect={(event) => { cursor.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }}
                 onPaste={(event) => {
@@ -1018,17 +1226,13 @@ export function ClaudeKonsole({
                 <Button variant="ghost" size="icon-sm" aria-label="Bilder hinzufügen" title="Bilder hinzufügen (PNG, JPG, WebP, bis 10 MB, höchstens 12)" disabled={busy || laeuft} onClick={() => picker.current?.click()}><Plus /></Button>
                 {(diktat || aufnahme) && <Button variant="ghost" size="sm" onClick={stopDictation}>Diktat abbrechen</Button>}
                 {aufnahme && (
-                  <div role="meter" aria-label="Mikrofonpegel" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pegel} className="ml-auto flex h-5 items-center gap-0.5">
-                    {Array.from({ length: 14 }, (_, i) => {
-                      const nah = 1 - Math.abs(i - 6.5) / 7
-                      return <span key={i} className="w-0.5 rounded-full bg-foreground/70" style={{ height: `${Math.max(2, Math.round(pegel / 100 * 20 * (0.35 + nah)))}px` }} />
-                    })}
-                  </div>
+                  // Tonwelle: wandert von rechts nach links und blendet links weich aus.
+                  <canvas ref={welleCanvas} width={360} height={48} role="img" aria-label="Aufnahme läuft – Tonwelle" className="ml-auto h-6 w-[180px] max-w-[40vw]" />
                 )}
                 <Button
                   variant="ghost" size="icon-sm"
-                  className={`${aufnahme ? "" : "ml-auto"} ${aufnahme ? "bg-sky-500/20 text-sky-300" : ""}`}
-                  disabled={busy || laeuft || !!diktat}
+                  className={aufnahme ? "bg-red-500/25 text-red-300 shadow-[0_0_12px_2px_rgba(239,68,68,0.55)] ring-1 ring-red-400/60 hover:bg-red-500/35 motion-safe:animate-pulse" : "ml-auto"}
+                  disabled={busy || !!diktat}
                   aria-pressed={aufnahme}
                   aria-label={aufnahme ? "Aufnahme beenden und transkribieren" : "Diktieren"}
                   title={aufnahme ? "Aufnahme beenden – Whisper schreibt den Text" : "Diktieren (oder Alt + Umschalt + D gedrückt halten, Esc bricht ab)"}
@@ -1037,22 +1241,46 @@ export function ClaudeKonsole({
                   {aufnahme ? <Square /> : <Mic />}
                 </Button>
                 {laeuft ? (
-                  <Button variant="outline" size="icon-sm" className="rounded-full" aria-label="Stopp" title="Anfrage stoppen" disabled={busy} onClick={() => void action(async () => { await api("stopp", { id: jobId }) })}><Square /></Button>
+                  <>
+                    {!!prompt.trim() && (
+                      <Button size="icon-sm" className="rounded-full bg-foreground text-background hover:bg-foreground/85" aria-label="In die Warteschlange" title="In die Warteschlange (Enter) – wird nach der laufenden Anfrage gesendet oder per „Jetzt senden“ sofort" disabled={eingabeGesperrt} onClick={send}><ListPlus /></Button>
+                    )}
+                    <Button variant="outline" size="icon-sm" className="rounded-full" aria-label="Stopp" title="Anfrage stoppen" disabled={busy} onClick={() => void action(async () => { await api("stopp", { id: jobId }) })}><Square /></Button>
+                  </>
                 ) : (
-                  <Button size="icon-sm" className="rounded-full bg-foreground text-background hover:bg-foreground/85" aria-label="Senden" title="Senden (Enter)" disabled={blocked || !prompt.trim()} onClick={send}>
+                  <Button size="icon-sm" className="rounded-full bg-foreground text-background hover:bg-foreground/85" aria-label="Senden" title="Senden (Enter)" disabled={eingabeGesperrt || !prompt.trim()} onClick={send}>
                     {busy ? <Loader2 className="motion-safe:animate-spin" /> : <ArrowUp />}
                   </Button>
                 )}
               </div>
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-0.5">
-              <KleineWahl titel="Modell" value={modell} onChange={setModell} disabled={blocked} items={CLAUDE_MODELLE.map(item => ({ value: item.id, label: item.titel }))} />
-              <KleineWahl titel="Thinking-Grad" value={effort} onChange={setEffort} disabled={blocked} items={CLAUDE_EFFORT.map((value, i) => ({ value, label: ["Niedrig", "Mittel", "Hoch", "Sehr hoch", "Maximum"][i] }))} />
-              <KleineWahl titel="Modus" value={modus} onChange={(value) => setModus(value === "bearbeiten" ? "bearbeiten" : "chat")} disabled={blocked} items={[
+              {/* Diese Wahl gilt für die nächste Nachricht; die laufende Anfrage behält ihre Einstellungen (siehe Hinweis rechts). */}
+              <KleineWahl titel="Modell" value={modell} onChange={setModell} disabled={busy || !stand} items={CLAUDE_MODELLE.map(item => ({ value: item.id, label: item.titel }))} />
+              <KleineWahl titel="Thinking-Grad (Ziffernblock 1–5)" value={effort} onChange={setEffort} disabled={busy || !stand} items={CLAUDE_EFFORT.map((value, i) => ({ value, label: `${EFFORT_TEXT[value]} · Num ${i + 1}` }))} />
+              <KleineWahl titel="Modus" value={modus} onChange={(value) => { const next = value === "bearbeiten" ? "bearbeiten" : "chat"; setModus(next); if (next === "chat") setAuto(false) }} disabled={busy || !stand} items={[
                 { value: "chat", label: "Chat (nur lesen)", beschreibung: "Claude kann lesen, suchen und im Web nachsehen. Keine Dateiänderung, keine Shell-Befehle." },
                 { value: "bearbeiten", label: "Bearbeiten", beschreibung: "Dateien werden einzeln vor jeder Änderung gesichert. Shell-Befehle brauchen eine Vollsicherung." },
               ]} />
-              <span className="ml-auto truncate px-2 text-[11px] text-muted-foreground">Enter senden · Shift+Enter neue Zeile</span>
+              <Button
+                variant="ghost" size="xs" aria-pressed={autoAktiv} disabled={busy || !stand || modus !== "bearbeiten"}
+                title={modus !== "bearbeiten"
+                  ? "Nur im Bearbeiten-Modus möglich. Im Chat-Modus bleibt alles nur lesend."
+                  : autoAktiv
+                    ? "An: Lesen, Dateien anlegen/ändern, Entwicklungsbefehle und Tests im Projektordner laufen ohne Rückfrage. Heikles (sudo, Downloads, Internet, Löschen mit rm -r, git push, Geheimnisse, Pfade außerhalb) fragt weiter. Gilt ab der nächsten Nachricht."
+                    : "Aus: Claude fragt vor Befehlen nach. Einschalten, damit normale Projektarbeit ohne Rückfrage läuft."}
+                onClick={() => setAuto(!auto)}
+                className={autoAktiv ? "bg-amber-500/90 font-semibold text-black hover:bg-amber-500" : "text-muted-foreground"}
+              >
+                <Zap aria-hidden="true" />Alles erlauben{autoAktiv ? " · an" : ""}
+              </Button>
+              <span role="status" className="ml-auto truncate px-2 text-[11px] text-muted-foreground">
+                {kurzInfo
+                  ? <span className="font-medium text-foreground">{kurzInfo}</span>
+                  : laeuft && laufInfo
+                    ? `Läuft: ${laufInfo.modus === "bearbeiten" ? "Bearbeiten" : "Chat"}${laufInfo.auto ? " · Alles erlauben" : ""} · ${EFFORT_TEXT[laufInfo.effort as keyof typeof EFFORT_TEXT] ?? laufInfo.effort} · Enter reiht ein`
+                    : "Enter senden · Shift+Enter neue Zeile"}
+              </span>
             </div>
           </div>
         </div>
@@ -1067,7 +1295,7 @@ export function ClaudeKonsole({
       {panel && (
         <>
           <button type="button" aria-label="Seitenmenü schließen" className="fixed inset-0 z-20 bg-black/40 lg:hidden" onClick={() => setPanel(false)} />
-          <aside aria-label="Seitenmenü" className="fixed inset-y-0 right-0 z-30 w-80 max-w-[90vw] overflow-y-auto border-l border-white/10 bg-[#141414] px-4 py-3 lg:static lg:z-auto lg:max-w-none lg:bg-transparent">
+          <aside aria-label="Seitenmenü" className="fixed inset-y-0 right-0 z-30 flex w-80 max-w-[90vw] flex-col overflow-hidden border-l border-white/10 bg-[#141414] px-4 pt-3 lg:static lg:z-auto lg:max-w-none lg:bg-transparent">
             {seitenmenue}
           </aside>
         </>

@@ -116,7 +116,7 @@ Wenn Hendrik an kiste nicht angemeldet ist: Reißt die Verbindung länger als ~1
 ## Bildschirmschoner (seit 22.11.2026)
 
 `kiste/ki-bildschirmschoner` → auf kiste `~/.local/bin/ki-bildschirmschoner`, Autostart `~/.config/autostart/ki-bildschirmschoner.desktop`.
-Nach 10 Minuten ohne Maus/Tastatur wandern mathematische Endlos-Muster (Spirograph, Rosen, Farris-Räder, Harmonograph, Lissajous, Lorenz/Thomas/Aizawa, Clifford/de Jong, Sonnenblume) in Regenbogenfarben über beide Monitore und gehen ineinander über. Sperrt nichts; Maus bewegen → weg.
+Spuren verblassen in 30 s ganz bis Schwarz (5-s-Scheiben, kein grauer Rest). Nach 10 Minuten ohne Maus/Tastatur wandern mathematische Endlos-Muster (Spirograph, Rosen, Farris-Räder, Harmonograph, Lissajous, Lorenz/Thomas/Aizawa, Clifford/de Jong, Sonnenblume) in Regenbogenfarben über beide Monitore und gehen ineinander über. Sperrt nichts; Maus bewegen → weg.
 Geht nicht an bei offenem Zuschauerfenster, Videoplayer-Sperre oder aktiver Cinnamon-Sperre (die bleibt wie bisher nach 45 Minuten).
 Minuten/an-aus: `~/.config/ki-bildschirmschoner.conf`. Probebilder hier ohne Bildschirm: `kiste/ki-bildschirmschoner --probe ORDNER`.
 Abschalten: Autostart-Datei löschen, `systemctl --user stop ki-bildschirmschoner` (bis zur nächsten Anmeldung läuft er als systemd-run-Einheit).
