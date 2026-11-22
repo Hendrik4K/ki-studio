@@ -1,0 +1,25 @@
+# Portfolio-Automatik auf kiste (Konto hendrik4k) – 22.11.2026
+# Wartet auf 60 freie GPU-Minuten am Stück, dann genau ein Portfolio-Ablauf (kiste/portfolio-auto/LIESMICH.md).
+# Einrichten:  ln -sf <repo>/kiste/portfolio-auto/ki-portfolio-auto.service ~/.config/systemd/user/
+#              systemctl --user daemon-reload && systemctl --user enable --now ki-portfolio-auto
+[Unit]
+Description=KI-Studio Portfolio-Automatik (GPU-Wächter, startet die Testreihen einmal)
+After=ki-studio.target
+StartLimitIntervalSec=3600
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u %h/Desktop/KI-Studio-Portfolio/ki-studio/kiste/portfolio-auto/waechter.py
+WorkingDirectory=%h/Desktop/KI-Studio-Portfolio/ki-studio/kiste/portfolio-auto
+Environment=PYTHONUNBUFFERED=1 PATH=%h/.local/opt/node/bin:/usr/local/bin:/usr/bin:/bin
+Nice=10
+MemoryMax=4G
+# nur bei Absturz neu starten (höchstens 3× pro Stunde); die Merker LAEUFT/FERTIG/FEHLER verhindern Doppelläufe
+Restart=on-failure
+RestartSec=300
+StandardOutput=append:%h/.local/state/ki-portfolio-auto/dienst.log
+StandardError=append:%h/.local/state/ki-portfolio-auto/dienst.log
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,29 @@
+{
+ "erledigt": [
+  "Projektordner auf Commit 08fb46e (main); die einzige nicht committete Änderung (HANDOFF.md, 5 Zeilen) ist unverändert erhalten.",
+  "pnpm 10.33.0 über Corepack (Node 24.18.0 aus ~/.local/opt/node); studio/node_modules aus pnpm-lock.yaml installiert (--frozen-lockfile).",
+  "pnpm typecheck: ohne Fehler. pnpm lint: ohne Fehler. node --test scripts/*.test.mjs: 3 von 3 bestanden.",
+  "Figuren-Bibliothek: ~/ki-studio/Bibliothek → Symlink auf den Projektordner (Bibliothek/, 1,5 GB, nichts kopiert). Vorhanden: Professor – ProfessionalGirl (mit Teile-Datei), Professor – FemaleBase (Step03.blend = Salon), Professor – Ballkleid.",
+  "DAZ-Bibliothek (46 GB) fehlt auf kiste – nicht geladen. Dadurch kaputt: „Hendrik4K's Eight“ und „Eight HD“ (Symlinks nach DAZ/Blender/…), alle DAZ-Posen, DAZ-Mimik und HDRI-Umgebungen.",
+  "Neue Fassung pc-20261122-08fb46e aus Commit 08fb46e gebaut (systemd-run, MemoryMax 24G, Nice 15, nur CPU, 17 s): ~/ki-studio-app/releases/pc-20261122-08fb46e/studio; Einspiel-Skript bau/einspielen-pc-20261122-08fb46e.sh vorbereitet, aber NICHT ausgeführt (nur der Ablauf spielt bei freier GPU und leerer Warteschlange ein).",
+  "Altes wartendes portfolio.py (PID 3723632, seit 21.11. 22:03, kein Dienst) läuft weiter – Beenden war Claude nicht erlaubt. Gegen Doppelläufe wartet der Ablauf, bis es fertig ist (höchstens 12 h). Es rechnet beim Freiwerden Reihe 6 mit seinen alten Modellen (Qwen 2512 und Z-Image fehlen → Fehler, FLUX.2 dev braucht 48 GB freien VRAM).",
+  "Automatik kiste/portfolio-auto/ (Wächter, Ablauf, Testreihen, Vergleichsblätter, Bericht) mit simulierten Zuständen getestet und als systemd-User-Dienst ki-portfolio-auto aktiviert."
+ ],
+ "offen": [
+  "Testreihe 5 (Blender Studio: Grundriss Kamera|Person, „Render vs. AI“-Schieber) gibt es nur in der Studio-Oberfläche (goldener-workflow.tsx) – ohne Browser nicht sicher automatisierbar. Bitte im Studio von Hand.",
+  "Testreihe 6 laut Testplan mit Qwen-Image 2512 und Z-Image-Turbo: beide Modelle (und Krea 2) liegen NICHT auf kiste, Downloads sind verboten → automatisch nur FLUX.2 dev und FLUX.2/3 Klein (local/flux2-klein-4b).",
+  "KI-Varianten der Reihen laufen mit FLUX Klein „veredeln“ (Studio-Standard der Lichtstufen) statt Krea 2 (fehlt auf kiste).",
+  "Die Figur „Eight“ (DAZ) fehlt – alle Reihen laufen mit der Professorin (ProfessionalGirl-Teile).",
+  "KI_User hält dauerhaft ~34 GB Grafikspeicher. Jeder Auftrag wartet auf Bedarf + 8 GB freien VRAM; FLUX.2 dev (40 GB Bedarf) kann so nie starten, solange KI_User den Speicher hält.",
+  "Der Dienst läuft im Benutzer-Manager von hendrik4k: er übersteht das Schließen der Claude-App und des Chats, endet aber beim Abmelden von hendrik4k auf kiste (Linger ist aus; „loginctl enable-linger“ wäre eine Systemeinstellung – nicht geändert)."
+ ],
+ "korrekturen": [
+  "portfolio.py (~/claude-tests/portfolio-2026-11-21, Sicherung ~/.cache/ki-studio/sicherungen/portfolio.py.vor-auto-20261122): Modellliste und Seed über Umgebungsvariablen (PORTFOLIO_MODELLE, PORTFOLIO_SEED) – vorher feste Modelle, die auf kiste fehlen, und kein Seed (nicht reproduzierbar)."
+ ],
+ "naechste": [
+  "Ergebnisse ansehen: ~/ki-studio/Ergebnisse/KI-Vergleiche/KI-Kiste/<Datum> Portfolio-Automatik/ (je Reihe Blender/, KI (FLUX Klein)/, Hybrid/, 00 Vergleich.jpg, meta.json).",
+  "Testreihe 5 und den „Render vs. AI“-Schieber im Studio von Hand laufen lassen.",
+  "Wenn gewünscht: DAZ-Bibliothek und Krea 2 / Qwen-Image 2512 / Z-Image-Turbo vom PC übertragen, dann die Reihen mit „Eight“ und den Testplan-Modellen wiederholen.",
+  "Lokale Commits prüfen und nach GitHub pushen (auf kiste ist kein GitHub-Konto angemeldet)."
+ ]
+}

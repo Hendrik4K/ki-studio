@@ -1,0 +1,25 @@
+# Portfolio-Automatik (kiste)
+
+Lokaler GPU-Wächter für die Portfolio-Testreihen aus `PORTFOLIO-TESTPLAN.md`. Kein Sprachmodell, keine Kosten.
+
+| Datei | Aufgabe |
+|---|---|
+| `waechter.py` | jede Minute 12 Proben: GPU < 5 %, KI_User < 3 s CPU/min, eigene Warteschlangen leer; nach 60 Minuten am Stück startet er `ablauf.py` genau einmal |
+| `ablauf.py` | Vorbereitungen prüfen → kein Doppellauf → Fassung `pc-20261122-08fb46e` einspielen (mit Sicherung und Rückweg) → Dienste prüfen → Reihen 1–4, 7 → Reihe 6 (`portfolio.py`) → Vergleich |
+| `reihen.py` | Blender-Render (`/local/modell`), KI (`/local/tool/veredeln`, FLUX Klein), Hybrid (`/local/licht-uebertragen`) |
+| `reihen-dump.mjs` | liest die Reihen-Werte direkt aus `studio/lib/studio/*.ts` |
+| `vergleich.py` | `00 Vergleich.jpg` (Zeilen Blender / KI / Hybrid) |
+| `bericht.py` | schreibt `AUTONOMER-ARBEITSBERICHT.md` im Projektordner |
+
+Zustand und Protokolle: `~/.local/state/ki-portfolio-auto/` (`waechter.log`, `ablauf.log`, `reihen.log`, `status.json`).
+Ergebnisse: `~/ki-studio/Ergebnisse/KI-Vergleiche/KI-Kiste/<Datum> Portfolio-Automatik/`.
+
+```bash
+systemctl --user status ki-portfolio-auto
+tail -f ~/.local/state/ki-portfolio-auto/waechter.log
+touch ~/.local/state/ki-portfolio-auto/STOP && systemctl --user stop ki-portfolio-auto   # anhalten
+systemctl --user disable ki-portfolio-auto                                                # ganz aus
+```
+
+Simulation (ohne zu warten): `PA_SIM=zustaende.json PA_MINUTE=0.001 PA_STATE=/tmp/x PA_AKTION="echo ok" python3 waechter.py`.
+Neu scharf schalten (nach einem Lauf): Merker `FERTIG`/`FEHLER` in `~/.local/state/ki-portfolio-auto/` löschen.

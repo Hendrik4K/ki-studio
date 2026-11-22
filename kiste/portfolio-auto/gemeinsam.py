@@ -1,0 +1,235 @@
+"""Gemeinsame Hilfen der Portfolio-Automatik auf kiste (Konto hendrik4k) – 22.11.2026.
+
+Nur lesend gegenüber anderen Konten: GPU-Last aus /sys, KI_User nur über die Prozessliste (CPU-Zeit), nie anfassen.
+Brücke und ComfyUI werden über ~/ki-studio-app/bau/frag.sh gefragt (der Zugang bleibt dort, wird nie angezeigt).
+"""
+import glob
+import json
+import os
+import subprocess
+import time
+
+HOME = os.path.expanduser("~")
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+STATE = os.environ.get("PA_STATE") or os.path.join(HOME, ".local", "state", "ki-portfolio-auto")
+FRAG = os.path.join(HOME, "ki-studio-app", "bau", "frag.sh")
+BRUECKE = "http://127.0.0.2:8199"
+COMFY = "http://127.0.0.2:8191"
+WEB = "http://127.0.0.2:3100"
+FREMDES_KONTO = "KI_User"
+FASSUNG = "pc-20261122-08fb46e"
+ERGEBNIS_BASIS = os.path.join(HOME, "ki-studio", "Ergebnisse", "KI-Vergleiche", "KI-Kiste")
+os.makedirs(STATE, exist_ok=True)
+
+
+def pfad(name):
+    return os.path.join(STATE, name)
+
+
+def log(datei, *teile):
+    zeile = time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(t) for t in teile)
+    print(zeile, flush=True)
+    with open(pfad(datei), "a", encoding="utf-8") as fh:
+        fh.write(zeile + "\n")
+
+
+def json_lesen(name, standard=None):
+    try:
+        with open(pfad(name), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return standard
+
+
+def json_schreiben(name, daten):
+    tmp = pfad(name) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(daten, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, pfad(name))
+
+
+def karte():
+    for p in sorted(glob.glob("/sys/class/drm/card*/device/gpu_busy_percent")):
+        return os.path.dirname(p)
+    return None
+
+
+def rd(p):
+    try:
+        with open(p) as fh:
+            return int(fh.read().strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def gpu_last():
+    k = karte()
+    return rd(k + "/gpu_busy_percent") if k else 100  # ohne Messwert: als belegt werten
+
+
+def vram():
+    k = karte()
+    return (rd(k + "/mem_info_vram_used") / 2**30, rd(k + "/mem_info_vram_total") / 2**30) if k else (0, 0)
+
+
+def gpu_prozesse():
+    """[(pid, konto, VRAM GB)] aller Prozesse mit GPU-Kontext (nur Metadaten aus /sys und ps)."""
+    liste = []
+    for d in glob.glob("/sys/class/kfd/kfd/proc/*"):
+        pid = os.path.basename(d)
+        gb = sum(rd(f) for f in glob.glob(d + "/vram_*")) / 2**30
+        r = subprocess.run(["ps", "-o", "user:32=", "-p", pid], capture_output=True, text=True)
+        liste.append((int(pid), r.stdout.strip() or "?", round(gb, 1)))
+    return liste
+
+
+def cpu_sekunden(konto):
+    """Summe der CPU-Zeit (Sekunden) aller Prozesse eines Kontos, je PID – zum Vergleich über eine Minute."""
+    r = subprocess.run(["ps", "-u", konto, "-o", "pid=,times="], capture_output=True, text=True)
+    werte = {}
+    for zeile in r.stdout.strip().splitlines():
+        teile = zeile.split()
+        if len(teile) == 2 and teile[0].isdigit() and teile[1].isdigit():
+            werte[int(teile[0])] = int(teile[1])
+    return werte
+
+
+def frag(url, *args, timeout=60):
+    r = subprocess.run([FRAG, url, *args], capture_output=True, text=True, timeout=timeout)
+    return r.stdout
+
+
+def frag_json(url, *args, timeout=60):
+    try:
+        return json.loads(frag(url, *args, timeout=timeout) or "null")
+    except (ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def warteschlangen():
+    """(alles leer?, Beschreibung) für die eigene Brücke und das eigene ComfyUI."""
+    b = frag_json(BRUECKE + "/local/queue")
+    c = frag_json(COMFY + "/queue")
+    if b is None or c is None:
+        return False, f"nicht erreichbar (Brücke {b is not None}, ComfyUI {c is not None})"
+    leer = not b.get("laeuft") and not b.get("wartet") and not c.get("queue_running") and not c.get("queue_pending")
+    return leer, f"Brücke läuft={bool(b.get('laeuft'))} wartet={len(b.get('wartet') or [])}, ComfyUI läuft=" \
+                 f"{len(c.get('queue_running') or [])} wartet={len(c.get('queue_pending') or [])}"
+
+
+def andere_portfolio_prozesse():
+    """Eigene portfolio.py/ablauf.py-Prozesse außer diesem (gegen Doppelläufe)."""
+    r = subprocess.run(["pgrep", "-u", str(os.getuid()), "-a", "python3"], capture_output=True, text=True)
+    eigen = {os.getpid(), os.getppid()}
+    return [z for z in r.stdout.strip().splitlines()
+            if z and int(z.split()[0]) not in eigen and ("portfolio.py" in z or "portfolio-auto/ablauf.py" in z)]
+
+
+# ---------------------------------------------------------------- Aufträge über die eigene Brücke
+import threading  # noqa: E402
+
+
+def temperaturen():
+    k = karte()
+    t = {}
+    for lab in glob.glob((k or "/nonexistent") + "/hwmon/hwmon*/temp*_label"):
+        try:
+            t[open(lab).read().strip()] = rd(lab.replace("_label", "_input")) / 1000
+        except OSError:
+            pass
+    return t
+
+
+def ram_frei_gb():
+    for zeile in open("/proc/meminfo"):
+        if zeile.startswith("MemAvailable"):
+            return int(zeile.split()[1]) / 2**20
+    return 0
+
+
+def rufe(methode, weg, daten=None, timeout=120):
+    """Brücke: JSON hin, JSON zurück (der Auftrag geht als Datei, nie in der Befehlszeile)."""
+    args = ["-X", methode, "-m", str(timeout)]
+    if daten is not None:
+        tmp = pfad(f".post-{os.getpid()}.json")
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(daten, fh, ensure_ascii=False)
+        args += ["-H", "Content-Type: application/json", "--data-binary", "@" + tmp]
+    roh = frag(BRUECKE + weg, *args, timeout=timeout + 30)
+    try:
+        return json.loads(roh or "{}")
+    except ValueError:
+        return {"roh": roh[:500]}
+
+
+def laden(url, ziel):
+    """Ergebnis der Brücke als Datei speichern – nie eine vorhandene Datei überschreiben."""
+    basis, endung = os.path.splitext(ziel)
+    n = 2
+    while os.path.exists(ziel):
+        ziel = f"{basis} ({n}){endung}"
+        n += 1
+    os.makedirs(os.path.dirname(ziel), exist_ok=True)
+    frag(url, "-o", ziel, "-m", "300", timeout=330)
+    return ziel if os.path.isfile(ziel) and os.path.getsize(ziel) > 0 else None
+
+
+def sicher(bedarf_gb, warte_max_s, logdatei):
+    """Vor jedem Auftrag: keine fremde Last, KI_User rechnet nicht, genug freier VRAM (Bedarf + 8 GB Puffer),
+    Hotspot < 90 °C, RAM frei, eigene Warteschlangen leer. (True, Werte) oder nach warte_max_s (False, Grund)."""
+    ende, grund = time.time() + warte_max_s, ""
+    while True:
+        vorher = cpu_sekunden(FREMDES_KONTO)
+        time.sleep(20)
+        nachher = cpu_sekunden(FREMDES_KONTO)
+        ki_cpu = sum(t - vorher.get(p, 0) for p, t in nachher.items() if t >= vorher.get(p, 0))
+        benutzt, gesamt = vram()
+        t = temperaturen()
+        leer, wtext = warteschlangen()
+        g_ = []
+        if gpu_last() >= 30:
+            g_.append(f"GPU {gpu_last()}%")
+        if ki_cpu >= 2:
+            g_.append(f"KI_User rechnet ({ki_cpu} s CPU in 20 s)")
+        if gesamt - benutzt < bedarf_gb + 8:
+            g_.append(f"VRAM frei {gesamt - benutzt:.1f} GB < {bedarf_gb + 8} GB")
+        if t.get("junction", 0) >= 90 or t.get("mem", 0) >= 92:
+            g_.append(f"zu warm {t}")
+        if ram_frei_gb() < 20:
+            g_.append(f"RAM frei {ram_frei_gb():.0f} GB")
+        if not leer:
+            g_.append(wtext)
+        if not g_:
+            return True, {"vram_frei_gb": round(gesamt - benutzt, 1), "temperaturen": t, "ram_frei_gb": round(ram_frei_gb())}
+        grund = "; ".join(g_)
+        if time.time() > ende:
+            return False, grund
+        log(logdatei, "WARTE vor Auftrag:", grund)
+        time.sleep(40)
+
+
+class Messung(threading.Thread):
+    """Während eines Auftrags jede Sekunde: VRAM-Spitze, GPU-Last, Temperaturen; ab Hotspot 104 °C → zu_heiss."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.halt = False
+        self.vram_max = 0.0
+        self.last_summe = self.n = 0
+        self.tmax = {}
+        self.zu_heiss = False
+
+    def run(self):
+        while not self.halt:
+            self.vram_max = max(self.vram_max, vram()[0])
+            self.last_summe += gpu_last()
+            self.n += 1
+            for k_, v in temperaturen().items():
+                self.tmax[k_] = max(self.tmax.get(k_, 0), v)
+                if (k_ == "junction" and v >= 104) or (k_ == "mem" and v >= 100):
+                    self.zu_heiss = True
+            time.sleep(1)
+
+    def werte(self):
+        return {"vram_spitze_gb": round(self.vram_max, 1), "gpu_last_mittel": round(self.last_summe / max(self.n, 1)),
+                "temperatur_max": self.tmax, "zu_heiss": self.zu_heiss}
