@@ -5,6 +5,8 @@ Jede Minute (12 Proben à 5 s) wird geprüft:
   * GPU-Last: die höchste Probe der Minute < 5 %
   * KI_User rechnet nicht: dessen Prozesse zusammen < 3 s CPU-Zeit in der Minute (nur gelesen, nie angefasst)
   * eigene Brücke und eigenes ComfyUI ohne Auftrag
+  * fremde Prozesse (KI_User) belegen höchstens so viel Grafikspeicher, dass noch 30 GB frei sind
+    (sonst würde jeder Auftrag mangels VRAM übersprungen und der einzige Durchlauf wäre verschenkt)
 Erst nach 60 solchen Minuten AM STÜCK startet ablauf.py – genau einmal. Jede belegte Minute setzt den Zähler auf 0.
 Kein Sprachmodell, keine Netz-Aufrufe außer an die eigenen Dienste auf 127.0.0.2.
 
@@ -29,6 +31,8 @@ RUHE_MINUTEN = int(os.environ.get("PA_RUHE_MINUTEN", "60"))
 MINUTE = float(os.environ.get("PA_MINUTE", "60"))
 GRENZE_LAST = 5
 GRENZE_KI_CPU = 3.0
+# Fremder Grafikspeicher: mindestens so viel muss ohne fremde Prozesse frei sein (FLUX Klein 16 + 8 Reserve + eigenes ComfyUI ~5)
+GRENZE_VRAM_FREI = float(os.environ.get("PA_VRAM_FREI", "30"))
 LOG = "waechter.log"
 SIM = os.environ.get("PA_SIM")
 
@@ -64,7 +68,7 @@ def sim_minuten():
             time.sleep(MINUTE)
             yield {"busy": z.get("busy", 0), "busy_mittel": z.get("busy", 0), "ki_cpu": z.get("ki_cpu", 0),
                    "leer": z.get("leer", True), "warteschlangen": "simuliert", "fremd_vram": z.get("fremd_vram", 0),
-                   "vram": 0, "vram_gesamt": 45, "gpu_prozesse": []}
+                   "vram": 0, "vram_gesamt": z.get("vram_gesamt", 48.3), "gpu_prozesse": []}
 
 
 def gruende(m):
@@ -75,6 +79,8 @@ def gruende(m):
         g_.append(f"KI_User rechnet ({m['ki_cpu']} s CPU/min)")
     if not m["leer"]:
         g_.append(f"Warteschlange nicht leer ({m['warteschlangen']})")
+    if m["vram_gesamt"] - m["fremd_vram"] < GRENZE_VRAM_FREI:
+        g_.append(f"fremder Grafikspeicher {m['fremd_vram']} GB belegt (frei ohne ihn < {GRENZE_VRAM_FREI:g} GB)")
     return g_
 
 
