@@ -454,6 +454,10 @@ export function createPlatformClient(options: PlatformClientOptions) {
     async rooms(): Promise<unknown> {
       return send("GET", "/local/raeume")
     },
+    /** Local bridge only: the folders under Ergebnisse/KI-Vergleiche (comparisons, portfolio runs) for Home. */
+    async comparisons(): Promise<unknown> {
+      return send("GET", "/local/vergleiche")
+    },
     /** Local bridge only: the Fashion-Werkstatt's workflows, kept in the KI-Studio (not the browser). */
     async workshopFlows(): Promise<unknown> {
       return send("GET", "/local/werkstatt-ablaeufe")

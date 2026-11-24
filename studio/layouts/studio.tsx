@@ -63,6 +63,7 @@ import {
 import { ScreenEmptyState } from "@/components/studio/screen-empty-state"
 import type { MyProjectsProject } from "@/components/studio/my-projects"
 import { IdeenPanel, IdeenWord } from "@/components/studio/ideen-word"
+import { KiVergleiche } from "@/components/studio/ki-vergleiche"
 import { IconTile, type IconTileGradient } from "@/components/studio/icon-tile"
 import {
   MACHINES,
@@ -409,6 +410,9 @@ function HomeState({
             ))}
           </nav>
         )}
+
+        {/* the comparisons and portfolio runs under Ergebnisse/KI-Vergleiche (Hendrik 24.11.2026) */}
+        <KiVergleiche />
 
         <RecentPreview
           items={items}
