@@ -32,7 +32,7 @@ def main():
     ablauf = (g.json_lesen("ablauf.json", {}) or {}).get("schritte", [])
     vorb = lesen(os.path.join(os.path.dirname(os.path.abspath(__file__)), "vorbereitung.json"), {})
     ordner = (g.json_lesen("ergebnisordner.json", {}) or {}).get("ordner")
-    merker = [m for m in ("STOP", "LAEUFT", "FERTIG", "FEHLER") if os.path.exists(g.pfad(m))]
+    merker = [m for m in ("STOP", "NICHT_VOR", "LAEUFT", "FERTIG", "FEHLER") if os.path.exists(g.pfad(m))]
     commits = subprocess.run(["git", "-C", g.REPO, "log", "--oneline", "08fb46e..HEAD"], capture_output=True,
                              text=True).stdout.strip()
     gesamt, belegt = status.get("minuten_gesamt", 0), status.get("minuten_belegt", 0)
