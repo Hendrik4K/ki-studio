@@ -10,7 +10,7 @@ Jede Minute (12 Proben à 5 s) wird geprüft:
 Erst nach 60 solchen Minuten AM STÜCK startet ablauf.py – genau einmal. Jede belegte Minute setzt den Zähler auf 0.
 Kein Sprachmodell, keine Netz-Aufrufe außer an die eigenen Dienste auf 127.0.0.2.
 
-Merker in ~/.local/state/ki-portfolio-auto/: STOP (anhalten), LAEUFT, FERTIG, FEHLER – mit LAEUFT/FERTIG/FEHLER
+Merker in ~/.local/state/ki-portfolio-auto/: STOP (anhalten), NICHT_VOR (Sperre bis Datum), LAEUFT, FERTIG, FEHLER – mit LAEUFT/FERTIG/FEHLER
 startet der Wächter den Ablauf nie ein zweites Mal (auch nicht nach Neustart des Dienstes).
 
 Simulation (Test ohne echte Wartezeit):  PA_SIM=zustaende.json PA_MINUTE=0.1 PA_STATE=/tmp/x PA_AKTION="echo ok"
@@ -71,8 +71,22 @@ def sim_minuten():
                    "vram": 0, "vram_gesamt": z.get("vram_gesamt", 48.3), "gpu_prozesse": []}
 
 
+def gesperrt_bis():
+    """Merker NICHT_VOR (Inhalt „JJJJ-MM-TT HH:MM“): vorher zählt keine Minute als frei – z. B. solange ein Kollege
+    die Karte noch braucht und nur kurz Pause macht. Fehlt die Datei oder ist sie unlesbar: keine Sperre."""
+    try:
+        with open(g.pfad("NICHT_VOR"), encoding="utf-8") as fh:
+            text = fh.read().strip()
+        return text if time.time() < time.mktime(time.strptime(text, "%Y-%m-%d %H:%M")) else None
+    except (OSError, ValueError):
+        return None
+
+
 def gruende(m):
     g_ = []
+    bis = gesperrt_bis()
+    if bis:
+        g_.append(f"gesperrt bis {bis} (NICHT_VOR)")
     if m["busy"] >= GRENZE_LAST:
         g_.append(f"GPU {m['busy']}%")
     if m["ki_cpu"] >= GRENZE_KI_CPU:
