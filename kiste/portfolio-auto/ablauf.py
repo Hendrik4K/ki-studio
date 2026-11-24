@@ -161,7 +161,7 @@ def main():
     if andere:
         halt("Doppellauf-Schutz", f"nach 12 h läuft immer noch: {andere}", 4)
     schritt("Doppellauf-Schutz", True, "kein anderer Portfolio-Prozess (mehr)")
-    fehlt = [p for p in (os.path.join(RELEASE, "server.js"), os.path.join(g.HOME, "ki-studio", "Bibliothek", "Blender"),
+    fehlt = [p for p in (os.path.join(RELEASE, "studio", "server.js"), os.path.join(g.HOME, "ki-studio", "Bibliothek", "Blender"),
                          os.path.join(g.REPO, "studio", "node_modules"), NODE) if not os.path.exists(p)]
     if fehlt:
         halt("Vorbereitungen", f"es fehlt: {fehlt}", 3)

@@ -17,7 +17,8 @@ BRUECKE = "http://127.0.0.2:8199"
 COMFY = "http://127.0.0.2:8191"
 WEB = "http://127.0.0.2:3100"
 FREMDES_KONTO = "KI_User"
-FASSUNG = "pc-20261122-08fb46e"
+# neue Fassung zum Einspielen: Commit 69b9f55 (Home zeigt KI-Vergleiche), gebaut am 24.11.2026
+FASSUNG = "kiste-20261124-69b9f55"
 # direkt in KI-Vergleiche (wie „2026-11-19 Modellvergleich Bild“); die Kiste steht im Ordnernamen (Hendrik 22.11.2026)
 ERGEBNIS_BASIS = os.path.join(HOME, "ki-studio", "Ergebnisse", "KI-Vergleiche")
 os.makedirs(STATE, exist_ok=True)
