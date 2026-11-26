@@ -676,11 +676,11 @@ function ClothSimSection({
           Stoffsimulation für DAZ-Kleidung
         </h2>
         <p className="text-q-caption-sm-regular text-q-text-secondary">
-          Beim feinen Render mit einer DAZ-Pose fällt weite Kleidung (z. B.
-          Angie Top, Röcke) wie echter Stoff in die Pose: Ärmel stecken dann
-          nicht mehr im angewinkelten Arm. Eng anliegende Kleidung bleibt, wie
-          sie ist. Kostet etwa eine Minute mehr pro Render (Prozessor, nicht
-          die Grafikkarte).
+          Beim feinen Render mit einer DAZ-Pose fällt alle dForce-Kleidung
+          (Genesis 8 und 9, weit oder eng) wie echter Stoff in die Pose: Ärmel
+          stecken dann nicht mehr im angewinkelten Arm, Röcke und Mäntel
+          hängen natürlich. Kostet etwa eine Minute mehr pro Render
+          (Prozessor, nicht die Grafikkarte). Aus = wieder wie vorher.
         </p>
       </div>
       <button

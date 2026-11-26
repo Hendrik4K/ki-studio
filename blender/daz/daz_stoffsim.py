@@ -132,7 +132,7 @@ def cloth_werte(w):
 
 # --- in Blender ---------------------------------------------------------------------------------------------------
 
-WEIT_AB = 0.15  # so viel Anteil der Punkte muss in Ruhehaltung > 2,5 cm von der Haut liegen („weites Stück“)
+WEIT_AB = 0.0  # 26.11.: auch eng anliegende dForce-Stücke simulieren (Hendrik: „dürfen mit rein“); vorher 0.15 = so viel Anteil der Punkte muss in Ruhehaltung > 2,5 cm von der Haut liegen („weites Stück“)
 
 
 def weite(ob):
