@@ -59,6 +59,7 @@ import { cn } from "@/lib/utils"
 import { Slider } from "@/components/ui/slider"
 import { Fsk18Sticker, useFsk18Zu } from "./fsk18"
 import { HdriWahl, useHdris } from "./hdri-wahl"
+import { RENDER_ARTEN, RenderArtBaelle, type RenderArt } from "./render-art-baelle"
 
 /**
  * Baustein „Lichter“ (Tutorial Licht): the four lamps of the portrait set, one tile each – in
@@ -1429,40 +1430,11 @@ const LIVE_WARTEN = 900
 const LIVE_WARTEN_SITZUNG = 250
 
 /** How the figure looks in the live window – changed on the window itself (Hendrik 19.11.2026). */
-type LiveAnsicht = "textur" | "clay" | "mesh" | "flach"
-const LIVE_ANSICHTEN: { wert: LiveAnsicht; label: string; info: string }[] = [
-  {
-    wert: "textur",
-    label: "Textur",
-    info: "Wie sie ist: Haut, Haare, Kleidung – im Licht der Lampen",
-  },
-  {
-    wert: "clay",
-    label: "Clay",
-    info: "Grau wie Ton – das Licht der Lampen ist am besten zu sehen",
-  },
-  { wert: "mesh", label: "Mesh", info: "Nur das Drahtgitter der Figur" },
-  // „Ohne Licht“ (flach) is left out of the choice (Hendrik 26.11.2026); a stored „flach“ falls back
-  // to Textur
-]
-
-/** The little ball in front of each view (Hendrik 26.11.2026): how the figure looks in that view. */
-function AnsichtKugel({ wert }: { wert: LiveAnsicht }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "relative inline-block size-4 shrink-0 overflow-hidden rounded-full ring-1 ring-white/30",
-        wert === "textur" &&
-          "bg-[radial-gradient(circle_at_35%_35%,#f6d2b8,#c98a62_55%,#5a3423)]",
-        wert === "clay" &&
-          "bg-[radial-gradient(circle_at_35%_35%,#f0f0f0,#9a9a9a_55%,#3a3a3a)]",
-        wert === "mesh" &&
-          "bg-black/60 bg-[repeating-linear-gradient(0deg,transparent_0_3px,rgba(255,255,255,.55)_3px_4px),repeating-linear-gradient(90deg,transparent_0_3px,rgba(255,255,255,.55)_3px_4px)]"
-      )}
-    />
-  )
-}
+/** How the figure looks in the live window – changed on the window itself (Hendrik 19.11.2026);
+    the balls are shared with the Abläufe (render-art-baelle.tsx, Runde 6). „flach“ is left out of
+    the choice (Hendrik 26.11.2026); a stored „flach“ falls back to Textur. */
+type LiveAnsicht = RenderArt | "flach"
+const LIVE_ANSICHTEN = RENDER_ARTEN
 
 export function QualitaetsRegler({
   wert,
@@ -2168,28 +2140,14 @@ function LiveFenster({ rolle, live }: { rolle: LichtRolle; live: LiveKachel }) {
       {/* under the mouse: how to look at the figure */}
       {/* over the whole width, big (Hendrik 19.11.2026); only under the mouse – or for the keyboard
           (a clicked button keeping the focus does not hold it open) */}
-      {/* the views one under the other, the ball left, the name in white right of it (Hendrik
-          26.11.2026); the chosen one gets an orange ring */}
-      <div className="absolute bottom-0 left-0 flex flex-col gap-0.5 rounded-tr-lg bg-gradient-to-tr from-black/85 via-black/60 to-black/30 p-1.5 opacity-0 transition-opacity duration-200 group-hover/live:opacity-100 has-[:focus-visible]:opacity-100">
-        {LIVE_ANSICHTEN.map((a) => (
-          <button
-            key={a.wert}
-            type="button"
-            title={a.info}
-            aria-pressed={live.ansicht === a.wert}
-            onClick={() => live.onAnsicht(a.wert)}
-            className={cn(
-              "flex items-center gap-2 rounded-md py-1 pr-2.5 pl-1 text-left text-[13px] font-bold whitespace-nowrap text-white transition-colors",
-              live.ansicht === a.wert
-                ? "bg-[#e87d0d]/25 [&>span]:ring-2 [&>span]:ring-[#e87d0d]"
-                : "hover:bg-white/15"
-            )}
-          >
-            <AnsichtKugel wert={a.wert} />
-            {a.label}
-          </button>
-        ))}
-      </div>
+      {/* the views on one line (wide preview in the Blender Studio, Runde 6), the ball left of its
+          name; the chosen one gets an orange ring */}
+      <RenderArtBaelle
+        wert={live.ansicht === "flach" ? "textur" : live.ansicht}
+        onWert={live.onAnsicht}
+        richtung="waagerecht"
+        className="absolute inset-x-0 bottom-0 flex-wrap bg-gradient-to-t from-black/85 via-black/60 to-black/30 p-1.5 opacity-0 transition-opacity duration-200 group-hover/live:opacity-100 has-[:focus-visible]:opacity-100"
+      />
     </div>
   )
 }

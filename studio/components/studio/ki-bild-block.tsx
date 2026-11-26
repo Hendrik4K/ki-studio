@@ -28,8 +28,11 @@ import {
   kiBildModell,
   kiBildModellName,
   kiBildModelle,
+  kiBildNeu,
   kiBildVorlagenMax,
 } from "@/lib/studio/ki-bild"
+import { uploadAsset } from "@/lib/studio/uploads"
+import { useDropTarget } from "./tool-stage"
 import type { KiBildArt, KiBildEintrag } from "@/lib/studio/ki-bild"
 import type { FlowBlock } from "@/lib/studio/fashion-flow"
 import { cn } from "@/lib/utils"
@@ -187,8 +190,51 @@ export function KiBildArchivAnsicht({
   const format = kiBildFormat(block, kiBildModell(block))
   const [fw, fh] = format.split(":").map(Number)
   const leer = leereFelder ? Math.max(0, KI_BILD_ARCHIV_MAX - archiv.length) : 0
+  // Hendrik 26.11.2026: eigene Bilder hineinziehen (Dateien oder Bilder aus dem Studio) – jedes wird
+  // wie ein gemaltes das große Bild, das vorige rutscht ins Archiv
+  const [zieht, setZieht] = useState(false)
+  const uebernehmen = (urls: string[]) => {
+    let b = block
+    let patch: Partial<FlowBlock> = {}
+    for (const url of urls) {
+      patch = kiBildNeu(b, { url, prompt: "hineingezogen", zeit: Date.now() })
+      b = { ...b, ...patch }
+    }
+    if (urls.length) onPatch(patch)
+  }
+  const ziel = useDropTarget(
+    (files) => {
+      const bilder = files.filter((f) => f.type.startsWith("image/"))
+      if (!bilder.length || disabled) return
+      setZieht(true)
+      void (async () => {
+        try {
+          const urls: string[] = []
+          for (const f of bilder) urls.push((await uploadAsset(f)).src)
+          uebernehmen(urls)
+        } finally {
+          setZieht(false)
+        }
+      })()
+    },
+    (urls) => {
+      if (!disabled) uebernehmen(urls.filter(Boolean))
+    }
+  )
   return (
-    <>
+    <div
+      {...ziel.handlers}
+      title={ziel.armed ? "Hier loslassen – das Bild wird übernommen" : undefined}
+      className={cn(
+        "relative flex flex-col gap-[inherit] rounded-lg transition-shadow",
+        (ziel.over || ziel.armed) && "ring-2 ring-primary/70"
+      )}
+    >
+      {zieht ? (
+        <span className="pointer-events-none absolute top-1 left-1 z-30 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+          Bild wird übernommen …
+        </span>
+      ) : null}
       {/* das große, gewählte Bild – der Ausgang des Bausteins */}
       {malt ? (
         <div
@@ -319,7 +365,7 @@ export function KiBildArchivAnsicht({
         ) : null}
       </div>
 
-    </>
+    </div>
   )
 }
 

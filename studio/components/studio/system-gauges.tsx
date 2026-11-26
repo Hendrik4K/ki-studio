@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { ArrowDown, Star } from "lucide-react"
+import { useEffect, useId, useState } from "react"
+import { Star } from "lucide-react"
 
 import { useDockSettings } from "@/generation/stores/dock-settings"
 
@@ -18,8 +18,9 @@ import { Ticker } from "./ticker"
  * the name and temperature, right under that a violet memory bar (VRAM under the
  * GPU, RAM under the CPU). The arc's leading end blushes red as the part nears its
  * temperature limit, and its temperature reads red over the last 10 °C before
- * throttling. On the needle's pivot a yellow star appears at the power limit, bottom right
- * a red arrow going down while it throttles from heat; hovering one swaps the
+ * throttling. On the needle's pivot a yellow star appears at the power limit and a
+ * flickering flame while it throttles from heat (the flame wins when both hold; same
+ * flame as the Gold-Settings panel tacho, before a red arrow); hovering one swaps the
  * memory bar for an info bar (scrolling when long). Hovering a memory bar shows
  * module temperature and memory type. All values come from the local bridge
  * (`useSystem`).
@@ -299,14 +300,14 @@ function Gauge({
         >
           <Arc load={value} heat={heat} color={color} />
           <Needle load={value} />
-          {throttle.power ? null : (
+          {throttle.power || throttle.thermal ? null : (
             <circle cx={CX} cy={CY} r={3.5} fill="rgb(255 255 255 / 0.9)" />
           )}
         </svg>
         <NameRow label={label} temp={temp} near={near} />
         {/* On the needle's pivot: a yellow star – running at its power limit, i.e. flat
-            out (a good thing). Bottom right: a red arrow going down – too hot, it brakes. */}
-        {throttle.power ? (
+            out (a good thing) – or a flame: too hot, it brakes (wins over the star). */}
+        {throttle.power && !throttle.thermal ? (
           <span
             {...hover("power")}
             aria-label="Leistungsgrenze erreicht"
@@ -320,14 +321,15 @@ function Gauge({
           <span
             {...hover("thermal")}
             aria-label="Thermal Throttling"
-            className="absolute right-0 bottom-0 cursor-default rounded-sm text-red-400 outline-none focus-visible:ring-1 focus-visible:ring-white/40"
+            className="absolute flex -translate-x-1/2 -translate-y-1/2 cursor-default rounded-full outline-none focus-visible:ring-1 focus-visible:ring-white/40"
+            style={{ left: CX, top: CY }}
           >
-            <ArrowDown className="size-3 animate-[q-gauge-brake_1.2s_ease-in-out_infinite] motion-reduce:animate-none" />
+            <Flame />
           </span>
         ) : null}
       </div>
       {info ? (
-        // Hovering the star or the arrow: an info bar takes the memory bar's place.
+        // Hovering the star or the flame: an info bar takes the memory bar's place.
         <div
           className={cn(
             "flex h-4 w-[100px] items-center overflow-hidden rounded-md border text-[9.5px]",
@@ -365,6 +367,58 @@ function Gauge({
         </div>
       )}
     </div>
+  )
+}
+
+/** Thermal throttling: the flame of the Gold-Settings panel tacho (applets/hw-tacho@hendrik,
+    class DownArrow) – yellow at the bottom over orange to red at the tip, with a bright core,
+    flickering. Same shape (10 × 12 units), here 14 × 17 px. */
+function Flame() {
+  const id = useId()
+  const outer = `${id}-aussen`
+  const inner = `${id}-innen`
+  return (
+    <svg
+      width={14}
+      height={17}
+      viewBox="0 0 10 12"
+      className="q-gauge-flame drop-shadow-[0_0_4px_rgb(255_115_13/0.6)]"
+      aria-hidden
+    >
+      <defs>
+        <linearGradient
+          id={outer}
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          y1="11.6"
+          x2="0"
+          y2="0"
+        >
+          <stop offset="0" stopColor="rgb(255 217 51)" />
+          <stop offset="0.45" stopColor="rgb(255 115 13)" />
+          <stop offset="1" stopColor="rgb(230 26 13)" stopOpacity={0.95} />
+        </linearGradient>
+        <linearGradient
+          id={inner}
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          y1="11.6"
+          x2="0"
+          y2="4"
+        >
+          <stop offset="0" stopColor="rgb(255 255 217)" />
+          <stop offset="1" stopColor="rgb(255 204 51)" stopOpacity={0.9} />
+        </linearGradient>
+      </defs>
+      <path
+        d="M5 0.6C6.15 3.1 9.6 6.6 9.14 9C8.68 11 6.61 11.6 5 11.6C3.39 11.6 1.32 11 0.86 9C0.4 6.6 3.85 3.1 5 0.6Z"
+        fill={`url(#${outer})`}
+      />
+      <path
+        d="M5 5.2C5.55 7.7 7.2 6.6 6.98 9C6.76 11 5.77 11.6 5 11.6C4.23 11.6 3.24 11 3.02 9C2.8 6.6 4.45 7.7 5 5.2Z"
+        fill={`url(#${inner})`}
+      />
+    </svg>
   )
 }
 

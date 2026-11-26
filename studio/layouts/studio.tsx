@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import type { CSSProperties } from "react"
+import type { CSSProperties, RefObject } from "react"
 import type { ComponentProps, ReactNode } from "react"
 import {
   AudioLines,
@@ -579,6 +579,110 @@ function RecentPreview({
   )
 }
 
+/** the way back, mirrored (Hendrik 26.11.2026): in „Alle Generationen“, scrolling on UP past the
+    very top fills a red ring round „Schließen“ – the same ZIEHEN_PX, the same pause of 450 ms
+    that lets it sink back; full, it closes and Home is back. Wheel and trackpad as on Home, a
+    finger pulling down at the top too (letting go empties the ring). */
+function useZurueckZiehen(
+  root: RefObject<HTMLDivElement | null>,
+  onClose: (() => void) | undefined
+) {
+  const [zug, setZug] = useState(0)
+  const schliessen = useRef(onClose)
+  useEffect(() => {
+    schliessen.current = onClose
+  })
+  const an = onClose !== undefined
+  useEffect(() => {
+    if (!an) return
+    let summe = 0
+    let pause = 0
+    let fingerY: number | null = null
+    const scrollbar = (el: Element) => {
+      const y = getComputedStyle(el).overflowY
+      return (y === "auto" || y === "scroll") && el.scrollHeight > el.clientHeight
+    }
+    // the scroller under the pointer (inside the feed), else the feed's own list
+    const scroller = (target: EventTarget | null) => {
+      const box = root.current
+      if (!box || !(target instanceof Node) || !box.contains(target)) return undefined
+      for (
+        let el = target instanceof Element ? target : target.parentElement;
+        el && el !== box;
+        el = el.parentElement
+      )
+        if (scrollbar(el)) return el
+      for (const el of box.querySelectorAll("*")) if (scrollbar(el)) return el
+      return null
+    }
+    const leeren = () => {
+      summe = 0
+      setZug(0)
+    }
+    const ziehen = (px: number) => {
+      summe += px
+      const anteil = Math.min(1, summe / ZIEHEN_PX)
+      setZug(anteil)
+      clearTimeout(pause)
+      if (anteil >= 1) {
+        leeren()
+        fingerY = null
+        schliessen.current?.()
+        return
+      }
+      pause = window.setTimeout(leeren, 450)
+    }
+    const rad = (e: WheelEvent) => {
+      const box = scroller(e.target)
+      if (box === undefined) return
+      if (e.deltaY >= 0) {
+        leeren()
+        return
+      }
+      if (box && box.scrollTop > 2) return
+      const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
+      ziehen(-e.deltaY * lines)
+    }
+    const fingerAn = (e: TouchEvent) => {
+      fingerY = e.touches.length === 1 ? e.touches[0]!.clientY : null
+    }
+    const fingerZieht = (e: TouchEvent) => {
+      if (fingerY === null || e.touches.length !== 1) return
+      const y = e.touches[0]!.clientY
+      const dy = y - fingerY
+      fingerY = y
+      const box = scroller(e.target)
+      if (box === undefined) return
+      if (dy <= 0) {
+        leeren()
+        return
+      }
+      if (box && box.scrollTop > 2) return
+      // a finger travels less than a wheel: twice the weight
+      ziehen(dy * 2)
+    }
+    const fingerWeg = () => {
+      fingerY = null
+      clearTimeout(pause)
+      leeren()
+    }
+    window.addEventListener("wheel", rad, { passive: true })
+    window.addEventListener("touchstart", fingerAn, { passive: true })
+    window.addEventListener("touchmove", fingerZieht, { passive: true })
+    window.addEventListener("touchend", fingerWeg, { passive: true })
+    window.addEventListener("touchcancel", fingerWeg, { passive: true })
+    return () => {
+      window.removeEventListener("wheel", rad)
+      window.removeEventListener("touchstart", fingerAn)
+      window.removeEventListener("touchmove", fingerZieht)
+      window.removeEventListener("touchend", fingerWeg)
+      window.removeEventListener("touchcancel", fingerWeg)
+      clearTimeout(pause)
+    }
+  }, [an, root])
+  return zug
+}
+
 function FeedState({
   items,
   previewItems,
@@ -630,6 +734,8 @@ function FeedState({
 }) {
   const images = useMemo(() => heroImages(previewItems), [previewItems])
   const dockRef = useRef<HTMLDivElement>(null)
+  const feedRef = useRef<HTMLDivElement>(null)
+  const zug = useZurueckZiehen(feedRef, locked ? undefined : onClose)
   const [dockHeight, setDockHeight] = useState(180)
   useEffect(() => {
     const node = dockRef.current
@@ -649,6 +755,7 @@ function FeedState({
     )
   return (
     <div
+      ref={feedRef}
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
       // room an overlay on the feed leaves for the dock (EditOverlay)
       style={{ "--dock-space": `${dockHeight + 24}px` } as CSSProperties}
@@ -699,8 +806,29 @@ function FeedState({
             <button
               type="button"
               onClick={onClose}
-              className="pointer-events-auto flex items-center gap-2 rounded-full bg-red-500 px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_30px_-8px_rgba(0,0,0,0.9)] transition-colors hover:bg-red-600 focus-visible:ring-2 focus-visible:ring-red-300 focus-visible:outline-none"
+              className="pointer-events-auto relative flex items-center gap-2 rounded-full bg-red-500 px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_30px_-8px_rgba(0,0,0,0.9)] transition-colors hover:bg-red-600 focus-visible:ring-2 focus-visible:ring-red-300 focus-visible:outline-none"
             >
+              {/* scrolling on up at the top: a red ring runs round the button – a little apart
+                  from it, so it shows beside the red */}
+              <svg
+                aria-hidden
+                className="pointer-events-none absolute -inset-[5px] size-[calc(100%+10px)] overflow-visible drop-shadow-[0_0_8px_rgba(239,68,68,0.7)] transition-opacity duration-150 ease-out"
+                style={{ opacity: zug > 0 ? 1 : 0 }}
+              >
+                <rect
+                  x="1"
+                  y="1"
+                  rx="9999"
+                  ry="9999"
+                  style={{ width: "calc(100% - 2px)", height: "calc(100% - 2px)" }}
+                  pathLength={100}
+                  fill="none"
+                  className="stroke-red-500 transition-[stroke-dashoffset] duration-150 ease-out"
+                  strokeWidth={2}
+                  strokeDasharray="100 100"
+                  strokeDashoffset={100 * (1 - zug)}
+                />
+              </svg>
               <X className="size-4" />
               Schließen
             </button>

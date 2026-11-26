@@ -63,6 +63,7 @@ import { Fsk18Sticker, useFsk18An } from "./fsk18"
 import { dazFsk18 } from "./blender-modelle-daz"
 import { HdriWahl } from "./hdri-wahl"
 import { QualitaetsRegler } from "./licht-panel"
+import { RenderArtBaelle, type RenderArt } from "./render-art-baelle"
 import {
   kiModell,
   lichtKrea,
@@ -1584,41 +1585,10 @@ function Kacheln({ liste, gewaehlt, waehle, klein, winzig, gesperrt }: {
   )
 }
 
-/** Blender's viewport shading as round buttons: wireframe, solid, rendered (with colours). */
-const ANSICHTEN: { id: GwAuswahl["ansicht"]; titel: string; bild: React.ReactNode }[] = [
-  {
-    id: "draht",
-    titel: "Drahtgitter – nur die Kanten, wie Blenders Wireframe",
-    bild: (
-      <>
-        <circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
-        <ellipse cx="10" cy="10" rx="2.8" ry="6.5" fill="none" stroke="currentColor" strokeWidth="0.9" />
-        <line x1="3.5" y1="10" x2="16.5" y2="10" stroke="currentColor" strokeWidth="0.9" />
-      </>
-    ),
-  },
-  {
-    id: "solid",
-    titel: "Einfarbig – nur Form, Raum und Licht, wie Blenders Solid",
-    bild: <circle cx="10" cy="10" r="6.5" fill="currentColor" />,
-  },
-  {
-    id: "farbe",
-    titel: "Mit Farben und Texturen – wie Blenders Rendered",
-    bild: (
-      <>
-        <defs>
-          <radialGradient id="gw-kugel" cx="35%" cy="35%" r="70%">
-            <stop offset="0" stopColor="#fff" />
-            <stop offset="0.55" stopColor="#e87d0d" />
-            <stop offset="1" stopColor="#3a1d02" />
-          </radialGradient>
-        </defs>
-        <circle cx="10" cy="10" r="6.5" fill="url(#gw-kugel)" />
-      </>
-    ),
-  },
-]
+/** Blender's viewport shading as the shared render-art balls (Runde 6): the stored values stay
+    („farbe“, „solid“, „draht“), the balls say Textur, Clay, Mesh. */
+const ZU_RENDER_ART: Record<GwAuswahl["ansicht"], RenderArt> = { farbe: "textur", solid: "clay", draht: "mesh" }
+const VON_RENDER_ART: Record<RenderArt, GwAuswahl["ansicht"]> = { textur: "farbe", clay: "solid", mesh: "draht" }
 
 /** What a block's sliders set, big and orange in the live picture (Hendrik 19.11.2026): `zieh` is
     the slider's name – while it is dragged its number grows and glows. */
@@ -1702,16 +1672,11 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, bereit, gross, b
           </span>
         ) : null}
         <Fortschritt laeuft={vorschau.laeuft} seit={vorschau.seit} dauer={dauer} messung={messung} text={vorschau.text} />
-        {/* top left: how Blender shows it – like the shading circles in Blender's viewport */}
-        <div className="absolute top-1.5 left-1.5 flex gap-1 rounded-full bg-black/60 p-0.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100">
-          {ANSICHTEN.map((x) => (
-            <button key={x.id} type="button" title={x.titel} aria-pressed={ansicht === x.id} onClick={() => setAnsicht(x.id)}
-              className={cn("flex size-7 items-center justify-center rounded-full transition-colors",
-                ansicht === x.id ? "bg-[#e87d0d]/30 text-white ring-1 ring-[#e87d0d]" : "text-white/55 hover:text-white")}>
-              <svg viewBox="0 0 20 20" className="size-6">{x.bild}</svg>
-            </button>
-          ))}
-        </div>
+        {/* top left: how Blender shows it – the shared balls one under the other, the name beside
+            them (narrow card, Runde 6) */}
+        <RenderArtBaelle wert={ZU_RENDER_ART[ansicht]} onWert={(r) => setAnsicht(VON_RENDER_ART[r])}
+          richtung="senkrecht"
+          className="absolute top-1.5 left-1.5 rounded-lg bg-black/60 p-1 opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100" />
         {/* top right: the block's big number (focal length, turn) – in the Kamera the slider turned
             now, with its name above; a new one fades in, the old one out (Hendrik 21.11.2026) */}
         {oben ? (

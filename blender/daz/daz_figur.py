@@ -49,6 +49,7 @@ from daz_gemeinsam import (ABSTAND_STANDARD, INHALT, abstand_setzen, aktiv, argu
                            treiber_wiederherstellen)
 import daz_materialien  # noqa: E402
 import daz_feinregler  # noqa: E402  (Kleiderschrank K4)
+import daz_farbzonen  # noqa: E402  (Material-Zonen: Schriftzug, Stitches – 26.11.2026)
 
 SETTINGS, API, MORPHING = importer()
 GS, LS = SETTINGS.GS, SETTINGS.LS
@@ -479,11 +480,21 @@ def main():
     daz_materialien.leere_reparieren([o for o in bpy.data.objects if o.type == "MESH"], presets, ersatz, log=log)
 
     # Farben der Kleidung: das Preset auf die Teile, deren Materialien es nennt
+    farb_pfade = []
     for preset in rezept.get("kleidung_farbe", []):
         pfad = pfad_in_bibliothek(preset)
         if not pfad:
             log("Farbe fehlt:", preset)
             continue
+        farb_pfade.append(pfad)
+    # Teil-Presets (nur Schriftzug, nur Stitches) in das volle Preset ihres Stücks einmischen – sonst baut der Importer
+    # das Material nur aus dem Teil neu (26.11.2026, Girl Boxers)
+    kleid_pfade = [p for p in (pfad_in_bibliothek(k) for k in rezept.get("kleidung", [])) if p]
+    try:
+        farb_pfade = daz_farbzonen.zusammenlegen(farb_pfade, kleid_pfade, log=log)
+    except Exception as fehler:  # noqa: BLE001 – lieber wie bisher laden als gar nicht
+        log("Farbzonen übersprungen:", repr(fehler))
+    for pfad in farb_pfade:
         namen = set(daz_materialien.preset_lesen(pfad))
         def anteil(o):  # wie viele Materialien des Teils das Preset nennt
             alle = [daz_materialien.grundname(m.name) for m in o.data.materials if m]

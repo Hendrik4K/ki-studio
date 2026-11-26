@@ -16,6 +16,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import daz_farbzonen as farbzonen  # noqa: E402
+
 STANDARD = os.path.expanduser("~/ki-studio/Bibliothek/DAZ/Inhalte")
 BLENDER = os.path.expanduser("~/ki-studio/Bibliothek/DAZ/Blender")
 TYP = re.compile(rb'"type"\s*:\s*"([a-z_]+)"')
@@ -295,6 +298,10 @@ def lesen(wurzel):
                 farben = farben_von(os.path.basename(eintrag["id"])[:-4], alle, geschwister)
                 # nur „Default“-Presets (Wikinger-Weste: Weste + Riemen): keine Wahl, nur die Lieferfarbe
                 eintrag["varianten"] = [] if all(re.search(r"\bDefault\b", f["name"]) for f in farben) else farben
+                # Material-Zonen (26.11.2026, Girl Boxers): Farbe, Schriftzug, Stitches als getrennte Auswahlen
+                eintrag["varianten"] = farbzonen.zonen(eintrag["varianten"], wurzel,
+                                                       os.path.basename(eintrag["id"])[:-4],
+                                                       unterwaesche=eintrag["schicht"] == 0)
                 continue
             if art == "haare":  # „Kin Hair Blue“ → „Blue“
                 stamm = eintrag["name"]

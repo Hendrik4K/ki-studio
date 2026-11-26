@@ -52,7 +52,10 @@ export function istSet(e: GwEintrag, alle: GwEintrag[]): boolean {
     (k) => k.id !== e.id && ordnerVon(k.id) === ordnerVon(e.id)
   )
   if (geschwister.length < 2) return false
-  const teile = new Set((e.varianten ?? []).map((v) => v.teil).filter(Boolean))
+  // material zones (Schriftzug, Stitches …) are choices of the piece itself, not parts of a set
+  const teile = new Set(
+    (e.varianten ?? []).filter((v) => !v.zone).map((v) => v.teil).filter(Boolean)
+  )
   return teile.size >= 2 || /\b(set|outfit)\b/i.test(e.name)
 }
 
@@ -2492,7 +2495,10 @@ export function DazAnziehen({
       return (
         <div key={teil} className="contents">
           {teil ? (
-            <span className="flex aspect-[4/5] w-12 shrink-0 items-center justify-center text-center text-[11px] text-q-text-tertiary">
+            <span
+              lang="de"
+              className="flex aspect-[4/5] w-14 shrink-0 items-center justify-center text-center text-[11px] leading-tight text-q-text-tertiary [overflow-wrap:anywhere] [hyphens:auto]"
+            >
               {teil === "Coat" ? "Jacke" : teil}
             </span>
           ) : null}
