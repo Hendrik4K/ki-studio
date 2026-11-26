@@ -5419,14 +5419,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                           style={{ pointerEvents: running ? "none" : "stroke" }}
                           onClick={(event) => cutLink(event, l, d)}
                           onPointerMove={(event) =>
-                            zeigeSchere(
-                              event,
-                              einstell && a.off
-                                ? "#ffffff"
-                                : einstell
-                                  ? EINSTELL_ORANGE
-                                  : "var(--primary)"
-                            )
+                            // Hendrik 26.11.2026: immer rot – derselbe Ton wie die rot leuchtende Linie
+                            zeigeSchere(event, "var(--color-red-400)")
                           }
                           onPointerLeave={versteckeSchere}
                         >

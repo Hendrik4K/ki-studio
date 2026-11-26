@@ -376,21 +376,25 @@ export function shotKiPrompt(
     plan.refs.length && abstand !== "ganz"
       ? "Die Referenzbilder zeigen nur, wer und was im Bild ist – ihren Bildausschnitt nicht übernehmen."
       : "",
+    // Runde 6 (Test 26.11.2026): die Sonnenbrille kam nur als dünnes Gestell, in Shot 3 fehlte die Tasche trotz @1 –
+    // die Gegenstände stehen jetzt gleich nach dem Ausschnitt, verbindlich: sichtbar, vollständig, wie auf dem Bild
+    ...gegenstaende.map(
+      (r) =>
+        `Der Gegenstand aus ${nr(r)} muss in diesem Foto deutlich sichtbar und gut erkennbar sein, so wie der Shot es beschreibt (getragen, gehalten oder dabei). Er ist genau derselbe Gegenstand wie auf ${nr(r)}: dieselbe Form und Größe, dieselben Farben, dasselbe Material, alle Teile und Details – vollständig, nicht vereinfacht, nicht verkleinert, nicht weggelassen.`
+    ),
     person
       ? detail
         ? `Es ist dieselbe Person wie auf ${nr(person)}${kleidung ? "" : " mit derselben Kleidung"} – ihr Gesicht ist bei diesem Ausschnitt nicht im Bild.`
         : `Die Person ist genau dieselbe wie auf ${nr(person)}: dasselbe Gesicht, dieselbe Frisur, dieselbe Figur${kleidung ? "" : ", dieselbe Kleidung"}.`
       : "",
+    // Runde 6 (Test 26.11.2026): Shot 2 kam fast wie Shot 1 – die Szene zog zu stark. Jetzt ausdrücklich: nur
+    // Ort, Licht, Person und Kleidung bleiben, Ausschnitt, Kamerawinkel und Pose sind neu.
     szene
-      ? `Es ist dieselbe Szene wie auf ${nr(szene)}: derselbe Ort, dasselbe Licht, dieselbe Person mit derselben Kleidung – nur Bildausschnitt und Kamera sind anders, wie oben beschrieben.`
+      ? `${nr(szene)} ist ein anderes Foto aus demselben Shooting. Von ${nr(szene)} bleiben nur Ort, Licht, Person und Kleidung gleich. Dieses Foto ist ein neues, deutlich anderes Bild: ein neuer Bildausschnitt, ein anderer Kamerawinkel und Abstand und eine neue Pose, wie oben beschrieben – Bildaufbau, Kameraposition und Pose von ${nr(szene)} nicht übernehmen.`
       : "",
     kleidung
       ? `Sie trägt genau die Kleidung von ${nr(kleidung)}: derselbe Schnitt, derselbe Stoff, dieselben Farben und Details.`
       : "",
-    ...gegenstaende.map(
-      (r) =>
-        `Der Gegenstand aus ${nr(r)} sieht genau so aus wie dort: dieselbe Form, dieselben Farben, dasselbe Material.`
-    ),
     raum
       ? `Der Ort sieht genau so aus wie auf ${nr(raum)}, die Person steht natürlich darin, mit passendem Licht und Schatten.`
       : plan.weg.some((r) => r.was === "raum") || szene

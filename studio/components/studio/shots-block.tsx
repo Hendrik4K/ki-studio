@@ -284,7 +284,7 @@ export function ShotsModellSchalter({
 
 /** Runde 3 (Hendrik 22.11.2026): the picture model in the middle of the Shots' header, like the
     Lichtstudio – FLUX.2 Klein | FLUX 3 Klein | Krea 2 (the green bubble slides under the chosen one).
-    With „AI“ FLUX.2 Klein waits grey (it takes no Referenzbilder). What each does: shotsKiHinweis. */
+    With „AI“ FLUX.2 Klein is hidden (it takes no Referenzbilder). What each does: shotsKiHinweis. */
 export function ShotsKiSchalter({
   block,
   disabled,
@@ -296,11 +296,14 @@ export function ShotsKiSchalter({
 }) {
   const art = shotsModellArt(block)
   const ki = shotsKi(block)
-  const wahl: [LichtKi, string][] = [
-    ["flux2", "FLUX.2 Klein"],
-    ["flux", "FLUX 3 Klein"],
-    ["krea", "Krea 2"],
-  ]
+  // Hendrik 26.11.2026: bei „AI“ ist FLUX.2 Klein ganz ausgeblendet (es nimmt keine Referenzbilder)
+  const wahl = (
+    [
+      ["flux2", "FLUX.2 Klein"],
+      ["flux", "FLUX 3 Klein"],
+      ["krea", "Krea 2"],
+    ] as [LichtKi, string][]
+  ).filter(([k]) => !(art === "ki" && k === "flux2"))
   const stelle = Math.max(
     0,
     wahl.findIndex(([k]) => k === ki)
@@ -311,25 +314,28 @@ export function ShotsKiSchalter({
       role="radiogroup"
       aria-label="Bildmodell der Shots"
       className={cn(
-        "relative z-10 grid w-full max-w-[480px] min-w-0 grid-cols-3 rounded-lg border border-white/15 bg-white/[0.06] p-0.5",
+        "relative z-10 grid w-full max-w-[480px] min-w-0 rounded-lg border border-white/15 bg-white/[0.06] p-0.5",
         disabled && "opacity-50"
       )}
+      style={{ gridTemplateColumns: `repeat(${wahl.length}, minmax(0, 1fr))` }}
       onPointerDown={(event) => event.stopPropagation()}
     >
       <span
         aria-hidden
-        className="absolute inset-y-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded-md bg-primary shadow transition-transform duration-300 ease-out motion-reduce:transition-none"
-        style={{ transform: `translateX(${stelle * 100}%)` }}
+        style={{
+          width: `calc((100% - 4px) / ${wahl.length})`,
+          transform: `translateX(${stelle * 100}%)`,
+        }}
+        className="absolute inset-y-0.5 left-0.5 rounded-md bg-primary shadow transition-transform duration-300 ease-out motion-reduce:transition-none"
       />
       {wahl.map(([k, text]) => {
-        const aus = art === "ki" && k === "flux2"
         return (
           <button
             key={k}
             type="button"
             role="radio"
             aria-checked={ki === k}
-            disabled={disabled || aus}
+            disabled={disabled}
             onClick={() =>
               ki !== k &&
               onPatch({
@@ -343,9 +349,7 @@ export function ShotsKiSchalter({
               "relative h-6 min-w-0 truncate px-1.5 text-[12.5px] font-bold whitespace-nowrap transition-colors duration-300 disabled:cursor-default",
               ki === k
                 ? "text-black"
-                : aus
-                  ? "text-q-text-tertiary/50 line-through decoration-1"
-                  : "text-q-text-secondary hover:text-foreground"
+                : "text-q-text-secondary hover:text-foreground"
             )}
           >
             {text}

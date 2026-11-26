@@ -82,7 +82,7 @@ export const KI_BILD_ARTEN: Record<
   },
   gegenstand: {
     name: "Gegenstand",
-    titel: "KI-Gegenstand",
+    titel: "KI-Gegenstände",
     label: "Welcher Gegenstand?",
     beispiel:
       "z. B. „Kleine Handtasche aus cognacfarbenem Leder mit goldener Schnalle“",
