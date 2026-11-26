@@ -42,7 +42,9 @@ import type {
   ShotsPoseArt,
 } from "@/lib/studio/shots-ki"
 import { cn } from "@/lib/utils"
-import { Slider } from "@/components/ui/slider"
+import { ZonenRegler, zonenFarbe } from "@/components/studio/zonen-regler"
+import type { ReglerZone } from "@/components/studio/zonen-regler"
+import { BLENDER_ORANGE } from "@/components/studio/licht-stufen-block"
 import { PromptFeld } from "@/components/studio/prompt-feld"
 import { ModellEinstellungen } from "@/components/studio/modell-einstellungen"
 import {
@@ -70,13 +72,16 @@ const TREUE_NAME = {
   frei: "frei",
 } as const
 
+/** Prompt-Treue and Fotorealismus (Runde 6, Hendrik 26.11.2026): the shared ZonenRegler like
+    „Realismus der Figur“ in the Lichtstudio – coloured areas, glowing knob, the words under it. */
 function SliderRow({
   title,
   value,
   shown,
   hint,
-  left,
-  right,
+  zonen,
+  grenzen,
+  aus,
   disabled,
   onChange,
 }: {
@@ -84,34 +89,65 @@ function SliderRow({
   value: number
   shown: string
   hint: string
-  left: string
-  right: string
+  zonen: ReglerZone[]
+  grenzen?: number[]
+  /** does nothing right now: grey */
+  aus: boolean
   disabled: boolean
   onChange: (value: number) => void
 }) {
   return (
     <div className="flex flex-col" title={hint}>
-      <span className="flex items-baseline justify-between text-q-caption-sm-regular">
-        <span className="text-q-text-secondary">{title}</span>
-        <span className="font-semibold text-primary">{shown}</span>
+      <span className="flex items-baseline justify-between text-[12.5px] leading-tight">
+        <span className="font-semibold text-zinc-200">{title}</span>
+        <span
+          className="font-bold"
+          style={{
+            color: aus
+              ? "var(--color-zinc-500)"
+              : zonenFarbe(value, zonen, grenzen),
+          }}
+        >
+          {shown}
+        </span>
       </span>
-      <Slider
-        aria-label={title}
-        min={0}
-        max={1}
-        step={0.01}
+      <ZonenRegler
+        label={title}
+        stelle={value}
+        zonen={zonen}
+        grenzen={grenzen}
+        aus={aus}
         disabled={disabled}
-        value={[value]}
-        onValueChange={(next) => onChange(Array.isArray(next) ? next[0] : next)}
-        className="cursor-pointer [&>div]:py-2.5"
+        textKlasse="text-[11px]"
+        onStelle={onChange}
       />
-      <span className="flex justify-between text-[10px] leading-none text-q-text-tertiary">
-        <span>{left}</span>
-        <span>{right}</span>
-      </span>
     </div>
   )
 }
+
+/** the colours of the Shots' sliders */
+const LOCKER_BLAU = "#38bdf8"
+const PRIMAER = "var(--color-primary)"
+/** Prompt-Treue with „AI“: the thirds of shotsKiCfg – CFG 1 up to the middle, then 1,5 and 2 */
+const TREUE_KI_ZONEN: ReglerZone[] = [
+  { text: "locker", farbe: LOCKER_BLAU },
+  { text: "genauer", farbe: "#2dd4bf", staerke: 22 },
+  { text: "streng nach Text", farbe: PRIMAER, staerke: 20 },
+]
+const TREUE_KI_GRENZEN = [0.5, 0.75]
+/** Prompt-Treue with „Blender“: the four steps of naeheOfTreue */
+const TREUE_ZONEN: ReglerZone[] = [
+  { text: "beim Render", farbe: BLENDER_ORANGE },
+  { text: "nah", farbe: "#facc15", staerke: 20 },
+  { text: "locker", farbe: "#a3e635", staerke: 20 },
+  { text: "frei nach Text", farbe: PRIMAER, staerke: 20 },
+]
+/** Fotorealismus: from the render (orange) to the photo (green) */
+const REAL_ZONEN = (links: string): ReglerZone[] => [
+  { text: links, farbe: BLENDER_ORANGE },
+  { text: "mittel", farbe: "#facc15", staerke: 20 },
+  { text: "stark", farbe: PRIMAER, staerke: 20 },
+]
 
 /** A switch of two (Hendrik 21.11.2026: „Blender-Modell | AI-Modell“, „Pose beschreiben |
     Blender-Pose“) – the chosen side lime. */
@@ -972,8 +1008,9 @@ export function ShotsEditor({
               ? "Wie streng FLUX 3 Klein dem Text folgt (CFG): bis zur Mitte wie bisher (1), weiter rechts 1,5 und 2 – setzt Ausschnitt und Kamera genauer um, braucht aber etwa doppelt so lange. Eine von Hand gesetzte CFG gilt vor."
               : "Wie frei die KI den Text umsetzt: links bleibt sie genau beim Render (Pose, Ausschnitt), rechts setzt sie Pose und Ausdruck aus dem Text freier um – Gesicht und Kleidung kommen weiter vom Modell."
           }
-          left={ki ? "locker" : "beim Render"}
-          right={ki ? "streng nach Text" : "frei nach Text"}
+          zonen={ki ? TREUE_KI_ZONEN : TREUE_ZONEN}
+          grenzen={ki ? TREUE_KI_GRENZEN : undefined}
+          aus={!treueWirkt}
           disabled={disabled || !treueWirkt}
           onChange={(value) => onPatch({ treue: value })}
         />
@@ -993,8 +1030,8 @@ export function ShotsEditor({
                 : "Wie frei Krea 2 jeden Blender-Render als Foto neu malt: links nah am Render, rechts freier und fotorealistischer – ohne Blender-Look."
               : "Ein zweiter Durchgang mit Krea 2, der Haut, Haare und Stoff echter macht – wichtig, wenn das Modell grob (low poly) ist. Stärker = realistischer, weicht aber etwas mehr ab."
           }
-          left={sm.ki === "krea" ? "leicht" : "aus"}
-          right="stark"
+          zonen={REAL_ZONEN(sm.ki === "krea" ? "leicht" : "aus")}
+          aus={!realWirkt || !krea}
           disabled={disabled || !realWirkt}
           onChange={(value) => onPatch({ realismus: value })}
         />

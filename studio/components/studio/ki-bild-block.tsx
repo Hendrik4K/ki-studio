@@ -229,7 +229,9 @@ export function KiBildArchivAnsicht({
   }
   const format = kiBildFormat(block, kiBildModell(block))
   const [fw, fh] = format.split(":").map(Number)
-  const leer = leereFelder ? Math.max(0, KI_BILD_ARCHIV_MAX - archiv.length) : 0
+  const leer = leereFelder
+    ? Math.max(0, KI_BILD_ARCHIV_MAX - archiv.length - (malt && gross ? 1 : 0))
+    : 0
   const { ziel, zieht } = useKiBildZiehen(block, disabled, onPatch)
   return (
     <div
@@ -327,7 +329,9 @@ export function KiBildArchivAnsicht({
         {archivOffen ? (
           <>
             <div className="grid grid-cols-4 gap-1.5">
-              {archiv.map((eintrag) => (
+              {/* while a new one is painted the big place shows the progress – the picture in use
+                  waits first in the archive, it is never out of sight */}
+              {(malt && gross ? [gross, ...archiv] : archiv).map((eintrag) => (
                 <div
                   key={eintrag.url}
                   className={cn(

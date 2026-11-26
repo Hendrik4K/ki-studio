@@ -210,7 +210,8 @@ export function PromptFeld({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex min-h-5 items-center gap-2">
-        <span className="flex-1 text-q-caption-sm-regular text-q-text-secondary">
+        {/* Runde 6 (Hendrik 26.11.2026): the prompt stands out – bigger, bolder heading */}
+        <span className="flex-1 text-[13.5px] leading-tight font-bold text-zinc-100">
           {label}
         </span>
         {rueckweg ? (
@@ -258,7 +259,7 @@ export function PromptFeld({
           aria-label={label}
           placeholder={placeholder}
           style={{ minHeight: `calc(${zeilen}lh + 0.75rem)` }}
-          className="block [field-sizing:content] w-full resize-none overflow-hidden rounded-lg border border-white/10 bg-black/20 py-1.5 pr-9 pl-2 text-q-caption-sm-regular text-foreground outline-none placeholder:text-q-text-tertiary focus:border-primary/60 focus:placeholder:text-transparent"
+          className="block [field-sizing:content] w-full resize-none overflow-hidden rounded-lg border border-white/10 bg-black/20 py-2 pr-9 pl-2.5 text-[14.5px] leading-snug text-foreground outline-none placeholder:text-q-text-tertiary focus:border-primary/60 focus:placeholder:text-transparent"
         />
         <button
           type="button"

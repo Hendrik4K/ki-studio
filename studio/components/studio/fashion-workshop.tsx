@@ -3913,6 +3913,9 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           }),
         })
       } catch (caught) {
+        // a job taken up after a reload that the bridge no longer has (or that failed): the block
+        // simply waits again – its big picture from before stays, no error, no hanging
+        const now = state().blocks.find((b) => b.id === block.id) ?? block
         patch(
           stop.current
             ? {
@@ -3921,12 +3924,19 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                 error: undefined,
                 job: undefined,
               }
-            : {
-                status: "error",
-                progress: undefined,
-                error: reasonOf(caught),
-                job: undefined,
-              }
+            : kept
+              ? {
+                  status: kiBildGross(now) ? "done" : "idle",
+                  progress: undefined,
+                  error: undefined,
+                  job: undefined,
+                }
+              : {
+                  status: "error",
+                  progress: undefined,
+                  error: reasonOf(caught),
+                  job: undefined,
+                }
         )
       }
     }

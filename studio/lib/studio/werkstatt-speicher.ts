@@ -36,6 +36,47 @@ type Saved = {
 const WINDOW = Math.random().toString(36).slice(2, 10)
 /** a window that wrote within this many seconds is still at work (a hidden one writes slowly) */
 const ALIVE_S = 90
+/** this tab's window before a reload (sessionStorage keeps it for the tab, not for other tabs):
+    its run, its last write and its sign of life are this window's own – a reload while a step
+    computed takes the step's job up again instead of waiting for a window that is gone */
+const VORIGES = "ki.fashion-werkstatt.voriges-fenster"
+let voriges: string | null | undefined
+let vorigesGemerkt = false
+
+function vorigesFenster(): string | null {
+  if (voriges === undefined)
+    try {
+      voriges = sessionStorage.getItem(VORIGES)
+      // read once: a tab duplicated later must not count this tab's old window as its own
+      sessionStorage.removeItem(VORIGES)
+    } catch {
+      voriges = null
+    }
+  return voriges
+}
+
+/** on leaving (a reload): the next page load of this tab knows this window was its own */
+function vorigesMerken() {
+  if (vorigesGemerkt || typeof window === "undefined") return
+  vorigesGemerkt = true
+  vorigesFenster()
+  window.addEventListener("pagehide", () => {
+    try {
+      sessionStorage.setItem(VORIGES, WINDOW)
+    } catch {
+      // without sessionStorage a reload waits as before
+    }
+  })
+  // back from the browser's page cache: this window lives on, nothing to hand over
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted)
+      try {
+        sessionStorage.removeItem(VORIGES)
+      } catch {
+        // nothing
+      }
+  })
+}
 
 let loaded = false
 /** who wrote the studio's copy last, and when (seconds) – as last read */
@@ -212,12 +253,14 @@ function onLeave() {
     must not take up its jobs as if they were left over from a reload. */
 export function anotherWindowAtWork() {
   const { fenster, geaendert, laeufer } = lastWriter
+  // this tab before its reload is no other window (its run ended with the page)
+  const fremd = (f: string) => f !== WINDOW && f !== vorigesFenster()
   // a window running a workflow says so every few seconds (runningHere), even while a long step
   // (a Blender render) changes nothing to save – the bridge lists who did lately
-  if (laeufer?.some((f) => f !== WINDOW)) return true
+  if (laeufer?.some(fremd)) return true
   return (
     !!fenster &&
-    fenster !== WINDOW &&
+    fremd(fenster) &&
     !!geaendert &&
     Date.now() / 1000 - geaendert < ALIVE_S
   )
@@ -244,6 +287,7 @@ export function studioStorage<T>(): PersistStorage<T> {
     getItem: async (name) => {
       // during SSR nothing is read: the browser loads the workflows itself
       if (typeof window === "undefined") return null
+      vorigesMerken()
       let studio: Saved | null
       try {
         const response = await fetch(ROUTE, { cache: "no-store" })

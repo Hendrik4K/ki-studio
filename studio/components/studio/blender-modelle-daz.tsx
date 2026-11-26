@@ -1850,8 +1850,8 @@ function SchichtBand({
   return (
     <div
       className={cn(
-        // Runde 5c W5: compact, so 0–4 fit the tile's width (the 4 fell out on the right)
-        "group/schicht pointer-events-auto flex h-6 min-w-0 items-center gap-0.5 pr-0.5 pl-1",
+        // Hendrik 26.11.2026: stack and 0–4 spread evenly over the whole header – clear of the round corners
+        "group/schicht pointer-events-auto flex h-6 w-full min-w-0 items-center gap-1 px-2.5",
         frei &&
           "opacity-0 transition-opacity duration-200 group-focus-within/kachel:opacity-100 group-hover/kachel:opacity-100"
       )}
@@ -1864,13 +1864,13 @@ function SchichtBand({
       <Layers
         aria-hidden
         className={cn(
-          "size-3 shrink-0 transition-colors duration-200",
+          "size-3.5 shrink-0 transition-colors duration-200",
           frei
             ? "text-white/70"
             : "text-[#f0a050] group-hover/schicht:text-white"
         )}
       />
-      <span className="flex items-center">
+      <span className="flex min-w-0 flex-1 items-center justify-evenly">
         {GW_SCHICHTEN.map((name, n) => {
           const gewaehlt = !frei && n === wert
           return (
@@ -1882,7 +1882,7 @@ function SchichtBand({
               title={`${frei ? "Anziehen in " : ""}Schicht ${n}: ${name}${n === vorschlag ? " (Vorschlag)" : ""} – eine höhere Schicht liegt weiter außen`}
               aria-label={`Schicht ${n}: ${name}`}
               className={cn(
-                "flex h-5 w-3.5 items-center justify-center rounded-sm text-[11px] leading-none font-bold tabular-nums transition-[opacity,color,background-color] duration-200 focus-visible:outline-none",
+                "flex h-5 w-5 items-center justify-center rounded-sm text-[12px] leading-none font-bold tabular-nums transition-[opacity,color,background-color] duration-200 focus-visible:outline-none",
                 gewaehlt
                   ? "text-[#f0a050]"
                   : "text-white/80 opacity-0 group-focus-within/schicht:opacity-100 group-hover/schicht:opacity-100 hover:bg-[#f5b56a]/35 hover:text-white focus-visible:bg-[#f5b56a]/35",

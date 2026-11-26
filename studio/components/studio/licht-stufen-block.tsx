@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- local results bypass the image proxy */
 
 import { useEffect, useRef, useState } from "react"
-import type { CSSProperties, ReactNode } from "react"
+import type { ReactNode } from "react"
 import {
   Columns2,
   CornerDownLeft,
@@ -42,8 +42,9 @@ import type {
 import { MODELS } from "@/generation/catalog"
 import type { SettingField } from "@/generation/catalog/types"
 import { cn } from "@/lib/utils"
-import { Slider } from "@/components/ui/slider"
 import { PromptFeld } from "@/components/studio/prompt-feld"
+import { ZonenRegler, zonenFarbe } from "@/components/studio/zonen-regler"
+import type { ReglerZone } from "@/components/studio/zonen-regler"
 import { ModellEinstellungen } from "@/components/studio/modell-einstellungen"
 import {
   gueltigeWerte,
@@ -799,35 +800,9 @@ export function stelleRealismus(stelle: number): number {
 /** „neuer Mensch“: purple, the third area */
 export const NEU_LILA = "#a855f7"
 
-const glatt = (x: number) => {
-  const t = Math.min(1, Math.max(0, x))
-  return t * t * (3 - 2 * t)
-}
-
-/** how far the slider is into the green and into the purple area (0 … 1, soft at the borders) */
-function bereicheVon(stelle: number) {
-  const breite = 0.14
-  return {
-    gruen: glatt((stelle - (DRITTEL - breite / 2)) / breite),
-    lila: glatt((stelle - (2 * DRITTEL - breite / 2)) / breite),
-  }
-}
-
 /** the bar's colour for a place: orange (Blender) → green (fotorealistisch) → purple (neuer Mensch) */
 export function realismusFarbe(stelle: number): string {
-  const { gruen, lila } = bereicheVon(stelle)
-  return `color-mix(in oklab, color-mix(in oklab, ${BLENDER_ORANGE}, var(--color-primary) ${Math.round(gruen * 100)}%), ${NEU_LILA} ${Math.round(lila * 100)}%)`
-}
-
-/** a word under the slider: in its colour while the slider is in its area, else grey */
-function leuchten(anteil: number, farbe: string): CSSProperties {
-  return {
-    color: `color-mix(in oklab, ${farbe} ${Math.round(anteil * 100)}%, var(--color-zinc-500))`,
-    textShadow:
-      anteil > 0.15
-        ? `0 0 ${Math.round(anteil * 8)}px color-mix(in oklab, ${farbe} ${Math.round(anteil * 55)}%, transparent)`
-        : undefined,
-  }
+  return zonenFarbe(stelle, REALISMUS_ZONEN)
 }
 
 /** The bar of „Realismus der Figur“ – Lichtstufen and Vergleich (studio-reihe-block.tsx) share it:
@@ -852,71 +827,25 @@ export function RealismusLeiste({
   const grenze = bis === undefined ? 1 : Math.min(1, Math.max(0, bis))
   const ende = realismusStelle(grenze)
   const stelle = realismusStelle(Math.min(realismus, grenze))
-  const { gruen, lila } = bereicheVon(stelle)
-  const farbe = realismusFarbe(stelle)
-  const zonen = `linear-gradient(90deg, color-mix(in oklab, ${BLENDER_ORANGE} 24%, transparent) 0 33.33%, color-mix(in oklab, var(--color-primary) 20%, transparent) 33.33% 66.67%, color-mix(in oklab, ${NEU_LILA} 28%, transparent) 66.67% 100%)`
+  // Runde 6: the shared ZonenRegler (Shots: Prompt-Treue, Fotorealismus) – same look as before
   return (
-    <>
-      <div
-        className="relative"
-        style={{ "--regler": farbe, "--zonen": zonen } as CSSProperties}
-      >
-        <Slider
-          aria-label="Realismus der Figur"
-          min={0}
-          max={1}
-          step={0.01}
-          disabled={disabled}
-          value={[Math.round(stelle * 1000) / 1000]}
-          onValueChange={(next) =>
-            onChange(
-              Math.min(
-                grenze,
-                stelleRealismus(Array.isArray(next) ? next[0] : next)
-              )
-            )
-          }
-          className="cursor-pointer [&_[data-slot=slider-range]]:[background:var(--regler)] [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:size-4! [&_[data-slot=slider-thumb]]:[border-color:var(--regler)] [&_[data-slot=slider-thumb]]:border-2 [&_[data-slot=slider-track]]:h-2! [&_[data-slot=slider-track]]:[background:var(--zonen)] [&>div]:py-3"
-        />
-        {/* the borders of the three areas: a thin gap in the bar */}
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2"
-        >
-          {[DRITTEL, 2 * DRITTEL].map((x) => (
-            <span
-              key={x}
-              className="absolute inset-y-0 w-[3px] -translate-x-1/2 bg-zinc-950"
-              style={{ left: `${x * 100}%` }}
-            />
-          ))}
-          {ende < 0.995 ? (
-            // beyond what the series allows: shaded, striped
-            <span
-              className="absolute inset-y-0 right-0 rounded-r-full bg-[repeating-linear-gradient(135deg,rgba(9,9,11,0.82)_0_4px,rgba(9,9,11,0.55)_4px_8px)]"
-              style={{ left: `${ende * 100}%` }}
-              title={bisText}
-            />
-          ) : null}
-        </span>
-      </div>
-      <span className="-mt-1.5 grid grid-cols-3 text-[12px] leading-none font-semibold transition-colors">
-        <span className="text-left" style={leuchten(1 - gruen, BLENDER_ORANGE)}>
-          wie in Blender
-        </span>
-        <span
-          className="text-center"
-          style={leuchten(gruen * (1 - lila), "var(--color-primary)")}
-        >
-          fotorealistisch
-        </span>
-        <span className="text-right" style={leuchten(lila, NEU_LILA)}>
-          neuer Mensch
-        </span>
-      </span>
-    </>
+    <ZonenRegler
+      label="Realismus der Figur"
+      stelle={stelle}
+      zonen={REALISMUS_ZONEN}
+      ende={ende}
+      endeText={bisText}
+      disabled={disabled}
+      onStelle={(p) => onChange(Math.min(grenze, stelleRealismus(p)))}
+    />
   )
 }
+
+const REALISMUS_ZONEN: ReglerZone[] = [
+  { text: "wie in Blender", farbe: BLENDER_ORANGE, staerke: 24 },
+  { text: "fotorealistisch", farbe: "var(--color-primary)", staerke: 20 },
+  { text: "neuer Mensch", farbe: NEU_LILA, staerke: 28 },
+]
 
 /** "Realismus der Figur", right under the pictures (RealismusLeiste: three areas, Hendrik 22.11.2026,
     Runde 4). The AI is chosen in the header (LichtKiSchalter). */
