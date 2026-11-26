@@ -2747,7 +2747,7 @@ def charakter_figur(body):
     return next((p["figur"] for p in presets if p["text"].strip() == gespeichert), CHARAKTER_FIGUR)
 
 
-def charakter_blatt_workflow(prompt, names, body, megapixels, tune, nur=None):
+def charakter_blatt_workflow(prompt, names, body, megapixels, tune, nur=None, kacheln=None):
     """Charakter-Sheet „Blatt mit Details“: jede Kachel aus CHARAKTER_KACHELN einzeln mit FLUX 3 Klein (alle mit
     denselben Vorlagen und demselben Zufallswert), mittig auf ihre Kachel zugeschnitten und auf ein Blatt gesetzt.
     nur = [Kachel]: nur diese Kacheln, jede als eigenes Bild in voller Größe (Charakter-Workflow, ein Feld)."""
@@ -2774,7 +2774,7 @@ def charakter_blatt_workflow(prompt, names, body, megapixels, tune, nur=None):
     canvas = ["blatt", 0]
     if nur:
         del workflow["blatt"]
-    for key, ((x, y, w, h), text) in CHARAKTER_KACHELN.items():
+    for key, ((x, y, w, h), text) in (kacheln or CHARAKTER_KACHELN).items():
         if nur and key not in nur:
             continue
         text = text.replace("{figur}", figur)
@@ -2820,7 +2820,7 @@ def charakter_kachel_workflow(body, on_labor):
     if on_labor:
         raise ValueError("Die Felder des Charakter-Sheets rechnen nur auf diesem PC.")
     key = str(body.get("kachel") or "")
-    if key not in CHARAKTER_KACHELN:
+    if key not in CHARAKTER_KACHELN and key != "detail":
         raise ValueError("Dieses Feld gibt es im Charakter-Sheet nicht.")
     names = tool_images(body, on_labor)
     if not names:
@@ -2832,7 +2832,98 @@ def charakter_kachel_workflow(body, on_labor):
     prompt = mention_images(str(body.get("prompt") or "").strip())
     if prompt and body.get("_uebersetzen"):  # die eigenen Worte des Felds (oft Deutsch) – Runde 6
         prompt = english_instruction("erzeugen", prompt, "Character Sheet Pro: Feld")
+    if key == "detail":  # ein Detail der Figur (Gemma oder eigene Worte): der Prompt ist das Motiv
+        if not prompt:
+            raise ValueError("Für dieses Detail fehlt die Beschreibung.")
+        anzahl = int(body.get("detail_anzahl") or 1)
+        nr = int(body.get("detail_nr") or 1)
+        platz = charakter_platz(anzahl).get(f"d{min(max(nr, 1), anzahl)}", (0, 0, 640, 640))
+        kacheln = {"detail": (platz, CHARAKTER_DETAIL_TEXT.replace("{motiv}", prompt[:400]))}
+        return charakter_blatt_workflow("", names, body, megapixels, tuning(body, 16, 1.0, "euler"), nur=[key],
+                                        kacheln=kacheln)
     return charakter_blatt_workflow(prompt, names, body, megapixels, tuning(body, 16, 1.0, "euler"), nur=[key])
+
+
+# Character Sheet Pro mit Details der Figur (Hendrik 26.11.2026): nicht jede Figur hat Ringe – feste Felder
+# („Hände“, „Schuhe“) wurden bei Figuren ohne sie leere oder erfundene Bilder. Fest bleiben Seite, vorne, hinten
+# und Gesicht; die Detail-Felder (0 bis 4) schlägt Gemma aus dem Startbild vor – nur, was die Figur wirklich hat.
+CHARAKTER_DETAIL_TEXT = ("Extreme close-up detail shot of {motiv} of {figur}, filling the frame. Exactly the same "
+                         "shapes, colors, materials and number of pieces as in image 1 – show only what image 1 "
+                         "really has and add nothing. Sharp macro detail.")
+CHARAKTER_DETAILS_MAX = 4
+CHARAKTER_DETAILS_SYSTEM = (
+    "You look at the start picture of a character for a professional character sheet. The sheet already has "
+    "full-body side, front and back views and a face close-up. Pick the details of THIS character that deserve "
+    "their own extreme close-up so an artist can reproduce them exactly. Only things clearly visible in the "
+    "picture – never suggest something the character does not have (no rings if the fingers are bare, no shoes "
+    "if the feet are not visible). Good candidates: hands with rings, nail polish or gloves; bracelet or watch; "
+    "earrings; necklace or pendant; glasses; hat or hair accessory; tattoo; bag; belt or buckle; a special "
+    "garment detail (buttons, embroidery, print, lace, collar, zipper); shoes or boots; a held prop; animal "
+    "features such as paws, tail or ears. Most important first, at most 4, fewer if the character is plain. "
+    "Answer ONLY with a JSON array, no other text: "
+    '[{"titel": "<German name, 1 to 3 words>", "motiv": "<English noun phrase of what the close-up shows, '
+    'with the colors and materials as seen, e.g. the two thin gold rings on the left hand>"}]')
+# wenn Gemma nichts sagt: die Details wie bisher
+CHARAKTER_DETAILS_STANDARD = [
+    {"titel": "Hände", "motiv": "the hands with the wrists and the ends of the sleeves"},
+    {"titel": "Kleidung", "motiv": "the outfit at the chest and the neckline, without the face"},
+    {"titel": "Schuhe", "motiv": "the footwear and the lower legs up to the knees, at ground level"},
+]
+
+
+def charakter_platz(anzahl):
+    """Wo die Felder auf dem Blatt liegen: links Seite, vorne, hinten (wie immer); rechts das Gesicht und darunter
+    bzw. daneben die Details d1 … d4 – je weniger Details, desto größer das Gesicht und die übrigen."""
+    platz = {key: CHARAKTER_KACHELN[key][0] for key in ("seite", "vorne", "hinten")}
+    x0, breite = 1776, 1280
+    if anzahl <= 0:
+        platz["gesicht"] = (x0, 16, breite, 1504)
+    elif anzahl == 1:
+        platz.update(gesicht=(x0, 16, breite, 880), d1=(x0, 912, breite, 608))
+    elif anzahl == 2:
+        platz.update(gesicht=(x0, 16, breite, 880), d1=(x0, 912, 632, 608), d2=(2424, 912, 632, 608))
+    elif anzahl == 3:
+        platz.update(gesicht=(x0, 16, 752, 880), d1=(2544, 16, 512, 880), d2=(x0, 912, 632, 608),
+                     d3=(2424, 912, 632, 608))
+    else:
+        platz.update(gesicht=(x0, 16, 752, 880), d1=(2544, 16, 512, 880), d2=(x0, 912, 416, 608),
+                     d3=(2208, 912, 416, 608), d4=(2640, 912, 416, 608))
+    return platz
+
+
+def charakter_details(data, job_id=None):
+    """Gemma schaut aufs Startbild und nennt die Details, die diese Figur wirklich hat (höchstens 4). Gemma
+    rechnet dafür nur auf dem Prozessor (num_gpu 0): die Grafikkarte bleibt der Warteschlange (FLUX)."""
+    path = url_to_path(data.get("startbild")) if isinstance(data.get("startbild"), str) else None
+    if not path or not os.path.isfile(path):
+        raise ValueError("Bitte zuerst ein Startbild wählen.")
+    from PIL import Image
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        im.thumbnail((1024, 1024))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=90)
+    body = {"model": REWRITE_MODEL, "stream": False, "keep_alive": 0, "think": False,
+            "options": {"temperature": 0.1, "num_predict": 400, "num_gpu": 0},
+            "messages": [{"role": "system", "content": CHARAKTER_DETAILS_SYSTEM},
+                         {"role": "user", "content": "Which details does this character have?",
+                          "images": [base64.b64encode(buf.getvalue()).decode()]}]}
+    details = []
+    try:
+        antwort = gemma_chat(body, job_id, timeout=420)
+        treffer = re.search(r"\[.*\]", antwort, re.S)
+        for eintrag in json.loads(treffer.group()) if treffer else []:
+            if not isinstance(eintrag, dict):
+                continue
+            titel = re.sub(r"\s+", " ", str(eintrag.get("titel") or "")).strip()[:40]
+            motiv = re.sub(r"\s+", " ", str(eintrag.get("motiv") or "")).strip()[:300]
+            if titel and motiv:
+                details.append({"titel": titel, "motiv": motiv})
+    except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException, ValueError) as error:
+        text_job_check(job_id)
+        print(f"[bruecke] Charakter-Details nicht erkannt: {error}", flush=True)
+    print(f"[bruecke] Charakter-Details: {[d['titel'] for d in details] or 'keine – Standard'}", flush=True)
+    return {"details": details[:CHARAKTER_DETAILS_MAX] or CHARAKTER_DETAILS_STANDARD, "erkannt": bool(details)}
 
 
 # Namen der Felder im Ergebnis-Ordner (Reihenfolge wie CHARAKTER_KACHELN)
@@ -2846,16 +2937,25 @@ def charakter_blatt_ablegen(data):
     jedes Feld einzeln und ein Protokoll. Fehlende Felder bleiben hellgrau."""
     from PIL import Image, ImageOps
     kacheln = data.get("kacheln") if isinstance(data.get("kacheln"), dict) else {}
+    # die Details der Figur (d1 … d4, Titel und Motiv); ein älterer Stand ohne sie: Hände, Kleidung, Schuhe
+    details = [d for d in (data.get("details") or []) if isinstance(d, dict) and d.get("id")][:CHARAKTER_DETAILS_MAX]
+    if not details:
+        details = [{"id": key, "titel": CHARAKTER_KACHEL_NAMEN[key],
+                    "motiv": CHARAKTER_KACHELN[key][1]} for key in ("haende", "oben", "schuhe")]
+    platz = charakter_platz(len(details))
+    felder = [(key, CHARAKTER_KACHEL_NAMEN[key], platz[key]) for key in ("seite", "vorne", "hinten", "gesicht")]
+    felder += [(str(d["id"]), safe_name(str(d.get("titel") or f"Detail {i}"), 40) or f"Detail {i}", platz[f"d{i}"])
+               for i, d in enumerate(details, 1)]
     blatt = Image.new("RGB", CHARAKTER_BLATT_GROESSE, (246, 246, 246))
     files = []
-    for nummer, (key, ((x, y, w, h), _)) in enumerate(CHARAKTER_KACHELN.items(), 1):
+    for nummer, (key, name, (x, y, w, h)) in enumerate(felder, 1):
         path = url_to_path(kacheln.get(key)) if isinstance(kacheln.get(key), str) else None
         if not path or not os.path.isfile(path):
             continue
         with Image.open(path) as bild:
             blatt.paste(ImageOps.fit(bild.convert("RGB"), (w, h), Image.LANCZOS), (x, y))
         # mit dem KI-Modell im Namen (Hendrik 22.11.2026, Runde 2, Punkt 17) – die Felder rechnen nur hier mit KLEIN
-        files.append((path, f"Felder/{nummer:02d} {CHARAKTER_KACHEL_NAMEN[key]} – {KLEIN['name']}.png"))
+        files.append((path, f"Felder/{nummer:02d} {name} – {KLEIN['name']}.png"))
     if not files:
         raise ValueError("Es ist noch kein Feld fertig.")
     anzahl = len(files)
@@ -2871,8 +2971,13 @@ def charakter_blatt_ablegen(data):
         zeilen.append(f"{key}: {value}")
     zeilen += ["", "Felder (Text an FLUX 3 Klein, image 1 = Startbild):"]
     figur = charakter_figur({"vorlage": str((data.get("protokoll") or {}).get("Vorlage") or "Wie Vorlage")})
-    for key, (_, text) in CHARAKTER_KACHELN.items():
+    for key in ("seite", "vorne", "hinten", "gesicht"):
+        text = CHARAKTER_KACHELN[key][1]
         zeilen.append(f"- {CHARAKTER_KACHEL_NAMEN[key]}: {text.replace('{figur}', figur)} {CHARAKTER_KACHEL_REST}")
+    for d in details:
+        text = CHARAKTER_DETAIL_TEXT.replace("{motiv}", str(d.get("motiv") or "")) \
+            if str(d["id"]).startswith("d") else CHARAKTER_KACHELN[d["id"]][1]
+        zeilen.append(f"- {d.get('titel')}: {text.replace('{figur}', figur)} {CHARAKTER_KACHEL_REST}")
     with open(protokoll, "w") as fh:
         fh.write("\n".join(zeilen) + "\n")
     endung = os.path.splitext(start or "")[1].lower() or ".png"  # ein abgelegtes Foto kann JPEG oder WebP sein
@@ -2885,7 +2990,7 @@ def charakter_blatt_ablegen(data):
     change_state({"upsertRuns": [{
         "id": f"charakter-blatt-{stamp}", "requestId": f"charakter-blatt-{stamp}", "surface": "image",
         "modelId": "local-tool-charakter", "modelLabel": "Charakter-Sheet · FLUX 3 Klein (lokal)",
-        "prompt": f"Charakter-Sheet „{titel}“ – {anzahl} von {len(CHARAKTER_KACHELN)} Feldern",
+        "prompt": f"Charakter-Sheet „{titel}“ – {anzahl} von {len(felder)} Feldern",
         "settings": {"style": CHARAKTER_BLATT, "vorlage": str((data.get("protokoll") or {}).get("Vorlage") or "")},
         "werkstatt": {"titel": "Charakter-Sheet", "icon": "idcard"}, "status": "completed",
         "urls": [pattern_link(ziel)], "createdAt": int(time.time() * 1000),
@@ -13723,6 +13828,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, licht_uebertragen(self.read_body())))
         if path == "/local/ansichten":
             return self.guarded(lambda: self.text_job(describe_views))
+        if path == "/local/charakter-details":  # Character Sheet Pro: Gemma nennt die Details der Figur
+            return self.guarded(lambda: self.text_job(charakter_details))
         if path == "/local/beschreiben":
             return self.guarded(lambda: self.text_job(describe_picture))
         if path == "/local/vorschlag":

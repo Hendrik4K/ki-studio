@@ -275,7 +275,17 @@ export type ShotsKiEingaenge = {
 
 export type ShotRef = {
   url: string
-  was: "person" | "szene" | "kleidung" | "gegenstand" | "raum" | "pose"
+  was:
+    | "person"
+    | "szene"
+    | "kleidung"
+    | "gegenstand"
+    | "gegenstaende"
+    | "raum"
+    | "pose"
+  /** "gegenstaende": several Gegenstände on ONE sheet (the run makes it, url "" until then) – in this
+      order on the sheet (Sammelordner: rows from the top left) */
+  teile?: { url: string; nummer: number; name?: string }[]
   /** a Gegenstand: its number (@1 …) */
   nummer?: number
   /** a Gegenstand: what it is, in a few words */
@@ -320,13 +330,33 @@ export function shotPlan(
   }
   if (ein.raum) alle.push({ url: ein.raum, was: "raum" })
   if (pose) alle.push({ url: pose, was: "pose" })
+  // Hendrik 26.11.2026 (Test: Sonnenbrille @2 wurde zur zweiten Handtasche): FLUX 3 Klein nimmt höchstens 4 Bilder –
+  // ab Shot 2 (Person, Szene, Kleidung, @1, @2 …) fiel @2 still weg. Zu viele Bilder: alle Gegenstände auf EIN Blatt.
+  const einzeln = alle.filter((r) => r.was === "gegenstand")
+  if (alle.length > max && einzeln.length > 1) {
+    const erster = alle.indexOf(einzeln[0])
+    const blatt: ShotRef = {
+      url: "",
+      was: "gegenstaende",
+      teile: einzeln.map((r) => ({
+        url: r.url,
+        nummer: r.nummer ?? 0,
+        ...(r.name ? { name: r.name } : {}),
+      })),
+    }
+    const rest = alle.filter((r) => r.was !== "gegenstand")
+    rest.splice(erster, 0, blatt)
+    return { refs: rest.slice(0, max), weg: rest.slice(max), ohneBild }
+  }
   return { refs: alle.slice(0, max), weg: alle.slice(max), ohneBild }
 }
 
 export function shotRefName(ref: ShotRef): string {
   return ref.was === "gegenstand"
     ? `@${ref.nummer}`
-    : {
+    : ref.was === "gegenstaende"
+      ? `${(ref.teile ?? []).map((t) => `@${t.nummer}`).join("+")} (ein Blatt)`
+      : {
         person: "KI-Person",
         szene: "Szene aus Shot 1",
         kleidung: "Kleidung",
@@ -372,7 +402,22 @@ export function shotKiPrompt(
   const raum = von("raum")
   const pose = von("pose")
   const gegenstaende = plan.refs.filter((r) => r.was === "gegenstand")
+  // several Gegenstände on one sheet: where each one lies on it (Sammelordner: rows from the top left)
+  const blatt = von("gegenstaende")
+  const teile = blatt?.teile ?? []
+  const lage = (i: number) =>
+    teile.length === 2
+      ? ["links", "rechts"][i]
+      : teile.length <= 4
+        ? ["oben links", "oben rechts", "unten links", "unten rechts"][i]
+        : `an Stelle ${i + 1}`
+  const aufBlatt = (i: number) => {
+    const t = teile[i]
+    return `der Gegenstand ${lage(i)} auf ${nr(blatt!)}${t.name ? ` („${t.name}“)` : ""}`
+  }
   const worte = text.replace(MARKE, (_, n: string) => {
+    const imBlatt = teile.findIndex((t) => t.nummer === Number(n))
+    if (blatt && imBlatt >= 0) return aufBlatt(imBlatt)
     const ref = gegenstaende.find((r) => r.nummer === Number(n))
     // Hendrik 26.11.2026 (Test: Tasche und Brille vertauscht): der Gegenstand mit seinem Namen
     return ref
@@ -398,6 +443,13 @@ export function shotKiPrompt(
     ...gegenstaende.map(
       (r) =>
         `Der Gegenstand aus ${nr(r)}${r.name ? ` – „${r.name}“ –` : ""} muss in diesem Foto deutlich sichtbar und gut erkennbar sein, so wie der Shot es beschreibt (getragen, gehalten oder dabei). Er ist genau derselbe Gegenstand wie auf ${nr(r)}: dieselbe Form und Größe, dieselben Farben, dasselbe Material, alle Teile und Details – vollständig, nicht vereinfacht, nicht verkleinert, nicht weggelassen.`
+    ),
+    blatt && teile.length
+      ? `${nr(blatt)} ist kein Foto, sondern ein Sammelblatt: ${teile.length} verschiedene Gegenstände nebeneinander auf weißem Grund – ${teile.map((t, i) => `${lage(i)}${t.name ? ` „${t.name}“` : ` ein Gegenstand`}`).join(", ")}. Jeder ist ein eigener Gegenstand; keinen verdoppeln, keinen mit einem anderen vertauschen.`
+      : "",
+    ...teile.map(
+      (_, i) =>
+        `${aufBlatt(i).replace(/^der/, "Der")} muss in diesem Foto deutlich sichtbar und gut erkennbar sein, so wie der Shot es beschreibt (getragen, gehalten oder dabei) – genau derselbe Gegenstand: dieselbe Form und Größe, dieselben Farben, dasselbe Material, alle Teile und Details, vollständig.`
     ),
     person
       ? detail

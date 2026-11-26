@@ -224,6 +224,11 @@ export function createPlatformClient(options: PlatformClientOptions) {
     async characterSheet(body: Record<string, unknown>): Promise<unknown> {
       return send("POST", "/local/charakter-blatt", body)
     },
+    /** Local bridge only: Character Sheet Pro – Gemma (on the processor only) names the details this
+        figure really has on its start picture. Answers `{ details: {titel, motiv}[], erkannt }`. */
+    async characterDetails(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/charakter-details", body)
+    },
     /** Local bridge only: Licht-Studio – the light of a Blender stage on the AI photo of it: the big
         brightness from the render, the fine detail (skin, hair, fabric) from the photo. Answers
         `{ url }`. */

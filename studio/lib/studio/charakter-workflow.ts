@@ -23,6 +23,20 @@ export const FELDER = [
 
 export type FeldId = (typeof FELDER)[number]["id"]
 
+/** Character Sheet Pro (Hendrik 26.11.2026): these four always; the rest are the figure's own details
+    (d1 … d4) that Gemma finds on the start picture – not every figure has rings or visible shoes. */
+export const FESTE_FELDER = FELDER.slice(0, 4)
+export const DETAILS_MAX = 4
+
+/** A detail of the figure: German title, English motif for the picture model (Gemma) or own words. */
+export type Detail = {
+  id: string
+  titel: string
+  motiv: string
+  aktiv: boolean
+  eigen?: boolean
+}
+
 /** The ready prompts at the Charakter-Sheet's pencil (TOOL_PROMPT_PRESETS) – the fields follow them. */
 export const VORLAGEN = [
   "Wie Vorlage",
@@ -82,13 +96,16 @@ type CharakterState = {
   startbild: string | null
   vorlage: Vorlage
   aktiv: Record<FeldId, boolean>
+  /** the figure's details (d1 …) and the start picture they were found on */
+  details: Detail[]
+  detailsVon: string | null
   aufloesung: "1 MP" | "2 MP"
   seed: number
-  felder: Partial<Record<FeldId, Auftrag>>
+  felder: Partial<Record<string, Auftrag>>
   ergebnis: { url: string; projekt: string; ablage: string } | null
   set: (patch: Partial<Omit<CharakterState, "set" | "reset">>) => void
   setHilfe: (id: HilfeId, text: string) => void
-  setFeld: (id: FeldId, auftrag: Auftrag | undefined) => void
+  setFeld: (id: string, auftrag: Auftrag | undefined) => void
   reset: () => void
 }
 
@@ -107,6 +124,8 @@ const START = {
     FeldId,
     boolean
   >,
+  details: [] as Detail[],
+  detailsVon: null as string | null,
   aufloesung: "1 MP" as const,
   felder: {},
   ergebnis: null,

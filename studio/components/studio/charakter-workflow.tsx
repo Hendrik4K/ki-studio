@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- local previews bypass the image proxy */
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { DragEvent, ReactNode } from "react"
 import {
   Check,
@@ -10,6 +10,7 @@ import {
   FolderOpen,
   ImagePlus,
   Loader2,
+  Plus,
   Play,
   RefreshCw,
   RotateCcw,
@@ -22,7 +23,8 @@ import { projectAction } from "@/generation/actions"
 import { getModel } from "@/generation/catalog"
 import type { GenerationPlane } from "@/generation/catalog"
 import {
-  FELDER,
+  DETAILS_MAX,
+  FESTE_FELDER,
   HILFE_FELDER,
   STARTBILDER,
   STARTBILD_ZUSATZ,
@@ -31,7 +33,7 @@ import {
   personText,
   useCharakterWorkflow,
 } from "@/lib/studio/charakter-workflow"
-import type { Auftrag, FeldId } from "@/lib/studio/charakter-workflow"
+import type { Auftrag, Detail } from "@/lib/studio/charakter-workflow"
 import type { RunRecord } from "@/lib/studio/history"
 import type { AssetLibraryItem } from "@/lib/studio/uploads"
 import { cn } from "@/lib/utils"
@@ -209,11 +211,27 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
   const [waehlt, setWaehlt] = useState(false)
   const [zieht, setZieht] = useState(false)
 
-  const felder = FELDER.map((f) => ({
-    ...f,
-    stand: standVon(records, s.felder[f.id]),
-  }))
-  const fertig = felder.filter((f) => f.stand.status === "fertig")
+  const [erkennt, setErkennt] = useState(false)
+  const [eigenes, setEigenes] = useState("")
+  const erkanntFuer = useRef<string | null>(null)
+
+  // the four fixed fields, then the figure's own details (Gemma, Hendrik 26.11.2026)
+  const aktiveDetails = s.details.filter((d) => d.aktiv)
+  const felder = [
+    ...FESTE_FELDER.map((f) => ({
+      id: f.id as string,
+      titel: f.titel as string,
+      aktiv: s.aktiv[f.id],
+      detail: undefined as Detail | undefined,
+    })),
+    ...s.details.map((d) => ({
+      id: d.id,
+      titel: d.titel,
+      aktiv: d.aktiv,
+      detail: d as Detail | undefined,
+    })),
+  ].map((f) => ({ ...f, stand: standVon(records, s.felder[f.id]) }))
+  const fertig = felder.filter((f) => f.aktiv && f.stand.status === "fertig")
   const laufen = felder.filter((f) => f.stand.status === "laeuft")
   const kandidaten = s.kandidaten.map((k) => ({
     ...k,
@@ -311,13 +329,95 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
     })
   }
 
+  // --- 2 Details der Figur: Gemma schaut aufs Startbild (nur Prozessor, ~1 Minute) ------------
+  const detailsErkennen = (startbild: string) =>
+    versuch(async () => {
+      erkanntFuer.current = startbild
+      setErkennt(true)
+      try {
+        const antwort = await werkstatt("charakter-details", { startbild })
+        const liste = Array.isArray(antwort.details) ? antwort.details : []
+        const stempel = Date.now().toString(36)
+        const details: Detail[] = liste
+          .filter(
+            (d): d is { titel: string; motiv: string } =>
+              !!d &&
+              typeof d.titel === "string" &&
+              typeof d.motiv === "string"
+          )
+          .slice(0, DETAILS_MAX)
+          .map((d, i) => ({
+            id: `d-${stempel}-${i}`,
+            titel: d.titel,
+            motiv: d.motiv,
+            aktiv: true,
+          }))
+        // own details stay; Gemma's earlier ones go
+        const eigene = useCharakterWorkflow
+          .getState()
+          .details.filter((d) => d.eigen)
+        const platz = DETAILS_MAX - details.length
+        s.set({
+          details: [
+            ...details,
+            ...eigene.map((d, i) => ({ ...d, aktiv: d.aktiv && i < platz })),
+          ],
+          detailsVon: startbild,
+        })
+      } finally {
+        setErkennt(false)
+      }
+    })
+
+  // a new start picture: find its details once
+  useEffect(() => {
+    const bild = s.startbild
+    if (!bild || s.detailsVon === bild || erkanntFuer.current === bild) return
+    void detailsErkennen(bild)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the start picture changes
+  }, [s.startbild, s.detailsVon])
+
+  function detailUmschalten(d: Detail) {
+    if (!d.aktiv && aktiveDetails.length >= DETAILS_MAX) {
+      setFehler(`Höchstens ${DETAILS_MAX} Details passen aufs Blatt.`)
+      return
+    }
+    s.set({
+      details: s.details.map((x) =>
+        x.id === d.id ? { ...x, aktiv: !x.aktiv } : x
+      ),
+      ergebnis: null,
+    })
+  }
+
+  function eigenesDetail() {
+    const text = eigenes.trim()
+    if (!text) return
+    s.set({
+      details: [
+        ...s.details,
+        {
+          id: `d-${Date.now().toString(36)}-e`,
+          titel: text.slice(0, 40),
+          motiv: text,
+          aktiv: aktiveDetails.length < DETAILS_MAX,
+          eigen: true,
+        },
+      ],
+      ergebnis: null,
+    })
+    setEigenes("")
+  }
+
   // --- 3 Felder ------------------------------------------------------------------------------
-  async function feldRechnen(id: FeldId, seed: number) {
+  async function feldRechnen(id: string, seed: number) {
     if (!s.startbild) throw new Error("Zuerst ein Startbild wählen.")
+    const detail = s.details.find((d) => d.id === id)
+    const nr = detail ? aktiveDetails.findIndex((d) => d.id === id) + 1 : 0
     const run = await submit(
       {
         model: FELDMODELL,
-        prompt: { text: "" },
+        prompt: { text: detail ? detail.motiv : "" },
         media: {
           reference: [
             {
@@ -330,7 +430,14 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
         },
         settings: {
           ...defaults(FELDMODELL),
-          kachel: id,
+          kachel: detail ? "detail" : id,
+          // the detail's place on the sheet decides its shape
+          ...(detail
+            ? {
+                detail_nr: Math.max(1, nr),
+                detail_anzahl: Math.max(1, aktiveDetails.length),
+              }
+            : {}),
           vorlage: s.vorlage,
           resolution: s.aufloesung,
         },
@@ -350,7 +457,7 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
       try {
         for (const f of felder)
           if (
-            s.aktiv[f.id] &&
+            f.aktiv &&
             (f.stand.status === "leer" || f.stand.status === "fehler")
           )
             await feldRechnen(f.id, s.seed)
@@ -368,8 +475,14 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
           kacheln: Object.fromEntries(fertig.map((f) => [f.id, f.stand.url])),
           startbild: s.startbild ?? "",
           titel: s.titel.trim() || "Charakter-Sheet",
+          details: aktiveDetails.map(({ id, titel, motiv }) => ({
+            id,
+            titel,
+            motiv,
+          })),
           protokoll: {
             Vorlage: s.vorlage,
+            Details: aktiveDetails.map((d) => d.titel).join(", ") || "keine",
             Auflösung: s.aufloesung,
             Zufallswert: s.seed,
             ...(s.start === "prompt" && s.prompt ? { Person: s.prompt } : {}),
@@ -627,7 +740,7 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
       <Schritt
         nummer={2}
         titel="Einstellungen"
-        hinweis="„Fotorealistisch“ macht aus einer 3D-Figur oder Zeichnung echte Fotos. Abgewählte Felder bleiben auf dem Blatt hellgrau – weniger Felder gehen schneller (je Feld etwa 40 Sekunden)."
+        hinweis="„Fotorealistisch“ macht aus einer 3D-Figur oder Zeichnung echte Fotos. Die Details sucht Gemma auf dem Startbild – nur, was die Figur wirklich hat (Ringe, Ohrringe, Brille, Tattoo, Schuhe …). Abgewählte Felder bleiben auf dem Blatt hellgrau – weniger Felder gehen schneller (je Feld etwa 40 Sekunden)."
       >
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -648,7 +761,7 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
             <span className="w-28 text-q-body-sm-regular text-q-text-secondary">
               Felder
             </span>
-            {FELDER.map((f) => (
+            {FESTE_FELDER.map((f) => (
               <Wahl
                 key={f.id}
                 an={s.aktiv[f.id]}
@@ -659,6 +772,57 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
                 {f.titel}
               </Wahl>
             ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-28 text-q-body-sm-regular text-q-text-secondary">
+              Details
+            </span>
+            {erkennt ? (
+              <span className="flex items-center gap-1.5 text-q-body-sm-regular text-q-text-tertiary">
+                <Loader2 className="size-3.5 animate-spin" />
+                Gemma schaut aufs Startbild …
+              </span>
+            ) : !s.startbild ? (
+              <span className="text-q-body-sm-regular text-q-text-tertiary">
+                kommen aus dem Startbild
+              </span>
+            ) : null}
+            {s.details.map((d) => (
+              <Wahl key={d.id} an={d.aktiv} onClick={() => detailUmschalten(d)}>
+                <span title={d.motiv}>{d.titel}</span>
+              </Wahl>
+            ))}
+            {s.startbild ? (
+              <button
+                type="button"
+                aria-label="Details neu erkennen"
+                title="Gemma schaut noch einmal aufs Startbild (etwa eine Minute)"
+                disabled={erkennt}
+                onClick={() => void detailsErkennen(s.startbild!)}
+                className="flex size-8 items-center justify-center rounded-full text-q-text-secondary hover:bg-white/8 hover:text-foreground disabled:opacity-40"
+              >
+                <Sparkles className="size-4" />
+              </button>
+            ) : null}
+            <input
+              value={eigenes}
+              onChange={(e) => setEigenes(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") eigenesDetail()
+              }}
+              placeholder="eigenes Detail, z. B. Tattoo am Arm"
+              aria-label="Eigenes Detail"
+              className="h-8 w-56 rounded-full border border-white/12 bg-black/30 px-3 text-q-body-sm-regular text-foreground outline-none placeholder:text-q-text-tertiary focus-visible:border-white/30"
+            />
+            <button
+              type="button"
+              aria-label="Detail hinzufügen"
+              disabled={!eigenes.trim()}
+              onClick={eigenesDetail}
+              className="flex size-8 items-center justify-center rounded-full text-q-text-secondary hover:bg-white/8 hover:text-foreground disabled:opacity-40"
+            >
+              <Plus className="size-4" />
+            </button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="w-28 text-q-body-sm-regular text-q-text-secondary">
@@ -720,13 +884,13 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
           </Knopf>
         }
       >
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
           {felder.map((f) => (
             <div
               key={f.id}
               className={cn(
                 "flex flex-col gap-1.5",
-                !s.aktiv[f.id] && "opacity-40"
+                !f.aktiv && "opacity-40"
               )}
             >
               <div className="relative flex aspect-[3/5] items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/30">
@@ -744,7 +908,7 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
                   </span>
                 ) : (
                   <span className="text-q-caption-sm-regular text-q-text-tertiary">
-                    {s.aktiv[f.id] ? "noch nicht gerechnet" : "abgewählt"}
+                    {f.aktiv ? "noch nicht gerechnet" : "abgewählt"}
                   </span>
                 )}
               </div>
@@ -823,7 +987,7 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
         ) : (
           <p className="text-q-body-sm-regular text-q-text-tertiary">
             {fertig.length
-              ? `${fertig.length} von ${FELDER.length} Feldern fertig.`
+              ? `${fertig.length} von ${felder.filter((f) => f.aktiv).length} Feldern fertig.`
               : "Noch kein Feld fertig."}
           </p>
         )}

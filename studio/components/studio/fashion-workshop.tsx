@@ -2277,6 +2277,24 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         undefined,
         kette && i > 0 ? done[0] : undefined
       )
+      // several Gegenstände for one shot, more pictures than FLUX takes: they go on one sheet first
+      const blattRef = plan.refs.find((r) => r.was === "gegenstaende")
+      if (blattRef && !blattRef.url) {
+        patchBlock(active, block.id, {
+          progress: `${step} · legt die Gegenstände auf ein Blatt`,
+        })
+        const auftrag = newAuftrag()
+        const sheet = (await stoppable(
+          workshopCall("sammelordner", {
+            urls: (blattRef.teile ?? []).map((t) => t.url),
+            auftrag,
+          }),
+          auftrag
+        )) as { url?: string } | null
+        if (!sheet?.url)
+          throw new Error("Die Gegenstände ließen sich nicht auf ein Blatt legen.")
+        blattRef.url = sheet.url
+      }
       const poseRef = plan.refs.find((r) => r.was === "pose")
       if (poseRef) {
         if (!puppets[poseRef.url]) {

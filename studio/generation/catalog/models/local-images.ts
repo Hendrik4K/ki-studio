@@ -370,9 +370,14 @@ const TOOLS: ToolSpec[] = [
           "haende",
           "oben",
           "schuhe",
+          // a detail of the figure (Gemma or own words) – its motif is the prompt
+          "detail",
         ],
         default: "vorne",
       },
+      // the detail's place on the sheet: which of how many (comfy-bruecke.py charakter_platz)
+      detail_nr: { type: "range", min: 1, max: 4, default: 1, step: 1 },
+      detail_anzahl: { type: "range", min: 1, max: 4, default: 1, step: 1 },
       // die Vorlagen am Stift des Charakter-Sheets (TOOL_PROMPT_PRESETS)
       vorlage: {
         type: "enum",
