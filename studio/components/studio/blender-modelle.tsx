@@ -1699,10 +1699,10 @@ export function BlenderModelle() {
                   <button
                     key="anzeigen"
                     type="button"
-                    disabled={live || bildAktuell || !!arbeit}
+                    disabled={(live && !nahOffen) || bildAktuell || !!arbeit}
                     onClick={anpassungZeigen}
                     title={
-                      live
+                      live && !nahOffen
                         ? "Live-Render ist an – jede Änderung wird schon gerendert"
                         : bildAktuell
                           ? "Das Bild zeigt schon die jetzige Auswahl"
