@@ -6004,7 +6004,9 @@ function BlockCard({
   // AI Studio: a Raum or Sammelordner painting with the picture menu – wide, „Beschreiben | Eigene
   // Bilder“ in the middle of its header (Runde 3, Hendrik 22.11.2026)
   const bildMenue =
-    (block.kind === "raum" || block.kind === "sammelordner") &&
+    (block.kind === "raum" ||
+      block.kind === "sammelordner" ||
+      block.kind === "kibild") &&
     mitBildMenue(block, flow)
   // the KI-Bild too (Hendrik 26.11.2026): „Beschreiben“ paints as before, „Eigene Bilder“ takes own
   // pictures – like Person and Andere Kleidung, on the line of its output

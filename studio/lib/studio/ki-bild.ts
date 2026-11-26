@@ -131,6 +131,10 @@ export function mitBildMenue(
   flow: { blocks: Pick<FlowBlock, "kind">[] }
 ): boolean {
   if (block.kind === "raum") return block.raumQuelle === "beschreiben"
+  // Hendrik 26.11.2026: ein KI-Bild (z. B. KI-Gegenstand) neben den Shots so breit und mit demselben
+  // Bildmenü wie Person und Andere Kleidung
+  if (block.kind === "kibild")
+    return !kiBildEigene(block) && flow.blocks.some((b) => b.kind === "shots")
   return (
     block.kind === "sammelordner" &&
     block.quelle === "beschreiben" &&
