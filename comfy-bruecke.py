@@ -7083,6 +7083,15 @@ def render_worker():
         finally:
             with render_lock:
                 render_running.update(id=None, model=None, key=None)
+                leer = not render_queue
+            # 26.11.2026: Grafikspeicher nach dem letzten Auftrag freigeben. ComfyUI hielt im Leerlauf ~11 GB,
+            # der Desktop teilt sich die Karte – zweimal „amdgpu: Not enough memory for command submission“
+            # und die Desktop-Sitzung stürzte ab. Vor jedem Auftrag wird ohnehin frisch geladen, das kostet nichts.
+            if leer:
+                try:
+                    comfy("POST", "/free", {"unload_models": True, "free_memory": True})
+                except Exception:  # noqa: BLE001 – ComfyUI gerade weg: nichts zu tun
+                    pass
 
 
 def queue_info():
