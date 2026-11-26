@@ -46,6 +46,8 @@ import { ZonenRegler, zonenFarbe } from "@/components/studio/zonen-regler"
 import type { ReglerZone } from "@/components/studio/zonen-regler"
 import { BLENDER_ORANGE } from "@/components/studio/licht-stufen-block"
 import { PromptFeld } from "@/components/studio/prompt-feld"
+import type { AtVorschlag } from "@/components/studio/prompt-feld"
+import { kiBildKurzname } from "@/lib/studio/ki-bild"
 import { ModellEinstellungen } from "@/components/studio/modell-einstellungen"
 import {
   MimikWahl,
@@ -765,6 +767,12 @@ export function ShotsEditor({
   const [poseOffen, setPoseOffen] = useState<number | null>(null)
   const shotPosen = block.shotPosen ?? []
   const ein: ShotsKiEingaenge = eingaenge ?? { gegenstaende: [] }
+  // the @ menu in the shot fields: the Gegenstände that arrive, @1, @2 … with a short name
+  const atVorschlaege: AtVorschlag[] = ein.gegenstaende.map((bild, k) => ({
+    nummer: k + 1,
+    name: kiBildKurzname(ein.gegenstandNamen?.[k], k + 1, bild),
+    bild,
+  }))
   const max = shotsKiMax()
   const kette = shotsKette(block)
   // the first shot with words: the scene for every later one
@@ -922,6 +930,7 @@ export function ShotsEditor({
               disabled={disabled}
               hinweisImInfo
               zeigerHalten
+              atVorschlaege={ki ? atVorschlaege : undefined}
               kopfEnde={
                 shots.length > 1 ? (
                   <button

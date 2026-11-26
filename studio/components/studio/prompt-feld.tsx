@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react"
 import { RefreshCw, RotateCcw, WandSparkles } from "lucide-react"
 
@@ -49,6 +49,85 @@ function grundOf(caught: unknown): string {
   return said
 }
 
+/** One entry of the @ menu (Shots): the number the parser reads, a short name, a small picture. */
+export type AtVorschlag = { nummer: number; name: string; bild?: string }
+
+/** The @ being written right before the caret: where it stands and what follows it (letters or digits). */
+function atVorCursor(
+  text: string,
+  cursor: number
+): { start: number; suche: string } | null {
+  const davor = text.slice(0, cursor)
+  const treffer = /(^|[\s([{"„“'«])@([\p{L}\d]*)$/u.exec(davor)
+  if (!treffer) return null
+  return { start: cursor - treffer[2].length - 1, suche: treffer[2] }
+}
+
+/** What fits the typed words after @: digits the number, letters the name. */
+function atFiltern(liste: AtVorschlag[], suche: string): AtVorschlag[] {
+  if (!suche) return liste
+  if (/^\d+$/.test(suche))
+    return liste.filter((v) => String(v.nummer).startsWith(suche))
+  const klein = suche.toLocaleLowerCase("de")
+  const vorn = liste.filter((v) =>
+    v.name.toLocaleLowerCase("de").startsWith(klein)
+  )
+  const drin = liste.filter(
+    (v) =>
+      !vorn.includes(v) && v.name.toLocaleLowerCase("de").includes(klein)
+  )
+  return [...vorn, ...drin]
+}
+
+/** Where the caret stands inside the textarea (layout pixels, without the canvas zoom): a hidden copy
+    of the field with the same text up to the caret, measured at a marker. */
+function cursorStelle(
+  feld: HTMLTextAreaElement,
+  cursor: number
+): { links: number; oben: number } {
+  const stil = window.getComputedStyle(feld)
+  const kopie = document.createElement("div")
+  for (const name of [
+    "boxSizing",
+    "width",
+    "paddingTop",
+    "paddingRight",
+    "paddingBottom",
+    "paddingLeft",
+    "borderTopWidth",
+    "borderRightWidth",
+    "borderBottomWidth",
+    "borderLeftWidth",
+    "borderStyle",
+    "fontFamily",
+    "fontSize",
+    "fontWeight",
+    "fontStyle",
+    "lineHeight",
+    "letterSpacing",
+    "textTransform",
+    "tabSize",
+  ] as const)
+    kopie.style[name] = stil[name]
+  kopie.style.position = "absolute"
+  kopie.style.visibility = "hidden"
+  kopie.style.top = "0"
+  kopie.style.left = "0"
+  kopie.style.whiteSpace = "pre-wrap"
+  kopie.style.overflowWrap = "break-word"
+  kopie.textContent = feld.value.slice(0, cursor)
+  const marke = document.createElement("span")
+  marke.textContent = "\u200b"
+  kopie.appendChild(marke)
+  ;(feld.parentElement ?? document.body).appendChild(kopie)
+  const stelle = {
+    links: feld.offsetLeft + marke.offsetLeft,
+    oben: feld.offsetTop + marke.offsetTop - feld.scrollTop,
+  }
+  kopie.remove()
+  return stelle
+}
+
 /** One of the block's own examples, not the one in the field now. */
 function beispielAus(hilfe: PromptHilfe, jetzt: string): string {
   const andere = hilfe.beispiele.filter((b) => b !== jetzt)
@@ -82,6 +161,7 @@ export function PromptFeld({
   kopfEnde,
   unten,
   zeigerHalten = false,
+  atVorschlaege,
 }: {
   value: string | undefined
   onChange: (value: string | undefined) => void
@@ -104,6 +184,10 @@ export function PromptFeld({
   unten?: ReactNode
   /** the field keeps the pointer: a press in it does not move the block (canvas) */
   zeigerHalten?: boolean
+  /** Shots (Hendrik 26.11.2026): typing „@“ opens a small menu above the caret with these – arrows
+      choose, Tab, Space or Enter put „@N “ in, Escape closes; letters after @ filter by name.
+      Not given or empty: no menu, the field works as before. */
+  atVorschlaege?: AtVorschlag[]
 }) {
   const hilfe: PromptHilfe = PROMPT_HILFE[key]
   const gezeigt = value ?? standard ?? ""
@@ -139,6 +223,61 @@ export function PromptFeld({
   const frueher = useRef<string[]>([])
   const feld = useRef<HTMLTextAreaElement>(null)
   const zauberstab = useRef<HTMLButtonElement>(null)
+
+  // the @ menu: where the @ stands, what was typed after it, which line is chosen, where to draw it
+  const [at, setAt] = useState<{
+    start: number
+    suche: string
+    links: number
+    oben: number
+  } | null>(null)
+  const [atWahl, setAtWahl] = useState(0)
+  // the @ closed with Escape stays closed until another @ is written
+  const atZu = useRef<number | null>(null)
+  const cursorNachher = useRef<number | null>(null)
+  const atListe =
+    at && atVorschlaege?.length ? atFiltern(atVorschlaege, at.suche) : []
+  const atOffen = atListe.length > 0
+  const atIndex = Math.min(atWahl, Math.max(atListe.length - 1, 0))
+
+  const atPruefen = (el: HTMLTextAreaElement) => {
+    if (!atVorschlaege?.length || el.selectionStart !== el.selectionEnd) {
+      setAt(null)
+      return
+    }
+    const gefunden = atVorCursor(el.value, el.selectionStart)
+    if (!gefunden || gefunden.start === atZu.current) {
+      if (!gefunden) atZu.current = null
+      setAt(null)
+      return
+    }
+    if (at?.start !== gefunden.start || at.suche !== gefunden.suche)
+      setAtWahl(0)
+    const stelle = at?.start === gefunden.start ? at : cursorStelle(el, gefunden.start)
+    setAt({ ...gefunden, links: stelle.links, oben: stelle.oben })
+  }
+
+  const atEinfuegen = (vorschlag: AtVorschlag) => {
+    const el = feld.current
+    if (!at || !el) return
+    const text = el.value
+    const ende = el.selectionStart
+    const danach = text.slice(ende)
+    const marke = `@${vorschlag.nummer}`
+    const zwischen = /^\s/.test(danach) ? "" : " "
+    cursorNachher.current = at.start + marke.length + 1
+    setAt(null)
+    setNotiz(null)
+    onChange(text.slice(0, at.start) + marke + zwischen + danach)
+  }
+
+  // after a pick the caret stands behind „@N “
+  useLayoutEffect(() => {
+    const el = feld.current
+    if (cursorNachher.current === null || !el) return
+    el.setSelectionRange(cursorNachher.current, cursorNachher.current)
+    cursorNachher.current = null
+  }, [gezeigt])
 
   const setzen = (text: string) => {
     setVorher({ original: value, text })
@@ -245,14 +384,49 @@ export function PromptFeld({
           onChange={(event) => {
             setNotiz(null)
             onChange(event.target.value)
+            if (atVorschlaege?.length) atPruefen(event.target)
+          }}
+          onSelect={(event) => {
+            if (atVorschlaege?.length) atPruefen(event.currentTarget)
           }}
           onFocus={() => setFokus(true)}
           onBlur={(event) => {
+            setAt(null)
             // a click on the wand keeps the field "in writing"
             if (event.relatedTarget !== zauberstab.current) setFokus(false)
           }}
-          // Escape ends the input: the field lets go of the cursor
+          // Escape ends the input: the field lets go of the cursor (an open @ menu only closes)
           onKeyDown={(event) => {
+            if (atOffen && at) {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault()
+                const schritt = event.key === "ArrowDown" ? 1 : -1
+                setAtWahl(
+                  (atIndex + schritt + atListe.length) % atListe.length
+                )
+                return
+              }
+              if (
+                (event.key === "Enter" ||
+                  event.key === "Tab" ||
+                  event.key === " ") &&
+                !event.shiftKey &&
+                !event.ctrlKey &&
+                !event.altKey &&
+                !event.metaKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault()
+                atEinfuegen(atListe[atIndex])
+                return
+              }
+              if (event.key === "Escape") {
+                event.preventDefault()
+                atZu.current = at.start
+                setAt(null)
+                return
+              }
+            }
             if (event.key === "Escape") event.currentTarget.blur()
           }}
           rows={zeilen}
@@ -310,6 +484,47 @@ export function PromptFeld({
         >
           <WandSparkles className="size-3.5" />
         </button>
+        {atOffen && at ? (
+          <div
+            role="listbox"
+            aria-label="Gegenstand einfügen"
+            // keeps the cursor in the field
+            onMouseDown={(event) => event.preventDefault()}
+            style={{ left: Math.max(0, at.links - 6), top: at.oben - 4 }}
+            className="absolute z-50 flex max-h-56 w-max max-w-[15rem] min-w-[9rem] -translate-y-full flex-col overflow-y-auto rounded-lg border border-white/15 bg-zinc-900/95 p-1 shadow-[0_6px_20px_rgba(0,0,0,0.55)] backdrop-blur-sm"
+          >
+            {atListe.map((v, k) => (
+              <button
+                key={v.nummer}
+                type="button"
+                role="option"
+                aria-selected={k === atIndex}
+                tabIndex={-1}
+                onMouseEnter={() => setAtWahl(k)}
+                onClick={() => atEinfuegen(v)}
+                className={cn(
+                  "flex items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12.5px] leading-tight text-zinc-200",
+                  k === atIndex && "bg-white/10 text-zinc-50"
+                )}
+              >
+                {v.bild ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- the Gegenstand's own small picture
+                  <img
+                    src={v.bild}
+                    alt=""
+                    className="size-7 shrink-0 rounded object-cover"
+                  />
+                ) : (
+                  <span className="size-7 shrink-0 rounded bg-white/5" />
+                )}
+                <span className="shrink-0 font-extrabold text-emerald-400">
+                  @{v.nummer}
+                </span>
+                <span className="truncate">{v.name}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
       {fehler ? (
         <span

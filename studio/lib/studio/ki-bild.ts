@@ -324,3 +324,39 @@ export function kiBildNamen(
     return kurz.length > 80 ? `${kurz.slice(0, 77).trimEnd()} …` : kurz
   })
 }
+
+/** Hendrik 26.11.2026: one word for a Gegenstand, for the @ menu in the Shots – „Kleine Handtasche aus
+    cognacfarbenem Leder“ → „Handtasche“ (the last word before „ aus | mit | in | für | von | ,“).
+    Without words (own pictures): the file name without its ending if it is short and readable,
+    else „Gegenstand N“. */
+export function kiBildKurzname(
+  text: string | undefined,
+  nummer: number,
+  url?: string
+): string {
+  const kopf = (text ?? "")
+    .split(/\s+(?:aus|mit|in|im|für|von|vom|zum|zur)\s+|[,;:.\n(–—]/i)[0]
+    .trim()
+  const wort = kopf
+    .split(/\s+/)
+    .filter(Boolean)
+    .pop()
+    ?.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, "")
+  if (wort && wort.length > 1) return wort
+  const datei = url
+    ? decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() ?? "")
+        .replace(/\.[a-z0-9]{2,5}$/i, "")
+        .replace(/[_-]+/g, " ")
+        .trim()
+    : ""
+  // a readable name: short, with letters, not a hash or a numbered camera file
+  if (
+    datei &&
+    datei.length <= 20 &&
+    /\p{L}{3}/u.test(datei) &&
+    !/[0-9a-f]{8}/i.test(datei) &&
+    !/^(img|dsc|pxl|image|bild|foto)\s?\d/i.test(datei)
+  )
+    return datei
+  return `Gegenstand ${nummer}`
+}
