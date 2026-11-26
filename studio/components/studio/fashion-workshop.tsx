@@ -2995,8 +2995,9 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           "local-flux2-klein-4b",
           { reference: vorlagen(refs) },
           [
-            `Close-up detail shot of the person in image 1: ${e.name.trim()}.`,
-            e.text?.trim() ?? "",
+            // Runde 6: Hendrik's own words in «…» – the bridge translates only those
+            `Close-up detail shot of the person in image 1: «${e.name.trim()}».`,
+            e.text?.trim() ? `«${e.text.trim()}»` : "",
             ausschnitt
               ? `Show exactly the part of the person marked in image ${refs.length}, filling the frame.`
               : "",
@@ -3005,7 +3006,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           ]
             .filter(Boolean)
             .join(" "),
-          false,
+          true,
           { aspectRatio: "3:4", resolution: block.aufloesung ?? "1 MP" },
           block.feldSeeds?.[f.id] ?? seed
         )
@@ -3018,7 +3019,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         { reference: vorlagen(bilder) },
         // Runde 5b V6: the field's own words go after its text (the bridge appends the prompt)
         block.feldTexte?.[f.id]?.trim() ?? "",
-        false,
+        true,
         {
           kachel: f.id,
           vorlage: block.vorlage ?? "Wie Vorlage",

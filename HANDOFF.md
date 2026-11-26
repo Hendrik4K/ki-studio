@@ -1,12 +1,26 @@
-# HANDOFF – KI-Studio (Stand 22.11.2026)
+# HANDOFF – KI-Studio (Stand 26.11.2026)
 
 Kurzer Einstieg für eine neue Claude-Sitzung (Abo oder API). Hausregeln: `AGENTS.md` (gilt immer).
 Sparsam lesen: gezielt mit grep/sed, keine ganzen Riesendateien (fashion-workshop.tsx > 9000 Zeilen).
 
 ## Stand
-- Letzter Commit: `022751c` (Studios Runde 1–3). **Runde 4 ist eingebaut, gebaut, läuft – aber noch nicht committet.**
-- Wunschlisten der letzten Runden (mit Status): `~/.config/Claude/side-session-notes/local_181247ab-1d7c-474e-a3bb-557d7efbace2/wuensche-2026-11-22*.md`
-- kiste (Labor-PC) läuft noch auf einem älteren Stand; wird **schubweise** aktualisiert (nicht nach jeder Änderung).
+- Letzter großer Commit: Runde 5–6 (`632054d`). Wunschlisten mit Status: Notizordner `~/.config/Claude/side-session-notes/local_181247ab-1d7c-474e-a3bb-557d7efbace2/` (`wuensche-*.md`, `lichtstudio-realismus-*.md`, `portfolio-beispiele-plan.md`).
+- kiste (Labor-PC) läuft auf älterem Stand; wird **schubweise** aktualisiert.
+
+## Lichtstudio-Realismus (Runde 6) – wo man dreht
+- Regler „Realismus der Figur“ → Verfahren s1/s2/s3: `studio/components/studio/licht-stufen-block.tsx` (`lichtVerfahren`, `LICHT_VERFAHREN_AN` = Rückfall-Schalter).
+- Prompt-Texte je Verfahren: `comfy-bruecke.py` → `LICHT_VERFAHREN`; Größe/Unschärfe der Vorlage bei „neuer Mensch“: `LICHT_S3_MP`.
+- Ablauf (Clay-Durchgang, Fotomodell, zwei Vorlagen je Stufe): `fashion-workshop.tsx` → `lightStagesRun`.
+- Neue Parameter immer auch in `studio/generation/catalog/models/local-images.ts`, sonst verwirft der Server sie still.
+
+## Übersetzung
+- Abläufe: Brücke übersetzt Werkzeug-Prompts selbst (`edit_workflow` → `english_instruction`), Schalter „Übersetzung“ gilt nur für Dock/KI-Bild-Menü.
+- Nur Worte in «…» übersetzen: `translate_prompt` (für feste englische Texte mit eigenen Worten, z. B. Character-Sheet-Nahaufnahmen).
+
+## Tokens sparen (für neue Sitzungen)
+- Neue Sitzung starten statt endlos weiterführen; Einstieg nur über diese Datei + AGENTS.md.
+- Große Dateien nur mit grep/sed, Screenshots zugeschnitten, Ergebnisse über `00 Vergleich.jpg` bewerten.
+- Code-Arbeit an Helfer mit kurzem Auftrag geben; Hendrik klickt Testläufe selbst.
 
 ## Wichtigste Ordner
 | Pfad | Inhalt |

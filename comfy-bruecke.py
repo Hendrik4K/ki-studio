@@ -2726,7 +2726,12 @@ def translate_prompt(model, body):
         return
     if body.get("reference_image_urls"):  # @Bild2 → "image 2", damit die Übersetzung den Bezug behält
         prompt = mention_images(prompt)
-    english = english_instruction("erzeugen", prompt, body.get("_fuer") or model)
+    teile = re.split(r"«([^«»]*)»", prompt)
+    if len(teile) > 1:  # nur die Worte in «…» übersetzen, der feste englische Rest bleibt (Runde 6)
+        english = "".join(english_instruction("erzeugen", t.strip(), body.get("_fuer") or model) if i % 2 else t
+                          for i, t in enumerate(teile))
+    else:
+        english = english_instruction("erzeugen", prompt, body.get("_fuer") or model)
     if english != prompt:
         body["_original"], body["prompt"] = prompt, english
 
@@ -2825,6 +2830,8 @@ def charakter_kachel_workflow(body, on_labor):
     match = re.match(r"[\d.]+", str(body.get("resolution") or "1"))
     megapixels = min(max(float(match.group()) if match else 1.0, 0.5), 4.0)
     prompt = mention_images(str(body.get("prompt") or "").strip())
+    if prompt and body.get("_uebersetzen"):  # die eigenen Worte des Felds (oft Deutsch) – Runde 6
+        prompt = english_instruction("erzeugen", prompt, "Character Sheet Pro: Feld")
     return charakter_blatt_workflow(prompt, names, body, megapixels, tuning(body, 16, 1.0, "euler"), nur=[key])
 
 
