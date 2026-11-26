@@ -256,10 +256,25 @@ def material_bauen(name, k):
         rau = _wert(k, "Specular Lobe 1 Roughness", 0.5)
     rau_bild = _bild(k, "Specular Lobe 1 Roughness") or _bild(k, "Glossy Roughness")
     rb = b.schichten(rau_bild, nicht_farbe=True) if rau_bild else None
+    # Stoff ohne Glanz (Hendrik 26.11.2026, XF Sunshine in Cotton Top sah in Blender aus wie Latex): Glanzfarbe
+    # schwarz bzw. kein Glanz-Anteil heißt in Iray „matt“ – in Blender sonst Rauheit 0,25 aus dem Bild + voller Glanz.
+    gfarbe = _wert(k, "Glossy Color", None)
+    matt = (isinstance(gfarbe, (list, tuple)) and max(gfarbe[:3]) < 0.02) or (
+        float(_wert(k, "Glossy Layered Weight", 1) or 0) == 0 and float(_wert(k, "Glossy Weight", 0) or 0) == 0
+        and _wert(k, "Glossy Layered Weight", None) is not None)
+    matt = matt and float(_wert(k, "Metallic Weight", 0) or 0) < 0.5  # Nieten und Knöpfe aus Metall bleiben
+    if rb is not None and matt:
+        mr = b.neu("ShaderNodeMapRange")
+        mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = 0.7, 0.95
+        b.link(rb, mr.inputs["Value"])
+        rb = mr.outputs[0]
+    if matt:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.25
+        bsdf.inputs["Sheen Weight"].default_value = 0.3
     if rb is not None:
         b.link(rb, bsdf.inputs["Roughness"])
     else:
-        bsdf.inputs["Roughness"].default_value = max(0.15, min(0.85, float(rau)))
+        bsdf.inputs["Roughness"].default_value = max(0.7 if matt else 0.15, min(0.85, float(rau)))
     nb = _bild(k, "Normal Map")
     if nb:
         ntex = b.schichten(nb, nicht_farbe=True)
