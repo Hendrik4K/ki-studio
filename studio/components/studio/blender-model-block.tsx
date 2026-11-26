@@ -1464,17 +1464,17 @@ export function isCheck(value: unknown): value is ModelCheck {
 }
 
 /**
- * Baustein „Blender-Modell“: a person and its Vorlage from „Blender-Modelle“ (tiles on top), the bridge
+ * Baustein „Blender-Modell“: a person and its Vorlage from „Modelle Kleiderschrank“ (tiles on top), the bridge
  * looks into its .blend; then which parts are rendered and which shots –
  * every angle × distance × height × light becomes one picture.
  */
-/** The flow „Ordner öffnen“ in a Blender-Modell block came from – „Blender-Modelle“ shows a red
+/** The flow „Ordner öffnen“ in a Blender-Modell block came from – „Modelle Kleiderschrank“ shows a red
     arrow back to it (Hendrik 19.11.2026). */
 export const useZurueckZu = create<{
   von: FlowId | null
   setVon: (von: FlowId | null) => void
 }>()((set) => ({ von: null, setVon: (von) => set({ von }) }))
-// another page than „Blender-Modelle“ opened (the arrow, the sidebar): the way back is used up
+// another page than „Modelle Kleiderschrank“ opened (the arrow, the sidebar): the way back is used up
 if (typeof window !== "undefined")
   useFashionFlows.subscribe((s, vorher) => {
     if (s.active !== vorher.active && s.active !== "blender-modelle")
@@ -1702,7 +1702,7 @@ export function BlenderModelInput({
       })
   }, [sammlung, disabled, ohneBild])
 
-  // the Vorlagen of „Blender-Modelle“: the block is linked to one of them (lib/studio/blender-vorlagen.ts)
+  // the Vorlagen of „Modelle Kleiderschrank“: the block is linked to one of them (lib/studio/blender-vorlagen.ts)
   const vorlagen = useBlenderVorlagen((s) => s.vorlagen)
   const vorlagenGeladen = useBlenderVorlagen((s) => s.geladen)
   useEffect(() => {
@@ -1877,7 +1877,7 @@ export function BlenderModelInput({
     await load(v.pfad, v.blend, basis)
   }
 
-  // the Vorlage changed in „Blender-Modelle“ (another file): read the model anew – once per file
+  // the Vorlage changed in „Modelle Kleiderschrank“ (another file): read the model anew – once per file
   const versucht = useRef(new Set<string>())
   useEffect(() => {
     if (!choice?.vorlage || !choice.blend || busy || disabled) return
@@ -1971,14 +1971,14 @@ export function BlenderModelInput({
     if (geaendert) onPatch({ modell: { ...choice, knoten, knotenLage: 2 } })
   })
 
-  /** „Ordner öffnen“ while choosing a Vorlage: „Blender-Modelle“ opens with the person – and a way back */
+  /** „Ordner öffnen“ while choosing a Vorlage: „Modelle Kleiderschrank“ opens with the person – and a way back */
   const anpassen = (person: string) => {
     useBlenderVorlagen.getState().setPerson(person)
     useZurueckZu.getState().setVon(useFashionFlows.getState().active)
     useFashionFlows.getState().setActive("blender-modelle")
   }
 
-  // the people that have a Vorlage – in the library's order, DAZ figures dressed in „Blender-Modelle“ after them
+  // the people that have a Vorlage – in the library's order, DAZ figures dressed in „Modelle Kleiderschrank“ after them
   const personen = [
     ...new Set([
       ...(sammlung?.modelle.map(personVon) ?? []),
@@ -2042,11 +2042,11 @@ export function BlenderModelInput({
         />
       ) : null}
       {waehlen && gewaehltePerson ? (
-        // on the line of the „Bild“ output (Hendrik 19.11.2026): „Blender-Modelle“ with this person
+        // on the line of the „Bild“ output (Hendrik 19.11.2026): „Modelle Kleiderschrank“ with this person
         <button
           type="button"
           onClick={() => anpassen(gewaehltePerson)}
-          title="In „Blender-Modelle“ öffnen: Kleidung, Farben, Haare, Pose – ein roter Pfeil führt hierher zurück"
+          title="In „Modelle Kleiderschrank“ öffnen: Kleidung, Farben, Haare, Pose – ein roter Pfeil führt hierher zurück"
           className="relative z-10 -mt-[31px] flex h-8 w-40 items-center gap-2 self-start rounded-md border border-[#e87d0d]/50 bg-black/40 px-2.5 text-[12px] font-medium text-[#f0a050] transition-colors hover:border-[#e87d0d] hover:bg-[#e87d0d]/15 hover:text-white"
         >
           <FolderOpen className="size-4.5 shrink-0" />
@@ -2154,7 +2154,7 @@ export function BlenderModelInput({
       ) : (
         <span className="text-q-caption-sm-regular text-q-text-tertiary">
           {vorlagenGeladen
-            ? "Noch keine Person mit Vorlage – in „Blender-Modelle“ anlegen oder Modelle in den Ordner legen."
+            ? "Noch keine Person mit Vorlage – in „Modelle Kleiderschrank“ anlegen oder Modelle in den Ordner legen."
             : "Vorlagen werden gelesen …"}
         </span>
       )}
@@ -2189,7 +2189,7 @@ export function BlenderModelInput({
               ? "Die markierte Vorlage in diesen Baustein übernehmen"
               : waehlen
                 ? "Die Vorlagen wieder schließen – es bleibt, wie es ist"
-                : "Die Vorlagen dieser Person zeigen – angezogen und mit Pose aus „Blender-Modelle“"
+                : "Die Vorlagen dieser Person zeigen – angezogen und mit Pose aus „Modelle Kleiderschrank“"
           }
           className={cn(
             "flex items-center justify-center gap-2 rounded-md border px-2 py-1.5 text-[12px] transition-colors disabled:opacity-50",
@@ -2217,7 +2217,7 @@ export function BlenderModelInput({
   ) : null
 
   // what the block is doing (reading a Vorlage's model) – a folder of its own comes in through the
-  // „+“ on the „Blender-Modelle“ page (Hendrik 19.11.2026), not here
+  // „+“ on the „Modelle Kleiderschrank“ page (Hendrik 19.11.2026), not here
   const busyZeile = busy ? (
     <span className="flex items-center gap-2 text-q-caption-sm-regular text-q-text-secondary">
       <Loader2 className="size-4 animate-spin text-[#e87d0d]" />

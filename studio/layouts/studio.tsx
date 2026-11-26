@@ -43,7 +43,7 @@ import { lockReason, ToolBar, ToolPills } from "@/components/studio/tool-bar"
 import { nominalGb, useSystem } from "@/lib/studio/use-system"
 import { ToolStage, hasToolStage } from "@/components/studio/tool-stage"
 import { FashionWorkshop } from "@/components/studio/fashion-workshop"
-import { useWorkshopRun } from "@/lib/studio/fashion-flow"
+import { useAblaufReihe, useWorkshopRun } from "@/lib/studio/fashion-flow"
 import { useFeedFilter } from "@/generation/stores/feed-filter"
 import { useWatermark, watermarkLabel } from "@/generation/stores/watermark"
 import { useCodeBasis } from "@/generation/stores/code-basis"
@@ -1075,6 +1075,8 @@ export function StudioTemplate({
   const dockBusy = !queues(model.id, model.surface) && waitsFor.length > 0
   // The Fashion-Werkstatt runs its steps through the same queue: while it works, it owns them
   const workshop = useWorkshopRun((state) => state.run)
+  // Runde 6: workflows waiting for the running one – the workshop stays loaded, it starts them
+  const ablaufWartet = useAblaufReihe((state) => state.reihe.length > 0)
   const vocalsJob = useVocalsJob((state) => currentVocals(state.jobs))
   const vocalsProgress = useVocalsJob((state) => state.progress)
   // after a reload: what the bridge still speaks or writes down shows up again
@@ -1645,7 +1647,7 @@ export function StudioTemplate({
         onCancelMusic={() => stopMusic()}
       />
       <main className="relative flex min-w-0 flex-1 flex-col">
-        {view.kind === "fashion" || workshop ? (
+        {view.kind === "fashion" || workshop || ablaufWartet ? (
           <div className={view.kind === "fashion" ? "contents" : "hidden"}>
             <FashionWorkshop
               records={runs.records}

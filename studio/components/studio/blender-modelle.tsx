@@ -30,7 +30,8 @@ import {
   startBlenderModel,
 } from "@/generation/actions"
 import type { ModelCheck } from "@/lib/studio/fashion-flow"
-import { useFashionFlows } from "@/lib/studio/fashion-flow"
+import { KLEIDERSCHRANK_NAME, useFashionFlows } from "@/lib/studio/fashion-flow"
+import { useKleiderschrankLauf } from "@/lib/studio/kleiderschrank-lauf"
 import {
   auswahlSchluessel,
   personAusgeblendet,
@@ -203,6 +204,10 @@ type SpeicherJob = {
 const useSpeicherJobs = create<{ jobs: SpeicherJob[] }>()(() => ({
   jobs: [],
 }))
+// Runde 6: the sidebar's orange circle counts the saves going on (lib/studio/kleiderschrank-lauf.ts)
+useSpeicherJobs.subscribe((s) =>
+  useKleiderschrankLauf.setState({ hintergrund: s.jobs.length })
+)
 /** each job's run – „Abbrechen“ stops it (outside the store: it holds functions) */
 const speicherLaeufe = new Map<string, Lauf>()
 function speicherJobSetzen(id: string, patch: Partial<SpeicherJob>) {
@@ -554,6 +559,13 @@ export function BlenderModelle() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per file
   }, [quelleKey])
   const check = gelesen?.key === quelleKey ? (gelesen.check ?? null) : null
+  // Runde 6: Blender works for this page (reading the model, or what „arbeit“ tells) – the sidebar's
+  // orange circle (lib/studio/kleiderschrank-lauf.ts); leaving the page ends it
+  const seiteArbeitet = !!arbeit || (!!quelle && gelesen?.key !== quelleKey)
+  useEffect(() => {
+    useKleiderschrankLauf.setState({ seite: seiteArbeitet })
+  }, [seiteArbeitet])
+  useEffect(() => () => useKleiderschrankLauf.setState({ seite: false }), [])
   const lesefehler = gelesen?.key === quelleKey ? gelesen.fehler : undefined
   // Punkt 20: the pieces a person can wear – a DAZ figure: every piece and hair of the library (a set counts by its
   // parts, colours do not count); a Blender model: its pieces, kept once it was read
@@ -1204,7 +1216,7 @@ export function BlenderModelle() {
             </button>
           ) : null}
           <h1 className="text-[28px] leading-tight font-black text-foreground">
-            Blender-Modelle Kleiderschrank
+            {KLEIDERSCHRANK_NAME}
           </h1>
         </div>
         {/* K4 Punkt 13 (Hendrik 21.11.2026): no explanation – the page explains itself */}

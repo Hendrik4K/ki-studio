@@ -62,6 +62,8 @@ import {
   IdCard,
   LayoutGrid,
   ImagePlus,
+  Clock,
+  ListPlus,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
@@ -120,8 +122,11 @@ import {
   newBlockId,
   shotFromText,
   shotTexts,
+  ablaufEinreihen,
+  ablaufHerausnehmen,
   patchWorkshopRun,
   runOrder,
+  useAblaufReihe,
   sceneLines,
   useFashionFlows,
   useWorkshopRun,
@@ -1003,6 +1008,10 @@ type WorkshopProps = {
 export function FashionWorkshop(props: WorkshopProps) {
   const golden = useFashionFlows((s) => s.active === GW_FLOW)
   const modelle = useFashionFlows((s) => s.active === BLENDER_MODELLE_ID)
+  // Runde 6: while a workflow runs or waits, the canvas stays loaded (hidden behind the
+  // Kleiderschrank) – its run goes on and knows itself again when one comes back
+  const laeuft = useWorkshopRun((s) => s.run !== null)
+  const wartet = useAblaufReihe((s) => s.reihe.length > 0)
   const loaded = useSyncExternalStore(
     (changed) => useFashionFlows.persist.onFinishHydration(changed),
     () => useFashionFlows.persist.hasHydrated(),
@@ -1015,11 +1024,17 @@ export function FashionWorkshop(props: WorkshopProps) {
         Abläufe werden geladen …
       </div>
     )
-  // Hendrik's "Goldener Workflow": blocks on the canvas – what they share runs next to it
-  if (golden)
-    return (
-      <>
-        <Workshop {...props} />
+  // Runde 6: the canvas keeps its place in the tree for every workflow – switching to the Blender
+  // Studio or the Kleiderschrank no longer builds it anew (that forgot a running workflow)
+  return (
+    <>
+      {!modelle || laeuft || wartet ? (
+        <div className={modelle ? "hidden" : "contents"}>
+          <Workshop {...props} />
+        </div>
+      ) : null}
+      {/* Hendrik's "Goldener Workflow": blocks on the canvas – what they share runs next to it */}
+      {golden ? (
         <GwAnbindung
           records={props.records}
           // the KI-Render counts as the workflow's, out of the normal image history (Hendrik 21.11.2026)
@@ -1029,25 +1044,33 @@ export function FashionWorkshop(props: WorkshopProps) {
           // Abbrechen in the Render stops its AI photo in the bridge too (Runde 4, 22.11.2026)
           cancel={props.cancel}
         />
-      </>
-    )
-  // „Blender-Modelle“: the persons and their Vorlagen, a page of its own
-  if (modelle)
-    return (
-      <div className="h-full min-h-0 p-4">
-        <BlenderModelle />
-      </div>
-    )
-  return <Workshop {...props} />
+      ) : null}
+      {/* „Modelle Kleiderschrank“: the persons and their Vorlagen, a page of its own */}
+      {modelle ? (
+        <div className="h-full min-h-0 p-4">
+          <BlenderModelle />
+        </div>
+      ) : null}
+    </>
+  )
 }
 
 function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
-  const active = useFashionFlows((s) => s.active)
-  const flow = useFashionFlows((s) => s.flows[s.active] ?? EMPTY_FLOW)
-  const entry = useFashionFlows((s) => s.entries.find((e) => e.id === s.active))
+  const shownActive = useFashionFlows((s) => s.active)
+  // Runde 6: a waiting workflow starts from the Warteschlange – for one moment the canvas works with
+  // it (every step of a run keeps the workflow it began in), then shows again what is open
+  const [startFlow, setStartFlow] = useState<FlowId | null>(null)
+  const active = startFlow ?? shownActive
+  const flow = useFashionFlows((s) => s.flows[active] ?? EMPTY_FLOW)
+  const entry = useFashionFlows((s) => s.entries.find((e) => e.id === active))
   const { setActive, change, patchBlock, reset } = useFashionFlows()
 
-  const [running, setRunning] = useState(false)
+  // Runde 6: the run lives in useWorkshopRun, not in this component – coming back to the canvas
+  // (another area, the Blender Studio, the Kleiderschrank) it still shows „Anhalten“
+  const running = useWorkshopRun((s) => s.run !== null)
+  // Runde 6: workflows waiting for the running one (lib/studio/fashion-flow.ts, useAblaufReihe)
+  const reihe = useAblaufReihe((s) => s.reihe)
+  const platz = reihe.indexOf(active) + 1
   // Runde 5 Punkt 22 (Hendrik 26.11.2026): while a workflow runs, the others can be opened to look
   // at – their „Ablauf starten“ stays grey (one queue on the card), their blocks stay locked
   const laufFlow = useWorkshopRun((s) => s.run?.flow)
@@ -1085,9 +1108,9 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     void refreshProjects()
   }
   // another workflow opened from the sidebar: its canvas, not the list of all projects
-  const [shownFlow, setShownFlow] = useState(active)
-  if (shownFlow !== active) {
-    setShownFlow(active)
+  const [shownFlow, setShownFlow] = useState(shownActive)
+  if (shownFlow !== shownActive) {
+    setShownFlow(shownActive)
     setShowProjects(false)
   }
   // after a run: bring its result into view once it is there
@@ -1097,6 +1120,13 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
   useEffect(() => {
     recordsRef.current = records
   }, [records])
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const stop = useRef(false)
   // calls without a job id that "Anhalten" lets go of at once (see stoppable)
   const onStop = useRef(new Set<() => void>())
@@ -1389,7 +1419,11 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       const record = recordsRef.current.find((r) => r.requestId === requestId)
       if (record?.status === "completed" && record.urls[0])
         return record.urls[0]
-      if (record?.status !== "running" && Date.now() - asked >= 4000) {
+      // the canvas gone (its records no longer follow): the bridge is asked in any case
+      if (
+        (record?.status !== "running" || !mounted.current) &&
+        Date.now() - asked >= 4000
+      ) {
         asked = Date.now()
         const [answer] = await getGenerationStatuses({
           requestIds: [requestId],
@@ -3500,7 +3534,6 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     const state = () => useFashionFlows.getState().flows[id]
     stop.current = false
     setPaused(null)
-    setRunning(true)
     change(id, (f) => ({
       ...f,
       // a single step remembers it is one: stopped, "Fortsetzen" runs only it again
@@ -4056,7 +4089,6 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       if (stop.current && !only) setPaused(id)
     } finally {
       useWorkshopRun.setState({ run: null })
-      setRunning(false)
       // only when its workflow is the one on screen (another may be looked at meanwhile)
       revealResult.current = useFashionFlows.getState().active === id
       void refreshProjects()
@@ -4225,6 +4257,42 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     // started after this render, not inside the effect
     if (busy) window.setTimeout(() => void run(flows[busy]!.onlyStep, true))
   })
+
+  // Runde 6: the running workflow is through (finished, stopped or failed) – the first one waiting
+  // in the Warteschlange starts by itself. Two renders: first the canvas works with that workflow
+  // (startFlow), then its run starts – every step keeps the workflow it began in – and the canvas
+  // shows again what is open
+  useEffect(() => {
+    if (running) return
+    if (startFlow) {
+      if (active !== startFlow) return
+      const id = startFlow
+      // started after this render, not inside the effect (as the resume above); a second timer of
+      // the same start finds the run going and does nothing
+      window.setTimeout(() => {
+        if (useWorkshopRun.getState().run) return
+        if (useFashionFlows.getState().flows[id]) void run()
+        ablaufHerausnehmen(id)
+        setStartFlow(null)
+      })
+      return
+    }
+    const next = reihe[0]
+    if (!next) return
+    // deleted meanwhile (or no canvas): out of the list, the next one moves up
+    if (!useFashionFlows.getState().flows[next] || next === BLENDER_MODELLE_ID)
+      ablaufHerausnehmen(next)
+    else window.setTimeout(() => setStartFlow(next))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run belongs to this render on purpose
+  }, [running, startFlow, reihe, active])
+
+  /** "Anhalten" in the top row: the run's own stop (useWorkshopRun) – it reaches the jobs of the
+      run in the bridge even when the canvas was built anew since it started */
+  const stopRun = () => {
+    const laufend = useWorkshopRun.getState().run
+    if (laufend) laufend.stop()
+    else halt()
+  }
 
   /** "Abbrechen" after a pause: what the run made is dropped, every block waits again */
   const discard = () => {
@@ -4978,23 +5046,46 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         </h1>
         {/* Professor 21.11.2026: on the projects page only the title stays – no start, no reset */}
         <div className={cn("flex shrink-0 items-center gap-2", showProjects && "hidden")}>
-          {laeuftAnderswo ? (
-            <StartButton
-              disabled
-              title={`Gerade läuft ${laufName ? `„${laufName}“` : "ein anderer Ablauf"} – es gibt nur eine Warteschlange für die Grafikkarte. Hier geht es weiter, sobald er fertig ist (oder dort angehalten wird).`}
-              onClick={() => undefined}
-            >
-              Ablauf starten
-            </StartButton>
+          {laeuftAnderswo && platz ? (
+            // Runde 6: waiting in the Warteschlange – its place; a click takes it out again
+            <WartetButton
+              platz={platz}
+              onClick={() => ablaufHerausnehmen(active)}
+            />
+          ) : laeuftAnderswo ? (
+            // Runde 6: grey while another runs – hovering it: „In Warteschlange schicken“
+            <EinreihenButton
+              title={`Gerade läuft ${laufName ? `„${laufName}“` : "ein anderer Ablauf"} – es gibt nur eine Warteschlange für die Grafikkarte. Ein Klick reiht diesen Ablauf ein: er startet von selbst, sobald der laufende fertig ist.`}
+              onClick={() => ablaufEinreihen(active)}
+            />
           ) : running ? (
-            <button
-              type="button"
-              onClick={halt}
-              className="flex h-10 w-52 items-center justify-center gap-2 rounded-full border-2 border-red-400/60 bg-black/50 px-5 text-base font-semibold text-red-300 backdrop-blur-md hover:bg-red-500/15"
-            >
-              <Pause className="size-4 fill-current" />
-              Anhalten
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={stopRun}
+                title="Anhalten – beendet auch den Auftrag, den die Brücke gerade dafür rechnet"
+                className="flex h-10 w-52 items-center justify-center gap-2 rounded-full border-2 border-red-400/60 bg-black/50 px-5 text-base font-semibold text-red-300 backdrop-blur-md hover:bg-red-500/15"
+              >
+                <Pause className="size-4 fill-current" />
+                Anhalten
+              </button>
+              {/* Runde 6: how many workflows wait behind this one */}
+              {reihe.length ? (
+                <span
+                  title={`In der Warteschlange: ${reihe
+                    .map(
+                      (f) =>
+                        useFashionFlows
+                          .getState()
+                          .entries.find((e) => e.id === f)?.title ?? f
+                    )
+                    .join(", ")}`}
+                  className="flex h-10 items-center rounded-full border-2 border-primary/50 bg-black/50 px-3 text-base font-bold text-primary tabular-nums backdrop-blur-md"
+                >
+                  +{reihe.length}
+                </span>
+              ) : null}
+            </>
           ) : paused ? (
             <>
               {/* Hendrik 19.11.2026: „Fortsetzen“ where „Anhalten“ was, bin and pause to its right */}
@@ -5619,6 +5710,64 @@ function StartButton({
       <Play className="relative size-[18px] fill-current" />
       <span className="relative">
         <WaveText text={children} />
+      </span>
+    </button>
+  )
+}
+
+/** Runde 6: „Ablauf starten“ while another workflow runs – grey like a disabled StartButton, green on
+    hover with „In Warteschlange schicken“. */
+function EinreihenButton({
+  onClick,
+  title,
+}: {
+  onClick: () => void
+  title: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-label="In Warteschlange schicken"
+      className="group relative flex h-10 w-52 items-center justify-center overflow-hidden rounded-full bg-zinc-600 px-4 font-bold text-white/55 transition-colors hover:bg-primary hover:text-black hover:shadow-[0_0_18px_1px_color-mix(in_oklab,var(--primary)_40%,transparent)] focus-visible:bg-primary focus-visible:text-black"
+    >
+      <span className="flex items-center gap-2.5 text-base group-hover:hidden group-focus-visible:hidden">
+        <Play className="size-[18px] fill-current" />
+        Ablauf starten
+      </span>
+      <span className="hidden items-center gap-2 text-sm group-hover:flex group-focus-visible:flex">
+        <ListPlus className="size-[18px]" />
+        In Warteschlange schicken
+      </span>
+    </button>
+  )
+}
+
+/** Runde 6: a workflow in the Warteschlange – its place („+1“, „+2“ …); hovering it: „Herausnehmen“. */
+function WartetButton({
+  platz,
+  onClick,
+}: {
+  platz: number
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="Wartet, bis der laufende Ablauf fertig ist – ein Klick nimmt ihn wieder heraus"
+      aria-label={`In der Warteschlange, Platz ${platz} – herausnehmen`}
+      className="group flex h-10 w-52 items-center justify-center rounded-full border-2 border-primary/50 bg-black/50 px-5 text-base font-semibold text-primary backdrop-blur-md transition-colors hover:border-red-400/60 hover:bg-red-500/15 hover:text-red-300"
+    >
+      <span className="flex items-center gap-2 group-hover:hidden group-focus-visible:hidden">
+        <Clock className="size-4" />
+        In Warteschlange
+        <b className="tabular-nums">+{platz}</b>
+      </span>
+      <span className="hidden items-center gap-2 group-hover:flex group-focus-visible:flex">
+        <X className="size-4" />
+        Herausnehmen
       </span>
     </button>
   )

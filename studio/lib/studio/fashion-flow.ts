@@ -312,7 +312,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   gwpose: {
     title: "Pose",
-    hint: "Die Pose der Figur aus der DAZ-Bibliothek – Grundposen zuerst. Ohne Wahl gilt die Standard-Pose der Vorlage aus „Blender-Modelle“.",
+    hint: "Die Pose der Figur aus der DAZ-Bibliothek – Grundposen zuerst. Ohne Wahl gilt die Standard-Pose der Vorlage aus „Modelle Kleiderschrank“.",
     inputs: [{ id: "modell", label: "Modell", type: "modell" }],
     output: "szene",
     // no longer offered: the pose is chosen in the Blender-Modell block itself, which links
@@ -1618,9 +1618,11 @@ const GOLDEN_ENTRY: WorkshopEntry = {
     Blender-Modell block picks one (components/studio/blender-modelle.tsx). A page of its own, not a
     canvas; it cannot be deleted (sidebar.tsx). */
 export const BLENDER_MODELLE_ID = "blender-modelle"
+/** „Modelle Kleiderschrank“ since Runde 6 (Hendrik 26.11.2026, version 24); the id stays */
+export const KLEIDERSCHRANK_NAME = "Modelle Kleiderschrank"
 const BLENDER_MODELLE_ENTRY: WorkshopEntry = {
   id: BLENDER_MODELLE_ID,
-  title: "Blender-Modelle Kleiderschrank",
+  title: KLEIDERSCHRANK_NAME,
   icon: "user",
 }
 
@@ -2516,7 +2518,8 @@ export const useFashionFlows = create<FlowState>()(
       //     „Kamerapositionsstudio“ (Hendrik 22.11.2026, see STUDIO_NAMEN)
       // 22: „Fashion-Werkstatt“ is called „Fashion Max Planck“ (Hendrik 26.11.2026, see FASHION_NAME)
       // 23: „Charakter-Sheet“ is called „Character Sheet Pro“ (Runde 5b V5, see CHARAKTER_NAME)
-      version: 23,
+      // 24: „Blender-Modelle Kleiderschrank“ is called „Modelle Kleiderschrank“ (Runde 6, see KLEIDERSCHRANK_NAME)
+      version: 24,
       migrate: (stored, version) => {
         const state = stored as Partial<FlowState>
         try {
@@ -2663,6 +2666,13 @@ export const useFashionFlows = create<FlowState>()(
                 ? { ...e, title: CHARAKTER_NAME }
                 : e
             )
+          if (version < 24 && state?.entries)
+            state.entries = state.entries.map((e) =>
+              e.id === BLENDER_MODELLE_ID &&
+              (e.title === "Blender-Modelle Kleiderschrank" || e.title === "Blender-Modelle")
+                ? { ...e, title: KLEIDERSCHRANK_NAME }
+                : e
+            )
           // 20: the Position block is gone – the Kamera block links straight into the light
           const gw20 = state.flows?.[GOLDEN_ENTRY.id]
           if (version < 20 && gw20?.blocks && gw20.links) {
@@ -2764,4 +2774,22 @@ export function patchWorkshopRun(
 ) {
   const run = useWorkshopRun.getState().run
   if (run) useWorkshopRun.setState({ run: { ...run, ...patch(run) } })
+}
+
+/** Runde 6 (Hendrik 26.11.2026): workflows waiting for the running one – „In Warteschlange schicken“
+    on a grey „Ablauf starten“. When the run ends, the first of them starts by itself (the workshop
+    stays loaded meanwhile, layouts/studio.tsx). Each workflow at most once; lives only in this tab. */
+export const useAblaufReihe = create<{ reihe: string[] }>(() => ({
+  reihe: [],
+}))
+
+export function ablaufEinreihen(flow: string) {
+  useAblaufReihe.setState((s) =>
+    s.reihe.includes(flow) ? s : { reihe: [...s.reihe, flow] }
+  )
+}
+
+/** out of the waiting list – the ones after it move up */
+export function ablaufHerausnehmen(flow: string) {
+  useAblaufReihe.setState((s) => ({ reihe: s.reihe.filter((f) => f !== flow) }))
 }

@@ -74,7 +74,7 @@ import { PromptFeld } from "./prompt-feld"
 
 /**
  * The "Goldener Workflow" as blocks on the canvas (Hendrik 19.11.2026): Blender-Modell (a Vorlage of
- * „Blender-Modelle“ – the dressed DAZ figure with its pose) → Raum → Kamera → Position →
+ * „Modelle Kleiderschrank“ – the dressed DAZ figure with its pose) → Raum → Kamera → Position →
  * Beleuchtung → Render. The choice is one scene (lib/studio/goldener-workflow, kept in this browser); every block
  * shows and changes its part of it. The blocks' shared things – the DAZ library, the live picture
  * from Blender, the render – live in useGwLauf; GwAnbindung (next to the canvas) keeps them going.
@@ -88,7 +88,7 @@ type Props = {
 
 const API = "/api/goldener-workflow"
 const GOLD = "#d6a84b"
-/** Blender's orange (as in „Blender-Modelle“): what Blender shows and the settings it takes */
+/** Blender's orange (as in „Modelle Kleiderschrank“): what Blender shows and the settings it takes */
 const ORANGE = "#e87d0d"
 export const GW_FLOW = "goldener-workflow"
 
@@ -282,8 +282,8 @@ function auftragVon(
 function fehltNoch(v: BlenderVorlage | undefined): string | null {
   if (!v) return "Im Baustein „Blender-Modell“ eine Vorlage wählen (z. B. Eight)."
   if (!v.daz)
-    return "Das Blender Studio braucht eine DAZ-Figur – unter „Blender-Modelle“ eine Vorlage von Eight oder einer anderen DAZ-Figur wählen."
-  if (!v.daz.kleidung.length) return "Die Vorlage hat keine Kleidung – unter „Blender-Modelle“ anziehen."
+    return "Das Blender Studio braucht eine DAZ-Figur – unter „Modelle Kleiderschrank“ eine Vorlage von Eight oder einer anderen DAZ-Figur wählen."
+  if (!v.daz.kleidung.length) return "Die Vorlage hat keine Kleidung – unter „Modelle Kleiderschrank“ anziehen."
   return null
 }
 

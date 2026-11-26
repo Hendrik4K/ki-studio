@@ -36,11 +36,13 @@ import { appSymbolSrc, useAppSymbol } from "@/lib/studio/app-symbol"
 import { PcWechsler } from "@/components/studio/pc-wechsler"
 import {
   BLENDER_MODELLE_ID,
+  useAblaufReihe,
   useFashionFlows,
   useWorkshopRun,
   type Project,
   type WorkshopEntry,
 } from "@/lib/studio/fashion-flow"
+import { useKleiderschrankLauf } from "@/lib/studio/kleiderschrank-lauf"
 import { areaGlyph, useStudioSymbols } from "@/lib/studio/studio-symbole"
 import { shortName, useSystem, vramLabel } from "@/lib/studio/use-system"
 import {
@@ -222,14 +224,25 @@ function BusyRing() {
   )
 }
 
-/** In place of a running workflow's icon (Runde 5 Punkt 22): a turning circle, as big as the icon. */
-function LaufSymbol() {
+/** In place of a running workflow's icon (Runde 5 Punkt 22): a turning circle, as big as the icon.
+    Orange (Runde 6): Blender works for the „Modelle Kleiderschrank“. */
+function LaufSymbol({ orange = false }: { orange?: boolean }) {
   return (
     <span
       aria-hidden
-      className="flex size-6 items-center justify-center rounded-md bg-primary/15 ring-1 ring-primary/40"
+      className={cn(
+        "flex size-6 items-center justify-center rounded-md ring-1",
+        orange
+          ? "bg-orange-400/15 ring-orange-400/40"
+          : "bg-primary/15 ring-primary/40"
+      )}
     >
-      <Loader2 className="size-4 animate-spin text-primary" />
+      <Loader2
+        className={cn(
+          "size-4 animate-spin",
+          orange ? "text-orange-400" : "text-primary"
+        )}
+      />
     </span>
   )
 }
@@ -576,6 +589,12 @@ export function StudioSidebar({
   const workshopBusy = busy.includes(WORKSHOP_KEY)
   // the workflow that runs (Runde 5 Punkt 22): the others stay open to look at meanwhile
   const laufFlow = useWorkshopRun((state) => state.run?.flow)
+  // Runde 6: workflows waiting for the running one show their place („+1“, „+2“ …)
+  const ablaufReihe = useAblaufReihe((state) => state.reihe)
+  // Runde 6: Blender works for the Kleiderschrank – an orange circle in place of its icon
+  const kleiderschrankLaeuft = useKleiderschrankLauf(
+    (state) => state.seite || state.hintergrund > 0
+  )
   // the workflows live in this browser's storage: the server renders without them, the page
   // shows them right after it woke up (otherwise the two would not match)
   const awake = useSyncExternalStore(
@@ -648,6 +667,8 @@ export function StudioSidebar({
     entry?: WorkshopEntry
   ) => {
     const running = workshopBusy && (laufFlow ?? flowActive) === id
+    const platz = ablaufReihe.indexOf(id) + 1
+    const blenderArbeitet = id === BLENDER_MODELLE_ID && kleiderschrankLaeuft
     return (
       <Row
         collapsed={collapsed}
@@ -655,12 +676,26 @@ export function StudioSidebar({
         // while a workflow runs, the others can be looked at (Runde 5 Punkt 22) – their „Ablauf
         // starten“ stays grey; the running one shows a running symbol in place of its icon
         onClick={() => openFlow(id)}
-        start={running ? <LaufSymbol /> : start}
+        start={
+          running ? (
+            <LaufSymbol />
+          ) : blenderArbeitet ? (
+            <LaufSymbol orange />
+          ) : (
+            start
+          )
+        }
         title={title}
         busy={running}
         progress={running ? progress[WORKSHOP_KEY] : undefined}
         progressKey={running ? progressJob[WORKSHOP_KEY] : undefined}
-        meta={running ? stepCount(batch[WORKSHOP_KEY]) : undefined}
+        meta={
+          running ? (
+            stepCount(batch[WORKSHOP_KEY])
+          ) : platz ? (
+            <span className="font-semibold text-primary">{`+${platz}`}</span>
+          ) : undefined
+        }
         action={
           running && onCancel ? (
             <CancelButton
@@ -676,6 +711,8 @@ export function StudioSidebar({
           title +
           (entry?.pinned ? " (angeheftet)" : "") +
           (entry?.hidden ? " (abgelegt)" : "") +
+          (platz ? ` (in der Warteschlange, Platz ${platz})` : "") +
+          (blenderArbeitet ? " (Blender arbeitet)" : "") +
           stepLabel(batch[WORKSHOP_KEY], running)
         }
       />
