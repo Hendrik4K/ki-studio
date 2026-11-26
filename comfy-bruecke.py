@@ -2922,6 +2922,7 @@ LICHT_VERFAHREN = {
 # s3: der Render geht nur klein und weichgezeichnet als Vorlage mit – Licht, Pose und Aufbau bleiben lesbar, Gesicht und
 # Hautoberfläche der 3D-Figur nicht mehr (für FLUX-Referenzen gibt es kein Gewicht, nur Größe und Schärfe)
 LICHT_S3_MP = 0.25
+LICHT_MULTIREF_MP_MAX = 1.0  # Obergrenze bei zwei Vorlagen (Absturzschutz 26.11.)
 LICHT_S3_UNSCHAERFE = (4, 2.0)
 
 
@@ -2977,6 +2978,10 @@ def edit_workflow(tool, body, on_labor):
     tune = tuning(body, 4 if flux2 else 16, 1.0, "euler")
     match = re.match(r"[\d.]+", str(body.get("resolution") or "1"))
     megapixels = min(max(float(match.group()) if match else 1.0, 0.5), 4.0)
+    if verfahren in ("s3", "multiref"):
+        # 26.11.2026: zwei Abstürze (Grafikkarte hing) bei „neuer Mensch“ mit 2 MP – jedes Vorlagebild kostet so viel
+        # wie das Ergebnis; mit zwei Vorlagen also höchstens 1 MP
+        megapixels = min(megapixels, LICHT_MULTIREF_MP_MAX)
     if tool == "charakter" and str(body.get("style") or "") == CHARAKTER_BLATT:  # Kacheln einzeln + Blatt
         return charakter_blatt_workflow(prompt, names, body, megapixels, tune)
     workflow = {
