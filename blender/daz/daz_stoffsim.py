@@ -32,6 +32,8 @@ KOLL_QUALITAET = 3
 SELBST = True  # Selbstkollision, wenn dForce sie vorsieht: Falten bleiben, Saum ruhig (Angie: +9 s, 26.11.)
 TYP_SIM = "studio/modifier/dynamic_simulation"
 TYP_WERTE = "studio/simulation_settings/dynamic_simulation"
+# Von-Hand-Werte aus dem Studio (daz_stoff.SIM_GRENZEN) → dForce-Kanal (Runde 6, 26.11.2026)
+VON_HAND = {"steif": "Bend Stiffness", "dichte": "Density", "dehnung": "Stretch Stiffness", "reibung": "Friction"}
 WERTE = ("Friction", "Collision Offset", "Stretch Stiffness", "Shear Stiffness", "Bend Stiffness",
          "Buckling Stiffness", "Density", "Damping", "Self Collide", "Dynamics Strength")
 
@@ -256,10 +258,18 @@ def _einfrieren(ob, sim_mod):
     ob["ki_stoffsim"] = True
 
 
-def stoffsim(rig, body, sichtbar=None, bilder=BILDER, ruhe=RUHE, nur=None, netz_danach=True, log=log):
+def stoffsim(rig, body, sichtbar=None, bilder=BILDER, ruhe=RUHE, nur=None, netz_danach=True, log=log, werte=None):
     """Cloth für die sichtbaren dForce-Stücke an der Figur. Gibt einen Bericht (dict) zurück.
-    nur = Liste von .duf-Pfaden (sonst alle dForce-Stücke); netz_danach = Kleidungs-Netz-Shrinkwraps behalten."""
+    nur = Liste von .duf-Pfaden (sonst alle dForce-Stücke); netz_danach = Kleidungs-Netz-Shrinkwraps behalten.
+    werte = {Stück-.duf: {"steif", "dichte", "dehnung", "reibung"}} von Hand statt Herstellerwerte; ohne Angabe die
+    Werte aus dem Stoff-Rezept der Figur (rezept["stoff"][stück]["sim"], Kleiderschrank)."""
     import bpy
+    if werte is None:
+        try:
+            werte = {r: w["sim"] for r, w in (json.loads(rig.get("ki_studio_rezept") or "{}").get("stoff") or {}).items()
+                     if isinstance(w, dict) and isinstance(w.get("sim"), dict)}
+        except (ValueError, AttributeError):
+            werte = {}
     t0 = time.time()
     szene = bpy.context.scene
     sichtbar = sichtbar or (lambda o: not o.hide_render)
@@ -288,6 +298,10 @@ def stoffsim(rig, body, sichtbar=None, bilder=BILDER, ruhe=RUHE, nur=None, netz_
                 continue
             # ausdrücklich gewählt, aber ohne dForce (z. B. XF Sunshine Top): Baumwoll-Werte, ohne Einfluss-Karte
             daten = {"werte": {}, "flaechen": [], "einfluss": None, "punkte": None, "ohne_dforce": True}
+        hand = {k: v for k, v in (werte.get(rel) or {}).items() if k in VON_HAND and isinstance(v, (int, float))}
+        if hand:
+            daten = dict(daten, werte=dict(daten["werte"], **{VON_HAND[k]: float(v) for k, v in hand.items()}))
+            log("%s: von Hand geändert: %s" % (ob.name, ", ".join("%s %s" % (k, v) for k, v in hand.items())))
         weit = weite(ob)
         if not nur and weit is not None and weit < WEIT_AB:
             log("%s: dForce, aber eng anliegend (%.0f %% weit) – bleibt beim Kleidungs-Netz" % (ob.name, weit * 100))
@@ -409,6 +423,87 @@ def stoffsim(rig, body, sichtbar=None, bilder=BILDER, ruhe=RUHE, nur=None, netz_
     bericht["sekunden"] = round(time.time() - t0, 1)
     log("fertig in %.1f s: %s" % (bericht["sekunden"], ", ".join(s["objekt"] for s in bericht["stuecke"])))
     return bericht
+
+
+# --- Ergebnis zwischenspeichern und in einer Live-Sitzung wieder auflegen (Runde 6, 26.11.2026) --------------------
+
+SIM_MODIFIER = ("ARMATURE", "CORRECTIVE_SMOOTH")
+
+
+def netz_speichern(pfad, log=log):
+    """Nach stoffsim(): die eingefrorenen Punkte jedes simulierten Stücks (ob["ki_stoffsim"]) in eine .npz – Name des
+    Objekts → Punkte (n×3). Gibt die Namen zurück."""
+    import bpy
+    import numpy as np
+    namen, daten = [], {}
+    for ob in bpy.context.scene.objects:
+        if ob.type == "MESH" and ob.get("ki_stoffsim"):
+            n = len(ob.data.vertices)
+            feld = np.empty(n * 3, dtype=np.float32)
+            ob.data.vertices.foreach_get("co", feld)
+            daten[ob.name] = feld.reshape(n, 3)
+            namen.append(ob.name)
+    tmp = pfad + ".tmp.npz"
+    np.savez(tmp, **daten)
+    os.replace(tmp, pfad)
+    log("Ergebnis gespeichert: %d Stück(e), %s" % (len(namen), pfad))
+    return namen
+
+
+def netz_anwenden(pfad, log=log):
+    """Live-Sitzung: das gespeicherte Ergebnis auflegen – Kopie des Original-Netzes mit den Punkten der Simulation,
+    Skelett und Glätten ausgeschaltet (nicht gelöscht: netz_zuruecksetzen stellt alles wieder her)."""
+    import bpy
+    import numpy as np
+    geladen = np.load(pfad)
+    namen = []
+    for name in geladen.files:
+        ob = bpy.data.objects.get(name)
+        punkte = geladen[name]
+        if ob is None or ob.type != "MESH" or ob.get("ki_stoffsim_alt") or len(ob.data.vertices) != len(punkte):
+            log("%s: passt nicht – übersprungen" % name)
+            continue
+        alt = ob.data
+        alt.use_fake_user = True
+        me = alt.copy()
+        me.name = alt.name + " (Stoffsim live)"
+        if me.shape_keys:
+            ob.data = me
+            ob.shape_key_clear()
+        me.vertices.foreach_set("co", punkte.astype(np.float32).reshape(-1))
+        me.update()
+        ob.data = me
+        aus = [m.name for m in ob.modifiers if (m.type in SIM_MODIFIER or m.name.startswith("KI Glätten"))
+               and (m.show_viewport or m.show_render)]
+        for m in aus:
+            ob.modifiers[m].show_viewport = ob.modifiers[m].show_render = False
+        ob["ki_stoffsim_alt"] = alt.name
+        ob["ki_stoffsim_aus"] = json.dumps(aus)
+        namen.append(name)
+    bpy.context.view_layer.update()
+    log("Ergebnis aufgelegt: %s" % ", ".join(namen))
+    return namen
+
+
+def netz_zuruecksetzen(log=log):
+    """Das Gegenstück zu netz_anwenden: Original-Netz und ausgeschaltete Modifikatoren zurück."""
+    import bpy
+    for ob in bpy.context.scene.objects:
+        alt = ob.get("ki_stoffsim_alt")
+        if not alt:
+            continue
+        me = ob.data
+        if bpy.data.meshes.get(alt) is not None:
+            ob.data = bpy.data.meshes[alt]
+        for m in json.loads(ob.get("ki_stoffsim_aus") or "[]"):
+            if ob.modifiers.get(m) is not None:
+                ob.modifiers[m].show_viewport = ob.modifiers[m].show_render = True
+        del ob["ki_stoffsim_alt"]
+        del ob["ki_stoffsim_aus"]
+        if me.users == 0:
+            bpy.data.meshes.remove(me)
+    bpy.context.view_layer.update()
+    log("Ergebnis abgenommen")
 
 
 if __name__ == "__main__" and "bpy" not in sys.modules:

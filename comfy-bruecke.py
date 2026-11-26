@@ -11942,6 +11942,134 @@ LIVE_ANSICHTEN = ("textur", "clay", "mesh", "flach")
 live_sitzungen = {}
 
 
+# --- Stoffsimulation für die Live-Vorschau (Runde 6, Hendrik 26.11.2026) ------------------------------------------
+# Schalter „Stoffsimulation“ in den Einstellungen + DAZ-Pose: ein eigener Blender auf der CPU (nice, llvmpipe, 4
+# Kerne – keine Grafikkarte, kein Platz in der Warteschlange) rechnet die Simulation EINMAL (blender/modell_aufnahmen.py
+# „stoffsim“, ~40–60 s) und legt die eingefrorenen Punkte der Stücke als .npz in den Zwischenspeicher. Schlüssel: Figur
+# (Datei + Zeit), Pose, Ausblendliste und die Stoff-Werte (Sim-Regler, Abstand, Formen). Jedes weitere Live-Bild mit
+# demselben Schlüssel bekommt nur den Pfad; der Live-Blender legt das Ergebnis auf (daz_stoffsim.netz_anwenden).
+STOFFSIM_CACHE = os.path.join(MODELL_OUT, "stoffsim-cache")
+STOFFSIM_VERSION = 1  # bei Änderungen an der Rechnung hochzählen: alte Ergebnisse gelten dann nicht mehr
+STOFFSIM_BEHALTEN = 12  # so viele Ergebnisse bleiben, die ältesten fliegen raus
+STOFFSIM_WARTE = 3.0  # Sekunden, ehe die Rechnung beginnt: wer am Regler zieht, bestellt nicht jeden Zwischenwert
+stoffsim_jobs = {}  # Schlüssel → {"status": "laeuft" | "fehler", "text", "start"}
+stoffsim_lock = threading.Lock()
+stoffsim_platz = threading.Semaphore(1)  # nur eine Simulation zugleich (Arbeitsspeicher, ~9,5 GB)
+
+
+def stoffsim_datei(key):
+    return os.path.join(STOFFSIM_CACHE, key + ".npz")
+
+
+def stoffsim_stand(key):
+    """Für das Studio: {"status": "laeuft" | "fertig" | "fehler"} (+ "text") oder None, wenn nichts bestellt ist."""
+    if not key:
+        return None
+    if os.path.isfile(stoffsim_datei(key)):
+        return {"status": "fertig", "schluessel": key}
+    job = stoffsim_jobs.get(key)
+    if job:
+        return {"status": job["status"], "schluessel": key, **({"text": job["text"]} if job.get("text") else {})}
+    return None
+
+
+def stoffsim_aufraeumen():
+    try:
+        dateien = sorted((f for f in os.listdir(STOFFSIM_CACHE) if f.endswith(".npz")),
+                         key=lambda f: os.path.getmtime(os.path.join(STOFFSIM_CACHE, f)), reverse=True)
+        for alt in dateien[STOFFSIM_BEHALTEN:]:
+            for ende in (".npz", ".log"):
+                try:
+                    os.remove(os.path.join(STOFFSIM_CACHE, alt[:-4] + ende))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
+def stoffsim_gewollt(key):
+    return any(st.get("stoffsim_key") == key and st["status"] not in ("ende", "fehler") and not st["ende"]
+               for st in list(live_sitzungen.values()))
+
+
+def stoffsim_rechnen(key, blend, auftrag):
+    """Thread: wartet kurz und auf den freien Platz, rechnet dann in einem CPU-Blender; Fehler bleiben ein Hinweis."""
+    time.sleep(STOFFSIM_WARTE)
+    with stoffsim_platz:
+        if not stoffsim_gewollt(key):  # inzwischen anderer Wert oder Sitzung zu: nicht mehr nötig
+            with stoffsim_lock:
+                stoffsim_jobs.pop(key, None)
+            return
+        os.makedirs(STOFFSIM_CACHE, exist_ok=True)
+        auftrag_datei = os.path.join(STOFFSIM_CACHE, key + ".auftrag.json")
+        logdatei = os.path.join(STOFFSIM_CACHE, key + ".log")
+        write_json(auftrag_datei, dict(auftrag, ziel=stoffsim_datei(key)))
+        blender = shutil.which("blender")
+        text = None
+        try:
+            if not blender:
+                raise RuntimeError("Blender wurde nicht gefunden.")
+            env = dict(modell_env(), LIBGL_ALWAYS_SOFTWARE="1")
+            with open(logdatei, "w") as protokoll:
+                proc = subprocess.run(["nice", "-n", "15", blender, "-b", blend, "--gpu-backend", "opengl", "-t", "4",
+                                       "--python-exit-code", "1", "--python", MODELL_SKRIPT, "--", "stoffsim",
+                                       auftrag_datei], cwd=STOFFSIM_CACHE, env=env, stdin=subprocess.DEVNULL,
+                                      stdout=protokoll, stderr=subprocess.STDOUT, timeout=900)
+            if proc.returncode != 0 or not os.path.isfile(stoffsim_datei(key)):
+                with open(logdatei) as fh:
+                    zeilen = [z for z in fh.read().splitlines() if z.startswith("FEHLER ")]
+                text = (zeilen[-1][7:] if zeilen else "Blender hat kein Ergebnis geliefert")[:300]
+        except (OSError, subprocess.SubprocessError, RuntimeError) as err:
+            text = str(err)[:300]
+        finally:
+            try:
+                os.remove(auftrag_datei)
+            except OSError:
+                pass
+        with stoffsim_lock:
+            if text:
+                stoffsim_jobs[key] = {"status": "fehler", "text": text, "start": time.time()}
+            else:
+                stoffsim_jobs.pop(key, None)
+        stoffsim_aufraeumen()
+
+
+def stoffsim_live(state, stoff):
+    """Live-Bild mit Stoffsimulation: gibt den Pfad des fertigen Ergebnisses (Zwischenspeicher) oder None; startet bei
+    Bedarf die Rechnung im Hintergrund. Merkt sich den Schlüssel in der Sitzung (live_status meldet den Stand)."""
+    if not (load_settings().get("stoffsim") and state.get("daz_pose")):
+        state["stoffsim_key"] = None
+        return None
+    # was die Rechnung ändert: die Sim-Regler, der Abstand und die eigenen Formen – nicht Farbe und Glanz
+    stuecke = {}
+    for rel, w in (stoff or {}).items():
+        teil = {f: w[f] for f in ("sim", "abstand", "formen") if w.get(f)}
+        if teil:
+            stuecke[rel] = teil
+    try:
+        zeit = os.path.getmtime(state["blend"])
+    except OSError:
+        zeit = 0
+    key = hashlib.sha1(json.dumps([STOFFSIM_VERSION, state["blend"], zeit, state["daz_pose"],
+                                   sorted(state.get("ausblenden") or []), stuecke],
+                                  sort_keys=True).encode()).hexdigest()[:24]
+    state["stoffsim_key"] = key
+    datei = stoffsim_datei(key)
+    if os.path.isfile(datei):
+        try:
+            os.utime(datei)  # zuletzt gebraucht: bleibt beim Aufräumen
+        except OSError:
+            pass
+        return datei
+    with stoffsim_lock:
+        if key not in stoffsim_jobs:
+            stoffsim_jobs[key] = {"status": "laeuft", "start": time.time()}
+            auftrag = {"daz_pose": state["daz_pose"], "ausblenden": state.get("ausblenden") or [],
+                       "stoffsim_werte": {r: w["sim"] for r, w in stuecke.items() if isinstance(w.get("sim"), dict)}}
+            threading.Thread(target=stoffsim_rechnen, args=(key, state["blend"], auftrag), daemon=True).start()
+    return None
+
+
 def live_starten(data):
     _, blend, _ = modell_quelle(data.get("pfad"), data.get("blend"))
     blend, ersatz_aus = modell_ersatz(blend)
@@ -11966,7 +12094,10 @@ def live_starten(data):
     write_json(os.path.join(out, "start.json"), start)
     live_sitzungen[sid] = {"status": "wartet", "schritt": "wartet auf die Grafikkarte", "start": time.time(),
                            "zuletzt": time.time(), "auftrag": None, "nummer": 0, "rendert": None, "bild": None,
-                           "fehler": None, "ende": False, "bedingung": threading.Condition()}
+                           "fehler": None, "ende": False, "bedingung": threading.Condition(),
+                           # Stoffsimulation (Runde 6): was die Sitzung braucht, um das Ergebnis zu bestellen
+                           "blend": blend, "daz_pose": start.get("daz_pose"), "ausblenden": start["ausblenden"],
+                           "stoffsim_key": None}
     with render_lock:
         render_queue.append({"id": sid, "model": "live-blender", "body": {},
                              "run": lambda _job: live_laufen(sid, blend, out)})
@@ -12016,13 +12147,22 @@ def live_bild(sid, data):
     stoff = data.get("stoff")
     if isinstance(stoff, dict) and len(json.dumps(stoff)) <= 20000:
         auftrag["stoff"] = {str(k)[:400]: v for k, v in list(stoff.items())[:40] if isinstance(v, dict)}
+        # Stoffsimulation (Runde 6, 26.11.2026): mit DAZ-Pose und Schalter „an“ rechnet ein CPU-Blender das Ergebnis
+        # einmal im Hintergrund; ist es fertig, bekommt das Live-Bild es als Netz, bis dahin die Kleidung wie bisher
+        netz = stoffsim_live(state, auftrag["stoff"])
+        if netz:
+            auftrag["stoffsim_netz"] = netz
+        auftrag["stoff"] = {k: {f: x for f, x in v.items() if f != "sim"} for k, v in auftrag["stoff"].items()}
+    else:
+        state["stoffsim_key"] = None
     with state["bedingung"]:
         state["nummer"] += 1
         auftrag["nummer"] = state["nummer"]
         state["auftrag"] = auftrag
         state["zuletzt"] = time.time()
         state["bedingung"].notify_all()
-    return {"nummer": auftrag["nummer"]}
+    return {"nummer": auftrag["nummer"],
+            **({"stoffsim_netz": state["stoffsim_key"]} if auftrag.get("stoffsim_netz") else {})}
 
 
 def live_ende(sid):
@@ -12048,6 +12188,9 @@ def live_status(sid):
             place = next((i for i, job in enumerate(render_queue) if job["id"] == sid), None)
         if place:
             answer["schritt"] = f"wartet auf die Grafikkarte (Platz {place + 1})"
+    sim = stoffsim_stand(state.get("stoffsim_key"))
+    if sim:
+        answer["stoffsim"] = sim
     return answer
 
 

@@ -1220,7 +1220,9 @@ def daz_stoffsim(auftrag):
             bpy.ops.object.mode_set(mode="OBJECT")
         log = lambda *t: melden("[modell] Stoffsim: " + " ".join(map(str, t)))  # noqa: E731
         wahl = auftrag.get("stoffsim")
-        return stoffsim(rig, body, sichtbar=gerendert, nur=wahl if isinstance(wahl, list) else None, log=log)
+        hand = auftrag.get("stoffsim_werte")
+        return stoffsim(rig, body, sichtbar=gerendert, nur=wahl if isinstance(wahl, list) else None, log=log,
+                        werte=hand if isinstance(hand, dict) else None)
     except Exception as fehler:  # noqa: BLE001
         melden(f"[modell] Stoffsimulation übersprungen: {fehler!r}")
         return {"fehler": repr(fehler)}
@@ -1729,6 +1731,7 @@ def live_sitzung(auftrag):
                 for m in o.modifiers if m.type == "MULTIRES"]
     kamera, seiten = None, None
     kamera_fuer, stoff_fuer, hinweis = None, None, None  # Kleiderschrank (K3): Kamera-Wahl und Stoff-Regler
+    netz_fuer = None  # Stoffsimulation (Runde 6): welches zwischengespeicherte Ergebnis gerade aufliegt
     teile_fuer, teile_dateien = None, {}  # wofür die Lampen-Teile zuletzt gerendert wurden (ohne Helligkeit)
     global LIVE_WIEDER
     LIVE_WIEDER = True
@@ -1767,8 +1770,30 @@ def live_sitzung(auftrag):
             # Kleiderschrank (K3): ganze Figur oder ein Stück, gedreht – die Lampen drehen mit; ohne "kamera" wie
             # bisher das Gesicht mit den Lampen dafür
             wahl = befehl_.get("kamera") if isinstance(befehl_.get("kamera"), dict) else None
+            # Stoffsimulation (Runde 6, 26.11.2026): die Brücke rechnet sie einmal im Hintergrund (Befehl „stoffsim“) und
+            # schickt den Pfad des fertigen Ergebnisses; ohne Pfad (noch nicht fertig, Wert geändert) das Netz wie vorher
+            netz_wunsch = befehl_.get("stoffsim_netz") or None
+            if netz_wunsch != netz_fuer:
+                try:
+                    if DAZ_ORDNER not in sys.path:
+                        sys.path.insert(0, DAZ_ORDNER)
+                    import daz_stoffsim
+                    if netz_fuer:
+                        daz_stoffsim.netz_zuruecksetzen(log=lambda *t: melden("[modell] Stoffsim: " + " ".join(map(str, t))))
+                    netz_fuer, netz_neu = None, netz_wunsch
+                except Exception as fehler:  # noqa: BLE001
+                    melden(f"[modell] Stoffsim zurücksetzen: {fehler!r}")
+                    netz_neu = None
+            else:
+                netz_neu = None
             if isinstance(befehl_.get("stoff"), dict):
                 stoff_fuer = live_stoff(befehl_["stoff"], stoff_fuer)
+            if netz_neu:
+                try:
+                    daz_stoffsim.netz_anwenden(netz_neu, log=lambda *t: melden("[modell] Stoffsim: " + " ".join(map(str, t))))
+                    netz_fuer = netz_neu
+                except Exception as fehler:  # noqa: BLE001 – ohne Ergebnis weiter wie bisher
+                    melden(f"[modell] Stoffsim auflegen: {fehler!r}")
             LIVE_BENUTZT.clear()
             if wahl:
                 licht_setzen(licht, unten, oben, live_gedreht(vorne, wahl.get("drehung")), merker)
@@ -1871,5 +1896,27 @@ elif befehl == "rendern":
 elif befehl == "live":
     with open(argumente[0]) as fh:
         live_sitzung(json.load(fh))
+elif befehl == "stoffsim":
+    # Runde 6 (26.11.2026): die Stoffsimulation allein, auf der CPU, für die Live-Vorschau – Auftrag {daz_pose,
+    # ausblenden, stoffsim_werte, ziel}; das Ergebnis (Punkte der simulierten Stücke) kommt als .npz nach "ziel"
+    with open(argumente[0]) as fh:
+        auftrag = json.load(fh)
+    try:
+        texturen_reparieren()
+        teile_ausblenden(auftrag.get("ausblenden") or [])
+        if not (auftrag.get("daz_pose") and daz_pose_setzen(auftrag["daz_pose"])):
+            raise RuntimeError("keine DAZ-Pose gesetzt")
+        daz_kleidung_netz()
+        bericht = daz_stoffsim({"stoffsim": True, "stoffsim_werte": auftrag.get("stoffsim_werte")})
+        if not bericht or bericht.get("fehler") or not bericht.get("stuecke"):
+            raise RuntimeError(str((bericht or {}).get("fehler") or "keine dForce-Kleidung sichtbar"))
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "daz"))
+        from daz_stoffsim import netz_speichern
+        netz_speichern(auftrag["ziel"], log=lambda *t: melden("[modell] Stoffsim: " + " ".join(map(str, t))))
+        melden("ERGEBNIS " + json.dumps({"ok": True, "sekunden": bericht.get("sekunden"),
+                                         "stuecke": [x["objekt"] for x in bericht["stuecke"]]}, ensure_ascii=False))
+    except Exception as fehler:  # noqa: BLE001
+        melden("FEHLER " + json.dumps({"text": repr(fehler)[:300]}, ensure_ascii=False))
+        raise SystemExit(2)
 else:
     raise SystemExit(f"Unbekannter Befehl: {befehl}")

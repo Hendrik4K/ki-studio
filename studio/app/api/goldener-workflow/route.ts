@@ -98,6 +98,8 @@ const lager = globalThis as unknown as {
   gwBibliothek?: { ordner: string; daten: unknown; zeit: number }
   /** Kleiderschrank K3: the shapes of a piece for its fabric sliders (daz_stoff.py formen) */
   gwStoffFormen?: Map<string, unknown>
+  /** Runde 6: the dForce values of a piece for the cloth sliders */
+  gwDforce?: Map<string, unknown>
 }
 const auftraege = (lager.gwAuftraege ??= new Map<string, Auftrag>())
 
@@ -213,6 +215,41 @@ export async function GET(request: Request): Promise<Response> {
       { fest: SCHUTZ_FEST },
       { headers: { "Cache-Control": "no-store" } }
     )
+  // Runde 6 (26.11.2026): the manufacturer's dForce values of a piece for the stiffness/weight sliders
+  // (blender/daz/daz_stoffsim.py „dforce_daten“) – null when the piece is no dForce piece
+  const dforceStueck = frage.get("dforce")
+  if (dforceStueck) {
+    if (dforceStueck.length > 400 || !dforceStueck.toLowerCase().endsWith(".duf"))
+      return failure(400, "Unbekanntes Kleidungsstück.")
+    const lager2 = (lager.gwDforce ??= new Map<string, unknown>())
+    if (!lager2.has(dforceStueck)) {
+      const antwort = await new Promise<unknown>((fertig) => {
+        let aus = ""
+        const kind = spawn(
+          "python3",
+          [path.join(SKRIPTE, "daz_stoffsim.py"), dforceStueck],
+          { stdio: ["ignore", "pipe", "ignore"] }
+        )
+        kind.stdout.on("data", (teil: Buffer) => (aus += teil.toString()))
+        kind.on("error", () => fertig(undefined))
+        kind.on("close", () => {
+          try {
+            fertig(JSON.parse(aus) as unknown)
+          } catch {
+            fertig(undefined)
+          }
+        })
+      })
+      if (antwort === undefined)
+        return failure(500, "Die Stoff-Werte des Stücks ließen sich nicht lesen.")
+      lager2.set(dforceStueck, antwort)
+    }
+    const d = lager2.get(dforceStueck) as { werte?: Record<string, number> } | null
+    return NextResponse.json(
+      { dforce: d ? { werte: d.werte ?? {} } : null },
+      { headers: { "Cache-Control": "no-store" } }
+    )
+  }
   // Kleiderschrank K3: the piece's own shapes for its fabric sliders (blender/daz/daz_stoff.py „formen“) – ids,
   // names and bounds only, kept while the server runs
   const stoffStueck = frage.get("stoff")

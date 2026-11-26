@@ -1830,6 +1830,7 @@ export function BlenderModelle() {
                       offen={offenesTeil}
                       onOffen={stoffAufklappen}
                       live={live}
+                      simStand={nah.sim}
                     />
                   </div>
                 </div>
