@@ -35,7 +35,6 @@ import {
   Loader2,
   Palette,
   Pause,
-  Pencil,
   PersonStanding,
   Play,
   Plus,
@@ -217,6 +216,7 @@ import {
   KI_BILD_VORLAGEN_SATZ,
   kiBildArt,
   kiBildAusgang,
+  kiBildEigene,
   kiBildGross,
   kiBildModell,
   kiBildModellName,
@@ -3684,10 +3684,11 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         return (
           !!b.prompt?.trim() && (needsPainting(b) || (anew && b.id === only))
         )
-      // a KI-Bild paints only on its own „Bild erzeugen“ (or takes up its job after a reload)
+      // a KI-Bild paints only on its own „Bild erzeugen“ (or takes up its job after a reload) – on
+      // „Eigene Bilder“ never (it gives its own pictures on)
       if (b.kind === "kibild")
         return (
-          (anew && b.id === only && !!b.prompt?.trim()) ||
+          (anew && b.id === only && !kiBildEigene(b) && !!b.prompt?.trim()) ||
           (resume && b.status === "running" && !!b.job)
         )
       return (
@@ -6005,20 +6006,29 @@ function BlockCard({
   const bildMenue =
     (block.kind === "raum" || block.kind === "sammelordner") &&
     mitBildMenue(block, flow)
+  // the KI-Bild too (Hendrik 26.11.2026): „Beschreiben“ paints as before, „Eigene Bilder“ takes own
+  // pictures – like Person and Andere Kleidung, on the line of its output
   const quelleSchalter =
-    block.kind === "sammelordner" || block.kind === "raum" ? (
+    block.kind === "sammelordner" ||
+    block.kind === "raum" ||
+    block.kind === "kibild" ? (
       <SourceSwitch
         value={
           block.kind === "raum"
             ? block.raumQuelle === "beschreiben"
               ? "beschreiben"
               : "fotos"
-            : (block.quelle ?? "fotos")
+            : block.kind === "kibild"
+              ? kiBildEigene(block)
+                ? "fotos"
+                : "beschreiben"
+              : (block.quelle ?? "fotos")
         }
         disabled={running}
         gross={bildMenue}
         beschreibenHinweis={
           block.kind === "raum" ||
+          block.kind === "kibild" ||
           mitBildMenue({ ...block, quelle: "beschreiben" }, flow)
             ? "Du beschreibst es, ein Bildmodell deiner Wahl malt es – das Menü „Bild erzeugen“ im Baustein"
             : undefined
@@ -6031,7 +6041,14 @@ function BlockCard({
                   status: "idle",
                   error: undefined,
                 }
-              : { quelle, status: "idle", error: undefined }
+              : block.kind === "kibild"
+                ? {
+                    // not set = „Beschreiben“: saved flows stay as they were
+                    kiQuelle: quelle === "fotos" ? "fotos" : undefined,
+                    status: "idle",
+                    error: undefined,
+                  }
+                : { quelle, status: "idle", error: undefined }
           )
         }
       />
@@ -6136,7 +6153,8 @@ function BlockCard({
       >
         <span
           className={cn(
-            "size-6 items-center justify-center rounded-md",
+            // its own place left of the title, in the middle of the header (Hendrik 26.11.2026)
+            "size-6 shrink-0 items-center justify-center self-center rounded-md",
             // the block's own glyph is left out; only what it is doing shows (at work, done, paused) –
             // Beleuchtung shows no lamp when done (Hendrik 19.11.2026)
             // Lichtstufen neither (Professor 20.11.2026): only the spinner while it works
@@ -6253,7 +6271,6 @@ function BlockCard({
             disabled={running}
             // the picture menu (Runde 3): the name on the left, „Beschreiben | Eigene Bilder“ in the middle
             links={bildMenue}
-            buttonClass={cn(iconButton, HOVER_ONLY)}
             onRename={(name) => onPatch({ name })}
           />
         ) : block.kind === "shots" ? (
@@ -6795,6 +6812,34 @@ function BlockCard({
                 onChange={(referenzen) =>
                   onPatch({
                     referenzen: referenzen.length ? referenzen : undefined,
+                  })
+                }
+              />
+            }
+            eigeneBilder={
+              // „Eigene Bilder“: the same place as Person and Andere Kleidung – a Gegenstand's
+              // pictures green with their number (@1 …), as the stars on „Beschreiben“
+              <ManyImagesInput
+                images={block.images ?? []}
+                max={FEW_PHOTOS}
+                symbol={
+                  kiBildArt(block) === "hintergrund"
+                    ? "ecke"
+                    : kiBildArt(block) === "kleidung"
+                      ? DROP_BY_ROLE.kleidung
+                      : kiBildArt(block) === "gegenstand"
+                        ? DROP_BY_ROLE.frei
+                        : DROP_BY_ROLE.person
+                }
+                marken={kiBildArt(block) === "gegenstand"}
+                library={library}
+                upload={upload}
+                disabled={running}
+                onChange={(images) =>
+                  onPatch({
+                    images: images.length ? images : undefined,
+                    status: "idle",
+                    error: undefined,
                   })
                 }
               />
@@ -8798,14 +8843,14 @@ const TITLE_CENTER =
   "pointer-events-none absolute inset-x-10 truncate text-center text-q-body-sm-medium text-foreground [&:is(span)]:pointer-events-auto"
 /** the name on the left – the middle of the header holds a switch (the picture menu, Runde 3) */
 const TITLE_LINKS =
-  "pointer-events-auto absolute left-3 max-w-[calc(50%-150px)] truncate text-left text-q-body-sm-medium text-foreground"
+  // in the row (not absolute, Hendrik 26.11.2026): it starts right of the status icon, never under it
+  "pointer-events-auto min-w-0 max-w-[calc(50%-185px)] truncate text-left text-q-body-sm-medium text-foreground"
 
 function BlockName({
   name,
   title,
   disabled,
   links,
-  buttonClass,
   onRename,
 }: {
   name?: string
@@ -8813,7 +8858,6 @@ function BlockName({
   disabled: boolean
   /** the name on the left (the middle holds a switch) */
   links?: boolean
-  buttonClass: string
   onRename: (name: string | undefined) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -8860,17 +8904,8 @@ function BlockName({
       >
         {name ?? title}
       </span>
+      {/* no pencil any more (Hendrik 26.11.2026) – a double click on the name renames */}
       <span className="flex-1" />
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={edit}
-        title="Umbenennen"
-        aria-label={`${name ?? title} umbenennen`}
-        className={buttonClass}
-      >
-        <Pencil className="size-3.5" />
-      </button>
     </>
   )
 }
@@ -9343,6 +9378,7 @@ function ManyImagesInput({
   images,
   max,
   symbol,
+  marken,
   library,
   upload,
   disabled,
@@ -9352,6 +9388,8 @@ function ManyImagesInput({
   max: number
   /** what turns in the empty drop */
   symbol: DropKind
+  /** KI-Gegenstand on „Eigene Bilder“: every picture green with its number (@1, @2 …), as in the Shots */
+  marken?: boolean
   library: AssetLibraryItem[]
   upload: (file: File) => Promise<AssetLibraryItem>
   disabled: boolean
@@ -9525,6 +9563,16 @@ function ManyImagesInput({
     </button>
   )
   const greyTiles = Array.from({ length: greys }, (_, i) => greyTile(i))
+  // the same green @-number as the starred pictures of a KI-Gegenstand (BildKnoepfe)
+  const marke = (i: number) =>
+    marken ? (
+      <span
+        title={`Später in den Shots mit @${i + 1} ansprechbar`}
+        className="pointer-events-none absolute bottom-1 left-1 rounded-md bg-emerald-400 px-2 py-1 text-[15px] leading-none font-extrabold text-black shadow-[0_0_8px_rgba(52,211,153,0.6)]"
+      >
+        @{i + 1}
+      </span>
+    ) : null
   return (
     <>
       <div
@@ -9548,7 +9596,12 @@ function ManyImagesInput({
         {featured ? (
           <>
             {images[0] ? (
-              <div className="relative overflow-hidden rounded-lg bg-black/30">
+              <div
+                className={cn(
+                  "relative overflow-hidden rounded-lg bg-black/30",
+                  marken && "border-2 border-emerald-400"
+                )}
+              >
                 {/* eslint-disable-next-line @next/next/no-img-element -- user uploads bypass the image proxy */}
                 <img
                   src={images[0]}
@@ -9556,6 +9609,7 @@ function ManyImagesInput({
                   className="block max-h-80 w-full object-contain"
                 />
                 {remove(images[0], 0, true)}
+                {marke(0)}
               </div>
             ) : (
               addTile
@@ -9573,7 +9627,10 @@ function ManyImagesInput({
                   return (
                     <div
                       key={url}
-                      className="relative aspect-[3/4] overflow-hidden rounded-md bg-black/30"
+                      className={cn(
+                        "relative aspect-[3/4] overflow-hidden rounded-md bg-black/30",
+                        marken && "border-2 border-emerald-400"
+                      )}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element -- user uploads bypass the image proxy */}
                       <img
@@ -9582,6 +9639,7 @@ function ManyImagesInput({
                         className="size-full object-cover object-top"
                       />
                       {remove(url, i, false)}
+                      {marke(i)}
                     </div>
                   )
                 // the next free place gets the "+", the ones after it stay grey
@@ -9600,7 +9658,10 @@ function ManyImagesInput({
             {images.map((url, i) => (
               <div
                 key={url}
-                className="group/thumb relative overflow-hidden rounded-md bg-black/30"
+                className={cn(
+                  "group/thumb relative overflow-hidden rounded-md bg-black/30",
+                  marken && "border-2 border-emerald-400"
+                )}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- user uploads bypass the image proxy */}
                 <img
@@ -9609,6 +9670,7 @@ function ManyImagesInput({
                   className="block h-auto w-full"
                 />
                 {remove(url, i, false)}
+                {marke(i)}
               </div>
             ))}
             {free > 0 ? addTile : null}

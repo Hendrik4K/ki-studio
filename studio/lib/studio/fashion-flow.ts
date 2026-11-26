@@ -508,7 +508,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   kibild: {
     title: "KI-Bild mit Archiv",
-    hint: "Eine Person, ein Kleidungsstück, ein Gegenstand oder ein Hintergrund, mit KI gemalt: oben die Art wählen, beschreiben (auf Wunsch mit Referenzbildern – die nimmt FLUX 3 Klein) und „Bild erzeugen“. Das neue Bild steht groß da, das vorige rutscht ins Archiv darunter (höchstens 12 Bilder). Ein Klick im Archiv macht ein Bild wieder groß; der Stern merkt es sich – ist das Archiv voll, fällt das älteste Bild OHNE Stern heraus, Bilder mit Stern nie. Löschen nimmt ein Bild nur aus dem Archiv, die Datei bleibt in den Ergebnissen. Weitergegeben wird das große Bild – beim Gegenstand alle Bilder mit Stern (@1, @2 …), ohne Stern das große. Damit das Bild als Vorlage taugt, kommt je nach Art ein kurzer Satz dazu (z. B. „ganze Figur, heller Hintergrund“).",
+    hint: "Eine Person, ein Kleidungsstück, ein Gegenstand oder ein Hintergrund. Oben der Schalter „Beschreiben | Eigene Bilder“ – bei „Eigene Bilder“ eigene Bilder hineinziehen oder anklicken und aus der Bibliothek holen; weitergegeben werden alle der Reihe nach (beim Gegenstand als @1, @2 …). „Beschreiben“: mit KI gemalt – oben die Art wählen, beschreiben (auf Wunsch mit Referenzbildern – die nimmt FLUX 3 Klein) und „Bild erzeugen“. Das neue Bild steht groß da, das vorige rutscht ins Archiv darunter (höchstens 12 Bilder). Ein Klick im Archiv macht ein Bild wieder groß; der Stern merkt es sich – ist das Archiv voll, fällt das älteste Bild OHNE Stern heraus, Bilder mit Stern nie. Löschen nimmt ein Bild nur aus dem Archiv, die Datei bleibt in den Ergebnissen. Weitergegeben wird das große Bild – beim Gegenstand alle Bilder mit Stern (@1, @2 …), ohne Stern das große. Damit das Bild als Vorlage taugt, kommt je nach Art ein kurzer Satz dazu (z. B. „ganze Figur, heller Hintergrund“).",
     inputs: [],
     output: "bilder",
     ki: ["FLUX 3 Klein AI", "malt das Bild aus deinen Worten"],
@@ -1405,6 +1405,9 @@ export type FlowBlock = {
   raumQuelle?: "beschreiben"
   /** KI-Bild (AI Studio): what it paints – Person if not set */
   kiArt?: KiBildArt
+  /** KI-Bild (Hendrik 26.11.2026): „Eigene Bilder“ – it gives on its own pictures (`images`, in
+      order) instead of painting; not set: „Beschreiben“ (the model paints, the archive) */
+  kiQuelle?: "fotos"
   /** KI-Bild: the picture model (FLUX 3 Klein if not set or gone) */
   kiModell?: string
   /** KI-Bild: its shape (the kind's own if not set) and size (1 MP if not set) */

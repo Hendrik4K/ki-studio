@@ -17,6 +17,7 @@ import {
   KI_BILD_ARTEN,
   kiBildArchiv,
   kiBildArt,
+  kiBildEigene,
   kiBildFavorit,
   kiBildFormat,
   kiBildFormate,
@@ -400,6 +401,7 @@ export function KiBildBlock({
   onPatch,
   onErzeugen,
   referenzen,
+  eigeneBilder,
 }: {
   block: FlowBlock
   disabled: boolean
@@ -408,6 +410,9 @@ export function KiBildBlock({
   onErzeugen: () => void
   /** die Ablage der Referenzbilder (die des Studios) – nur bei Modellen, die welche nehmen */
   referenzen: ReactNode
+  /** „Eigene Bilder“ (Hendrik 26.11.2026): die Ablage wie bei Person und Andere Kleidung – anklicken
+      oder hineinziehen; an ihrer Stelle steht dann kein Archiv, kein Prompt und kein Modell */
+  eigeneBilder: ReactNode
 }) {
   const art = kiBildArt(block)
   const arten = KI_BILD_ARTEN[art]
@@ -419,13 +424,13 @@ export function KiBildBlock({
   const malt = block.status === "running"
   const prompt = block.prompt?.trim() ?? ""
   const format = kiBildFormat(block, modell)
+  const eigene = kiBildEigene(block)
 
-  return (
-    <div className="flex flex-col gap-2">
-      {/* die Art: Titel, Beispiel und Zusatz richten sich danach */}
+  const artWahl = (
+      /* die Art: Titel, Beispiel und Zusatz richten sich danach */
       <div
         role="radiogroup"
-        aria-label="Was soll entstehen?"
+        aria-label={eigene ? "Was zeigen die Bilder?" : "Was soll entstehen?"}
         className="grid grid-cols-4 rounded-lg border border-white/10 bg-black/30 p-0.5"
       >
         {ARTEN.map((a) => (
@@ -447,6 +452,24 @@ export function KiBildBlock({
           </button>
         ))}
       </div>
+  )
+
+  if (eigene)
+    return (
+      <div className="flex flex-col gap-2">
+        {artWahl}
+        {eigeneBilder}
+        <span className="text-q-caption-sm-regular text-q-text-tertiary">
+          {art === "gegenstand"
+            ? "Weitergegeben werden alle Bilder der Reihe nach – im Shot-Text als @1, @2 …"
+            : "Weitergegeben werden alle Bilder der Reihe nach."}
+        </span>
+      </div>
+    )
+
+  return (
+    <div className="flex flex-col gap-2">
+      {artWahl}
 
       <KiBildArchivAnsicht
         block={block}

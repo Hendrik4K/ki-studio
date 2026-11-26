@@ -17,6 +17,7 @@ import type { PromptHilfeKey } from "./prompt-hilfe"
  *
  * Output ("bilder"): the big picture. A Gegenstand gives all its starred pictures instead (oldest
  * first, so their numbers @1, @2 … stay the same when more come) – none starred: the big one.
+ * On „Eigene Bilder“ (kiQuelle "fotos") it gives its own pictures (`images`) in their order instead.
  */
 
 export type KiBildArt = "person" | "kleidung" | "gegenstand" | "hintergrund"
@@ -282,14 +283,22 @@ export function kiBildFavorit(
   }
 }
 
+/** „Eigene Bilder“ (Hendrik 26.11.2026): the block holds own pictures (`images`) instead of painting –
+    like Person and Andere Kleidung. Not set: „Beschreiben“. */
+export function kiBildEigene(block: FlowBlock): boolean {
+  return block.kiQuelle === "fotos"
+}
+
 /** A Gegenstand's starred pictures, oldest first – @1, @2 … (for the Shots later). */
 export function kiBildMarken(block: FlowBlock): KiBildEintrag[] {
   if (kiBildArt(block) !== "gegenstand") return []
   return (block.kiBilder ?? []).filter((b) => b.favorit).reverse()
 }
 
-/** What the block gives on: the big picture – a Gegenstand all its starred ones (none: the big one). */
+/** What the block gives on: the big picture – a Gegenstand all its starred ones (none: the big one).
+    „Eigene Bilder“: all own pictures in their order (a Gegenstand: @1, @2 … in that order). */
 export function kiBildAusgang(block: FlowBlock): string[] | undefined {
+  if (kiBildEigene(block)) return block.images?.length ? block.images : undefined
   const marken = kiBildMarken(block)
   if (marken.length) return marken.map((b) => b.url)
   const gross = kiBildGross(block)
