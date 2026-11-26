@@ -21,7 +21,9 @@ import {
   LICHT_KIS,
   fluxVeredeln,
   LICHT_KI_STANDARD,
+  FLUX2_FOTO_PROMPT,
   istFluxKi,
+  kiWechselPatch,
   LICHT_QUALITAETEN,
   LICHT_SEITE,
   LICHT_STUFEN,
@@ -68,6 +70,30 @@ export function lichtKiName(kiKey?: string): string {
     it and set it back. */
 export const LICHT_PROMPT =
   "Fotorealistisches Studioporträt einer echten Person, aufgenommen mit einer Vollformatkamera und 85-mm-Objektiv bei Blende 4. Echte Haut mit sichtbaren Poren, feinen Härchen und kleinen natürlichen Unebenheiten, keine glatte Puppenhaut. Echte Haare mit einzelnen Strähnen, echter Stoff mit sichtbarer Webstruktur, klare feuchte Augen mit Glanzlicht. Dunkelgraue Studiowand."
+
+/** The Lichtstufen' standard words for an AI: FLUX.2 Klein its photo words (Runde 6), the others LICHT_PROMPT. */
+export function lichtPromptStandard(ki: LichtKi): string {
+  return ki === "flux2" ? FLUX2_FOTO_PROMPT : LICHT_PROMPT
+}
+
+/** What the AI chosen gets before each stage's light: the own words, else its standard. A FLUX.2 Klein block
+    still holding the old standard word for word gets the new one (Runde 6). */
+export function lichtPromptVon(
+  block: Pick<FlowBlock, "prompt" | "lichtKi">
+): string {
+  const ki = block.lichtKi ?? LICHT_KI_STANDARD
+  return lichtEigenerPrompt(block, ki)?.trim() || lichtPromptStandard(ki)
+}
+
+/** The block's own words for the field – undefined when they are only the old standard (FLUX.2 Klein). */
+export function lichtEigenerPrompt(
+  block: Pick<FlowBlock, "prompt">,
+  ki: LichtKi
+): string | undefined {
+  return ki === "flux2" && block.prompt?.trim() === LICHT_PROMPT
+    ? undefined
+    : block.prompt
+}
 
 /** Blender's orange (Live-Blender, „Blend“, „wie in Blender“). */
 export const BLENDER_ORANGE = "#e87d0d"
@@ -222,7 +248,9 @@ export function lichtKiKey(block: FlowBlock): string {
   return JSON.stringify([
     ki,
     qualitaet.schritte,
-    block.prompt ?? "",
+    // FLUX.2 Klein's standard changed in Runde 6: its photos made with the old one want „Neu rendern“
+    lichtEigenerPrompt(block, ki) ??
+      (ki === "flux2" ? FLUX2_FOTO_PROMPT : ""),
     istFluxKi(ki)
       ? LICHT_VERFAHREN_AN
         ? [lichtNaehe(realismus), lichtVerfahren(realismus)]
@@ -280,7 +308,7 @@ export function lichtNotiz(block: FlowBlock): string {
     `Zufallswert (Seed): ${block.seed ?? "–"}`,
     "",
     "Prompt:",
-    block.prompt?.trim() || LICHT_PROMPT,
+    lichtPromptVon(block),
   ].join("\n")
 }
 
@@ -338,7 +366,9 @@ export function LichtKiSchalter({
           role="radio"
           aria-checked={ki === k}
           disabled={disabled}
-          onClick={() => onPatch({ lichtKi: k })}
+          onClick={() =>
+            k !== ki && onPatch({ lichtKi: k, ...kiWechselPatch(block, ki, k) })
+          }
           title={`${LICHT_KIS[k].name} macht die Fotos`}
           className={cn(
             "relative font-bold whitespace-nowrap transition-colors duration-300",
@@ -1014,10 +1044,10 @@ export function LightStagesEditor({
         />
       </div>
       <PromptFeld
-        value={block.prompt}
+        value={lichtEigenerPrompt(block, block.lichtKi ?? LICHT_KI_STANDARD)}
         onChange={(prompt) => onPatch({ prompt })}
         hilfe="lichtstufen"
-        standard={LICHT_PROMPT}
+        standard={lichtPromptStandard(block.lichtKi ?? LICHT_KI_STANDARD)}
         placeholder="z. B. „Natürliches Porträtfoto, 85 mm, echte Haut mit Poren, warmgraue Studiowand, ruhige Stimmung“ – leer gilt der Standard"
         disabled={disabled}
         hinweisImInfo

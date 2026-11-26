@@ -711,6 +711,33 @@ export const LICHT_KIS = {
 export type LichtKi = keyof typeof LICHT_KIS
 /** The Lichtstufen' AI when none is chosen (Hendrik 21.11.2026: FLUX.2 Klein). */
 export const LICHT_KI_STANDARD: LichtKi = "flux2"
+/** FLUX.2 Klein's standard words in the Lichtstudio, Schärfentiefe-, Brennweiten- and Kamerapositionsstudio
+    (Hendrik 26.11.2026, Runde 6 – tested in all four: real person, same pose and light, no smears). English,
+    no backdrop (the studio's own background stays) and „person“: the flows do not know a figure's gender
+    (only the Blender Studio's library does), the guide image shows it anyway. „guide image“ is image 1 –
+    the bridge names it so for its ways s1–s3 and „multiref“ (comfy-bruecke.py, fuehrungsbild). FLUX 3 Klein
+    and Krea 2 keep their own standards. */
+export const FLUX2_FOTO_PROMPT =
+  "Sharp natural studio portrait photograph of a real person, keeping exactly the clothing, hairstyle, hair colour and styling shown in the guide image, rendered with real fabric texture, real skin with fine natural texture and real hair strands. Soft balanced exposure with lifted shadows. Same pose, framing and light direction as the guide image, facing the camera."
+/** Switching the AI in the header (Lichtstudio, Vergleich): the own words written for the AI before are
+    kept under its key (kiPrompte), the field shows the words kept for the new one – or its standard. */
+export function kiWechselPatch(
+  block: Pick<FlowBlock, "prompt" | "kiPrompte">,
+  von: LichtKi,
+  nach: LichtKi
+): Partial<FlowBlock> {
+  if (von === nach) return {}
+  const gemerkt: Partial<Record<LichtKi, string>> = { ...block.kiPrompte }
+  if (block.prompt !== undefined) gemerkt[von] = block.prompt
+  else delete gemerkt[von]
+  const prompt = gemerkt[nach]
+  delete gemerkt[nach]
+  return {
+    lichtKi: nach,
+    prompt,
+    kiPrompte: Object.keys(gemerkt).length ? gemerkt : undefined,
+  }
+}
 /** A FLUX Klein: it refines each Blender picture („veredeln“), then Blender's light goes back on it. */
 export function istFluxKi(ki: LichtKi): boolean {
   return ki !== "krea"
@@ -1337,6 +1364,9 @@ export type FlowBlock = {
   lichtVerhaeltnis?: [number, number]
   /** Lichtstufen: the AI for the photos (FLUX 3 Klein when not set) */
   lichtKi?: LichtKi
+  /** Lichtstufen and Vergleich (Runde 6): the own prompt of each AI not chosen now – switching back
+      brings it back (kiWechselPatch); `prompt` holds the one of the AI chosen */
+  kiPrompte?: Partial<Record<LichtKi, string>>
   /** Lichtstufen, Shots and the picture menus of the AI Studio (Hendrik 22.11.2026): the settings of
       each picture model changed by hand, by the model's key in the block (Lichtstufen: its LichtKi,
       Shots: „blender“ / „ki“, picture menus: the model's id) – what is missing runs at the standard */

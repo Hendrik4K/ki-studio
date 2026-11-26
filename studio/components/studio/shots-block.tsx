@@ -28,6 +28,7 @@ import {
   shotsKi,
   shotsKiHinweis,
   shotsKiMax,
+  shotsKiCfg,
   shotsKreaStaerke,
   shotsModell,
   shotsModellArt,
@@ -730,7 +731,8 @@ export function ShotsEditor({
   const ersterShot = shots.findIndex((t) => t.trim())
   const sm = shotsModell(block)
   // Runde 3: which slider does something with the model chosen at the top
-  const treueWirkt = !ki && sm.ki !== "krea"
+  // Runde 6: with „AI“ it sets how strictly FLUX 3 Klein follows the words (CFG, shotsKiCfg)
+  const treueWirkt = ki || sm.ki !== "krea"
   const realWirkt = !ki || sm.ki === "krea"
   // a shot taken out takes its pose along
   const entfernen = (i: number) =>
@@ -955,15 +957,23 @@ export function ShotsEditor({
           Krea 2 paints (Runde 3: by the model chosen at the top) – grey where they do nothing */}
       <div
         className={cn("flex flex-col gap-2", !treueWirkt && "opacity-40")}
-        title={treueWirkt ? undefined : "Nur bei „Blender“ mit FLUX.2 Klein oder FLUX 3 Klein"}
+        title={treueWirkt ? undefined : "Bei „Blender“ nur mit FLUX.2 Klein oder FLUX 3 Klein"}
       >
         <SliderRow
           title="Prompt-Treue"
           value={treue}
-          shown={TREUE_NAME[naeheOfTreue(treue)]}
-          hint="Wie frei die KI den Text umsetzt: links bleibt sie genau beim Render (Pose, Ausschnitt), rechts setzt sie Pose und Ausdruck aus dem Text freier um – Gesicht und Kleidung kommen weiter vom Modell."
-          left="beim Render"
-          right="frei nach Text"
+          shown={
+            ki
+              ? `CFG ${String(shotsKiCfg(block)).replace(".", ",")}`
+              : TREUE_NAME[naeheOfTreue(treue)]
+          }
+          hint={
+            ki
+              ? "Wie streng FLUX 3 Klein dem Text folgt (CFG): bis zur Mitte wie bisher (1), weiter rechts 1,5 und 2 – setzt Ausschnitt und Kamera genauer um, braucht aber etwa doppelt so lange. Eine von Hand gesetzte CFG gilt vor."
+              : "Wie frei die KI den Text umsetzt: links bleibt sie genau beim Render (Pose, Ausschnitt), rechts setzt sie Pose und Ausdruck aus dem Text freier um – Gesicht und Kleidung kommen weiter vom Modell."
+          }
+          left={ki ? "locker" : "beim Render"}
+          right={ki ? "streng nach Text" : "frei nach Text"}
           disabled={disabled || !treueWirkt}
           onChange={(value) => onPatch({ treue: value })}
         />

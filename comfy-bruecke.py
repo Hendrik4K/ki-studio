@@ -2907,8 +2907,8 @@ LICHT_VERFAHREN = {
           "realistic skin, subtle facial asymmetry and organic hair while preserving the overall resemblance, pose, "
           "framing, clothing and lighting of image 1. {ansicht}{prompt} No 3D render look, no doll skin.",
     "s3": "Replace the rendered character in image 1 with an entirely new real human. Use image 1 exclusively as a "
-          "lighting, pose and composition guide. Freely reconstruct facial anatomy, skin, eyes and hair; keep the kind "
-          "and the colours of the clothing. Preserve the lighting direction, shadow distribution, relative light "
+          "lighting, pose and composition guide. Freely reconstruct facial anatomy, skin, eyes and hair strands; keep the "
+          "hairstyle and hair colour, the kind and the colours of the clothing. Preserve the lighting direction, shadow distribution, relative light "
           "intensities, camera perspective, framing and body pose. {ansicht}{prompt} An authentic, unretouched "
           "professional studio photograph with natural human imperfections and lifelike presence.",
     "multiref": "Use image 2 as the exclusive identity and appearance reference: the same real person with the same "
@@ -2921,6 +2921,15 @@ LICHT_VERFAHREN = {
 }
 # s3: der Render geht nur klein und weichgezeichnet als Vorlage mit – Licht, Pose und Aufbau bleiben lesbar, Gesicht und
 # Hautoberfläche der 3D-Figur nicht mehr (für FLUX-Referenzen gibt es kein Gewicht, nur Größe und Schärfe)
+# Runde 6 (26.11.2026): FLUX.2 Kleins Standard-Prompt nennt die Vorlage „the guide image“. Bei s1–s3 ist das Bild 1;
+# bei „multiref“ kommen Kleidung, Frisur und Haarfarbe aber vom Fotomodell (Bild 2) – Bild 1 ist dort ein grauer Clay-
+# Render (keine Haarfarbe). Darum dort „shown in the guide image“ → Bild 2, „as the guide image“ (Pose, Licht) → Bild 1.
+def fuehrungsbild(prompt, verfahren):
+    if verfahren == "multiref":
+        prompt = re.sub(r"\bshown in the guide image\b", "shown in image 2", prompt)
+    return re.sub(r"\bthe guide image\b", "image 1", prompt)
+
+
 LICHT_S3_MP = 0.25
 LICHT_MULTIREF_MP_MAX = 1.0  # Obergrenze bei zwei Vorlagen (Absturzschutz 26.11.)
 LICHT_S3_UNSCHAERFE = (4, 2.0)
@@ -2931,6 +2940,8 @@ def edit_workflow(tool, body, on_labor):
     verfahren = str(body.get("verfahren") or "") if tool == "veredeln" else ""
     if verfahren not in LICHT_VERFAHREN:
         verfahren = ""  # „bisher“ und alles Unbekannte: der bisherige Weg
+    if verfahren:
+        prompt = fuehrungsbild(prompt, verfahren)
     if tool in ("bearbeiten", "hintergrund") and not prompt:
         raise ValueError("Bitte beschreibe, was sich ändern soll." if tool == "bearbeiten"
                          else "Bitte beschreibe den neuen Hintergrund.")

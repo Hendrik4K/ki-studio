@@ -241,6 +241,7 @@ import {
   shotsFigur,
   shotsKette,
   shotsKi,
+  shotsKiCfg,
   shotsKiKey,
   shotsKiWerte,
   shotsKreaStaerke,
@@ -262,7 +263,7 @@ import {
 import { useBlenderVorlagen, zeigtHaut } from "@/lib/studio/blender-vorlagen"
 import {
   LightStagesEditor,
-  LICHT_PROMPT,
+  lichtPromptVon,
   LightStagesGrid,
   LightStagesVergleich,
   LichtKiSchalter,
@@ -2205,7 +2206,12 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       throw new Error("Bitte zuerst mindestens einen Shot beschreiben.")
     // Runde 3: „Krea 2“ chosen at the top – FLUX 3 Klein paints, Krea 2 makes it photorealistic
     const krea = shotsKreaStaerke(block)
-    const kiKey = krea ? `shots-ki-krea-${krea}` : "shots-ki"
+    // Runde 6: „Prompt-Treue“ sets FLUX 3 Klein's CFG (a CFG set by hand wins); not 1 – in the key, so
+    // photos made with another one are not carried on
+    const handWerte = shotsKiWerte(block)
+    const cfg = typeof handWerte.cfg === "number" ? handWerte.cfg : shotsKiCfg(block)
+    const kiKey =
+      (krea ? `shots-ki-krea-${krea}` : "shots-ki") + (cfg !== 1 ? `-cfg-${cfg}` : "")
     // photos of a Blender run (or of another model) do not go on here
     if (block.result?.kiKey !== kiKey) made = []
     const room = sources.raum
@@ -2224,7 +2230,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       aspectRatio: SHOTS_KI_FORMAT,
       resolution: "1 MP",
       // the settings of FLUX 3 Klein changed by hand in the block (Hendrik 22.11.2026)
-      ...shotsKiWerte(block),
+      ...handWerte,
+      ...(cfg !== 1 ? { cfg } : {}),
     }
     // the shots build on each other (Hendrik 22.11.2026): shot 1's picture keeps the scene
     const kette = shotsKette(block)
@@ -2437,7 +2444,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     const naehe = istFluxKi(ki)
       ? lichtNaehe(block.realismus ?? 0)
       : (naeheOfRealismus(block.realismus ?? 0) ?? "nah")
-    const prompt = block.prompt?.trim() || LICHT_PROMPT
+    const prompt = lichtPromptVon(block)
     const fluxWerte = {
       licht: "wie 3D",
       ...fluxVeredeln(ki, block.lichtQualitaet ?? "normal"),

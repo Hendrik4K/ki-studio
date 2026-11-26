@@ -1,4 +1,4 @@
-import { kreaOfRealismus } from "./fashion-flow"
+import { FLUX2_FOTO_PROMPT, kreaOfRealismus } from "./fashion-flow"
 import type {
   Flow,
   FlowBlock,
@@ -145,14 +145,45 @@ export function lichtWahlVon(
 export const REIHE_PROMPT_BASIS =
   "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und Brennweite, dieselben Formen und Farben."
 
-/** The series' standard words (REIHE_PROMPT_BASIS and its kiBasis). */
-export function reihePromptStandard(reihe: StudioReihe): string {
+/** The series' old standard words (REIHE_PROMPT_BASIS and its kiBasis) – every AI's before Runde 6. */
+function reiheAlterStandard(reihe: StudioReihe): string {
   return [REIHE_PROMPT_BASIS, reihe.kiBasis].filter(Boolean).join(" ")
 }
 
+/** Runde 6 (Hendrik 26.11.2026): FLUX.2 Klein has its own photo words (FLUX2_FOTO_PROMPT) in the
+    Schärfentiefe-, Brennweiten- and Kamerapositionsstudio – tested there without the kiBasis. */
+function reiheFlux2Foto(reihe: StudioReihe, ki: LichtKi): boolean {
+  return (
+    ki === "flux2" &&
+    (reihe === BRENNWEITE || reihe === TIEFENSCHAERFE || reihe === POSITION)
+  )
+}
+
+/** The series' standard words for the AI chosen. */
+export function reihePromptStandard(reihe: StudioReihe, ki: LichtKi): string {
+  return reiheFlux2Foto(reihe, ki) ? FLUX2_FOTO_PROMPT : reiheAlterStandard(reihe)
+}
+
+/** The block's own words for the field – undefined when they are only the old standard where FLUX.2 Klein
+    now has its photo words (old flows get the new standard, own words stay). */
+export function reiheEigenerPrompt(
+  block: Pick<FlowBlock, "reihe" | "prompt" | "lichtKi" | "lichtQualitaet">
+): string | undefined {
+  const reihe = reiheVon(block)
+  return reiheFlux2Foto(reihe, lichtWahlVon(block).lichtKi) &&
+    block.prompt?.trim() === reiheAlterStandard(reihe)
+    ? undefined
+    : block.prompt
+}
+
 /** What the Vergleich's AI gets before each variant's words: the block's own prompt, else the standard. */
-export function reihePromptVon(block: Pick<FlowBlock, "reihe" | "prompt">): string {
-  return block.prompt?.trim() || reihePromptStandard(reiheVon(block))
+export function reihePromptVon(
+  block: Pick<FlowBlock, "reihe" | "prompt" | "lichtKi" | "lichtQualitaet">
+): string {
+  return (
+    reiheEigenerPrompt(block)?.trim() ||
+    reihePromptStandard(reiheVon(block), lichtWahlVon(block).lichtKi)
+  )
 }
 
 export const REIHEN_IDS = [

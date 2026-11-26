@@ -2,8 +2,19 @@ import { MODELS } from "@/generation/catalog"
 
 import type { SettingField } from "@/generation/catalog/types"
 
-import type { Flow, FlowBlock, LichtKi, ModelChoice } from "./fashion-flow"
-import { LICHT_KIS, kreaOfRealismus, portsOf } from "./fashion-flow"
+import type {
+  Flow,
+  FlowBlock,
+  LichtKi,
+  ModelChoice,
+  ModelDistance,
+} from "./fashion-flow"
+import {
+  LICHT_KIS,
+  kreaOfRealismus,
+  portsOf,
+  shotFromText,
+} from "./fashion-flow"
 import { KI_BILD_STANDARD_MODELL } from "./ki-bild"
 import { gueltigeWerte, kiWerteVon, modellFelder } from "./modell-werte"
 
@@ -312,6 +323,28 @@ export function shotRefName(ref: ShotRef): string {
       }[ref.was]
 }
 
+/** The framing of a shot (its words, as shotFromText reads them) – said plainly, right after the shot. */
+const SHOT_AUSSCHNITT: Record<ModelDistance, string> = {
+  detail:
+    "Bildausschnitt: eine Detailaufnahme aus nächster Nähe – nur das genannte Detail füllt das Bild, Kopf und der größte Teil des Körpers sind nicht im Bild.",
+  nah: "Bildausschnitt: ein Porträt – Kopf und Oberkörper bis zur Brust füllen das Bild, Hüfte, Beine und Füße sind nicht im Bild.",
+  halbnah:
+    "Bildausschnitt: eine halbnahe Aufnahme – die Person von der Hüfte aufwärts, die Beine sind nicht im Bild.",
+  ganz: "Bildausschnitt: die ganze Figur von Kopf bis Fuß.",
+  // the Lichtstufen' framings – shotFromText does not give them
+  portraet:
+    "Bildausschnitt: ein Porträt – Kopf und Oberkörper bis zur Brust füllen das Bild, Hüfte, Beine und Füße sind nicht im Bild.",
+  closeup: "Bildausschnitt: eine Nahaufnahme des Gesichts.",
+}
+
+/** „Prompt-Treue“ with „AI“ (Runde 6): FLUX 3 Klein paints from Referenzbilder – there is no render to stay
+    close to, so the slider sets how strictly it follows the words (CFG 1 … 2, catalog range; from 3 it
+    burns). Up to the middle CFG 1 as before – older shots stay the same. A CFG set by hand wins. */
+export function shotsKiCfg(block: Pick<FlowBlock, "treue">): number {
+  const treue = block.treue ?? 0.35
+  return treue < 0.5 ? 1 : treue < 0.75 ? 1.5 : 2
+}
+
 /** The words for FLUX 3 Klein (German – the bridge translates them; @BildN stays the picture's
     name). @n becomes „der Gegenstand aus @BildK“. */
 export function shotKiPrompt(
@@ -331,13 +364,25 @@ export function shotKiPrompt(
     const ref = gegenstaende.find((r) => r.nummer === Number(n))
     return ref ? `der Gegenstand aus ${nr(ref)}` : "der Gegenstand"
   })
+  // Runde 6 (Test 26.11.2026): Closeup und Porträt kamen als ganze Figur – der Shot stand ganz hinten, nach vier
+  // Sätzen „genau dieselbe … wie auf @BildN“, und die Vorlagen (ganze Figur) gaben den Ausschnitt vor. Jetzt steht
+  // der Ausschnitt vorn, ausdrücklich, und die Vorlagen geben nur Person, Kleidung und Ort vor.
+  const abstand = shotFromText(text).abstand
+  const detail = abstand === "detail"
   return [
     "Ein echtes, fotorealistisches Modefoto.",
+    `Der Shot: ${worte}.`,
+    SHOT_AUSSCHNITT[abstand],
+    plan.refs.length && abstand !== "ganz"
+      ? "Die Referenzbilder zeigen nur, wer und was im Bild ist – ihren Bildausschnitt nicht übernehmen."
+      : "",
     person
-      ? `Die Person ist genau dieselbe wie auf ${nr(person)}: dasselbe Gesicht, dieselbe Frisur, dieselbe Figur${kleidung ? "" : ", dieselbe Kleidung"}.`
+      ? detail
+        ? `Es ist dieselbe Person wie auf ${nr(person)}${kleidung ? "" : " mit derselben Kleidung"} – ihr Gesicht ist bei diesem Ausschnitt nicht im Bild.`
+        : `Die Person ist genau dieselbe wie auf ${nr(person)}: dasselbe Gesicht, dieselbe Frisur, dieselbe Figur${kleidung ? "" : ", dieselbe Kleidung"}.`
       : "",
     szene
-      ? `Es ist genau dieselbe Szene wie auf ${nr(szene)}: derselbe Ort, dasselbe Licht, dieselbe Person mit derselben Kleidung – nur der Bildausschnitt und die Kamera sind anders, wie unten beschrieben.`
+      ? `Es ist dieselbe Szene wie auf ${nr(szene)}: derselbe Ort, dasselbe Licht, dieselbe Person mit derselben Kleidung – nur Bildausschnitt und Kamera sind anders, wie oben beschrieben.`
       : "",
     kleidung
       ? `Sie trägt genau die Kleidung von ${nr(kleidung)}: derselbe Schnitt, derselbe Stoff, dieselben Farben und Details.`
@@ -354,7 +399,6 @@ export function shotKiPrompt(
     pose
       ? `Die Körperhaltung übernimmt die Person genau von der grauen Gliederpuppe auf ${nr(pose)}: dieselbe Haltung von Kopf, Oberkörper, Armen, Händen und Beinen${opts.spiegeln ? ", nur seitenverkehrt (links und rechts vertauscht)" : ""}. Die Puppe selbst kommt nicht ins Bild.`
       : "",
-    `Der Shot: ${worte}.`,
   ]
     .filter(Boolean)
     .join(" ")

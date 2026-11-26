@@ -5,6 +5,7 @@
 import { ImageIcon, Loader2 } from "lucide-react"
 
 import {
+  FLUX2_FOTO_PROMPT,
   istFluxKi,
   LICHT_KIS,
   LICHT_QUALITAETEN,
@@ -20,6 +21,7 @@ import {
   kreaVon,
   lichtWahlVon,
   realismusVon,
+  reiheEigenerPrompt,
   reihePromptStandard,
   reiheVon,
   seitenVon,
@@ -87,7 +89,11 @@ export function reiheKiKey(block: FlowBlock): string | undefined {
       ? [flux.naehe, flux.verfahren]
       : flux.naehe
     : kreaVon(block)
-  const prompt = block.prompt?.trim()
+  // FLUX.2 Klein's photo words (Runde 6) count like own ones: photos made with the old standard want „Neu rendern“
+  const standard = reihePromptStandard(reihe, ki)
+  const prompt =
+    reiheEigenerPrompt(block)?.trim() ||
+    (standard === FLUX2_FOTO_PROMPT ? standard : undefined)
   const werte = reiheKiWerte(block)
   const eigen =
     prompt || Object.keys(werte).length
@@ -247,10 +253,10 @@ export function ReiheEditor({
         />
       </div>
       <PromptFeld
-        value={block.prompt}
+        value={reiheEigenerPrompt(block)}
         onChange={(prompt) => onPatch({ prompt })}
         hilfe="vergleich"
-        standard={reihePromptStandard(reihe)}
+        standard={reihePromptStandard(reihe, lichtWahlVon(block).lichtKi)}
         placeholder="z. B. „Fotorealistisches Foto, genau wie die Vorlage, echte Haut mit Poren, hellgraue Studiowand“ – leer gilt der Standard"
         disabled={disabled}
         hinweisImInfo
