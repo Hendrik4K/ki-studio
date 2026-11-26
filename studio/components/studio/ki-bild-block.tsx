@@ -98,7 +98,7 @@ export function BildKnoepfe({
       {marke ? (
         <span
           title={`Später in den Shots mit @${marke} ansprechbar`}
-          className="pointer-events-none absolute bottom-1 left-1 rounded-md bg-primary px-1.5 py-0.5 text-[10px] leading-none font-bold text-black"
+          className="pointer-events-none absolute bottom-1 left-1 rounded-md bg-emerald-400 px-2 py-1 text-[15px] leading-none font-extrabold text-black shadow-[0_0_8px_rgba(52,211,153,0.6)]"
         >
           @{marke}
         </span>
@@ -247,7 +247,12 @@ export function KiBildArchivAnsicht({
           </span>
         </div>
       ) : gross ? (
-        <div className="group/kibild relative flex justify-center overflow-hidden rounded-lg bg-black/30">
+        <div
+          className={cn(
+            "group/kibild relative flex justify-center overflow-hidden rounded-lg bg-black/30",
+            markeVon(gross.url) && "border-2 border-emerald-400"
+          )}
+        >
           <a
             href={gross.url}
             target="_blank"
@@ -315,7 +320,13 @@ export function KiBildArchivAnsicht({
               {archiv.map((eintrag) => (
                 <div
                   key={eintrag.url}
-                  className="group/kibild relative aspect-square overflow-hidden rounded-lg border border-white/10 bg-black/30"
+                  className={cn(
+                    "group/kibild relative aspect-square overflow-hidden rounded-lg bg-black/30",
+                    // Hendrik 26.11.2026: Gegenstände mit Stern grün umrandet – im Shot-Text als @1 … @4
+                    markeVon(eintrag.url)
+                      ? "border-2 border-emerald-400"
+                      : "border border-white/10"
+                  )}
                 >
                   <button
                     type="button"
