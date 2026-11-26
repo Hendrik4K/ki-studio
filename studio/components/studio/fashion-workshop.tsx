@@ -167,7 +167,6 @@ import {
   lichtWahlVon,
   reihePromptVon,
   kreaVon,
-  realismusVon,
   reiheVon,
   studioTeileVon,
 } from "@/lib/studio/studio-reihen"
@@ -295,6 +294,7 @@ import { BlenderModelle } from "./blender-modelle"
 import {
   ReiheEditor,
   ReiheGrid,
+  reiheFluxWeg,
   reiheKiKey,
   reiheKiWerte,
   reiheNeuNoetig,
@@ -2698,7 +2698,11 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       ...(wieLicht ? [[format, mp]] : []),
     ])
     const krea = kreaVon(block)
-    const naehe = naeheOfRealismus(realismusVon(block)) ?? "nah"
+    // how close FLUX starts – and in the Kamerapositionen (kiVerfahren, Runde 6) the Licht-Studio's
+    // way s1/s2/s3 for the realism; every other series keeps only its Nähe
+    const fluxWeg = reiheFluxWeg(block)
+    const naehe = fluxWeg.naehe
+    const verfahren = istFluxKi(ki) ? fluxWeg.verfahren : undefined
     // which AI made the photos and how: photos made otherwise are not carried on (without an own
     // prompt or own settings the key of before – saved results stay valid)
     const kiKey = reiheKiKey(block)
@@ -2720,28 +2724,30 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       block.result?.kiKey !== kiKey
     )
       made = []
+    // what Blender gets – the same for the Clay pass of „neuer Mensch“ (Kamerapositionen, Runde 6)
+    const blenderAuftrag = {
+      pfad: modell.pfad,
+      blend: modell.blend ?? modell.pruefung.blend,
+      aufnahmen,
+      ausblenden: modelHidden(modell),
+      ...(groesse ? { groesse } : wieLicht ? { format, mp } : { format }),
+      qualitaet: blenderQualitaet,
+      hintergrund,
+      ...((reihe.pose ?? modell.pose)
+        ? { pose: reihe.pose ?? modell.pose }
+        : {}),
+      ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+      ...(modell.mimik ? { mimik: modell.mimik } : {}),
+      ...(modell.farben ? { farben: modell.farben } : {}),
+      // the figure stands in this room (bridge: MODELL_RAEUME) – without the file it keeps the HDR
+      ...(reihe.raum ? { raum: reihe.raum } : {}),
+    }
     if (!renders) {
       patchBlock(active, block.id, {
         progress: "wartet auf Blender",
         result: undefined,
       })
-      const answer = await modelJobRun(block.id, {
-        pfad: modell.pfad,
-        blend: modell.blend ?? modell.pruefung.blend,
-        aufnahmen,
-        ausblenden: modelHidden(modell),
-        ...(groesse ? { groesse } : wieLicht ? { format, mp } : { format }),
-        qualitaet: blenderQualitaet,
-        hintergrund,
-        ...((reihe.pose ?? modell.pose)
-          ? { pose: reihe.pose ?? modell.pose }
-          : {}),
-        ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
-        ...(modell.mimik ? { mimik: modell.mimik } : {}),
-        ...(modell.farben ? { farben: modell.farben } : {}),
-        // the figure stands in this room (bridge: MODELL_RAEUME) – without the file it keeps the HDR
-        ...(reihe.raum ? { raum: reihe.raum } : {}),
-      })
+      const answer = await modelJobRun(block.id, blenderAuftrag)
       if (answer.status !== "completed" || !isModelRender(answer.ergebnis))
         throw new Error(answer.fehler ?? "Blender hat keine Bilder geliefert.")
       renders = answer.ergebnis
@@ -2768,6 +2774,77 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       },
     })
     const done = made.slice(0, raw.length)
+    // „neuer Mensch“ (s3, Kamerapositionen – as in the Lichtstudio's lightStagesRun): Blender renders the
+    // positions once more in Clay (only light, pose, framing), FLUX makes ONE photo model from the
+    // eye-level picture, then every position is that person („multiref“). Clay and the photo model ride
+    // along in the result (felder / startbild); without Clay the renders stand in.
+    let clay: string[] | undefined
+    let fotomodell: string | undefined
+    if (verfahren === "s3" && done.length < raw.length) {
+      const alt = block.result?.felder
+      const gemerkt =
+        alt?.clayKey === key ? raw.map((_, i) => alt[`clay${i}`] ?? "") : []
+      if (gemerkt.length && gemerkt.every(Boolean)) clay = gemerkt
+      else {
+        if (stop.current) throw new Error("Angehalten")
+        patchBlock(active, block.id, {
+          progress: "Blender rendert Clay (nur Licht)",
+        })
+        const antwort = await modelJobRun(block.id, {
+          ...blenderAuftrag,
+          ansicht: "clay",
+        })
+        if (
+          antwort.status === "completed" &&
+          isModelRender(antwort.ergebnis) &&
+          antwort.ergebnis.bilder.length === raw.length
+        )
+          clay = antwort.ergebnis.bilder.map((b) => b.url)
+      }
+      fotomodell = done.length ? block.result?.startbild : undefined
+      if (!fotomodell) {
+        if (stop.current) throw new Error("Angehalten")
+        // the picture closest to eye level: the face is seen best there
+        const auge = aufnahmen.reduce(
+          (best, a, i) =>
+            Math.abs(a.neigung ?? 0) < Math.abs(aufnahmen[best].neigung ?? 0)
+              ? i
+              : best,
+          0
+        )
+        patchBlock(active, block.id, {
+          progress: `${LICHT_KIS[ki].name} · Fotomodell`,
+        })
+        fotomodell = await tool(
+          block.id,
+          "veredeln",
+          raw[auge],
+          [],
+          `${reihePromptVon(block)} Weiches, gleichmäßiges Studiolicht von vorne.`,
+          true,
+          {
+            licht: "wie 3D",
+            ...fluxVeredeln(ki, lichtWahl.lichtQualitaet),
+            ...kiWerte,
+            resolution: aufloesung,
+            naehe: "frei",
+            verfahren: "s3",
+          },
+          seed
+        )
+      }
+    }
+    const zusatz = {
+      ...(clay
+        ? {
+            felder: {
+              clayKey: key,
+              ...Object.fromEntries(clay.map((url, i) => [`clay${i}`, url])),
+            },
+          }
+        : {}),
+      ...(fotomodell ? { startbild: fotomodell } : {}),
+    }
     for (let i = done.length; i < raw.length; i++) {
       if (stop.current) throw new Error("Angehalten")
       const schritt = `Bild ${i + 1} von ${raw.length} (${varianten[i]?.kurz ?? ""})`
@@ -2801,31 +2878,58 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                 },
                 seed
               )
-            : await tool(
-                block.id,
-                "veredeln",
-                raw[i],
-                [],
-                worte,
-                true,
-                {
-                  naehe,
-                  licht: "wie 3D",
-                  ...fluxVeredeln(ki, lichtWahl.lichtQualitaet),
-                  ...kiWerte,
-                  resolution: aufloesung,
-                },
-                seed
-              )
+            : fotomodell
+              ? // „neuer Mensch“: image 1 the position in Clay, image 2 the photo model
+                await tool(
+                  block.id,
+                  "veredeln",
+                  clay?.[i] ?? raw[i],
+                  [fotomodell],
+                  worte,
+                  true,
+                  {
+                    licht: "wie 3D",
+                    ...fluxVeredeln(ki, lichtWahl.lichtQualitaet),
+                    ...kiWerte,
+                    resolution: aufloesung,
+                    naehe: "frei",
+                    verfahren: "multiref",
+                  },
+                  seed
+                )
+              : await tool(
+                  block.id,
+                  "veredeln",
+                  raw[i],
+                  [],
+                  worte,
+                  true,
+                  {
+                    naehe,
+                    licht: "wie 3D",
+                    ...fluxVeredeln(ki, lichtWahl.lichtQualitaet),
+                    ...kiWerte,
+                    resolution: aufloesung,
+                    // Runde 6: s1/s2 – their own words in the bridge (Kamerapositionen only)
+                    ...(verfahren ? { verfahren } : {}),
+                  },
+                  seed
+                )
         if (stop.current) throw new Error("Angehalten")
         let fertig = foto
         if (istFluxKi(ki)) {
           patchBlock(active, block.id, {
             progress: `Licht aus Blender · ${schritt}`,
           })
+          // the bridge checks first whether photo and render lie on each other (else a ghost head):
+          // fine, only the light's broad course, or none. With s2/s3 at most the broad course – the
+          // fine transfer would stamp the 3D face's shading back on the photo (as in the Lichtstudio)
           const licht = (await workshopCall("licht", {
             ki: foto,
             vorlage: raw[i],
+            ...(verfahren === "s2" || verfahren === "s3"
+              ? { hoechstensWeich: true }
+              : {}),
           })) as { url?: string } | null
           fertig = licht?.url ?? foto
         }
@@ -2838,6 +2942,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             kiKey,
             bilder: [...done],
             reiheAufbau,
+            ...zusatz,
           },
         })
         continue
@@ -2881,6 +2986,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       krea,
       kiKey,
       reiheAufbau,
+      ...zusatz,
     }
   }
 

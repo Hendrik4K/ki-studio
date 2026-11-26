@@ -243,6 +243,9 @@ export const POSITION: StudioReihe = {
   kiMax: 0.4,
   // die KI-Einstellungen des Licht-Studios: Qualität, Format, Auflösung, FLUX 3 Klein oder Krea 2 Turbo
   kiWie: "licht",
+  // Runde 6 (26.11.2026): mit FLUX das Verfahren des Lichtstudios (s1/s2/s3) – der Regler startet bei 0,5, also
+  // s2 „fotorealistisch“; vorher blieben Mund, Nase und orange Haut der 3D-Figur
+  kiVerfahren: true,
   kiBasis:
     "Studiofoto vor einer grauen Studio-Hohlkehle. Echte Haut, echte Haare, echter Stoff.",
   varianten: (): ReiheVariante[] =>

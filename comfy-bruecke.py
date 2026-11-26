@@ -3728,7 +3728,20 @@ def licht_uebertragen(data):
     # „weich“ (Lichtstufen fotorealistisch, Professor 20.11.2026): nur der große Lichtverlauf des Renders – ohne seine
     # Kanten kämen Brillenglanz, Kette und Ohrring aus Blender als Geister auf das Foto zurück
     weich = bool(data.get("weich"))
-    name = "licht_" + uuid.uuid5(uuid.NAMESPACE_URL, ki + "\n" + vorlage + ("\nweich" if weich else "")).hex[:12] + ".png"
+    # Runde 6 (Kamerapositionen, 26.11.2026): ohne „weich“ prüft die Brücke erst, ob Foto und Render
+    # deckungsgleich sind (licht_deckung) – sonst entsteht ein Doppelbild (Geisterkopf bei Aufsicht +30°).
+    # Deckungsgleich: feine Übertragung wie bisher; etwas verschoben: nur „weich“; stark verschoben: gar keine.
+    # Wer „weich“ ausdrücklich verlangt (Lichtstudio), bekommt es weiter ungeprüft.
+    modus = "weich" if weich else licht_deckung(ki, vorlage)
+    if modus == "fein" and data.get("hoechstens_weich"):  # s2/s3: die feinen Kanten brächten das 3D-Gesicht zurück
+        modus = "weich"
+    if modus == "aus":
+        print(f"[bruecke] Licht übertragen übersprungen – Foto und Render nicht deckungsgleich: "
+              f"{os.path.basename(ki)}", flush=True)
+        return {"url": data.get("ki"), "modus": modus}
+    weich = modus == "weich"
+    zusatz = "\nweich" if weich and data.get("weich") else ("\nauto-weich" if weich else "\nauto-fein")
+    name = "licht_" + uuid.uuid5(uuid.NAMESPACE_URL, ki + "\n" + vorlage + zusatz).hex[:12] + ".png"
     ordner = os.path.join(OUTPUT_DIR, "studio", "lichtstufen")
     target = os.path.join(ordner, name)
     if not os.path.exists(target):
@@ -3765,7 +3778,59 @@ def licht_uebertragen(data):
         os.makedirs(ordner, exist_ok=True)
         Image.fromarray((neu * 255).round().astype(np.uint8)).save(target + ".teil.png")
         os.replace(target + ".teil.png", target)
-    return {"url": f"http://{HOST}:{PORT}/files/studio/lichtstufen/{name}"}
+    return {"url": f"http://{HOST}:{PORT}/files/studio/lichtstufen/{name}", "modus": modus}
+
+
+# Deckung von KI-Foto und Render (Runde 6, 26.11.2026): Kantenbilder beider Bilder (klein, 192 Pixel hoch,
+# geglättet) werden verglichen – über das ganze Bild und in 6 × 5 Feldern, dort, wo der Render Kanten hat.
+# Gemessen an den Läufen vom 25./26.11. (Wert „mittel“ / „zweitschlechtestes Feld“):
+#   Brennweiten- und Schärfentiefe-Studio (bestanden) ⌀ ≥ 0,86 / ≥ 0,69, Lichtstudio s1 ≥ 0,84 / ≥ 0,67,
+#   Kamerapositionen Untersicht 0,81 / 0,58 (Schatten-Doppel am Ärmel), Aufsicht +30° 0,38 / 0,06 (Geisterkopf).
+LICHT_DECKUNG_FEIN = (0.80, 0.65)
+LICHT_DECKUNG_WEICH = (0.55, 0.20)
+
+
+def licht_deckung(ki, vorlage):
+    """„fein“, „weich“ oder „aus“: wie gut das KI-Foto über dem Blender-Render liegt (Prozessor, unter 0,1 s)."""
+    import numpy as np
+    from PIL import Image
+
+    def kanten(pfad, groesse):
+        with Image.open(pfad) as bild:
+            a = np.asarray(bild.convert("L").resize(groesse, Image.BILINEAR), dtype=np.float64) / 255.0
+        gy, gx = np.gradient(a)
+        m = np.hypot(gx, gy)
+        c = np.cumsum(np.cumsum(np.pad(m, ((3, 2), (3, 2)), mode="edge"), 0), 1)  # Kasten 5 × 5
+        return (c[5:, 5:] - c[:-5, 5:] - c[5:, :-5] + c[:-5, :-5]) / 25.0
+
+    def gleich(a, b):
+        a, b = a - a.mean(), b - b.mean()
+        d = np.sqrt((a * a).sum() * (b * b).sum())
+        return float((a * b).sum() / d) if d > 0 else 1.0
+
+    try:
+        with Image.open(ki) as bild:
+            breite, hoehe = bild.size
+        h = 192
+        w = max(16, round(breite * h / hoehe))
+        f, r = kanten(ki, (w, h)), kanten(vorlage, (w, h))
+        felder = []
+        for i in range(6):
+            for j in range(5):
+                teil = (slice(i * h // 6, (i + 1) * h // 6), slice(j * w // 5, (j + 1) * w // 5))
+                if r[teil].mean() > r.mean() * 0.8:  # nur Felder, in denen die Figur Kanten hat
+                    felder.append(gleich(f[teil], r[teil]))
+        felder.sort()
+        mittel = float(np.mean(felder)) if felder else gleich(f, r)
+        zweit = felder[1] if len(felder) > 1 else mittel
+    except Exception as fehler:  # im Zweifel nur der große Lichtverlauf
+        print(f"[bruecke] Deckung nicht messbar ({fehler}) – Licht nur weich", flush=True)
+        return "weich"
+    modus = ("fein" if mittel >= LICHT_DECKUNG_FEIN[0] and zweit >= LICHT_DECKUNG_FEIN[1] else
+             "weich" if mittel >= LICHT_DECKUNG_WEICH[0] and zweit >= LICHT_DECKUNG_WEICH[1] else "aus")
+    print(f"[bruecke] Deckung Foto/Render {mittel:.2f} / {zweit:.2f} → Licht {modus}: {os.path.basename(ki)}",
+          flush=True)
+    return modus
 
 
 def delete_upload(url):

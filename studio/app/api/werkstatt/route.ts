@@ -52,6 +52,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         vorlage: body.vorlage,
         // Lichtstufen fotorealistisch: only the light's broad course (Professor 20.11.2026)
         ...(body.weich === true ? { weich: true } : {}),
+        // Kamerapositionen s2/s3 (Runde 6): checked like always, but at most the light's broad course
+        ...(body.hoechstensWeich === true ? { hoechstens_weich: true } : {}),
       })
     } else if (aktion === "ansichten") {
       const urls = Array.isArray(body.urls)

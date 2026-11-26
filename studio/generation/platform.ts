@@ -232,6 +232,9 @@ export function createPlatformClient(options: PlatformClientOptions) {
       vorlage: string
       /** only the light's broad course – no edges of the render (glasses' glare, necklace) */
       weich?: boolean
+      /** without weich the bridge checks whether photo and render lie on each other (fine, weich or
+          none); with this never the fine transfer (Kamerapositionen s2/s3, Runde 6) */
+      hoechstens_weich?: boolean
     }): Promise<unknown> {
       return send("POST", "/local/licht-uebertragen", body)
     },

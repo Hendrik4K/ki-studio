@@ -33,6 +33,8 @@ import { PromptFeld } from "@/components/studio/prompt-feld"
 import {
   KiEinstellungen,
   kiModell,
+  lichtNaehe,
+  lichtVerfahren,
   naeheOfRealismus,
   PLATZHALTER,
   RealismusLeiste,
@@ -56,6 +58,22 @@ export function reiheKiWerte(block: FlowBlock) {
   )
 }
 
+/** How FLUX Klein paints the Vergleich's photos: how close it starts to the render and – in a series
+    with kiVerfahren (Kamerapositionen, Runde 6) – the Licht-Studio's way s1/s2/s3 for the realism
+    (licht-stufen-block.tsx lichtVerfahren/lichtNaehe). Every other series keeps only its Nähe. */
+export function reiheFluxWeg(block: FlowBlock): {
+  naehe: ReturnType<typeof lichtNaehe>
+  verfahren?: "s1" | "s2" | "s3"
+} {
+  const realismus = realismusVon(block)
+  if (reiheVon(block).kiVerfahren) {
+    const verfahren = lichtVerfahren(realismus)
+    if (verfahren !== "bisher")
+      return { naehe: lichtNaehe(realismus), verfahren }
+  }
+  return { naehe: naeheOfRealismus(realismus) ?? "nah" }
+}
+
 /** Which AI made the Vergleich's photos, and how – photos made otherwise are not carried on (reiheRun
     in fashion-workshop.tsx keeps it as result.kiKey). Without an own prompt or own settings it is
     exactly the key of before, so saved results stay valid: a series in the Licht-Studio's way
@@ -63,8 +81,11 @@ export function reiheKiWerte(block: FlowBlock) {
 export function reiheKiKey(block: FlowBlock): string | undefined {
   const reihe = reiheVon(block)
   const { lichtKi: ki, lichtQualitaet } = lichtWahlVon(block)
+  const flux = reiheFluxWeg(block)
   const weg = istFluxKi(ki)
-    ? (naeheOfRealismus(realismusVon(block)) ?? "nah")
+    ? flux.verfahren
+      ? [flux.naehe, flux.verfahren]
+      : flux.naehe
     : kreaVon(block)
   const prompt = block.prompt?.trim()
   const werte = reiheKiWerte(block)
@@ -186,6 +207,7 @@ export function ReiheEditor({
         krea={krea}
         ki={lichtWahl.lichtKi}
         kiMax={reihe.kiMax}
+        fluxWeg={reiheFluxWeg(block)}
         disabled={disabled}
         onChange={(realismus) => onPatch({ realismus })}
       />
@@ -251,6 +273,7 @@ function RealismusRegler({
   krea,
   ki,
   kiMax,
+  fluxWeg,
   disabled,
   onChange,
 }: {
@@ -259,10 +282,15 @@ function RealismusRegler({
   ki: LichtKi
   /** Krea 2 goes at most this far in this series */
   kiMax?: number
+  /** FLUX Klein's Nähe and (Kamerapositionen) the Licht-Studio's way – reiheFluxWeg */
+  fluxWeg?: ReturnType<typeof reiheFluxWeg>
   disabled: boolean
   onChange: (realismus: number) => void
 }) {
-  const naehe = naeheOfRealismus(realismus)
+  const naehe = fluxWeg?.naehe ?? naeheOfRealismus(realismus)
+  const verfahren = fluxWeg?.verfahren
+    ? ` · Verfahren ${fluxWeg.verfahren}`
+    : ""
   const name = LICHT_KIS[ki].name
   // Krea 2 stops at the series' kiMax (kreaVon): the slider only goes as far as that strength – a
   // value stored further right gives the same pictures and is shown at the limit
@@ -279,7 +307,7 @@ function RealismusRegler({
         {!krea
           ? "nur Blender"
           : istFluxKi(ki)
-            ? `${name} · Nähe „${naehe ?? "nah"}“`
+            ? `${name} · Nähe „${naehe ?? "nah"}“${verfahren}`
             : `${name} · ${krea}`}
       </span>
       {/* three areas, „fotorealistisch“ in the middle (Hendrik 22.11.2026, Runde 4, Punkt 13) */}

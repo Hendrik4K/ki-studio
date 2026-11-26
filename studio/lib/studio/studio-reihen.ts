@@ -117,6 +117,11 @@ export type StudioReihe = {
   /** with kiWie: what the Vergleich starts with until it is changed there (otherwise FLUX 3 Klein,
       Normal) – Tiefenschärfe: Krea 2 Turbo and Cycles, which keep the blur */
   kiVorgabe?: { ki?: LichtKi; qualitaet?: LichtQualitaet }
+  /** with kiWie and a FLUX Klein: "Realismus der Figur" picks the Licht-Studio's way (licht-stufen-block.tsx
+      lichtVerfahren: s1 wie in Blender, s2 fotorealistisch, s3 neuer Mensch with Clay and one photo model)
+      instead of only how close FLUX starts – Kamerapositionen since Runde 6 (26.11.2026), whose faces kept
+      the 3D look. The other studios passed their test without it and keep their way. */
+  kiVerfahren?: boolean
 }
 
 /** The Vergleich's AI and quality in the Licht-Studio's way: what was chosen, else the series' kiVorgabe.
