@@ -308,3 +308,19 @@ export function kiBildAusgang(block: FlowBlock): string[] | undefined {
   const gross = kiBildGross(block)
   return gross ? [gross.url] : undefined
 }
+
+/** Hendrik 26.11.2026: what a picture of a KI-Gegenstand shows, in a few words (from what it was made
+    from) – the Shots name the Gegenstand with it, so two of them are not mixed up. Own pictures: none. */
+export function kiBildNamen(
+  block: FlowBlock | undefined,
+  urls: string[]
+): (string | undefined)[] {
+  return urls.map((url) => {
+    const text = block?.kiBilder
+      ?.find((b) => b.url === url)
+      ?.prompt?.trim()
+    if (!text || text === "hineingezogen") return undefined
+    const kurz = text.split(/[.\n]/)[0].trim()
+    return kurz.length > 80 ? `${kurz.slice(0, 77).trimEnd()} …` : kurz
+  })
+}

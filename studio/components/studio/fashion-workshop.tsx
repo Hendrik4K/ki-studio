@@ -220,6 +220,7 @@ import {
   kiBildGross,
   kiBildModell,
   kiBildModellName,
+  kiBildNamen,
   kiBildNeu,
   kiBildVorlagenMax,
   mitBildMenue,
@@ -578,6 +579,7 @@ function shotsEingaenge(
     kleidung: bilder("kleidung")[0],
     raum: raumEinfarbig(von("raum")) ? undefined : bilder("raum")[0],
     gegenstaende: bilder("gegenstaende"),
+    gegenstandNamen: kiBildNamen(von("gegenstaende"), bilder("gegenstaende")),
     // Punkt 23: the figure decides which poses and faces the Shots offer
     modell: von("modell")?.modell,
     verbunden: {
@@ -2255,6 +2257,10 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       kleidung,
       raum,
       gegenstaende: listOf(input.gegenstaende),
+      gegenstandNamen: kiBildNamen(
+        sources.gegenstaende,
+        listOf(input.gegenstaende)
+      ),
     }
     // pose picture → its grey mannequin (a pose used again needs no new one)
     const puppets: Record<string, string> = { ...block.puppen }

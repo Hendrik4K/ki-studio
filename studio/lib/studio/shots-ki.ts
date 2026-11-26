@@ -269,6 +269,8 @@ export type ShotsKiEingaenge = {
   kleidung?: string
   raum?: string
   gegenstaende: string[]
+  /** what each Gegenstand is, in a few words (kiBildNamen) – same order as `gegenstaende` */
+  gegenstandNamen?: (string | undefined)[]
 }
 
 export type ShotRef = {
@@ -276,6 +278,8 @@ export type ShotRef = {
   was: "person" | "szene" | "kleidung" | "gegenstand" | "raum" | "pose"
   /** a Gegenstand: its number (@1 …) */
   nummer?: number
+  /** a Gegenstand: what it is, in a few words */
+  name?: string
 }
 
 export type ShotPlan = {
@@ -303,7 +307,15 @@ export function shotPlan(
   const ohneBild: number[] = []
   for (const n of shotMarken(text)) {
     const url = ein.gegenstaende[n - 1]
-    if (url) alle.push({ url, was: "gegenstand", nummer: n })
+    if (url)
+      alle.push({
+        url,
+        was: "gegenstand",
+        nummer: n,
+        ...(ein.gegenstandNamen?.[n - 1]
+          ? { name: ein.gegenstandNamen[n - 1] }
+          : {}),
+      })
     else ohneBild.push(n)
   }
   if (ein.raum) alle.push({ url: ein.raum, was: "raum" })
@@ -362,7 +374,12 @@ export function shotKiPrompt(
   const gegenstaende = plan.refs.filter((r) => r.was === "gegenstand")
   const worte = text.replace(MARKE, (_, n: string) => {
     const ref = gegenstaende.find((r) => r.nummer === Number(n))
-    return ref ? `der Gegenstand aus ${nr(ref)}` : "der Gegenstand"
+    // Hendrik 26.11.2026 (Test: Tasche und Brille vertauscht): der Gegenstand mit seinem Namen
+    return ref
+      ? ref.name
+        ? `der Gegenstand aus ${nr(ref)} („${ref.name}“)`
+        : `der Gegenstand aus ${nr(ref)}`
+      : "der Gegenstand"
   })
   // Runde 6 (Test 26.11.2026): Closeup und Porträt kamen als ganze Figur – der Shot stand ganz hinten, nach vier
   // Sätzen „genau dieselbe … wie auf @BildN“, und die Vorlagen (ganze Figur) gaben den Ausschnitt vor. Jetzt steht
@@ -380,7 +397,7 @@ export function shotKiPrompt(
     // die Gegenstände stehen jetzt gleich nach dem Ausschnitt, verbindlich: sichtbar, vollständig, wie auf dem Bild
     ...gegenstaende.map(
       (r) =>
-        `Der Gegenstand aus ${nr(r)} muss in diesem Foto deutlich sichtbar und gut erkennbar sein, so wie der Shot es beschreibt (getragen, gehalten oder dabei). Er ist genau derselbe Gegenstand wie auf ${nr(r)}: dieselbe Form und Größe, dieselben Farben, dasselbe Material, alle Teile und Details – vollständig, nicht vereinfacht, nicht verkleinert, nicht weggelassen.`
+        `Der Gegenstand aus ${nr(r)}${r.name ? ` – „${r.name}“ –` : ""} muss in diesem Foto deutlich sichtbar und gut erkennbar sein, so wie der Shot es beschreibt (getragen, gehalten oder dabei). Er ist genau derselbe Gegenstand wie auf ${nr(r)}: dieselbe Form und Größe, dieselben Farben, dasselbe Material, alle Teile und Details – vollständig, nicht vereinfacht, nicht verkleinert, nicht weggelassen.`
     ),
     person
       ? detail
