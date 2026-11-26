@@ -241,7 +241,27 @@ class ComfyTray:
         self.idle_timer.start()
 
     # --- ComfyUI-Prozess -------------------------------------------------
+    def laeuft_schon(self):
+        """ComfyUI antwortet schon (z. B. nach Absturz der Desktop-Sitzung weitergelaufen)."""
+        try:
+            with urllib.request.urlopen(URL + "/queue", timeout=2):
+                return True
+        except Exception:
+            return False
+
+    def uebernehmen(self):
+        """Laufendes ComfyUI übernehmen statt ein zweites zu starten bzw. einen Fehler zu zeigen."""
+        self.timer.stop()
+        self.ready = True
+        self.sleeping = False
+        self.splash.hide()
+        self.show_state()
+        self.quiet = False
+
     def start(self):
+        if self.laeuft_schon():
+            self.uebernehmen()
+            return
         self.ready = False
         self.sleeping = False
         self.target, self.value, self.log_pos = 5, 0.0, 0
@@ -262,6 +282,15 @@ class ComfyTray:
                 self.proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 os.killpg(self.proc.pid, signal.SIGKILL)
+        elif self.proc is None and self.ready:
+            # übernommenes ComfyUI (nicht von hier gestartet): über die Kommandozeile finden
+            r = subprocess.run(["pgrep", "-f", "main.py --listen 127.0.0.1 --port 8188"], capture_output=True, text=True)
+            for pid in r.stdout.split():
+                os.kill(int(pid), signal.SIGTERM)
+            for _ in range(20):
+                if not self.laeuft_schon():
+                    break
+                time.sleep(0.5)
         self.proc = None
 
     def tick(self):
@@ -294,6 +323,10 @@ class ComfyTray:
                 QDesktopServices.openUrl(QUrl(OPEN_URL))
             self.quiet = False   # ab jetzt (Neustart, Update) wieder mit Ladefenster
         elif self.proc and self.proc.poll() is not None:
+            if self.laeuft_schon():
+                self.proc = None
+                self.uebernehmen()
+                return
             self.timer.stop()
             self.tray.setToolTip("ComfyUI ist abgestürzt – Rechtsklick: Neu starten")
             self.splash.error("Details stehen in der Ausgabe.")
