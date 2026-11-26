@@ -2886,8 +2886,43 @@ def charakter_blatt_ablegen(data):
     return {"url": pattern_link(ziel), "projekt": project.get("id"), "ablage": project_place(project)}
 
 
+# Lichtstudio Runde 6 (Hendrik 26.11.2026): Blender ist das Fotostudio, die KI das Fotomodell. Der Realismusregler
+# wählt im Studio eines von drei Verfahren (s1 „wie in Blender“, s2 „fotorealistisch“, s3 „neuer Mensch“); bei s3
+# entsteht erst ein Fotomodell (s3), dann jede Lichtstufe als „multiref“: Bild 1 = Clay-Render der Stufe (nur Licht,
+# Pose, Bildausschnitt), Bild 2 = das Fotomodell (Identität). Ohne „verfahren“ bleibt alles wie bisher (Rückfall).
+# Der Vorspann ersetzt TOOL_PROMPTS["veredeln"] – dessen „keep the exact … body“ hielt die 3D-Figur fest.
+LICHT_VERFAHREN = {
+    "s1": "Photorealistic photograph. Enhance the existing character in image 1 with realistic photographic textures "
+          "while preserving facial geometry, identity, pose and lighting. Keep the exact framing, camera angle and "
+          "distance of image 1 and everything in its place. {ansicht}{prompt} Natural skin texture with pores, real "
+          "hair strands, real fabric with fine detail, no 3D render look.",
+    "s2": "Photorealistic photograph. Reconstruct the character in image 1 as a real human with natural anatomy, "
+          "realistic skin, subtle facial asymmetry and organic hair while preserving the overall resemblance, pose, "
+          "framing, clothing and lighting of image 1. {ansicht}{prompt} No 3D render look, no doll skin.",
+    "s3": "Replace the rendered character in image 1 with an entirely new real human. Use image 1 exclusively as a "
+          "lighting, pose and composition guide. Freely reconstruct facial anatomy, skin, eyes and hair; keep the kind "
+          "and the colours of the clothing. Preserve the lighting direction, shadow distribution, relative light "
+          "intensities, camera perspective, framing and body pose. {ansicht}{prompt} An authentic, unretouched "
+          "professional studio photograph with natural human imperfections and lifelike presence.",
+    "multiref": "Use image 2 as the exclusive identity and appearance reference: the same real person with the same "
+                "face, hairstyle, hair colour, skin and clothing. Use image 1 only as the lighting, pose and "
+                "composition reference and take nothing of its surfaces, skin, face or materials. Photograph the same "
+                "real person from image 2 under exactly the lighting shown in image 1: the same light direction, "
+                "shadow distribution and relative light intensities, the same camera perspective, framing and body "
+                "pose. {prompt} An authentic, unretouched professional studio photograph with natural human "
+                "imperfections.",
+}
+# s3: der Render geht nur klein und weichgezeichnet als Vorlage mit – Licht, Pose und Aufbau bleiben lesbar, Gesicht und
+# Hautoberfläche der 3D-Figur nicht mehr (für FLUX-Referenzen gibt es kein Gewicht, nur Größe und Schärfe)
+LICHT_S3_MP = 0.25
+LICHT_S3_UNSCHAERFE = (4, 2.0)
+
+
 def edit_workflow(tool, body, on_labor):
     prompt = mention_images(str(body.get("prompt") or "").strip())
+    verfahren = str(body.get("verfahren") or "") if tool == "veredeln" else ""
+    if verfahren not in LICHT_VERFAHREN:
+        verfahren = ""  # „bisher“ und alles Unbekannte: der bisherige Weg
     if tool in ("bearbeiten", "hintergrund") and not prompt:
         raise ValueError("Bitte beschreibe, was sich ändern soll." if tool == "bearbeiten"
                          else "Bitte beschreibe den neuen Hintergrund.")
@@ -2908,7 +2943,7 @@ def edit_workflow(tool, body, on_labor):
     light = VEREDELN_LICHT.get(str(body.get("licht") or ""), "") if tool == "veredeln" else ""
     if light:
         prompt = f"{prompt} {light}".strip()
-    template = tool_prompt(tool)
+    template = LICHT_VERFAHREN[verfahren] if verfahren else tool_prompt(tool)
     if "{stil}" in template and tool in SHEET_STILE:  # der gewählte Aufbau (eigene Fassungen ohne {stil} bleiben)
         stile, standard = SHEET_STILE[tool]
         template = template.replace("{stil}", stile.get(str(body.get("style") or ""), stile[standard]))
@@ -2948,7 +2983,15 @@ def edit_workflow(tool, body, on_labor):
         workflow[f"load{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
         workflow[f"scale{i}"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {
             "image": [f"load{i}", 0], "upscale_method": "lanczos", "megapixels": megapixels, "resolution_steps": 16}}
-        workflow[f"enc{i}"] = {"class_type": "VAEEncode", "inputs": {"pixels": [f"scale{i}", 0], "vae": ["vae", 0]}}
+        pixels = [f"scale{i}", 0]
+        if verfahren == "s3" and i == 1:  # Runde 6: der Render nur klein und weich als Vorlage
+            workflow["s3_klein"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {
+                "image": [f"scale{i}", 0], "upscale_method": "lanczos", "megapixels": LICHT_S3_MP,
+                "resolution_steps": 16}}
+            workflow["s3_weich"] = {"class_type": "ImageBlur", "inputs": {
+                "image": ["s3_klein", 0], "blur_radius": LICHT_S3_UNSCHAERFE[0], "sigma": LICHT_S3_UNSCHAERFE[1]}}
+            pixels = ["s3_weich", 0]
+        workflow[f"enc{i}"] = {"class_type": "VAEEncode", "inputs": {"pixels": pixels, "vae": ["vae", 0]}}
         workflow[f"ref{i}"] = {"class_type": "ReferenceLatent", "inputs": {
             "conditioning": conditioning, "latent": [f"enc{i}", 0]}}
         conditioning = [f"ref{i}", 0]
@@ -2976,6 +3019,8 @@ def edit_workflow(tool, body, on_labor):
         "save": {"class_type": "SaveImage", "inputs": {"images": ["dec", 0], "filename_prefix": f"{folder}/{tool}"}},
     })
     start = VEREDELN_NAEHE.get(str(body.get("naehe")), VEREDELN_NAEHE["nah"]) if tool == "veredeln" else 1.0
+    if verfahren in ("s3", "multiref"):
+        start = 1.0  # neuer Mensch: nie auf dem Render beginnen (bei s3 ist enc1 ohnehin nur die kleine Vorlage)
     if start < 1:
         # nicht aus reinem Rauschen, sondern aus der 3D-Ansicht selbst: so bleiben Blickwinkel und Bildausschnitt
         del workflow["latent"]

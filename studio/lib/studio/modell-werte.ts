@@ -36,14 +36,19 @@ export function kiWertPatch(
   return { kiWerte: Object.keys(alle).length ? alle : undefined }
 }
 
+/** settings the blocks set themselves, never shown on a card */
+const INTERN = new Set(["modell", "verfahren"])
+
 /** The fields shown: the model's settings (with `felder` in place of its own), without `ausser`. */
 export function modellFelder(
   model: ModelEntry | undefined,
   felder: Record<string, SettingField> = {},
   ausser: readonly string[] = []
 ): [string, SettingField][] {
+  // „modell“ (veredeln: FLUX.2 or FLUX 3 Klein) is the block's choice of AI and „verfahren“ the realism
+  // slider's way (Lichtstudio Runde 6) – never settings of the card
   return Object.entries({ ...model?.settings, ...felder }).filter(
-    ([key]) => !ausser.includes(key)
+    ([key]) => !INTERN.has(key) && !ausser.includes(key)
   )
 }
 

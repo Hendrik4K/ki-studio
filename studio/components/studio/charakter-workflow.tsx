@@ -44,7 +44,7 @@ import { AssetLibraryModal } from "./asset-library"
  * steht damit auch im Verlauf; Stand und Bild kommen aus diesem Auftrag (records).
  */
 
-const WERKSTATT = { titel: "Charakter-Sheet", icon: "layers" }
+const WERKSTATT = { titel: "Character Sheet Pro", icon: "layers" }
 const STARTMODELL = "local-flux2-klein-4b"
 const FELDMODELL = "local-tool-charakterkachel"
 
@@ -400,7 +400,7 @@ export function CharakterWorkflow({ records, submit, library, upload }: Props) {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-0.5">
           <h1 className="text-q-headline-sm-semi-bold text-foreground">
-            Charakter-Sheet
+            Character Sheet Pro
           </h1>
           <p className="max-w-3xl text-q-caption-sm-regular text-q-text-tertiary">
             Eine Figur von allen Seiten: Seite, vorne, hinten, Gesicht bis zum

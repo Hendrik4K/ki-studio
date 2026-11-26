@@ -178,7 +178,10 @@ export function shotsModell(block: Pick<FlowBlock, "shotsModell" | "shotsKi">) {
   const felder: Record<string, SettingField> | undefined =
     art === "blender" && ki === "flux2"
       ? { steps: { type: "range", min: 2, max: 12, default: 4, step: 1 } }
-      : undefined
+      : art === "blender" && ki === "flux"
+        ? // FLUX 3 Klein keeps its 8 … 24 (the catalog allows 2 … 24 for FLUX.2 Klein, Runde 5d)
+          { steps: { type: "range", min: 8, max: 24, default: 16, step: 2 } }
+        : undefined
   const ausser =
     art === "ki"
       ? []

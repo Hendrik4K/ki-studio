@@ -12,6 +12,7 @@ import {
   Smile,
   RefreshCw,
   SlidersHorizontal,
+  Star,
   Unlink,
   X,
 } from "lucide-react"
@@ -42,10 +43,19 @@ import {
 } from "@/lib/studio/blender-vorlagen"
 import type { BlenderVorlage } from "@/lib/studio/blender-vorlagen"
 import { useEigenePosen } from "@/lib/studio/posen-namen"
+import { usePersonenWahl } from "@/lib/studio/personen-wahl"
+import {
+  nachFavoriten,
+  usePosenFavoriten,
+} from "@/lib/studio/posen-favoriten"
 import { cn } from "@/lib/utils"
-import { ArchivZeile, dazFsk18 } from "./blender-modelle-daz"
+import {
+  ArchivKnopf,
+  ArchivZeile,
+  dazFsk18,
+  useRutschen,
+} from "./blender-modelle-daz"
 import { Fsk18 } from "./fsk18"
-import { NoFab } from "./no-fab"
 import { PoseName } from "./pose-name"
 
 /** A new model: nothing left out yet. */
@@ -889,6 +899,8 @@ function PoseKachel({
   disabled,
   breit,
   quer,
+  favorit,
+  onFavorit,
   onHover,
   onWahl,
 }: {
@@ -897,6 +909,9 @@ function PoseKachel({
   disabled?: boolean
   breit?: boolean
   quer?: boolean
+  /** Runde 5 Q5: a favourite – a yellow star top right, the tile at the front of its group */
+  favorit?: boolean
+  onFavorit?: () => void
   onHover?: (pose: DazPose | null) => void
   onWahl: (pfad: string) => void
 }) {
@@ -1016,7 +1031,62 @@ function PoseKachel({
       {/* chosen: a clear orange frame inside the tile (Runde 3 Punkt 4) – drawn over the picture, so
           the tile keeps its size and nothing is cut at the grid's edge */}
       {an ? <WahlRahmen /> : null}
+      {onFavorit ? (
+        <FavoritStern
+          an={!!favorit}
+          name={r ? paar.basis : l.name}
+          onKlick={onFavorit}
+        />
+      ) : null}
     </button>
+  )
+}
+
+/** Runde 5 Q5 (Hendrik 26.11.2026): the favourite star top right of a pose or face tile – under the mouse
+    a grey outlined star, a favourite a yellow one (always shown). A span, not a button: the tile is one. */
+function FavoritStern({
+  an,
+  name,
+  onKlick,
+}: {
+  an: boolean
+  name: string
+  onKlick: () => void
+}) {
+  const klick = (e: { stopPropagation: () => void; preventDefault: () => void }) => {
+    e.stopPropagation()
+    e.preventDefault()
+    onKlick()
+  }
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      aria-pressed={an}
+      aria-label={an ? `${name}: Favorit entfernen` : `${name} als Favorit`}
+      title={an ? "Favorit – Klick: wieder an die normale Stelle" : "Als Favorit nach vorn"}
+      onClick={klick}
+      onPointerMove={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") klick(e)
+      }}
+      className={cn(
+        // Runde 5b V9: only the star, no background behind it
+        "absolute top-1 right-1 z-20 flex size-6 items-center justify-center rounded-full transition-opacity duration-150 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#e87d0d]",
+        an ? "opacity-100" : "opacity-0 group-hover/pose:opacity-100"
+      )}
+    >
+      <Star
+        aria-hidden
+        className={cn(
+          "size-4 transition-colors",
+          an
+            ? "fill-[#facc15] text-[#facc15] drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]"
+            : "fill-transparent text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] hover:fill-white/25"
+        )}
+        strokeWidth={2}
+      />
+    </span>
   )
 }
 
@@ -1118,6 +1188,37 @@ export function PosenWahl({
   onHover?: (pose: DazPose | null) => void
   onWahl: (pfad: string) => void
 }) {
+  // Runde 5 Q5: favourites first (newest first), the rest in their order – a tile glides to its new place
+  const favoriten = usePosenFavoriten((s) => s.liste)
+  const favoritUmschalten = usePosenFavoriten((s) => s.umschalten)
+  const paare = nachFavoriten(
+    posenPaare(posen, gruppe),
+    (paar) => paar.l.pfad,
+    favoriten
+  )
+  const rutschBox = useRutschen(
+    `${gruppe}|${paare.map((paar) => paar.l.pfad).join("|")}`
+  )
+  const kacheln = (liste: PosenPaar[]) =>
+    liste.map((paar) => (
+      <div
+        key={paar.l.pfad}
+        data-rutsch={paar.l.pfad}
+        className="flex min-w-0 flex-col"
+      >
+        <PoseKachel
+          paar={paar}
+          gewaehlt={gewaehlt}
+          disabled={disabled}
+          breit={breit}
+          quer={quer}
+          favorit={favoriten.includes(paar.l.pfad)}
+          onFavorit={() => favoritUmschalten(paar.l.pfad)}
+          onHover={onHover}
+          onWahl={onWahl}
+        />
+      </div>
+    ))
   if (!posen.length)
     return (
       <span className="flex items-center gap-1.5 px-0.5 text-[10px] text-q-text-tertiary">
@@ -1136,6 +1237,7 @@ export function PosenWahl({
         />
       )}
       <div
+        ref={rutschBox}
         data-posen-raster
         className={cn(
           // the wheel scrolls the poses only – at their end it does not go on to the canvas behind
@@ -1150,6 +1252,8 @@ export function PosenWahl({
               : "max-h-[30rem] [scrollbar-color:#e87d0d_rgba(255,255,255,0.08)] grid-cols-2 overflow-y-auto pr-0.5"
         )}
       >
+        {/* Runde 5 Q5: the favourites at place 1 – top left, even before „ohne Pose“ */}
+        {kacheln(paare.filter((paar) => favoriten.includes(paar.l.pfad)))}
         {ohne ? (
           <button
             type="button"
@@ -1181,18 +1285,7 @@ export function PosenWahl({
             {!gewaehlt ? <WahlRahmen /> : null}
           </button>
         ) : null}
-        {posenPaare(posen, gruppe).map((paar) => (
-          <PoseKachel
-            key={paar.l.pfad}
-            paar={paar}
-            gewaehlt={gewaehlt}
-            disabled={disabled}
-            breit={breit}
-            quer={quer}
-            onHover={onHover}
-            onWahl={onWahl}
-          />
-        ))}
+        {kacheln(paare.filter((paar) => !favoriten.includes(paar.l.pfad)))}
       </div>
     </>
   )
@@ -1490,7 +1583,6 @@ function VorlagenLeiste({
           >
             {bild ? (
               <Fsk18 an={dazFsk18(v.daz) || zeigtHaut(v)} klein>
-                <NoFab an={zeigtHaut(v)} schluessel={bild} klein>
                   {/* eslint-disable-next-line @next/next/no-img-element -- the Vorlage's own picture */}
                   <img
                     src={bild}
@@ -1498,7 +1590,6 @@ function VorlagenLeiste({
                     draggable={false}
                     className="aspect-[4/5] w-full bg-black/30 object-cover"
                   />
-                </NoFab>
               </Fsk18>
             ) : (
               <span className="aspect-[4/5] w-full bg-black/30" />
@@ -1646,6 +1737,14 @@ export function BlenderModelInput({
     })()
   }, [sammlung, vorlagenGeladen, vorlagen])
   const aktuell = vorlagen.find((v) => v.id === choice?.vorlage)
+  // Runde 5d: the Vorlage taken for each person, per flow and block – the person's tile shows it again
+  const flowId = useFashionFlows((s) => s.active)
+  const wahlKey = `${flowId}:${block.id}`
+  const gemerkt = usePersonenWahl((s) => s.je[wahlKey])
+  useEffect(() => {
+    if (aktuell)
+      usePersonenWahl.getState().merken(wahlKey, aktuell.person, aktuell.id)
+  }, [wahlKey, aktuell])
   // a Tutorial's figure chosen by file before the Vorlagen links itself once to its Vorlage
   // (version 15 of the workshop) – the series render it anew from there
   useEffect(() => {
@@ -1890,6 +1989,7 @@ export function BlenderModelInput({
   )
   // Punkt 9 (Hendrik 22.11.2026, Runde 4): people hidden in this flow's block – they wait in its archive
   const personenAus = block.personenAus ?? []
+  const [archivOffen, setArchivOffen] = useState(false)
   const sichtbarePersonen = personen.filter((p) => !personenAus.includes(p))
   const vorlagenVon = (person: string) =>
     vorlagen.filter((v) => v.person === person)
@@ -1900,6 +2000,22 @@ export function BlenderModelInput({
     sammlung?.modelle.find((m) => personVon(m) === person)?.vorschau ??
     standardVon(person)?.vorschau
   const vorlageBild = (v: BlenderVorlage) => v.vorschau ?? personBild(v.person)
+  /** Runde 5b V7 / 5d: the Style a person's tile shows and takes – the chosen one for the chosen person; for
+      another one the Vorlage last taken for it in this block (Runde 5d fix: before, the one rendered last showed
+      and was taken – switching back to the Professorin brought another Style); never taken: the standard, or
+      while it has no picture the one rendered last */
+  const kachelVorlage = (person: string) => {
+    if (aktuell?.person === person) return aktuell
+    const eigene = vorlagenVon(person)
+    const zuletzt = eigene.find((v) => v.id === gemerkt?.[person])
+    if (zuletzt) return zuletzt
+    const standard = standardVon(person)
+    if (standard?.vorschau) return standard
+    const mitBild = eigene
+      .filter((v) => v.vorschau)
+      .sort((a, b) => b.zeit - a.zeit)
+    return mitBild[0] ?? standard
+  }
   const archivPersonen = personen
     .filter((p) => personenAus.includes(p))
     .map((p) => ({
@@ -1913,9 +2029,18 @@ export function BlenderModelInput({
   const gewaehltePerson =
     aktuell?.person ?? (legacy ? personVon(legacy) : undefined)
   const sammlungZeile = sammlung ? (
-    // the people as tiles with their preview – one click takes the person's standard Vorlage;
+    // the people as tiles with their preview – one click takes the Style the tile shows (V7);
     // "Vorlage wählen" shows the person's Vorlagen in a row instead
     <div className="flex flex-col gap-1">
+      {/* Runde 5b V8: „Archiv“ top left, level with the „Bild“ label; opened, it shows under the pictures */}
+      {!waehlen && archivPersonen.length ? (
+        <ArchivKnopf
+          offen={archivOffen}
+          zahl={archivPersonen.length}
+          onOffen={setArchivOffen}
+          className="relative z-10 -mt-[31px] h-8 self-start"
+        />
+      ) : null}
       {waehlen && gewaehltePerson ? (
         // on the line of the „Bild“ output (Hendrik 19.11.2026): „Blender-Modelle“ with this person
         <button
@@ -1941,8 +2066,8 @@ export function BlenderModelInput({
         <div className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
           {sichtbarePersonen.map((person) => {
             const an = person === gewaehltePerson
-            const standard = standardVon(person)
-            const bild = personBild(person)
+            const standard = kachelVorlage(person)
+            const bild = standard?.vorschau ?? personBild(person)
             const ohne = sammlung.modelle.find((m) => personVon(m) === person)
             return (
               <div key={person} className="group/person relative min-w-0">
@@ -1962,12 +2087,20 @@ export function BlenderModelInput({
                   )}
                 >
                   {bild ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- the bridge's own preview
-                    <img
-                      src={bild}
-                      alt=""
-                      className="aspect-[4/5] w-full bg-black/30 object-cover"
-                    />
+                    <Fsk18
+                      an={
+                        !!standard?.vorschau &&
+                        (dazFsk18(standard.daz) || zeigtHaut(standard))
+                      }
+                      klein
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- the bridge's own preview */}
+                      <img
+                        src={bild}
+                        alt=""
+                        className="aspect-[4/5] w-full bg-black/30 object-cover"
+                      />
+                    </Fsk18>
                   ) : (
                     <span className="flex aspect-[4/5] w-full flex-col items-center justify-center gap-1 bg-black/30 px-1 text-center text-[10px] text-q-text-tertiary">
                       {ohne && !ohneBild.includes(ohne.blend) ? (
@@ -2028,6 +2161,8 @@ export function BlenderModelInput({
       {/* Punkt 9: over „Vorlage wählen“ the archive of the people hidden in this flow – only while there are some */}
       {!waehlen && archivPersonen.length ? (
         <ArchivZeile
+          ohneKopf
+          offen={archivOffen}
           eintraege={archivPersonen}
           onZurueck={(id) =>
             onPatch({ personenAus: personenAus.filter((p) => p !== id) })

@@ -350,7 +350,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   gwrender: {
     title: "Render",
-    hint: "Blender rendert die Szene. Oben im Kopf die AI: „Nur Render“ oder Blender und danach FLUX.2 Klein, FLUX 3 Klein oder Krea 2, die ein Foto daraus machen – mit allen Einstellungen des Modells und eigenem Prompt. „Render vs. AI“ zeigt beides als Schieber: das Blender-Bild unter dem AI-Foto. Jedes fertige Bild kommt als Projekt in den Ergebnis-Ordner rechts.",
+    hint: "Blender rendert die Szene. Mit „Render + AI“ (grün = an) macht danach FLUX.2 Klein, FLUX 3 Klein oder Krea 2 ein Foto daraus – mit allen Einstellungen des Modells und eigenem Prompt; der Vergleich zeigt das Blender-Bild unter dem AI-Foto, der Balken folgt der Maus. Das Format kommt aus der Kamera. Jedes fertige Bild kommt als Projekt in den Ergebnis-Ordner rechts.",
     inputs: [{ id: "szene", label: "Szene", type: "szene" }],
     ki: ["Blender + FLUX/Krea AI", "rendert die Szene, auf Wunsch fotorealistisch"],
     only: ["goldener"],
@@ -1398,6 +1398,11 @@ export type FlowBlock = {
   felderAus?: string[]
   /** Nahaufnahmen: a field rolled anew with the dice keeps its own random value */
   feldSeeds?: Record<string, number>
+  /** Nahaufnahmen (Runde 5b V6): own words per field – they go with the field's text to the AI */
+  feldTexte?: Record<string, string>
+  /** Nahaufnahmen (Runde 5b V6): own close-ups – named, described, maybe circled red on the start
+      picture (the circle's part of the picture goes with it as a Vorlage). Results under „eigen-<id>“. */
+  nahEigen?: NahEigen[]
   result?: {
     bild?: string
     text?: FabricProfile
@@ -1472,10 +1477,26 @@ export type FlowPreset =
   | StudioPreset
 
 
+/** What the Fashion-Werkstatt is called on screen (Hendrik 26.11.2026, Runde 5 Punkt 24: its
+    pattern AI ChatGarment comes partly from the Max-Planck-Institut für Intelligente Systeme) – the
+    ids („schneiderei“, „fashion“ …) stay. */
+export const FASHION_NAME = "Fashion Max Planck"
+
+/** An own close-up of the Charakter-Sheet (Runde 5b V6): a circle on the start picture (0 … 1 of its
+    width and height: middle and radii) marks what it shows. */
+export type NahEigen = {
+  id: string
+  name: string
+  text?: string
+  kreis?: { x: number; y: number; rx: number; ry: number }
+}
+/** What the Charakter-Sheet workflow is called on screen (Runde 5b V5) – ids and folders stay. */
+export const CHARAKTER_NAME = "Character Sheet Pro"
+
 export const FLOWS: { id: FlowPreset; title: string; hint: string }[] = [
   {
     id: "schneiderei",
-    title: "Fashion-Werkstatt",
+    title: FASHION_NAME,
     hint: "Kleidung von einem Foto für die Schneiderei aufbereiten: Stoff-Steckbrief, Schnittmuster, auf Wunsch 3D-Kleidung und die Schneider-Mappe.",
   },
   {
@@ -1495,7 +1516,7 @@ export const FLOWS: { id: FlowPreset; title: string; hint: string }[] = [
   },
   {
     id: "charakter",
-    title: "Charakter-Sheet",
+    title: CHARAKTER_NAME,
     hint: "Eine Figur von allen Seiten: Fotos hineinziehen oder die Person beschreiben – daraus entstehen sieben Nahaufnahmen (Seite, vorne, hinten, Gesicht, Hände, Kleidung, Schuhe), ein Blatt und ein Ordner mit allem.",
   },
   {
@@ -1609,7 +1630,7 @@ const BLENDER_MODELLE_ENTRY: WorkshopEntry = {
 export const CHARAKTER_ID = "charakter-sheet"
 const CHARAKTER_ENTRY: WorkshopEntry = {
   id: CHARAKTER_ID,
-  title: "Charakter-Sheet",
+  title: CHARAKTER_NAME,
   icon: "idcard",
   preset: "charakter",
 }
@@ -1722,7 +1743,7 @@ const DEFAULT_ENTRIES: WorkshopEntry[] = sortEntries([
   CHARAKTER_ENTRY,
   {
     id: "schneiderei",
-    title: "Fashion-Werkstatt",
+    title: FASHION_NAME,
     icon: "ruler",
     preset: "schneiderei",
   },
@@ -1735,7 +1756,7 @@ const DEFAULT_ENTRIES: WorkshopEntry[] = sortEntries([
 function shelve(entries: WorkshopEntry[]): WorkshopEntry[] {
   return entries.map((e) =>
     e.id === "schneiderei" && e.title === "Foto → Schneiderei"
-      ? { ...e, title: "Fashion-Werkstatt" }
+      ? { ...e, title: FASHION_NAME }
       : !e.pinned &&
           (SHELVED.includes(e.id) || /^Photoshoot (Test|Fotoset)$/.test(e.title))
         ? { ...e, hidden: true }
@@ -2365,7 +2386,7 @@ export const useFashionFlows = create<FlowState>()(
       // KI-Kiste: nur das Grundgerüst – dort entstehen eigene, größere Abläufe
       active: AUF_KISTE ? MAIN_FLOW : "schneiderei",
       entries: AUF_KISTE ? [] : DEFAULT_ENTRIES,
-      main: { title: "Fashion-Werkstatt", pinned: true, hidden: false },
+      main: { title: FASHION_NAME, pinned: true, hidden: false },
       durations: {},
       setDuration: (kind, seconds) =>
         set((s) => ({ durations: { ...s.durations, [kind]: seconds } })),
@@ -2493,7 +2514,9 @@ export const useFashionFlows = create<FlowState>()(
       //     Position block – the Kamera block moves the person (Hendrik 21.11.2026)
       // 21: the Tutorials are called „Lichtstudio“, „Brennweitenstudio“, „Schärfentiefestudio“ and
       //     „Kamerapositionsstudio“ (Hendrik 22.11.2026, see STUDIO_NAMEN)
-      version: 21,
+      // 22: „Fashion-Werkstatt“ is called „Fashion Max Planck“ (Hendrik 26.11.2026, see FASHION_NAME)
+      // 23: „Charakter-Sheet“ is called „Character Sheet Pro“ (Runde 5b V5, see CHARAKTER_NAME)
+      version: 23,
       migrate: (stored, version) => {
         const state = stored as Partial<FlowState>
         try {
@@ -2624,6 +2647,22 @@ export const useFashionFlows = create<FlowState>()(
             )
           if (version < 21 && state?.entries)
             state.entries = state.entries.map(studioName)
+          if (version < 22) {
+            if (state?.entries)
+              state.entries = state.entries.map((e) =>
+                e.id === "schneiderei" && e.title === "Fashion-Werkstatt"
+                  ? { ...e, title: FASHION_NAME }
+                  : e
+              )
+            if (state?.main?.title === "Fashion-Werkstatt")
+              state.main = { ...state.main, title: FASHION_NAME }
+          }
+          if (version < 23 && state?.entries)
+            state.entries = state.entries.map((e) =>
+              e.id === CHARAKTER_ID && e.title === "Charakter-Sheet"
+                ? { ...e, title: CHARAKTER_NAME }
+                : e
+            )
           // 20: the Position block is gone – the Kamera block links straight into the light
           const gw20 = state.flows?.[GOLDEN_ENTRY.id]
           if (version < 20 && gw20?.blocks && gw20.links) {
@@ -2711,6 +2750,9 @@ export type WorkshopRun = {
   runIds: string[]
   /** stops the run (the X on the sidebar row) */
   stop: () => void
+  /** the workflow that runs (Runde 5 Punkt 22: the others stay open to look at meanwhile – their
+      „Ablauf starten“ is grey, there is only one queue on the card) */
+  flow?: string
 }
 
 export const useWorkshopRun = create<{ run: WorkshopRun | null }>(() => ({

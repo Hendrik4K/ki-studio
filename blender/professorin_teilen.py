@@ -12,9 +12,9 @@ Jedes Stück behält Material, Gewichte und den Armature-Modifier. Dazu bekommt 
 Angaben für das Studio (Eigenschaften am Objekt, gelesen von modell_aufnahmen.py beim Prüfen):
 
   ki_titel     der deutsche Name der Kachel („Jacke“, „Brille“ …)
-  ki_immer_an  wird nie ausgeblendet (das Bikini-Unterteil – Inhaltsregel des Studios)
-  ki_pflicht_ohne  „A,B“: bleibt an, sobald eines dieser Stücke fehlt (das Bikini-Oberteil ohne Jacke, die Jacke
-               ohne Bikini-Oberteil – oben bleibt immer eins von beiden an)
+  ki_immer_an  wird nie ausgeblendet (Inhaltsregel des Studios)
+  ki_pflicht_ohne  „A,B“: bleibt an, sobald eines dieser Stücke fehlt – Paare: Bikini-Oberteil ↔ Jacke,
+               Bikini-Unterteil ↔ Hose, von jedem Paar bleibt immer eins an
   ki_farben    bis zu drei zusätzliche Farben (JSON: [{"name": "Marine", "farbe": "#1e2c4c"}, …]) – beim Rendern
                als Material-Tönung (farben im Auftrag)
   ki_nur_mit   nur zusammen mit diesem Stück (die Bluse ist ein Einsatz unter der Jacke)
@@ -342,14 +342,16 @@ for name, (titel, farben) in STUECKE.items():
         if mittel:
             obj["ki_mittel"] = mittel
     print(f"[teilen] {name}: {titel}, Mittel {obj.get('ki_mittel')}", flush=True)
-# Inhaltsregel „geschmackvoll“ (Hendrik 21.11.2026): das Bikini-Unterteil bleibt immer an. Oben bleibt immer
-# Bikini-Oberteil ODER Jacke an: das Oberteil ist nur ablegbar, solange die Jacke getragen wird, die Jacke nur, solange
-# das Oberteil getragen wird (ki_pflicht_ohne – modell_aufnahmen.py, Studio). Die Hose ist frei an- und ablegbar.
-bpy.data.objects["Panty_Geo"]["ki_immer_an"] = True
+# Inhaltsregel „geschmackvoll“ (Hendrik 21.11./26.11.2026): zwei Paare, von jedem bleibt immer eins an – Bikini-
+# Oberteil ODER Jacke, Bikini-Unterteil ODER Hose. Ein Stück ist nur ablegbar, solange sein Gegenstück getragen wird
+# (ki_pflicht_ohne – modell_aufnahmen.py); das Studio zieht beim Ablegen des letzten das Gegenstück an.
 bpy.data.objects["Bra_Geo"]["ki_pflicht_ohne"] = "Jacket_Geo"
 bpy.data.objects["Jacket_Geo"]["ki_pflicht_ohne"] = "Bra_Geo"
-if "ki_immer_an" in bpy.data.objects["Pants_Geo"]:
-    del bpy.data.objects["Pants_Geo"]["ki_immer_an"]
+bpy.data.objects["Panty_Geo"]["ki_pflicht_ohne"] = "Pants_Geo"
+bpy.data.objects["Pants_Geo"]["ki_pflicht_ohne"] = "Panty_Geo"
+for paar_name in ("Panty_Geo", "Pants_Geo"):
+    if "ki_immer_an" in bpy.data.objects[paar_name]:
+        del bpy.data.objects[paar_name]["ki_immer_an"]
 # der Blusen-Einsatz wirkt nur unter der Jacke: ohne Jacke bleibt er weg (modell_aufnahmen.py, Studio)
 bpy.data.objects["Blouse_Geo"]["ki_nur_mit"] = "Jacket_Geo"
 

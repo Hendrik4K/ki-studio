@@ -88,6 +88,18 @@ export function reiheKiKey(block: FlowBlock): string | undefined {
   return JSON.stringify([ki, weg, ...eigen])
 }
 
+/** „Neu rendern“ in the Vergleich (Hendrik 26.11.2026, Runde 5 Punkt 20): the AI settings (model,
+    Realismus, settings, prompt) are no longer those the photos were made with – Blender's pictures
+    stay (reiheRun uses them again while their key fits). */
+export function reiheNeuNoetig(block: FlowBlock): boolean {
+  const r = block.result
+  if (block.status === "running" || !r?.bilder?.length || !r.modellKey)
+    return false
+  const krea = kreaVon(block)
+  if ((r.krea ?? 0) !== krea) return true
+  return krea > 0 && r.kiKey !== reiheKiKey(block)
+}
+
 /** The AI that made the block's photos (from result.kiKey); while it works or before the first run
     the one chosen. A classic series' result without a key: Krea 2. */
 export function reiheKiVon(block: FlowBlock, working?: boolean): LichtKi {
@@ -585,6 +597,7 @@ export function ReiheGrid({
                             nachher={foto}
                             alt={`${reihe.titel} ${i + 1}: ${v.name}`}
                             kiName={kiName}
+                            aspect={aspect}
                           />
                         </div>
                       ) : vergleich === "schieber" ? (

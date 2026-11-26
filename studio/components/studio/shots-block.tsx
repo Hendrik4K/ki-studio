@@ -164,10 +164,13 @@ export function ShotsModellSchalter({
   block,
   disabled,
   onPatch,
+  hoch,
 }: {
   block: FlowBlock
   disabled: boolean
   onPatch: (patch: Partial<FlowBlock>) => void
+  /** Runde 5b V4: „Blender“ over „AI“, each half level with its connector (18 px apart) */
+  hoch?: boolean
 }) {
   const art = shotsModellArt(block)
   const wahl: [ShotsModellArt, string, string][] = [
@@ -187,7 +190,9 @@ export function ShotsModellSchalter({
       role="radiogroup"
       aria-label="Woher die Person kommt"
       className={cn(
-        "relative grid h-6 w-36 shrink-0 grid-cols-2 rounded-md border border-white/15 bg-black/70 p-0.5",
+        "relative grid shrink-0 rounded-md border border-white/15 bg-black/70 p-0.5",
+        // Runde 5c W1: 34 px – it stays below the header, the halves still by their connectors
+        hoch ? "h-[34px] w-16 grid-rows-2" : "h-6 w-36 grid-cols-2",
         disabled && "opacity-50"
       )}
     >
@@ -195,10 +200,16 @@ export function ShotsModellSchalter({
       <span
         aria-hidden
         className={cn(
-          "pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-[5px] transition-[transform,background-color,box-shadow] duration-300 ease-out motion-reduce:transition-none",
+          "pointer-events-none absolute rounded-[5px] transition-[transform,background-color,box-shadow] duration-300 ease-out motion-reduce:transition-none",
+          hoch
+            ? "inset-x-0.5 top-0.5 h-[calc(50%-2px)]"
+            : "inset-y-0.5 left-0.5 w-[calc(50%-2px)]",
           art === "ki"
-            ? "translate-x-full bg-primary shadow-[0_0_10px_-1px_var(--primary)]"
-            : "translate-x-0 bg-[#e87d0d] shadow-[0_0_10px_-1px_#e87d0d]"
+            ? cn(
+                hoch ? "translate-y-full" : "translate-x-full",
+                "bg-primary shadow-[0_0_10px_-1px_var(--primary)]"
+              )
+            : "translate-0 bg-[#e87d0d] shadow-[0_0_10px_-1px_#e87d0d]"
         )}
       />
       {wahl.map(([id, name, hint]) => (
@@ -219,8 +230,11 @@ export function ShotsModellSchalter({
           }
           className={cn(
             "relative text-center text-[11.5px] leading-none whitespace-nowrap transition-colors duration-300",
+            // Runde 5c W1: „AI“ black on the green bubble – easy to read
             art === id
-              ? "font-bold text-white"
+              ? id === "ki"
+                ? "font-bold text-black"
+                : "font-bold text-white"
               : "font-semibold text-q-text-tertiary hover:text-foreground"
           )}
         >

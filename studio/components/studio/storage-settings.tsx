@@ -304,7 +304,7 @@ export function StorageSettingsPage() {
               sofort für alles, was das Studio ablegt – auch für die bisherigen
               Ergebnisse: Bei Bildern, Videos und Code legt die Brücke sie dort
               neu ab und nimmt ihre alten Einträge weg, eigene Dateien im alten
-              Ordner bleiben, wo sie sind. Bei 3D, Fashion-Werkstatt
+              Ordner bleiben, wo sie sind. Bei 3D, Fashion Max Planck
               {MUSIK_SICHTBAR ? ", Vocals und Musik" : " und Vocals"} zieht der
               ganze Ordner um; überschrieben wird dabei nichts.
             </p>

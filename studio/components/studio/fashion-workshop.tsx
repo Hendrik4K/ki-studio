@@ -213,9 +213,7 @@ import {
   KI_BILD_VORLAGEN_SATZ,
   kiBildArt,
   kiBildAusgang,
-  kiBildFormat,
   kiBildGross,
-  kiBildGroesse,
   kiBildModell,
   kiBildModellName,
   kiBildNeu,
@@ -268,9 +266,13 @@ import {
   lichtKiKey,
   lichtKiName,
   lichtKiWerte,
+  lichtNaehe,
+  lichtVerfahren,
   lichtKrea,
   lichtKreaStaerke,
+  lichtNeuNoetig,
   lichtNotiz,
+  lichtSeite,
   naeheOfRealismus,
 } from "./licht-stufen-block"
 import {
@@ -290,6 +292,7 @@ import {
   ReiheGrid,
   reiheKiKey,
   reiheKiWerte,
+  reiheNeuNoetig,
 } from "./studio-reihe-block"
 import { portLagenMessen, usePortLagen } from "@/lib/studio/port-lagen"
 import type { PortLagen } from "@/lib/studio/port-lagen"
@@ -404,7 +407,8 @@ const GOLD_WIDTH: Partial<Record<BlockKind, number>> = {
 }
 /** Charakter-Sheet: the close-ups in two rows of four, the sheet (2 : 1) big enough to see */
 const CHARAKTER_WIDTH: Partial<Record<BlockKind, number>> = {
-  chfelder: 440,
+  // Runde 5c W3: wider – the Vorlage row fits, the pictures get bigger
+  chfelder: 600,
   chblatt: 520,
 }
 /** KI-Bild (AI Studio): the big picture and, under it, the archive in four columns */
@@ -416,7 +420,7 @@ const BILDMENUE_WIDTH = 1520
 const BILDMENUE_MIN = 720
 const BILDMENUE_MAX = 2200
 /** Shots (Runde 3): the model switch in the header, „Modell“ with its switch, the poses' grid */
-const SHOTS_WIDTH = 440
+const SHOTS_WIDTH = 520
 /** `flow`: a Raum or Sammelordner with the picture menu (AI Studio) is wide – its own width there is
     `wBild` (`w` stays the width of „Eigene Bilder“) */
 const blockWidth = (b: FlowBlock | { kind: BlockKind; w?: number }, flow?: Flow) =>
@@ -909,8 +913,14 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 const newAuftrag = () =>
   `werkstatt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
-const messageOf = (caught: unknown) =>
-  caught instanceof Error ? caught.message : String(caught)
+const messageOf = (caught: unknown) => {
+  const text = caught instanceof Error ? caught.message : String(caught)
+  // Runde 5d: a server action that broke off on the server comes back as React's „#441“
+  // (Connection closed) – say it in words (the reason is in the log of ki-studio-oberflaeche)
+  return /Minified React error #441|Connection closed/.test(text)
+    ? "Der Studio-Server hat den Auftrag abgelehnt oder die Verbindung verloren – Grund im Protokoll der Oberfläche. Bitte noch einmal starten."
+    : text
+}
 
 /** A call of the workshop that answers only when it is done (Gemma: up to two minutes) – through
     a route, not a server action, so it holds up no other action and can be stopped meanwhile. */
@@ -1038,6 +1048,13 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
   const { setActive, change, patchBlock, reset } = useFashionFlows()
 
   const [running, setRunning] = useState(false)
+  // Runde 5 Punkt 22 (Hendrik 26.11.2026): while a workflow runs, the others can be opened to look
+  // at – their „Ablauf starten“ stays grey (one queue on the card), their blocks stay locked
+  const laufFlow = useWorkshopRun((s) => s.run?.flow)
+  const laeuftAnderswo = running && !!laufFlow && laufFlow !== active
+  const laufName = useFashionFlows(
+    (s) => s.entries.find((e) => e.id === laufFlow)?.title
+  )
   // a flow stopped with "Anhalten": the big button says "Fortsetzen" instead of "Ablauf starten"
   const [pausedFlow, setPaused] = useState<FlowId | null>(null)
   // a reload forgets the state above, the stopped block keeps its red pause
@@ -2335,22 +2352,24 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       (block.result?.kiKey ?? kiKey) !== kiKey
     )
       made = []
+    // what Blender gets – the same for the Clay pass of „neuer Mensch“ (Runde 6)
+    const blenderAuftrag = {
+      pfad: modell.pfad,
+      blend: modell.blend ?? modell.pruefung.blend,
+      aufnahmen: shots,
+      ausblenden: modelHidden(modell),
+      ...(groesse ? { groesse } : { format, mp }),
+      qualitaet: qualitaet.blender,
+      hintergrund: "grau",
+      ...(lichter ? { lichter } : {}),
+      ...(modell.pose ? { pose: modell.pose } : {}),
+      ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+      ...(modell.mimik ? { mimik: modell.mimik } : {}),
+      ...(modell.farben ? { farben: modell.farben } : {}),
+    }
     if (!renders) {
       patchBlock(active, block.id, { progress: "wartet auf Blender" })
-      const answer = await modelJobRun(block.id, {
-        pfad: modell.pfad,
-        blend: modell.blend ?? modell.pruefung.blend,
-        aufnahmen: shots,
-        ausblenden: modelHidden(modell),
-        ...(groesse ? { groesse } : { format, mp }),
-        qualitaet: qualitaet.blender,
-        hintergrund: "grau",
-        ...(lichter ? { lichter } : {}),
-        ...(modell.pose ? { pose: modell.pose } : {}),
-        ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
-        ...(modell.mimik ? { mimik: modell.mimik } : {}),
-        ...(modell.farben ? { farben: modell.farben } : {}),
-      })
+      const answer = await modelJobRun(block.id, blenderAuftrag)
       if (answer.status !== "completed" || !isModelRender(answer.ergebnis))
         throw new Error(answer.fehler ?? "Blender hat keine Bilder geliefert.")
       renders = answer.ergebnis
@@ -2377,8 +2396,87 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       },
     })
     const done = made.slice(0, raw.length)
-    const naehe = naeheOfRealismus(block.realismus ?? 0) ?? "nah"
+    // Runde 6: the realism slider's way (FLUX only; Krea keeps its own) and how close FLUX starts
+    const verfahren = istFluxKi(ki)
+      ? lichtVerfahren(block.realismus ?? 0)
+      : "bisher"
+    const naehe = istFluxKi(ki)
+      ? lichtNaehe(block.realismus ?? 0)
+      : (naeheOfRealismus(block.realismus ?? 0) ?? "nah")
     const prompt = block.prompt?.trim() || LICHT_PROMPT
+    const fluxWerte = {
+      licht: "wie 3D",
+      ...fluxVeredeln(ki, block.lichtQualitaet ?? "normal"),
+      // the settings of FLUX Klein changed by hand in the block (Hendrik 22.11.2026)
+      ...lichtKiWerte(block),
+      resolution: `${mp} MP`,
+    }
+    // „neuer Mensch“ (s3): Blender renders the stages once more in Clay – grey, no skin or fabric, only
+    // light, pose and framing for the AI. Kept with the result (felder „clay0“ …, under the render's key);
+    // if it fails the stages' own renders stand in.
+    let clay: string[] | undefined
+    if (verfahren === "s3") {
+      const alt = block.result?.felder
+      const gemerkt =
+        alt?.clayKey === key ? raw.map((_, i) => alt[`clay${i}`] ?? "") : []
+      if (gemerkt.length && gemerkt.every(Boolean)) clay = gemerkt
+      else {
+        if (stop.current) throw new Error("Angehalten")
+        patchBlock(active, block.id, { progress: "Blender rendert Clay (nur Licht)" })
+        const antwort = await modelJobRun(block.id, {
+          ...blenderAuftrag,
+          ansicht: "clay",
+        })
+        if (
+          antwort.status === "completed" &&
+          isModelRender(antwort.ergebnis) &&
+          antwort.ergebnis.bilder.length === raw.length
+        )
+          clay = antwort.ergebnis.bilder.map((b) => b.url)
+      }
+    }
+    // Runde 6: Clay and the photo model ride along in the result (felder / startbild – not shown)
+    const zusatz = (fotomodell?: string) => ({
+      ...(clay
+        ? {
+            felder: {
+              clayKey: key,
+              ...Object.fromEntries(clay.map((url, i) => [`clay${i}`, url])),
+            },
+          }
+        : {}),
+      ...(fotomodell ? { startbild: fotomodell } : {}),
+    })
+    // „neuer Mensch“: ONE photo model from the brightest stage (all four lights, the most even), then
+    // every stage is that person under the stage's light – the same human in all four pictures.
+    // A run carried on keeps its photo model.
+    let fotomodell: string | undefined =
+      verfahren === "s3" && done.length ? block.result?.startbild : undefined
+    if (verfahren === "s3" && !fotomodell && done.length < raw.length) {
+      if (stop.current) throw new Error("Angehalten")
+      patchBlock(active, block.id, {
+        progress: `${LICHT_KIS[ki].name} · Fotomodell`,
+        result: {
+          modell: renders,
+          modellKey: key,
+          krea,
+          kiKey,
+          bilder: [],
+          ...(projekt ? { projekt } : {}),
+          ...zusatz(),
+        },
+      })
+      fotomodell = await tool(
+        block.id,
+        "veredeln",
+        raw[raw.length - 1],
+        [],
+        `${prompt} Weiches, gleichmäßiges Studiolicht von vorne.`,
+        true,
+        { ...fluxWerte, naehe: "frei", verfahren: "s3" },
+        seed
+      )
+    }
     // Krea „fotorealistisch“: ONE photo from the brightest stage, every stage gets its light on it
     // (else Krea invents another person in the dark stage 1 – test 20.11.2026)
     let einFoto: string | undefined
@@ -2414,23 +2512,34 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
               },
               seed
             )))
-          : await tool(
-              block.id,
-              "veredeln",
-              raw[i],
-              [],
-              `${prompt} ${STUFEN_TEXT[i]}`,
-              true,
-              {
-                naehe,
-                licht: "wie 3D",
-                ...fluxVeredeln(ki, block.lichtQualitaet ?? "normal"),
-                // the settings of FLUX Klein changed by hand in the block (Hendrik 22.11.2026)
-                ...lichtKiWerte(block),
-                resolution: `${mp} MP`,
-              },
-              seed
-            )
+          : fotomodell
+            ? // „neuer Mensch“ (Runde 6): image 1 the stage in Clay (light, pose, framing), image 2
+              // the photo model (who is photographed)
+              await tool(
+                block.id,
+                "veredeln",
+                clay?.[i] ?? raw[i],
+                [fotomodell],
+                `${prompt} ${STUFEN_TEXT[i]}`,
+                true,
+                { ...fluxWerte, naehe: "frei", verfahren: "multiref" },
+                seed
+              )
+            : await tool(
+                block.id,
+                "veredeln",
+                raw[i],
+                [],
+                `${prompt} ${STUFEN_TEXT[i]}`,
+                true,
+                {
+                  naehe,
+                  ...fluxWerte,
+                  // Runde 6: s1/s2 – their own words in the bridge; „bisher“ sends nothing (old way)
+                  ...(verfahren === "bisher" ? {} : { verfahren }),
+                },
+                seed
+              )
       if (ki === "krea" && kreaWeg.einFoto) einFoto = foto
       if (stop.current) throw new Error("Angehalten")
       patchBlock(active, block.id, { progress: `Licht aus Blender · ${step}` })
@@ -2439,7 +2548,13 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         vorlage: raw[i],
         // on the one photo only the light's broad course – the render's edges would bring back
         // glare, necklace and earring as ghosts
-        ...(ki === "krea" && kreaWeg.weich ? { weich: true } : {}),
+        // Runde 6: „fotorealistisch“ and „neuer Mensch“ too – the fine transfer stamped the 3D face's
+        // shading back on the photo
+        ...((ki === "krea" && kreaWeg.weich) ||
+        verfahren === "s2" ||
+        verfahren === "s3"
+          ? { weich: true }
+          : {}),
       })) as { url?: string } | null
       done.push(licht?.url ?? foto)
       patchBlock(active, block.id, {
@@ -2450,6 +2565,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           kiKey,
           bilder: [...done],
           ...(projekt ? { projekt } : {}),
+          ...zusatz(fotomodell),
         },
       })
     }
@@ -2461,6 +2577,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       krea,
       kiKey,
       ...(projekt ? { projekt } : {}),
+      ...zusatz(fotomodell),
     }
   }
 
@@ -2796,6 +2913,40 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       (local-tool-charakterkachel), the Figur's photos as Vorlagen, all with one random value – a field
       rolled with the dice has its own. Fields already made from the same start picture stay (after
       „Anhalten“, an error or the dice); a new run of the whole flow makes them all anew. */
+  /** Runde 5b V6: the circled part of the start picture (with some room round it) as a picture of
+      its own – uploaded like a dropped file, so it can go to the AI as a Vorlage. */
+  async function kreisAusschnitt(
+    url: string,
+    kreis: { x: number; y: number; rx: number; ry: number }
+  ): Promise<string> {
+    const blob = await (await fetch(url)).blob()
+    const bild = await createImageBitmap(blob)
+    const rand = 1.25
+    const w = bild.width
+    const h = bild.height
+    const x0 = Math.max(0, (kreis.x - kreis.rx * rand) * w)
+    const y0 = Math.max(0, (kreis.y - kreis.ry * rand) * h)
+    const x1 = Math.min(w, (kreis.x + kreis.rx * rand) * w)
+    const y1 = Math.min(h, (kreis.y + kreis.ry * rand) * h)
+    const bw = Math.max(1, Math.round(x1 - x0))
+    const bh = Math.max(1, Math.round(y1 - y0))
+    // small parts are scaled up a little, so the AI sees them well
+    const mal = Math.max(1, 512 / Math.max(bw, bh))
+    const canvas = document.createElement("canvas")
+    canvas.width = Math.round(bw * mal)
+    canvas.height = Math.round(bh * mal)
+    canvas
+      .getContext("2d")
+      ?.drawImage(bild, x0, y0, bw, bh, 0, 0, canvas.width, canvas.height)
+    bild.close()
+    const png = await new Promise<Blob | null>((fertig) =>
+      canvas.toBlob(fertig, "image/png")
+    )
+    if (!png) throw new Error("Der eingekreiste Ausschnitt ließ sich nicht ausschneiden.")
+    const datei = new File([png], "close-up-ausschnitt.png", { type: "image/png" })
+    return (await upload(datei)).src
+  }
+
   async function charakterFelder(
     block: FlowBlock,
     input: Record<string, Value | undefined>
@@ -2821,15 +2972,52 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         progress: `Feld ${i + 1} von ${reihe.length}: ${f.titel}`,
         result: fertig(),
       })
+      const vorlagen = (urls: string[]) =>
+        urls.map(
+          (url): MediaItem => ({ id: url, url, role: "reference", kind: "image" })
+        )
+      // Runde 5b V6: own close-ups – FLUX 3 Klein with the figure's pictures and, when circled on
+      // the start picture, that part of it as one more Vorlage
+      const e = f.eigen
+      if (e) {
+        const ausschnitt = e.kreis
+          ? await kreisAusschnitt(startbild, e.kreis)
+          : undefined
+        const refs = ausschnitt
+          ? [...bilder.slice(0, 3), ausschnitt]
+          : bilder.slice(0, 4)
+        const stil =
+          block.vorlage && block.vorlage !== "Wie Vorlage"
+            ? ` Style: ${block.vorlage}.`
+            : ""
+        felder[f.id] = await generate(
+          block.id,
+          "local-flux2-klein-4b",
+          { reference: vorlagen(refs) },
+          [
+            `Close-up detail shot of the person in image 1: ${e.name.trim()}.`,
+            e.text?.trim() ?? "",
+            ausschnitt
+              ? `Show exactly the part of the person marked in image ${refs.length}, filling the frame.`
+              : "",
+            "The same person with the same clothes, materials, colours and accessories as in image 1, nothing added. Sharp macro detail, soft even studio light, plain light grey background." +
+              stil,
+          ]
+            .filter(Boolean)
+            .join(" "),
+          false,
+          { aspectRatio: "3:4", resolution: block.aufloesung ?? "1 MP" },
+          block.feldSeeds?.[f.id] ?? seed
+        )
+        patchBlock(active, block.id, { result: fertig() })
+        continue
+      }
       felder[f.id] = await generate(
         block.id,
         "local-tool-charakterkachel",
-        {
-          reference: bilder.map(
-            (url): MediaItem => ({ id: url, url, role: "reference", kind: "image" })
-          ),
-        },
-        "",
+        { reference: vorlagen(bilder) },
+        // Runde 5b V6: the field's own words go after its text (the bridge appends the prompt)
+        block.feldTexte?.[f.id]?.trim() ?? "",
         false,
         {
           kachel: f.id,
@@ -3324,7 +3512,14 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
               status: "idle",
               error: undefined,
               job: undefined,
-              result: BLOCKS[b.kind].inputs.length ? undefined : b.result,
+              // Lichtstudio and Vergleich keep their result (Runde 5d): their run uses Blender's
+              // pictures again while they fit (modellKey) and makes only the AI photos anew
+              result:
+                b.kind === "lichtstufen" || b.kind === "studioreihe"
+                  ? b.result
+                  : BLOCKS[b.kind].inputs.length
+                    ? undefined
+                    : b.result,
             })),
     }))
     const order = runOrder(state()).filter((b) => !only || b.id === only)
@@ -3371,6 +3566,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         step: null,
         runIds: [],
         stop: () => haltRef.current(),
+        flow: id,
       },
     })
 
@@ -3552,12 +3748,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           menue
             ? translatesPrompt(model, usePromptLanguage.getState().language)
             : true,
-          menue
-            ? bildMenueEinstellungen(block, model)
-            : {
-                aspectRatio: kiBildFormat(block, model),
-                resolution: kiBildGroesse(block, model),
-              },
+          // the KI-Bild too (Runde 5c W2): format, size and every setting of its card
+          bildMenueEinstellungen(block, model),
           newSeed()
         )
         // the newest archive – it may have changed (a star, a deletion) while the picture was painted
@@ -3864,7 +4056,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     } finally {
       useWorkshopRun.setState({ run: null })
       setRunning(false)
-      revealResult.current = true
+      // only when its workflow is the one on screen (another may be looked at meanwhile)
+      revealResult.current = useFashionFlows.getState().active === id
       void refreshProjects()
     }
   }
@@ -4780,11 +4973,19 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             entry ? FLOWS.find((f) => f.id === entry.preset)?.hint : undefined
           }
         >
-          {entry?.title ?? "Fashion-Werkstatt"}
+          {entry?.title ?? "Fashion Max Planck"}
         </h1>
         {/* Professor 21.11.2026: on the projects page only the title stays – no start, no reset */}
         <div className={cn("flex shrink-0 items-center gap-2", showProjects && "hidden")}>
-          {running ? (
+          {laeuftAnderswo ? (
+            <StartButton
+              disabled
+              title={`Gerade läuft ${laufName ? `„${laufName}“` : "ein anderer Ablauf"} – es gibt nur eine Warteschlange für die Grafikkarte. Hier geht es weiter, sobald er fertig ist (oder dort angehalten wird).`}
+              onClick={() => undefined}
+            >
+              Ablauf starten
+            </StartButton>
+          ) : running ? (
             <button
               type="button"
               onClick={halt}
@@ -5394,22 +5595,25 @@ function StartButton({
   disabled,
   onClick,
   children,
+  title,
 }: {
   disabled?: boolean
   onClick: () => void
   children: string
+  title?: string
 }) {
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
+      title={title}
       // Professor 20.11.2026: bigger – as high as the top row (h-10), so the canvas stays as it is
-      className="relative flex h-10 w-52 items-center justify-center gap-2.5 overflow-hidden rounded-full bg-primary px-6 text-base font-bold text-black shadow-[0_0_18px_1px_color-mix(in_oklab,var(--primary)_40%,transparent)] transition-[filter] hover:brightness-110 disabled:opacity-50 disabled:shadow-none"
+      className="group relative flex h-10 w-52 items-center justify-center gap-2.5 overflow-hidden rounded-full bg-primary px-6 text-base font-bold text-black shadow-[0_0_18px_1px_color-mix(in_oklab,var(--primary)_40%,transparent)] transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:bg-zinc-600 disabled:text-white/55 disabled:shadow-none disabled:hover:brightness-100"
     >
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-[q-shimmer_3s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/50 to-transparent motion-reduce:hidden"
+        className="pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-[q-shimmer_3s_ease-in-out_infinite] group-disabled:hidden bg-gradient-to-r from-transparent via-white/50 to-transparent motion-reduce:hidden"
       />
       <Play className="relative size-[18px] fill-current" />
       <span className="relative">
@@ -5512,6 +5716,20 @@ function BlockCard({
   const gold = block.kind in GOLD_WIDTH
   const label = block.status === "done" ? undefined : STATUS_LABEL[block.status]
   const finished = block.status === "done" && !isInput && !gold
+  // „Neu rendern“ beside „Fertig“: only the AI photos anew (Lichtstudio and Vergleich, Runde 5)
+  // Runde 5b V3: in the Vergleich-Studios (Brennweite, Schärfentiefe, Kameraposition) always once
+  // there are AI photos – with the same settings it throws a new seed (neuWuerfeln)
+  const reiheGeaendert = block.kind === "studioreihe" && reiheNeuNoetig(block)
+  const neuWuerfeln =
+    block.kind === "studioreihe" &&
+    !reiheGeaendert &&
+    (block.result?.krea ?? 0) > 0 &&
+    !!block.result?.bilder?.length
+  const neuRendern =
+    finished &&
+    (block.kind === "lichtstufen"
+      ? lichtNeuNoetig(block)
+      : reiheGeaendert || neuWuerfeln)
   const picture = isInput ? block.image : block.result?.bild
   const text = block.result?.text
   const pattern = block.result?.pattern
@@ -5593,7 +5811,9 @@ function BlockCard({
       className={cn(
         "group/block absolute flex flex-col rounded-2xl border bg-card/95 shadow-xl backdrop-blur-sm transition-[border-color,opacity]",
         block.status === "running" && "fw-glow border-primary",
-        block.status === "done" && "border-primary/50",
+        block.status === "done" && !neuRendern && "border-primary/50",
+        // Runde 5b V1: with „Neu rendern“ the rim is a clean grey, not green
+        neuRendern && "border-white/15",
         (block.status === "error" || block.status === "paused") &&
           "border-red-400/70",
         block.status === "blocked" && "border-amber-300/50",
@@ -5746,9 +5966,11 @@ function BlockCard({
         !gold &&
         !spec.soon &&
         !unavailable &&
-        // Lichtstufen: „Neu rendern“ instead; Vergleich: no ▶ on hover (Hendrik 22.11.2026, Runde 3)
+        // Lichtstufen: „Neu rendern“ instead; Vergleich: no ▶ on hover (Hendrik 22.11.2026, Runde 3);
+        // Shots: none either – the AI Studio's run makes them anyway (Runde 5b V4)
         block.kind !== "lichtstufen" &&
-        block.kind !== "studioreihe" ? (
+        block.kind !== "studioreihe" &&
+        block.kind !== "shots" ? (
           <button
             type="button"
             disabled={running}
@@ -5760,11 +5982,7 @@ function BlockCard({
             <Play className="size-3.5" />
           </button>
         ) : null}
-        {block.kind === "lichtstufen" ? (
-          // Lichtstufen (Professor 20.11.2026): no ▶ – „Neu rendern“ in its place, only once an AI
-          // setting no longer fits the pictures
-          <NeuRendern block={block} disabled={running} onRun={onRun} />
-        ) : null}
+        {/* Lichtstufen/Vergleich: no ▶ – „Neu rendern“ sits beside „Fertig“ at the bottom (Runde 5) */}
         {block.kind === "sammelordner" ? (
           <BlockName
             name={block.name}
@@ -5776,20 +5994,10 @@ function BlockCard({
             onRename={(name) => onPatch({ name })}
           />
         ) : block.kind === "shots" ? (
-          // Runde 3 (Hendrik 22.11.2026): the picture model in the middle, like the Lichtstudio – the
-          // name on the left
-          <>
-            <span className="shrink-0 text-q-body-sm-medium text-foreground">
-              {block.name ?? spec.title}
-            </span>
-            <div className="flex min-w-0 flex-1 justify-center px-2">
-              <ShotsKiSchalter
-                block={block}
-                disabled={running}
-                onPatch={onPatch}
-              />
-            </div>
-          </>
+          // Runde 5b V4: only the name up here – the picture model moved down beside „Blender | AI“
+          <span className="min-w-0 flex-1 truncate text-q-body-sm-medium text-foreground">
+            {block.name ?? spec.title}
+          </span>
         ) : block.kind === "lichtstufen" || block.kind === "studioreihe" ? (
           // Lichtstudio and Vergleich (Hendrik 22.11.2026, Runde 3): no title („Führungslicht“ … and
           // the variants say it) – the AI switch in the middle, using the whole room up to the bin
@@ -5895,7 +6103,14 @@ function BlockCard({
       </div>
 
       {/* ports: inputs on the left edge, the output on the right */}
-      <div style={{ height: lagen ? 6 : portCount(block) * ROW + 4 }} />
+      {/* Shots (Runde 5c W1): a little more room under „Blender | AI“ and the models */}
+      <div
+        style={{
+          height: lagen
+            ? 6
+            : portCount(block) * ROW + 4 + (block.kind === "shots" ? 10 : 0),
+        }}
+      />
       {quelleSchalter && !bildMenue ? (
         // Hendrik 22.11.2026: „Beschreiben | Eigene Bilder“ on the line of the picture output
         <div
@@ -6037,20 +6252,30 @@ function BlockCard({
               style={{ top: inLage(lagen, port.id, i) - 7 + versatz }}
             />
             {shotsModellZeile && port.id !== "modell" ? null : shotsModellZeile ? (
-              // Shots: „Modell“ white and bold, right of it the switch „Blender | AI“
+              // Shots (Runde 5b V4, Hendrik 26.11.2026): „Blender | AI“ one over the other, right at
+              // the two connectors (Blender by the orange, AI by the green one); right of it, in the
+              // middle, „Modelle“ with the picture model's choice
               <div
-                className="absolute left-3 flex -translate-y-1/2 items-center gap-2"
+                className="absolute right-16 left-3 flex -translate-y-1/2 items-center gap-3"
                 style={{ top: portY(i) }}
                 onPointerDown={(event) => event.stopPropagation()}
               >
-                <span className="text-[12px] leading-none font-bold text-white">
-                  Modell
-                </span>
                 <ShotsModellSchalter
                   block={block}
                   disabled={running}
                   onPatch={onPatch}
+                  hoch
                 />
+                <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
+                  <span className="shrink-0 text-[12px] leading-none font-bold text-white">
+                    Modelle
+                  </span>
+                  <ShotsKiSchalter
+                    block={block}
+                    disabled={running}
+                    onPatch={onPatch}
+                  />
+                </div>
               </div>
             ) : !lagen ? (
               <span
@@ -6412,6 +6637,8 @@ function BlockCard({
                   ? LICHT_KIS[block.lichtKi ?? LICHT_KI_STANDARD].name
                   : lichtKiName(block.result?.kiKey)
               }
+              // the pictures and empty places in the format set (Runde 5 Punkt 17)
+              aspect={lichtSeite(block)}
             />
             {block.status === "running" && block.progress ? (
               <span className="text-center text-q-caption-sm-regular text-q-text-secondary">
@@ -6748,7 +6975,11 @@ function BlockCard({
         <div className="relative">
           <span
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-full h-16 bg-gradient-to-t from-primary/50 via-primary/15 to-transparent"
+            className={cn(
+              "pointer-events-none absolute bottom-full left-0 h-16 bg-gradient-to-t from-primary/50 via-primary/15 to-transparent",
+              // Runde 5b V1: the green glow only over „Fertig“, the grey „Neu rendern“ stays clean
+              neuRendern ? "w-1/2" : "right-0"
+            )}
           />
           {/* where the bar meets the block's sides it curves up a little, like the rounded
               picture (or button) above it */}
@@ -6758,10 +6989,36 @@ function BlockCard({
           />
           <span
             aria-hidden
-            className="pointer-events-none absolute right-0 bottom-full size-2.5 bg-[radial-gradient(circle_at_0_0,transparent_9.5px,var(--primary)_10px)]"
+            className={cn(
+              "pointer-events-none absolute right-0 bottom-full size-2.5",
+              neuRendern
+                ? "bg-[radial-gradient(circle_at_0_0,transparent_9.5px,var(--color-zinc-900)_10px)]"
+                : "bg-[radial-gradient(circle_at_0_0,transparent_9.5px,var(--primary)_10px)]"
+            )}
           />
-          <div className="flex h-8 items-center justify-center rounded-b-[calc(1rem-1px)] bg-primary text-sm font-bold text-black">
-            Fertig
+          {/* Runde 5 Punkt 20 (Hendrik 26.11.2026): once an AI setting no longer fits the photos,
+              „Neu rendern“ (only the AI anew, Blender stays) shares the bar with „Fertig“ */}
+          <div className="flex h-8 items-stretch overflow-hidden rounded-b-[calc(1rem-1px)] bg-primary text-sm font-bold text-black">
+            <span className="flex flex-1 items-center justify-center">
+              Fertig
+            </span>
+            {neuRendern ? (
+              <NeuRendern
+                disabled={running}
+                onRun={() => {
+                  // same settings: a new seed, else the same photos would come again
+                  if (neuWuerfeln) onPatch({ seed: undefined })
+                  onRun()
+                }}
+                title={
+                  block.kind === "lichtstufen"
+                    ? "Die KI-Einstellungen sind geändert: nur die KI-Fotos neu rechnen – die Bilder aus Blender bleiben. Die neuen Fotos kommen zusätzlich in das Ergebnis-Projekt („Neu gerendert 2“ …)."
+                    : neuWuerfeln
+                      ? "Die KI-Fotos mit einem neuen Zufallswert noch einmal rechnen – die Bilder aus Blender bleiben."
+                      : undefined
+                }
+              />
+            ) : null}
           </div>
         </div>
       ) : null}

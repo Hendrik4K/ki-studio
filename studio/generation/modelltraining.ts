@@ -85,6 +85,7 @@ const ACTIONS = new Set([
   "loeschen",
   "vorlage",
   "bewerten",
+  "einstellungen",
 ])
 
 export async function trainingAction(data: unknown): Promise<unknown> {

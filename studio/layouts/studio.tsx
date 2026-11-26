@@ -287,7 +287,7 @@ function HomeState({
     }),
     {
       view: { kind: "fashion" },
-      title: "Fashion-Werkstatt",
+      title: "Fashion Max Planck",
       text: "Vom Foto zur Schneider-Mappe",
       icon: areaGlyph(glyphs.fashion, Scissors),
       gradient: "red",
@@ -1427,6 +1427,14 @@ export function StudioTemplate({
     if (value !== undefined) progress[WORKSHOP_KEY] = value
     progressJob[WORKSHOP_KEY] = step.id
   }
+  // how many jobs each workspace still has open – „Bild“ shows the number (Runde 5 Punkt 23)
+  const offen: Record<string, number> = {}
+  for (const r of ownRuns) {
+    const machine = machineOf(r.modelId)
+    if (machine === "cloud") continue
+    const key = workspaceKey(machine, r.surface)
+    offen[key] = (offen[key] ?? 0) + 1
+  }
   const batch = workshop
     ? {
         ...counts,
@@ -1621,6 +1629,7 @@ export function StudioTemplate({
         progress={progress}
         progressJob={progressJob}
         batch={batch}
+        offen={offen}
         onCancel={cancelRunning}
         vocals={
           vocalsJob

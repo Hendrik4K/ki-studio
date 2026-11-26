@@ -4,9 +4,8 @@
  * saved (app/api/blender-vorlagen) and before every render (generation/actions.ts). Blender keeps to the same
  * rules on its own (blender/modell_aufnahmen.py, ausblend_regeln – read from the .blend's ki_* properties).
  *
- * - Das Bikini-Unterteil ist immer an.
- * - Oben bleibt immer Bikini-Oberteil ODER Jacke an: beide dürfen an sein, das letzte bleibt.
- * - Die Hose ist frei an- und ablegbar (das Bikini-Unterteil bleibt darunter).
+ * - Paare (Hendrik 26.11.2026, PROF_PAARE): Jacke ↔ Bikini-Oberteil und Hose ↔ Bikini-Unterteil – von jedem Paar
+ *   ist immer mindestens eins an. Wird das letzte abgelegt, zieht sie das andere an (statt gesperrt zu sein).
  * - FSK-18-Schutz fest (Professor-Fassung, kiste – SCHUTZ_FEST): so streng wie bei Eight – Kleidung für den
  *   Oberkörper (Jacke) und die Hüfte (Hose) bleibt an; ein Bikini zählt dort nicht.
  */
@@ -19,6 +18,14 @@ export const PROF_UNTERTEIL = "Panty_Geo"
 /** the old one-piece bikini, and the old suit in one piece (the original file) */
 const PROF_BIKINI_ALT = "BraPanty_Geo"
 const PROF_ANZUG_ALT = "CoatPaintOutfit"
+
+/** Pairs (Hendrik 26.11.2026): of each pair at least one piece is always worn – taking off the last one
+    puts the other one on. In the .blend as mutual ki_pflicht_ohne (blender/professorin_teilen.py); here once
+    more, so the Studio keeps to it even with an older derived file (where the bikini bottom was „immer an“). */
+export const PROF_PAARE: readonly (readonly [string, string])[] = [
+  [PROF_JACKE, PROF_OBERTEIL],
+  [PROF_HOSE, PROF_UNTERTEIL],
+]
 
 /** the files Blender renders her from: her derived file, and the two the bridge sends there */
 const PROF_DATEIEN = [
@@ -41,16 +48,33 @@ export function profBedeckung(ausblenden: readonly string[]): string[] {
   return [...(oben ? ["Oberkörper"] : []), ...(unten ? ["Hüfte"] : [])]
 }
 
-/** The pieces she leaves out, after the rules: the bikini bottom never; the bikini top and the jacket
-    never both (both asked for: both stay on); with the protection fixed also the jacket and the trousers
-    stay on. Sorted, each once. */
+/** A Blender model's pieces with the pair rules (PROF_PAARE) for the Professorin: a piece of a pair is
+    never „immer an“, its partner is its pflicht_ohne. Other files: unchanged. */
+export function mitPaaren<
+  T extends { name: string; immer_an?: boolean; pflicht_ohne?: string[] },
+>(stuecke: readonly T[], blend: unknown): T[] {
+  if (!istProfessorinDatei(blend)) return [...stuecke]
+  return stuecke.map((s) => {
+    const partner = PROF_PAARE.flatMap(([a, b]) =>
+      s.name === a ? [b] : s.name === b ? [a] : []
+    )
+    if (!partner.length) return s
+    return {
+      ...s,
+      immer_an: false,
+      pflicht_ohne: [...new Set([...(s.pflicht_ohne ?? []), ...partner])],
+    }
+  })
+}
+
+/** The pieces she leaves out, after the rules: the old one-piece bikini never; of each pair (jacket ↔
+    bikini top, trousers ↔ bikini bottom) never both (both asked for: both stay on); with the protection
+    fixed also the jacket and the trousers stay on. Sorted, each once. */
 export function profAusblenden(
   ausblenden: readonly string[],
   fest = false
 ): string[] {
-  let aus = new Set(
-    ausblenden.filter((n) => n !== PROF_UNTERTEIL && n !== PROF_BIKINI_ALT)
-  )
+  let aus = new Set(ausblenden.filter((n) => n !== PROF_BIKINI_ALT))
   if (fest) {
     aus.delete(PROF_JACKE)
     aus.delete(PROF_HOSE)
@@ -65,6 +89,10 @@ export function profAusblenden(
         (n) => n !== PROF_OBERTEIL && n !== PROF_JACKE && n !== PROF_ANZUG_ALT
       )
     )
+  }
+  if (aus.has(PROF_UNTERTEIL) && aus.has(PROF_HOSE)) {
+    aus.delete(PROF_UNTERTEIL)
+    aus.delete(PROF_HOSE)
   }
   return [...aus].sort()
 }

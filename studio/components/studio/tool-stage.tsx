@@ -198,7 +198,7 @@ const STAGES: Record<string, Stage> = {
       result: "/beispiele/charakter-sheet.webp",
       wide: true,
       caption:
-        "Ein Blatt mit Vorder-, Seiten-, Rück- und Dreiviertelansicht plus großem Gesicht – ideal als Vorlage für weitere Bilder. Unter „Stil“ auch als Turnaround (5 Ansichten) oder Modellblatt mit Köpfen. Mit Gesicht bis zum Ausschnitt, Händen und Nahaufnahmen: Workflow „Charakter-Sheet“.",
+        "Ein Blatt mit Vorder-, Seiten-, Rück- und Dreiviertelansicht plus großem Gesicht – ideal als Vorlage für weitere Bilder. Unter „Stil“ auch als Turnaround (5 Ansichten) oder Modellblatt mit Köpfen. Mit Gesicht bis zum Ausschnitt, Händen und Nahaufnahmen: Workflow „Character Sheet Pro“.",
     },
     modes: {
       Standard: { examples: styleExamples("charakter", "standard") },
