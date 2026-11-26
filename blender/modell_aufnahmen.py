@@ -1206,6 +1206,26 @@ def daz_kleidung_netz():
         return False
 
 
+def daz_stoffsim(auftrag):
+    """Pilot 26.11.2026 (daz_stoffsim.py): dForce-Kleidung der DAZ-Figur fällt mit Blender Cloth in die Pose – nur
+    auf Wunsch ("stoffsim": true), nie in der Vorschau. Ein Fehler hält das Bild nie auf (Rückfall: Kleidungs-Netz)."""
+    rig, _ = daz_figur()
+    body = szene.objects.get(rig.get("ki_studio_koerper", "")) if rig is not None else None
+    if body is None:
+        return None
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "daz"))
+    try:
+        from daz_stoffsim import stoffsim
+        if bpy.context.object and bpy.context.object.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        log = lambda *t: melden("[modell] Stoffsim: " + " ".join(map(str, t)))  # noqa: E731
+        wahl = auftrag.get("stoffsim")
+        return stoffsim(rig, body, sichtbar=gerendert, nur=wahl if isinstance(wahl, list) else None, log=log)
+    except Exception as fehler:  # noqa: BLE001
+        melden(f"[modell] Stoffsimulation übersprungen: {fehler!r}")
+        return {"fehler": repr(fehler)}
+
+
 def mimik_setzen(mid):
     """Ein Gesichtsausdruck aus blender/daz/mimik.json (Hendrik 20.11.2026, wie mimik=<id> in daz_render.py): die
     FACS-Regler der DAZ-Figur laden, ihre Formen auf Brauen, Wimpern und Tränenfilm übertragen (eigene Netze, sonst
@@ -1372,6 +1392,9 @@ def aufnahmen_rendern(auftrag):
         unten, oben, vorne = figur_rahmen(ausblenden)
     mimik_setzen(auftrag.get("mimik"))  # DAZ-Figuren: Gesichtsausdruck (mimik.json)
     daz_kleidung_netz()  # DAZ-Figuren: Kleidung über der Haut halten, verdeckte Haut ausblenden (21.11.2026)
+    stoffsim = None
+    if auftrag.get("stoffsim") and (auftrag.get("qualitaet") or "schnell") != "vorschau":
+        stoffsim = daz_stoffsim(auftrag)  # Pilot 26.11.2026: dForce-Kleidung mit Blender Cloth in die Pose fallen
     raum = None
     if auftrag.get("raum"):  # Professor-Studios: Raum anhängen, Figur in echter Größe an den Stellplatz
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1437,7 +1460,8 @@ def aufnahmen_rendern(auftrag):
         melden(f"BILD {i} {len(aufnahmen)} {ziel}")
     return {"bilder": bilder, "geraet": geraet, "sekunden": round(time.time() - start, 1),
             "groesse": round(oben.z - unten.z, 3), "vorne": list(vorne), "repariert": repariert, "fehlt": fehlt,
-            **({"raum": raum["bericht"]} if raum else {}), **({"szene_blend": gesichert} if gesichert else {})}
+            **({"raum": raum["bericht"]} if raum else {}), **({"szene_blend": gesichert} if gesichert else {}),
+            **({"stoffsim": stoffsim} if stoffsim else {})}
 
 
 TEIL_ROLLEN = ("kleidung", "accessoire", "umgebung")

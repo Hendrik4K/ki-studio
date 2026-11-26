@@ -4546,7 +4546,7 @@ def settings_info():
     data = load_settings()
     return {"ki_namen": bool(data["ki_namen"]), "bereiche": {key: bool(data["bereiche"][key]) for key in NAME_AREAS},
             "speicherorte": [place_info(kind) for kind in PLACE_KINDS], "ram": ram_info(data),
-            "symbole": load_symbols()}
+            "symbole": load_symbols(), "stoffsim": bool(data.get("stoffsim", False))}
 
 
 def change_settings(body):
@@ -4557,6 +4557,8 @@ def change_settings(body):
         for key, on in (body.get("bereiche") or {}).items():
             if key in NAME_AREAS and isinstance(on, bool):
                 data["bereiche"][key] = on
+        if isinstance(body.get("stoffsim"), bool):  # DAZ-Stoffsimulation beim feinen Render (Pilot 26.11.2026)
+            data["stoffsim"] = body["stoffsim"]
         ram = body.get("ram_prozent")
         if isinstance(ram, (int, float)) and not isinstance(ram, bool):
             data["ram_prozent"] = int(min(max(ram, 10), 100))
@@ -11654,6 +11656,10 @@ def enqueue_modell(data):
                **({"pose": "locker"} if data.get("pose") == "locker" else {}),  # Positions-Studio: Arme anlegen
                # DAZ-Figuren: eine Pose aus der DAZ-Bibliothek – nur Pfade, die daz_posen() auch anbietet
                **({"daz_pose": data["daz_pose"]} if daz_pose_erlaubt(data.get("daz_pose")) else {}),
+               # DAZ-Figuren mit Pose, nur beim feinen Render: weite dForce-Kleidung fällt mit Blender Cloth in die
+               # Pose (blender/daz/daz_stoffsim.py, Schalter in den Einstellungen, Pilot 26.11.2026; CPU, ~40–60 s)
+               **({"stoffsim": True} if data.get("qualitaet") == "fein" and daz_pose_erlaubt(data.get("daz_pose"))
+                  and load_settings().get("stoffsim") else {}),
                # DAZ-Figuren: ein Gesichtsausdruck aus blender/daz/mimik.json (mimik_setzen)
                **({"mimik": data["mimik"]} if daz_mimik_erlaubt(data.get("mimik")) else {}),
                # Live-Blender im Licht-Studio: grau wie Ton, Drahtgitter oder nur die Farben (ansicht_setzen)

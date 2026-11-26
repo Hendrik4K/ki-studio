@@ -71,6 +71,8 @@ type StoredSettings = {
   ram_prozent?: number
   /** the own symbols of the areas and models (see studio-symbole) */
   symbole?: unknown
+  /** DAZ figures: wide dForce clothing falls into the pose with Blender Cloth (fine render only) */
+  stoffsim?: boolean
 }
 
 /** Icon and gradient of each area – as in the sidebar. */
@@ -108,6 +110,7 @@ export function StorageSettingsPage() {
   const [areas, setAreas] = useState<Record<string, boolean>>({})
   const [places, setPlaces] = useState<Place[]>([])
   const [ram, setRam] = useState<RamInfo | undefined>()
+  const [clothSim, setClothSim] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   // the areas' own glyphs (Symbol ändern) – the naming bubbles show them too
@@ -118,6 +121,7 @@ export function StorageSettingsPage() {
     setAreas(value.bereiche ?? {})
     if (value.speicherorte) setPlaces(value.speicherorte)
     if (value.ram) setRam(value.ram)
+    if (typeof value.stoffsim === "boolean") setClothSim(value.stoffsim)
     if (value.symbole) useStudioSymbols.getState().take(value.symbole)
     const moved = value.umzug
     if (moved) {
@@ -291,6 +295,13 @@ export function StorageSettingsPage() {
         <RamSection
           info={ram}
           onChange={(percent) => save({ ram_prozent: percent })}
+        />
+        <ClothSimSection
+          on={clothSim}
+          onChange={(on) => {
+            setClothSim(on)
+            save({ stoffsim: on })
+          }}
         />
         <AppSymbolSection />
 
@@ -644,5 +655,53 @@ function Example({
         </span>
       ))}
     </div>
+  )
+}
+
+
+/** „Stoffsimulation“ (Pilot 26.11.2026, blender/daz/daz_stoffsim.py): with a DAZ pose and the fine
+    render, wide dForce clothing (Angie Top, skirts) falls into the pose with Blender Cloth instead of
+    only following the skeleton – sleeves no longer cut through bent forearms. CPU, ~40–60 s more. */
+function ClothSimSection({
+  on,
+  onChange,
+}: {
+  on: boolean | null
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <section className="flex items-start gap-4 rounded-2xl border border-white/8 bg-white/[0.02] p-5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <h2 className="text-q-body-md-medium text-foreground">
+          Stoffsimulation für DAZ-Kleidung
+        </h2>
+        <p className="text-q-caption-sm-regular text-q-text-secondary">
+          Beim feinen Render mit einer DAZ-Pose fällt weite Kleidung (z. B.
+          Angie Top, Röcke) wie echter Stoff in die Pose: Ärmel stecken dann
+          nicht mehr im angewinkelten Arm. Eng anliegende Kleidung bleibt, wie
+          sie ist. Kostet etwa eine Minute mehr pro Render (Prozessor, nicht
+          die Grafikkarte).
+        </p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={!!on}
+        aria-label="Stoffsimulation für DAZ-Kleidung"
+        disabled={on === null}
+        onClick={() => onChange(!on)}
+        className={cn(
+          "relative mt-1 h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-40",
+          on ? "bg-primary" : "bg-white/15"
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform",
+            on && "translate-x-5"
+          )}
+        />
+      </button>
+    </section>
   )
 }
