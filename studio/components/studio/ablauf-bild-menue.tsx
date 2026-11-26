@@ -19,13 +19,14 @@ import {
   kiBildGross,
   kiBildGroesse,
   kiBildLoeschen,
+  kiBildMarken,
   kiBildModell,
   kiBildModelle,
 } from "@/lib/studio/ki-bild"
 import { gueltigeWerte, kiWertPatch, kiWerteVon, modellFelder } from "@/lib/studio/modell-werte"
 import type { AssetLibraryItem, AssetSelection } from "@/lib/studio/uploads"
 import { cn } from "@/lib/utils"
-import { BildKnoepfe } from "@/components/studio/ki-bild-block"
+import { BildKnoepfe, useKiBildZiehen } from "@/components/studio/ki-bild-block"
 import { StudioPromptBox } from "@/components/studio/studio-prompt-box"
 
 /**
@@ -70,8 +71,26 @@ function BildMenueGalerie({
   const klein = malt && gross ? [gross, ...archiv] : archiv
   const [fw, fh] = kiBildFormat(block, kiBildModell(block)).split(":").map(Number)
   const seite = fw && fh ? `${fw} / ${fh}` : undefined
+  const { ziel, zieht } = useKiBildZiehen(block, disabled, onPatch)
+  const marken = kiBildMarken(block)
+  const markeVon = (url: string) => {
+    const i = marken.findIndex((b) => b.url === url)
+    return i >= 0 ? i + 1 : undefined
+  }
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      {...ziel.handlers}
+      title={ziel.armed ? "Hier loslassen – das Bild wird übernommen" : undefined}
+      className={cn(
+        "relative flex flex-col gap-2 rounded-lg transition-shadow",
+        (ziel.over || ziel.armed) && "ring-2 ring-primary/70"
+      )}
+    >
+      {zieht ? (
+        <span className="pointer-events-none absolute top-1 left-1 z-30 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+          Bild wird übernommen …
+        </span>
+      ) : null}
       <div className="flex items-start gap-3">
         {malt ? (
           <div
@@ -108,6 +127,7 @@ function BildMenueGalerie({
             </span>
             <BildKnoepfe
               eintrag={gross}
+              marke={markeVon(gross.url)}
               disabled={disabled}
               gross
               onFavorit={() => onPatch(kiBildFavorit(block, gross.url))}
@@ -149,7 +169,12 @@ function BildMenueGalerie({
           {klein.map((eintrag) => (
             <div
               key={eintrag.url}
-              className="group/kibild relative aspect-square overflow-hidden rounded-lg border border-white/10 bg-black/30 hover:border-primary/60"
+              className={cn(
+                "group/kibild relative aspect-square overflow-hidden rounded-lg bg-black/30",
+                markeVon(eintrag.url)
+                  ? "border-2 border-emerald-400"
+                  : "border border-white/10 hover:border-primary/60"
+              )}
             >
               <button
                 type="button"
@@ -172,6 +197,7 @@ function BildMenueGalerie({
               </button>
               <BildKnoepfe
                 eintrag={eintrag}
+                marke={markeVon(eintrag.url)}
                 disabled={disabled}
                 onFavorit={() => onPatch(kiBildFavorit(block, eintrag.url))}
                 onLoeschen={() => onPatch(kiBildLoeschen(block, eintrag.url))}

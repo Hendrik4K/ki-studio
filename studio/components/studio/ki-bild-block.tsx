@@ -157,6 +157,45 @@ export function BildKnoepfe({
  * Das große, gewählte Bild und darunter das ausklappbare Archiv (3 × 4) – geteilt vom KI-Bild und
  * den Bildmenüs des AI Studios (Raum, Andere Kleidung, Hendrik 22.11.2026). Die Logik: lib/studio/ki-bild.ts.
  */
+/** Hendrik 26.11.2026: eigene Bilder hineinziehen (Dateien oder Bilder aus dem Studio) – jedes wird
+    wie ein gemaltes das große Bild, das vorige rutscht ins Archiv. Für KI-Bild-Baustein und Bildmenü. */
+export function useKiBildZiehen(
+  block: FlowBlock,
+  disabled: boolean,
+  onPatch: (patch: Partial<FlowBlock>) => void
+) {
+  const [zieht, setZieht] = useState(false)
+  const uebernehmen = (urls: string[]) => {
+    let b = block
+    let patch: Partial<FlowBlock> = {}
+    for (const url of urls) {
+      patch = kiBildNeu(b, { url, prompt: "hineingezogen", zeit: Date.now() })
+      b = { ...b, ...patch }
+    }
+    if (urls.length) onPatch(patch)
+  }
+  const ziel = useDropTarget(
+    (files) => {
+      const bilder = files.filter((f) => f.type.startsWith("image/"))
+      if (!bilder.length || disabled) return
+      setZieht(true)
+      void (async () => {
+        try {
+          const urls: string[] = []
+          for (const f of bilder) urls.push((await uploadAsset(f)).src)
+          uebernehmen(urls)
+        } finally {
+          setZieht(false)
+        }
+      })()
+    },
+    (urls) => {
+      if (!disabled) uebernehmen(urls.filter(Boolean))
+    }
+  )
+  return { ziel, zieht }
+}
+
 export function KiBildArchivAnsicht({
   block,
   disabled,
@@ -190,37 +229,7 @@ export function KiBildArchivAnsicht({
   const format = kiBildFormat(block, kiBildModell(block))
   const [fw, fh] = format.split(":").map(Number)
   const leer = leereFelder ? Math.max(0, KI_BILD_ARCHIV_MAX - archiv.length) : 0
-  // Hendrik 26.11.2026: eigene Bilder hineinziehen (Dateien oder Bilder aus dem Studio) – jedes wird
-  // wie ein gemaltes das große Bild, das vorige rutscht ins Archiv
-  const [zieht, setZieht] = useState(false)
-  const uebernehmen = (urls: string[]) => {
-    let b = block
-    let patch: Partial<FlowBlock> = {}
-    for (const url of urls) {
-      patch = kiBildNeu(b, { url, prompt: "hineingezogen", zeit: Date.now() })
-      b = { ...b, ...patch }
-    }
-    if (urls.length) onPatch(patch)
-  }
-  const ziel = useDropTarget(
-    (files) => {
-      const bilder = files.filter((f) => f.type.startsWith("image/"))
-      if (!bilder.length || disabled) return
-      setZieht(true)
-      void (async () => {
-        try {
-          const urls: string[] = []
-          for (const f of bilder) urls.push((await uploadAsset(f)).src)
-          uebernehmen(urls)
-        } finally {
-          setZieht(false)
-        }
-      })()
-    },
-    (urls) => {
-      if (!disabled) uebernehmen(urls.filter(Boolean))
-    }
-  )
+  const { ziel, zieht } = useKiBildZiehen(block, disabled, onPatch)
   return (
     <div
       {...ziel.handlers}
