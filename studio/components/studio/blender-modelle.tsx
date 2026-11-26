@@ -1175,6 +1175,25 @@ export function BlenderModelle() {
     setNotiz(null)
     void vorschauRendern(e)
   }
+  /** Hendrik 26.11.2026: „Bild neu rendern“ (beim Darüberfahren über das Bild) – rendert die jetzige Wahl
+      auf jeden Fall neu, auch wenn das Bild schon passt (es hing z. B.). Ist die Wahl die gespeicherte Vorlage,
+      bekommt die Vorlage das neue Bild – Stil-Kachel und Personen-Vorschau folgen. */
+  const neuRendern = async () => {
+    const e = entwurfJetzt.current
+    if (!e || lauf.current || arbeitJetzt.current) return
+    setNotiz(null)
+    const alt = vorlagen.find((v) => v.id === e.id)
+    const unveraendert = !!alt && gleicheWahl(entwurfVon(alt), e)
+    const fertig = await vorschauRendern(e)
+    if (!fertig || !unveraendert) return
+    try {
+      const v = await useBlenderVorlagen.getState().speichern(fertig)
+      const jetzt = entwurfJetzt.current
+      if (jetzt && gleicheWahl(jetzt, e)) setEntwurf(entwurfVon(v))
+    } catch (caught) {
+      setFehler(caught instanceof Error ? caught.message : String(caught))
+    }
+  }
   // Live-Render: a moment after the last change the picture is rendered; a render still running for
   // an older choice is thrown away first. Saving or deleting is never interrupted.
   useEffect(() => {
@@ -1607,7 +1626,7 @@ export function BlenderModelle() {
               >
                 {gewaehlt.name}
               </span>
-              <div className="relative">
+              <div className="group/vorschau relative">
                 {nahZeigen && entwurf.daz ? (
                   // K3: the close-up of the piece folded out (or the whole figure, live, until the picture is new)
                   <Fsk18 an={dazFsk18(entwurf.daz)}>
@@ -1655,6 +1674,18 @@ export function BlenderModelle() {
                 ) : null}
                 {kleidLetzte ? (
                   <KleidGross bild={kleidLetzte} sichtbar={kleidSichtbar} />
+                ) : null}
+                {/* Hendrik 26.11.2026: beim Darüberfahren unten mittig „Bild neu rendern“ – falls das Bild hängt */}
+                {!rendert && !arbeit && !nahZeigen ? (
+                  <button
+                    type="button"
+                    onClick={() => void neuRendern()}
+                    title="Die Figur mit der jetzigen Auswahl neu rendern – Stil und Personen-Vorschau bekommen das neue Bild"
+                    className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#e87d0d] px-3 py-1.5 text-[12px] font-bold whitespace-nowrap text-black opacity-0 shadow-lg transition-opacity duration-200 group-hover/vorschau:opacity-100 hover:bg-[#f59a3a] focus-visible:opacity-100"
+                  >
+                    <RefreshCw className="size-3.5" strokeWidth={2.75} />
+                    Bild neu rendern
+                  </button>
                 ) : null}
                 {/* each choice has its own picture: none yet for this one */}
                 {!entwurf.daz && !passend && check ? (
