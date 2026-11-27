@@ -2847,7 +2847,7 @@ def charakter_kachel_workflow(body, on_labor):
 # Character Sheet Pro mit Details der Figur (Hendrik 26.11.2026): nicht jede Figur hat Ringe – feste Felder
 # („Hände“, „Schuhe“) wurden bei Figuren ohne sie leere oder erfundene Bilder. Fest bleiben Seite, vorne, hinten
 # und Gesicht; die Detail-Felder (0 bis 4) schlägt Gemma aus dem Startbild vor – nur, was die Figur wirklich hat.
-CHARAKTER_DETAIL_TEXT = ("Extreme close-up detail shot of {motiv} of {figur}, filling the frame. Exactly the same "
+CHARAKTER_DETAIL_TEXT = ("Extreme close-up detail shot of {motiv} of {figur}, filling the frame – the {motiv} is the subject, not a portrait: show only the small part of the body right around it, never the whole face. Exactly the same "
                          "shapes, colors, materials and number of pieces as in image 1 – show only what image 1 "
                          "really has and add nothing. Sharp macro detail.")
 CHARAKTER_DETAILS_MAX = 4
@@ -2975,8 +2975,8 @@ def charakter_blatt_ablegen(data):
         text = CHARAKTER_KACHELN[key][1]
         zeilen.append(f"- {CHARAKTER_KACHEL_NAMEN[key]}: {text.replace('{figur}', figur)} {CHARAKTER_KACHEL_REST}")
     for d in details:
-        text = CHARAKTER_DETAIL_TEXT.replace("{motiv}", str(d.get("motiv") or "")) \
-            if str(d["id"]).startswith("d") else CHARAKTER_KACHELN[d["id"]][1]
+        text = CHARAKTER_KACHELN[d["id"]][1] if d["id"] in CHARAKTER_KACHELN \
+            else CHARAKTER_DETAIL_TEXT.replace("{motiv}", str(d.get("motiv") or ""))
         zeilen.append(f"- {d.get('titel')}: {text.replace('{figur}', figur)} {CHARAKTER_KACHEL_REST}")
     with open(protokoll, "w") as fh:
         fh.write("\n".join(zeilen) + "\n")

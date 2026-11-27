@@ -1429,6 +1429,10 @@ export type FlowBlock = {
     | "Aquarell-Skizze"
   /** Nahaufnahmen: the fields switched off (ids of CHARAKTER_KACHELN) */
   felderAus?: string[]
+  /** Nahaufnahmen (26.11.2026): the figure's own details Gemma found on the start picture (they replace
+      Hände, Kleidung, Schuhe) – and which start picture they belong to */
+  details?: { id: string; titel: string; motiv: string }[]
+  detailsVon?: string
   /** Nahaufnahmen: a field rolled anew with the dice keeps its own random value */
   feldSeeds?: Record<string, number>
   /** Nahaufnahmen (Runde 5b V6): own words per field – they go with the field's text to the AI */

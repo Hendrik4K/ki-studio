@@ -18,7 +18,7 @@ import {
 } from "lucide-react"
 
 import { projectAction } from "@/generation/actions"
-import { FELDER, VORLAGEN } from "@/lib/studio/charakter-workflow"
+import { DETAILS_MAX, FELDER, FESTE_FELDER, VORLAGEN } from "@/lib/studio/charakter-workflow"
 import type { FlowBlock, NahEigen } from "@/lib/studio/fashion-flow"
 import { cn } from "@/lib/utils"
 
@@ -33,20 +33,37 @@ import { Fsk18Sticker, useFsk18Zu } from "./fsk18"
 /** The ids of the fields, in the bridge's order (CHARAKTER_KACHELN). */
 export const FELD_IDS = FELDER.map((f) => f.id)
 
-/** Which fields a Nahaufnahmen block makes, in their order: the seven of the sheet, then the own
-    close-ups (Runde 5b V6, key „eigen-<id>“). */
+/** The detail fields of a Nahaufnahmen block (26.11.2026): what Gemma found on the start picture, or –
+    before that – the old Hände, Kleidung, Schuhe. `motiv`: the English words for the picture model. */
+export function detailFelder(block: FlowBlock): { id: string; titel: string; motiv?: string }[] {
+  return block.details?.length
+    ? block.details
+    : FELDER.slice(FESTE_FELDER.length).map((f) => ({ id: f.id as string, titel: f.titel as string }))
+}
+
+/** Which fields a Nahaufnahmen block makes, in their order: the four fixed views, the figure's details,
+    then the own close-ups (Runde 5b V6, key „eigen-<id>“). */
 export function aktiveFelder(
   block: FlowBlock
-): { id: string; titel: string; eigen?: NahEigen }[] {
+): { id: string; titel: string; motiv?: string; eigen?: NahEigen }[] {
   const aus = new Set(block.felderAus ?? [])
   return [
-    ...FELDER.map((f) => ({ id: f.id as string, titel: f.titel as string })),
+    ...FESTE_FELDER.map((f) => ({ id: f.id as string, titel: f.titel as string })),
+    ...detailFelder(block),
     ...(block.nahEigen ?? []).map((e) => ({
       id: eigenKey(e),
       titel: e.name,
       eigen: e,
     })),
   ].filter((f) => !aus.has(f.id))
+}
+
+/** The detail places on the sheet (four at most): the switched-on details and own close-ups. */
+export function blattDetails(block: FlowBlock) {
+  const fest = new Set<string>(FESTE_FELDER.map((f) => f.id))
+  return aktiveFelder(block)
+    .filter((f) => !fest.has(f.id))
+    .slice(0, DETAILS_MAX)
 }
 
 /** where an own close-up's picture lives in result.felder */
@@ -486,7 +503,8 @@ export function CharakterFelder({
       nahEigen: eigen.map((e) => (e.id === id ? { ...e, ...patch } : e)),
     })
   const offenEigen = eigen.find((e) => eigenKey(e) === offen)
-  const offenFeld = FELDER.find((f) => f.id === offen)
+  const zeigeFelder = [...FESTE_FELDER, ...detailFelder(block)]
+  const offenFeld = zeigeFelder.find((f) => f.id === offen)
   const feld =
     "rounded-lg border border-white/10 bg-black/30 px-2.5 py-1.5 text-q-caption-sm-regular text-foreground outline-none placeholder:text-q-text-tertiary focus-visible:border-white/30 disabled:opacity-50"
   return (
@@ -516,7 +534,7 @@ export function CharakterFelder({
             ) : undefined
           }
         />
-        {FELDER.map((f) => (
+        {zeigeFelder.map((f) => (
           <Kachel
             key={f.id}
             titel={f.titel}

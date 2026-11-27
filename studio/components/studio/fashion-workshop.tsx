@@ -290,7 +290,7 @@ import {
   GwLiveKopf,
   GwRenderKopf,
 } from "./goldener-workflow"
-import { CharakterBlatt, CharakterFelder, aktiveFelder } from "./charakter-bausteine"
+import { CharakterBlatt, CharakterFelder, aktiveFelder, blattDetails } from "./charakter-bausteine"
 import { STARTBILD_ZUSATZ } from "@/lib/studio/charakter-workflow"
 import { BlenderModelle } from "./blender-modelle"
 import {
@@ -942,7 +942,8 @@ async function workshopCall(
     | "beschreiben"
     | "vorschlag"
     | "licht"
-    | "charakter-blatt",
+    | "charakter-blatt"
+    | "charakter-details",
   body: Record<string, unknown>
 ): Promise<unknown> {
   const response = await fetch("/api/werkstatt", {
@@ -3130,7 +3131,26 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     if (block.seed === undefined) patchBlock(active, block.id, { seed })
     const felder: Record<string, string> =
       block.result?.startbild === startbild ? { ...block.result.felder } : {}
+    // 26.11.2026: which details this figure really has (Gemma on the processor looks at the start
+    // picture) – once per start picture; without an answer the old Hände, Kleidung, Schuhe stay
+    if (block.detailsVon !== startbild) {
+      patchBlock(active, block.id, { progress: "Gemma schaut, welche Details die Figur hat" })
+      try {
+        const antwort = (await workshopCall("charakter-details", { startbild })) as {
+          details?: { titel?: string; motiv?: string }[]
+        } | null
+        const stamp = Date.now().toString(36)
+        const details = (antwort?.details ?? [])
+          .filter((d) => d?.titel && d?.motiv)
+          .map((d, i) => ({ id: `d-${stamp}-${i}`, titel: String(d.titel), motiv: String(d.motiv) }))
+        block = { ...block, details: details.length ? details : undefined, detailsVon: startbild }
+        patchBlock(active, block.id, { details: block.details, detailsVon: startbild })
+      } catch (e) {
+        if (stop.current) throw e
+      }
+    }
     const reihe = aktiveFelder(block)
+    const amBlatt = blattDetails(block).map((f) => f.id)
     if (!reihe.length) throw new Error("Alle Felder sind ausgeschaltet.")
     const fertig = () => {
       const liste = reihe.map((f) => felder[f.id]).filter(Boolean)
@@ -3184,15 +3204,25 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         patchBlock(active, block.id, { result: fertig() })
         continue
       }
+      // a found detail: the bridge's detail text with its motif, shaped for its place on the sheet
+      const nr = amBlatt.indexOf(f.id)
       felder[f.id] = await generate(
         block.id,
         "local-tool-charakterkachel",
         { reference: vorlagen(bilder) },
         // Runde 5b V6: the field's own words go after its text (the bridge appends the prompt)
-        block.feldTexte?.[f.id]?.trim() ?? "",
+        f.motiv
+          ? [f.motiv, block.feldTexte?.[f.id]?.trim()].filter(Boolean).join(", ")
+          : (block.feldTexte?.[f.id]?.trim() ?? ""),
         true,
         {
-          kachel: f.id,
+          kachel: f.motiv ? "detail" : f.id,
+          ...(f.motiv
+            ? {
+                detail_nr: Math.min(Math.max(nr + 1, 1), 4),
+                detail_anzahl: Math.min(Math.max(amBlatt.length, 1), 4),
+              }
+            : {}),
           vorlage: block.vorlage ?? "Wie Vorlage",
           resolution: block.aufloesung ?? "1 MP",
         },
@@ -3220,8 +3250,15 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     const beschrieben =
       figur?.quelle === "beschreiben" ? figur.result?.beschreibung?.text : undefined
     patchBlock(active, block.id, { progress: "setzt das Blatt zusammen" })
+    // the detail places: found details, old fields and own close-ups (four at most, in their order)
+    const details = blattDetails(von).map((f) => ({
+      id: f.id,
+      titel: f.titel,
+      motiv: f.motiv ?? f.eigen?.text ?? f.titel,
+    }))
     const antwort = (await workshopCall("charakter-blatt", {
       kacheln: felder,
+      details,
       startbild: von.result?.startbild ?? "",
       titel: block.name?.trim() || entry?.title || "Charakter-Sheet",
       ablauf: active,
@@ -3229,6 +3266,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         Vorlage: von.vorlage ?? "Wie Vorlage",
         Auflösung: von.aufloesung ?? "1 MP",
         Zufallswert: von.seed ?? "",
+        Details: details.map((d) => d.titel).join(", "),
         ...(beschrieben ? { Person: beschrieben } : {}),
         Startbild: von.result?.startbild ?? "",
       },
@@ -3669,6 +3707,10 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
   async function run(only?: string, resume = false, anew = false) {
     const id = active
     const state = () => useFashionFlows.getState().flows[id]
+    // 27.11.2026: a single picture (KI-Gegenstand, Raum …) stopped half way: „Fortsetzen“ paints it
+    // again – before, it counted as nothing to do and the workflow stayed paused for good
+    if (resume && only && state()?.blocks.find((b) => b.id === only)?.status === "paused")
+      anew = true
     stop.current = false
     setPaused(null)
     change(id, (f) => ({
@@ -4235,6 +4277,17 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       }
       if (made && !stop.current) await saveFlowProject(id)
       if (stop.current && !only) setPaused(id)
+      // 27.11.2026: ran through without „Anhalten“ – no step may stay paused (else the workflow
+      // shows „Fortsetzen“ forever with nothing left that would compute)
+      if (!stop.current)
+        change(id, (f) => ({
+          ...f,
+          blocks: f.blocks.map((b) =>
+            b.status === "paused"
+              ? { ...b, status: b.result ? "done" : "idle", progress: undefined }
+              : b
+          ),
+        }))
     } finally {
       useWorkshopRun.setState({ run: null })
       // only when its workflow is the one on screen (another may be looked at meanwhile)
