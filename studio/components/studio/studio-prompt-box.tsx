@@ -1,5 +1,12 @@
 "use client"
 
+/**
+ * Das Dock unten in Bild und Video: Prompt-Feld, Modellwahl (PillSelect mit Passt-Ring), Seitenverhältnis,
+ * Auflösung, Sprache, Bilder als Vorlage (MediaInputs) und der Erzeugen-Knopf. PillSelect, FitRing und
+ * ModelsFolderRow werden auch von Musik, Vocals, 3D und Sprache-zu-Text benutzt.
+ * Regeln je Werkzeug (welche Bilder es braucht): TOOL_PICTURE_USE, TOOL_SLOT_TEXT; Videogrößen: VIDEO_SIZES.
+ */
+
 import {
   useEffect,
   useLayoutEffect,

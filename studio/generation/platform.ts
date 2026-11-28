@@ -1,3 +1,8 @@
+/**
+ * HTTP-Kunde zur Brücke comfy-bruecke.py (früher zur Higgsfield-Cloud, daher die Namen): Auftrag abschicken,
+ * Stand abfragen, abbrechen, und die Brücken-Wege der einzelnen Bereiche. Nur auf dem Server benutzen.
+ */
+
 import { toAuthorizationHeader } from "./credentials"
 import { parseUploadTicket, requireUploadContentType } from "./upload-contract"
 import type { UploadTicket } from "./upload-contract"

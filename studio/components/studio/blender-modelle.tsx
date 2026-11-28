@@ -2,6 +2,13 @@
 
 /* eslint-disable @next/next/no-img-element -- local previews bypass the image proxy */
 
+/**
+ * „Modelle Kleiderschrank“: Vorlagen (angezogene Personen) anlegen und bearbeiten – Figur, Kleidung, Aussehen,
+ * Pose, Licht – mit Vorschau aus Blender. Die Teile stehen in blender-modelle-daz.tsx (DAZ-Kleidung, Aussehen),
+ * blender-modelle-teile.tsx (Teile eines Blender-Modells), blender-modelle-stoff.tsx (Stoff, Nahansicht) und
+ * blender-modelle-gesicht.tsx (Gesichts-Vorschau). Gespeichert über app/api/blender-vorlagen.
+ */
+
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react"
 import { create } from "zustand"

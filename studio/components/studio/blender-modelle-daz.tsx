@@ -2,6 +2,12 @@
 
 /* eslint-disable @next/next/no-img-element -- local previews bypass the image proxy */
 
+/**
+ * Kleiderschrank, DAZ-Teil: Bedeckungs-/FSK-Logik der Kleidung (dazBedeckung, dazFsk18 – auch von Leinwand und
+ * Blender Studio benutzt), Aussehen (Augen, Haut, Körperformen), Anziehen (DazAnziehen), das Archiv und kleine
+ * gemeinsame Bausteine des Kleiderschranks (Kachel, Leiste, ZugeschnittenBild, useRutschen).
+ */
+
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type {
   MouseEvent as ReactMouseEvent,

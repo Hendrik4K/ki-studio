@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * Licht im Blender Studio und im Kleiderschrank: Licht-Presets (PresetLeiste), der Grundriss mit den Lampen
+ * (LichtPlan), Kacheln je Licht, Qualitätsregler, Umgebung (HDRI) und Live-Blender (useLiveBlender, LiveFenster,
+ * LiveSchalter). Daten der Lichter: lib/studio/licht-setup.ts und lib/studio/licht-presets.ts.
+ */
+
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react"
 import {

@@ -1,6 +1,12 @@
 /* eslint-disable @next/next/no-img-element */
 "use client"
 
+/**
+ * Die Seitenleiste: alle Bereiche (StudioView, WORK_SURFACES), Abläufe der Werkstatt, Projekte, Maschinen
+ * (dieser PC / kiste). Ein neuer Bereich wird hier eingetragen und in layouts/studio.tsx angezeigt
+ * (siehe ARCHITEKTUR.md).
+ */
+
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { ReactNode } from "react"
 import {

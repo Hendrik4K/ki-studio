@@ -1,5 +1,12 @@
 "use client"
 
+/**
+ * Blender Studio („Goldener Workflow“): gekaufte DAZ-Figuren und -Räume in Blender aufbauen, Kamera und Licht
+ * einstellen, rendern und auf Wunsch mit einer KI veredeln. Leinwand-Bausteine GwBaustein, GwLiveKopf,
+ * GwRenderKopf; Anbindung an die Leinwand GwAnbindung. Server-Seite: app/api/goldener-workflow/route.ts,
+ * Daten: lib/studio/goldener-workflow.ts, Blender-Skripte: blender/daz/*.
+ */
+
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
   Aperture,

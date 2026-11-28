@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * Leinwand-Baustein „Shots“ (AI Studio): mehrere Aufnahmen einer Figur in einem Raum – Liste der Shots
+ * (ShotsEditor), Schalter Blender/AI (ShotsModellSchalter), KI-Wahl (ShotsKiSchalter), Raum (RoomInput).
+ * Die Planung der Shots aus Text: lib/studio/shots-ki.ts.
+ */
+
 import { useEffect, useState } from "react"
 import type { ReactNode } from "react"
 import {

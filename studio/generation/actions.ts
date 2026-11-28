@@ -1,5 +1,11 @@
 "use server"
 
+/**
+ * Server-Actions des Studios: alles, was die Oberfläche bei der Brücke bestellt oder abfragt (Aufträge,
+ * Stand, Abbrechen, Projekte, Blender-Modelle, DAZ, Räume …). Läuft nur auf dem Server; der Schlüssel zur
+ * Brücke verlässt den Server nie. Lange Aufrufe (Gemma) laufen stattdessen über Routen (local-route.ts).
+ */
+
 import { cookies } from "next/headers"
 
 import {

@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * Der obere Teil eines Werkzeugs (Bild bearbeiten, Hintergrund, Person, Charakter, Fashion …): große
+ * Ablagefelder für die Bilder (dieselben Plätze wie im Dock), Beispiele und „So funktioniert's“.
+ * Regeln je Werkzeug: STAGES, EDITABLE_PROMPTS, STYLE_TOOLS, TOUR; Beispielbilder unter public/beispiele.
+ */
+
 import { useEffect, useRef, useState } from "react"
 import type {
   ComponentProps,

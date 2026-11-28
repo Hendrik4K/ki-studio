@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * Bereich „Musik“: Songs mit Gesang (ACE-Step), Liste, Player und Einstellungen. Songtexte:
+ * music-songwriter.tsx, eigenes Studio mit Spuren: music-studio.tsx, Stimmen: music-voice.tsx.
+ * Aufträge über die Brücke (/local/musik…), Zustand: lib/studio/music-job.ts.
+ */
+
 import { Fragment, useCallback, useEffect, useRef, useState } from "react"
 import type { ReactNode, SyntheticEvent } from "react"
 import {

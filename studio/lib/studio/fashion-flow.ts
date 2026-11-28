@@ -1,3 +1,11 @@
+/**
+ * Daten und Regeln der Werkstatt-Leinwand (ohne Oberfläche): Baustein-Arten (BlockKind, BLOCKS, BLOCK_ORDER),
+ * Anschlüsse, Konstanten der Bausteine (Licht, Kamera, Formate), die Einträge der Seitenleiste (FLOWS,
+ * STUDIO_ENTRIES, GOLDEN_ENTRY, CHARAKTER_ENTRY, ENTRY_ORDER), fertige Abläufe (presetFlow, with*), und der
+ * gespeicherte Zustand useFashionFlows mit seinen Umzügen (migrate – bei neuen eingebauten Einträgen die
+ * Version erhöhen). Gezeichnet und gerechnet wird in components/studio/fashion-workshop.tsx.
+ */
+
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 

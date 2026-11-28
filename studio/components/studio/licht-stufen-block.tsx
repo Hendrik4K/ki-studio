@@ -2,6 +2,13 @@
 
 /* eslint-disable @next/next/no-img-element -- local results bypass the image proxy */
 
+/**
+ * Leinwand-Baustein „Lichtstufen“ (Lichtstudio): Blender rendert die Figur Licht für Licht, eine KI macht
+ * daraus Fotos. Enthält auch die Regeln dazu, die andere Bausteine mitbenutzen: Realismus-Regler, welche KI
+ * (lichtKrea*, kiModell), die Prompts je Verfahren. Prompt-Texte der Verfahren selbst: LICHT_VERFAHREN in
+ * comfy-bruecke.py; gemeinsamer Text „genau wie die Vorlage“: lib/studio/prompt-texte.ts.
+ */
+
 import { useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import {
