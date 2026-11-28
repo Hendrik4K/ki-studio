@@ -91,7 +91,7 @@ export const BRENNWEITE: StudioReihe = {
   hinweis:
     "Die Brennweite bestimmt, wie viel aufs Bild passt – die Perspektive macht der Abstand. „Kamera wandert“: der Kopf bleibt gleich groß, achte auf Nase, Ohren und Hintergrund. „Objektiv wechselt“: die Kamera bleibt stehen, aus der Totale wird das Porträt.",
   hintergrund: "grau",
-  raum: "salon",
+  raum: "lotus",
   pose: "locker",
   qualitaet: "fein",
   format: "4:5",

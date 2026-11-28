@@ -208,7 +208,7 @@ export const TIEFENSCHAERFE: StudioReihe = {
     "Der Fokus liegt auf den Augen. Die Blende bestimmt, wie viel davor und dahinter scharf ist: kleine f-Zahl (offene Blende) – nur ein schmaler Streifen ist scharf, der Hintergrund verschwimmt; große f-Zahl – fast alles ist scharf. „Ohne“ ist Blenders Standard: alles scharf, wie es kein echtes Objektiv kann.",
   // die Blenden kommen aus dem Baustein „Blende“ (orange Verbindung); ohne ihn die Blendenreihe
   hintergrund: "grau",
-  raum: "salon",
+  raum: "lotus",
   pose: "locker",
   qualitaet: "fein",
   format: "4:5",

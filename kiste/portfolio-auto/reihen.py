@@ -20,14 +20,21 @@ import vergleich  # noqa: E402
 
 LOG = "reihen.log"
 SEED = 20261122
-FIGUR_ORDNER = os.path.join(g.HOME, "ki-studio", "Bibliothek", "Blender", "Personen", "Professor – ProfessionalGirl")
-FIGUR_BLEND = "ProfessionalGirl(AutoRig).blend"  # die Brücke rendert die Professorin aus ihrer Teile-Datei
+# 28.11.2026: Hendriks eigene Figur statt der Professorin (DAZ-Vorlagen vom PC übertragen); andere Figur:
+# PA_FIGUR="<Ordner>|<Datei.blend>"
+FIGUR_ORDNER, FIGUR_BLEND = os.environ.get("PA_FIGUR", os.path.join(
+    g.HOME, "ki-studio", "Bibliothek", "DAZ", "Blender") + "|Eight-Number08-HD.blend").split("|")
 WARTE_MAX = 3 * 3600
 # Texte aus dem Studio (studio/components/studio/licht-stufen-block.tsx LICHT_PROMPT, fashion-workshop.tsx STUFEN_TEXT)
 LICHT_PROMPT = ("Fotorealistisches Studioporträt einer echten Person, aufgenommen mit einer Vollformatkamera und "
                 "85-mm-Objektiv bei Blende 4. Echte Haut mit sichtbaren Poren, feinen Härchen und kleinen natürlichen "
                 "Unebenheiten, keine glatte Puppenhaut. Echte Haare mit einzelnen Strähnen, echter Stoff mit sichtbarer "
                 "Webstruktur, klare feuchte Augen mit Glanzlicht. Dunkelgraue Studiowand.")
+# 28.11.2026, nach Sichtung der Reihen 1–4: FLUX Klein machte die Haut ölig/verschwitzt und die Figur 15–20 Jahre
+# älter. Zusatz für jeden KI-Auftrag der Reihen (PA_HAUT=aus schaltet ihn ab, z. B. für den Vergleich vorher/nachher).
+HAUT = "" if os.environ.get("PA_HAUT") == "aus" else (
+    "Seidenmatte, leicht gepuderte Haut ohne fettigen Glanz und ohne Schweiß. Alter, Gesichtsform, Wangen und "
+    "Hautbild genau wie in der Vorlage: die Person nicht älter machen, keine zusätzlichen Falten oder Augenringe.")
 STUFEN_TEXT = [
     "Das Licht genau wie in der Vorlage: nur ein einziges Führungslicht von vorne seitlich oben, etwa 45 Grad, die "
     "andere Gesichtshälfte liegt in tiefem Schatten, kein Aufheller, dunkler Hintergrund.",
@@ -117,7 +124,7 @@ def reihe_laufen(nr, schluessel, titel, body, varianten, prompt_basis, ki_texte,
     meta["blender"] = renders
     ki, hybrid = [], []
     for i, rnd in enumerate(renders):
-        text = f"{prompt_basis} {ki_texte[i] if i < len(ki_texte) else ''}".strip()
+        text = f"{prompt_basis} {ki_texte[i] if i < len(ki_texte) else ''} {HAUT}".strip()
         body_ki = {"source_image_url": rnd["url"], "prompt": text, "licht": "wie 3D", "naehe": "nah",
                    "resolution": "1 MP", "seed": SEED, "modell": "flux2", "steps": 4}
         e = auftrag(f"{nr} {titel} – KI {rnd['kurz']}", "tool", body_ki, 16)

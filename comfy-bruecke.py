@@ -11474,6 +11474,17 @@ MODELL_RAEUME = {
               "ort": [1.045, -0.458, 0.0], "blick": [0.199, -0.980],
               # Fensterlicht (Brennweiten-Studio): Fläche Ø 1,8 m, 300 W in der Fensteröffnung, auf den Kopf gerichtet
               "lampen": [{"ort": [1.008, 2.3, 1.9], "energie": 300, "groesse": 1.8}]},
+    # Hendriks eigener Raum (28.11.2026, statt des Salons): The Lotus Suite aus seiner DAZ-Bibliothek, Schlafzimmer.
+    # Die Figur steht 3,6 m vor der Bettwand mit dem Shoji-Fenster und schaut zur Tür (Blick wie LotusCameras005);
+    # die Datei hat weder Lampen noch Welt – drei weiche Flächenlampen machen das Licht (Haupt links vorn, Aufheller
+    # rechts, Raumlicht über dem Bett für den Hintergrund).
+    "lotus": {"titel": "The Lotus Suite – Schlafzimmer (Hendriks DAZ-Raum)",
+              "blend": os.path.join(STUDIO_DIR, "Bibliothek", "DAZ", "Blender", "LotusSuite.blend"),
+              "muster": ".", "lichter": [], "welt": "",
+              "ort": [0.0, -3.6, 0.03], "blick": [0.0, -1.0],
+              "lampen": [{"ort": [-1.3, -5.2, 2.3], "energie": 450, "groesse": 2.0},
+                         {"ort": [1.6, -5.0, 1.8], "energie": 140, "groesse": 1.6},
+                         {"ort": [0.0, -0.8, 2.6], "energie": 350, "groesse": 2.5}]},
     # Bau-Skript (blender/raeume/fabrikhalle.py, Einstellungs-Studio, lizenzfrei): baut um die Figur herum, bringt
     # Softboxen und Tageslicht mit
     "halle": {"titel": "Die Fabrikhalle (Bau-Skript)", "skript": "fabrikhalle"},
