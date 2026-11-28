@@ -8,6 +8,7 @@ import { NextResponse } from "next/server"
 import { failure, readBody } from "@/generation/local-route"
 import { LICHT_BEREICH, LICHT_ROLLEN } from "@/lib/studio/licht-setup"
 import type { LichtSetup, LichtWerte } from "@/lib/studio/licht-setup"
+import { fremd } from "@/lib/server/herkunft"
 
 /**
  * Beleuchtung (Tutorial Licht, Hendrik 19.11.2026): the presets made by hand, the „Custom“ slot
@@ -30,11 +31,6 @@ type Daten = {
   fest: Record<string, { name?: string; setup?: LichtSetup }>
   /** Live-Blender: the step of the quality slider */
   liveQualitaet: number | null
-}
-
-function fremd(request: Request) {
-  const origin = request.headers.get("origin")
-  return !!origin && new URL(origin).host !== request.headers.get("host")
 }
 
 /** Only the lamps' numbers, inside the sliders' ranges. */

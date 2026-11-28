@@ -7,6 +7,7 @@ import path from "node:path"
 import { NextResponse } from "next/server"
 
 import { failure, readBody } from "@/generation/local-route"
+import { fremd } from "@/lib/server/herkunft"
 
 /**
  * The "Goldener Workflow": Hendrik's bought DAZ assets → Blender. This route only hands over:
@@ -102,11 +103,6 @@ const lager = globalThis as unknown as {
   gwDforce?: Map<string, unknown>
 }
 const auftraege = (lager.gwAuftraege ??= new Map<string, Auftrag>())
-
-function fremd(request: Request) {
-  const origin = request.headers.get("origin")
-  return !!origin && new URL(origin).host !== request.headers.get("host")
-}
 
 async function ordnerListe(): Promise<string[]> {
   try {

@@ -7,6 +7,7 @@ import path from "node:path"
 import { NextResponse } from "next/server"
 
 import { failure, readBody } from "@/generation/local-route"
+import { fremd } from "@/lib/server/herkunft"
 
 /**
  * Gesichts-Vorschau of the Kleiderschrank's „Aussehen“ (Hendrik 20.11.2026): a small portrait of a DAZ
@@ -79,11 +80,6 @@ const schlange: Schlange = (lager.gesichtVorschau ??= {
   warten: [],
   alle: new Map<string, Auftrag>(),
 })
-
-function fremd(request: Request) {
-  const origin = request.headers.get("origin")
-  return !!origin && new URL(origin).host !== request.headers.get("host")
-}
 
 const ID = /^[\w-]{1,40}$/
 const bildUrl = (schluessel: string) =>

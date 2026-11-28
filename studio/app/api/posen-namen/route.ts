@@ -5,6 +5,7 @@ import path from "node:path"
 import { NextResponse } from "next/server"
 
 import { failure, readBody } from "@/generation/local-route"
+import { fremd } from "@/lib/server/herkunft"
 
 /**
  * Eigene Namen für die DAZ-Posen (Hendrik 19.11.2026): die Dateien der Posen bleiben, wie sie sind –
@@ -23,11 +24,6 @@ const MAX_EINTRAEGE = 5000
 const NAME_LAENGE = 40
 
 type Namen = Record<string, string>
-
-function fremd(request: Request) {
-  const origin = request.headers.get("origin")
-  return !!origin && new URL(origin).host !== request.headers.get("host")
-}
 
 /** ein Pfad zu einer Pose-Datei, wie ihn die Brücke liefert („…/Pose.duf“) */
 function schluesselOk(v: unknown): v is string {
