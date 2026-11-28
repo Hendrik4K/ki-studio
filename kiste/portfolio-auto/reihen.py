@@ -65,7 +65,7 @@ def warten(weg, abbruch_weg, max_s, messung):
             return {**s, "status": "abgebrochen (zu heiß)"}
         if messung.fremd:
             g.log(LOG, "VORRANG/SCHUTZ – Auftrag wird abgebrochen:", messung.fremd)
-            g.rufe("POST", abbruch_weg, {})
+            g.notbremse(LOG, abbruch_weg)
             return {**s, "status": f"abgebrochen ({messung.fremd})"}
     g.rufe("POST", abbruch_weg, {})
     return {**s, "status": f"abgebrochen (über {max_s} s)"}

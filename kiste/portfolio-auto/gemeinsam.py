@@ -217,6 +217,24 @@ def comfy_leeren():
          "--data-binary", '{"unload_models": true, "free_memory": true}', "-m", "60", timeout=90)
 
 
+def notbremse(logdatei, abbruch_weg=None):
+    """Eigenen Auftrag SOFORT von der Karte nehmen (28.11.2026: nach einem Abbruch über die Brücke rechnete ComfyUI
+    den Wan-Schritt weiter, während KI_User schon 21 GB hielt – zwei Programme auf der Karte = Absturzmuster).
+    Brücke abbrechen → ComfyUI unterbrechen und leeren → nach 20 s noch Speicher belegt: eigenes ComfyUI neu starten."""
+    if abbruch_weg:
+        rufe("POST", abbruch_weg, {})
+    frag(COMFY + "/interrupt", "-X", "POST", "-m", "15", timeout=30)
+    comfy_leeren()
+    ende = time.time() + 20
+    while time.time() < ende:
+        if sum(gb for _p, konto, gb in gpu_prozesse() if konto != FREMDES_KONTO) < 1.0:
+            log(logdatei, "Notbremse: eigene Karte frei")
+            return
+        time.sleep(2)
+    subprocess.run(["systemctl", "--user", "restart", "ki-comfyui"], timeout=120)
+    log(logdatei, "Notbremse: eigenes ComfyUI neu gestartet (gab den Grafikspeicher nicht frei)")
+
+
 def karte_allein(logdatei, rest_gb=3.0, warte_s=120):
     """Nur EIN Programm auf der Karte (28.11.2026): beide Abstürze von kiste (27.11. 13:42, 28.11. 02:40) kamen, als
     zwei Prozesse gleichzeitig Grafikspeicher hielten (fremder Prozess + MiniMax; ComfyUI mit FLUX + Blender).

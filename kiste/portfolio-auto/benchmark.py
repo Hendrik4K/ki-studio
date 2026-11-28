@@ -38,10 +38,10 @@ VIDEO = {
 
 
 def urls(antwort):
-    return re.findall(r"https?://[^\s\"']+\.(?:png|jpg|jpeg|webp|mp4|webm)", json.dumps(antwort))
+    return re.findall(r"https?://[^\s\"']+\.(?:png|jpg|jpeg|webp|mp4|webm|glb)", json.dumps(antwort))
 
 
-def auftrag(name, route, body, bedarf_gb, allein=False, max_s=3600):
+def auftrag(name, route, body, bedarf_gb, allein=False, max_s=3600, status="/requests/{rid}/status"):
     ok, info = g.sicher(bedarf_gb, 3 * 3600, LOG)
     if ok and allein and not g.karte_allein(LOG):
         ok, info = False, "Karte nicht leer"
@@ -56,13 +56,13 @@ def auftrag(name, route, body, bedarf_gb, allein=False, max_s=3600):
     s = a
     while rid and time.time() - t0 < max_s:
         time.sleep(5)
-        s = g.rufe("GET", f"/requests/{rid}/status")
+        s = g.rufe("GET", status.format(rid=rid))
         if str(s.get("status")) in ENDE:
             break
         if m.zu_heiss or m.fremd:
             grund = m.fremd or f"zu heiß {m.tmax}"
             g.log(LOG, f"{name}: Abbruch – {grund}")
-            g.rufe("POST", f"/requests/{rid}/cancel", {})
+            g.notbremse(LOG, status.format(rid=rid).replace("/status", "") + "/cancel")
             s = {**s, "status": f"abgebrochen ({grund})"}
             break
     m.halt = True
@@ -109,9 +109,9 @@ def main():
         # die stärksten Bilder aus Reihe 6 und dem Showcase: in den Ausgabeordner der Brücke, dann SeedVR2 2×
         quelle = os.path.join(g.COMFY_AUSGABE, "studio", "benchmark")
         os.makedirs(quelle, exist_ok=True)
-        auswahl = []
+        auswahl = [d for d in os.environ.get("BENCH_C_DATEIEN", "").split("|") if d and os.path.isfile(d)]
         show = os.path.join(ordner, "..", "2026-11-28 Portfolio-Automatik (KI-Kiste)", "9 Showcase MiniMax H3")
-        for muster in ("01 Editorial-Porträt – seed 7_", "03 Architektur", "05 Concept-Art"):
+        for muster in (() if auswahl else ("01 Editorial-Porträt – seed 7_", "03 Architektur", "05 Concept-Art")):
             treffer = sorted(f for f in os.listdir(show) if f.startswith(muster) and f.endswith(".png")) \
                 if os.path.isdir(show) else []
             if treffer:

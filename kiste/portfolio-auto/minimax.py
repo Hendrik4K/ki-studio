@@ -115,8 +115,24 @@ def workflow(text, seite, seed, prefix):
     }
 
 
+# Seed-Jagd (28.11.2026): PA_MM_MOTIVE="01,02,03,05" PA_MM_SEEDS="11,23,…" PA_MM_ORDNER="10 Seed-Jagd MiniMax" –
+# nur diese Showcase-Motive mit diesen Seeds, ohne Reihe-6-Vergleich
+JAGD_MOTIVE = [m for m in os.environ.get("PA_MM_MOTIVE", "").split(",") if m]
+if JAGD_MOTIVE:
+    SHOWCASE = {t: v for t, v in SHOWCASE.items() if any(t.startswith(m) for m in JAGD_MOTIVE)}
+    SHOW_SEEDS = tuple(int(x) for x in os.environ.get("PA_MM_SEEDS", "11,23,42,101,777,2027").split(","))
+    SHOW_ORDNER = os.environ.get("PA_MM_ORDNER", "10 Seed-Jagd MiniMax")
+
+
 def auftraege():
     liste = []
+    if JAGD_MOTIVE:
+        for titel, (text, seite) in SHOWCASE.items():
+            for seed in SHOW_SEEDS:
+                liste.append({"name": f"show_{titel}_{seed}", "teil": "showcase", "motiv": titel, "seite": seite,
+                              "seed": seed, "text": text,
+                              "prompt": workflow(text, seite, seed, f"{SHOW_ORDNER}/{titel} – seed {seed}")})
+        return liste
     for motiv, (text, seite) in portfolio_motive().items():
         liste.append({"name": f"vergleich_{motiv}", "teil": "vergleich", "motiv": motiv, "seite": seite, "seed": SEED,
                       "text": text, "prompt": workflow(text, seite, SEED, f"{VERGLEICH_ORDNER}/minimax_h3/{motiv}")})
