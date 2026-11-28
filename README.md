@@ -11,7 +11,9 @@ Python-Werkzeuge verteilt.
 
 ### Bild – Text rein, Bild raus
 
-<p align="center"><img src="docs/demos/bild.gif" alt="Demo: aus einem Prompt wird auf dem eigenen PC ein Bild" width="100%"></p>
+Ein Bild entsteht und wird Schritt für Schritt weiter bearbeitet: neuer Hintergrund, neuer Anzug, neuer Stil – und es ändert sich jeweils nur das, worum man bittet. Alle Bilder in der Demo sind echte Läufe mit FLUX 3 Klein auf dem eigenen PC.
+
+<p align="center"><img src="docs/demos/bild.gif" alt="Demo: aus einem Prompt wird eine Person, die dann Schritt für Schritt bearbeitet wird – Mond, Plüsch-Panda-Anzug, Papierfigur, Graswiese, Bowlingkegel" width="100%"></p>
 
 <details>
 <summary><b>Bildergebnisse ansehen</b> – 15 Bilder, alle lokal erzeugt</summary>
@@ -41,6 +43,36 @@ Python-Werkzeuge verteilt.
 <td width="33%" valign="top"><img src="docs/demos/bild/parfuem.jpg" alt="Parfümflakon" width="100%"><br><sub><b>Parfümflakon</b> · FLUX.2 Klein</sub></td>
 <td width="33%" valign="top"><img src="docs/demos/bild/katze-tusche.jpg" alt="Katze in Tusche" width="100%"><br><sub><b>Katze in Tusche</b> · SDXL</sub></td>
 <td width="33%" valign="top"><img src="docs/demos/bild/cappuccino.jpg" alt="Cappuccino" width="100%"><br><sub><b>Cappuccino</b> · Bild bearbeiten</sub></td>
+</tr>
+</table>
+
+</details>
+
+### 3D – Foto rein, 3D-Modell raus
+
+Aus einem Foto (oder einem Bild, das die KI aus Text malt) baut TRELLIS.2 das Modell, Blender sortiert danach das Netz (aus rund 600 000 Flächen und tausenden UV-Schnipseln werden 20 000 Flächen mit wenigen, sauberen Teilen) und backt die Textur neu. Am Ende der Demo stehen fünf solcher Modelle zusammen in einem kleinen Raum, gerendert mit Blender.
+
+<p align="center"><img src="docs/demos/3d.gif" alt="Demo: aus dem Foto einer Büste und aus dem Text „Sofasessel“ werden 3D-Modelle, die zusammen mit Tischchen, Croissant und Schreibtisch eine kleine 3D-Szene ergeben" width="100%"></p>
+
+<details>
+<summary><b>3D-Ergebnisse ansehen</b> – 8 Modelle, links das Foto, rechts das fertige Modell (GLB, von Blender gedreht)</summary>
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/demos/3d/ananas.gif" alt="Goldene Ananas: Foto und 3D-Modell" width="100%"><br><sub><b>Goldene Ananas</b> · TRELLIS.2 + Blender · Fein · 3:31 min</sub></td>
+<td width="50%" valign="top"><img src="docs/demos/3d/marmorbueste.gif" alt="Marmorbüste: Foto und 3D-Modell" width="100%"><br><sub><b>Marmorbüste</b> · TRELLIS.2 + Blender · Fein · 3:51 min</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/demos/3d/croissant.gif" alt="Croissant: Foto und 3D-Modell" width="100%"><br><sub><b>Croissant</b> · TRELLIS.2 + Blender · Fein · 2:41 min</sub></td>
+<td width="50%" valign="top"><img src="docs/demos/3d/chesterfield-sessel.gif" alt="Chesterfield-Sessel: Foto und 3D-Modell" width="100%"><br><sub><b>Chesterfield-Sessel</b> · TRELLIS.2 + Blender · Fein · 12:02 min</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/demos/3d/kinderschuh.gif" alt="Kinderschuh: Foto und 3D-Modell" width="100%"><br><sub><b>Kinderschuh</b> · TRELLIS.2 + Blender · Fein · 5:04 min</sub></td>
+<td width="50%" valign="top"><img src="docs/demos/3d/kaffeetasse.gif" alt="Kaffeetasse: Foto und 3D-Modell" width="100%"><br><sub><b>Kaffeetasse</b> · TRELLIS.2 · Schnell · 1:32 min</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/demos/3d/schreibtisch.gif" alt="Schreibtisch: Bild und 3D-Modell" width="100%"><br><sub><b>Schreibtisch</b> · TRELLIS.2 + Blender · Fein · 5:10 min</sub></td>
+<td width="50%" valign="top"><img src="docs/demos/3d/tischchen.gif" alt="Tischchen: Bild und 3D-Modell" width="100%"><br><sub><b>Tischchen</b> · TRELLIS.2 + Blender · Fein · 3:06 min</sub></td>
 </tr>
 </table>
 
