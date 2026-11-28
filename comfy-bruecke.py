@@ -4137,7 +4137,59 @@ def save_ablaeufe(body, length):
         fenster = str(body.get("fenster") or "")[:20]
         zeiten = {k: v for k, v in zeiten.items() if k in neu.get("flows", {})}
         write_json(ABLAEUFE_FILE, {"daten": daten, "geaendert": geaendert, "fenster": fenster, "zeiten": zeiten})
+    vorlagen_aufraeumen()
     return {"ok": True, "geaendert": geaendert, "neuer": neuer, "neuer_eintraege": neuer_e}
+
+
+# In der Galerie gelöscht, aber noch Vorlage in einem Ablauf (Hendrik 28.11.2026): die Datei bleibt, bis
+# auch kein Ablauf sie mehr nutzt – dann erst in den Papierkorb.
+VORLAGEN_BEHALTEN_FILE = os.path.join(STUDIO_DIR, "vorlagen-behalten.json")
+vorlagen_lock = threading.Lock()
+
+
+def vorlagen_urls():
+    """Alle Ergebnis-Adressen, die ein Ablauf (Bausteine, Vorlagen, Startbilder …) noch nennt."""
+    try:
+        with open(ABLAEUFE_FILE, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return set()
+    return set(re.findall(rf'http://{re.escape(HOST)}:{PORT}/files/[^"\\\s]+', text))
+
+
+def _behaltene():
+    try:
+        with open(VORLAGEN_BEHALTEN_FILE, encoding="utf-8") as fh:
+            liste = json.load(fh)
+        return [u for u in liste if isinstance(u, str)] if isinstance(liste, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def vorlage_behalten(url):
+    with vorlagen_lock:
+        liste = _behaltene()
+        if url not in liste:
+            write_json(VORLAGEN_BEHALTEN_FILE, liste + [url])
+    print(f"[bruecke] aus der Galerie, bleibt als Vorlage: {os.path.basename(url)}", flush=True)
+
+
+def vorlagen_aufraeumen():
+    """Nach jedem Speichern der Abläufe: was nur noch als Vorlage blieb und keiner mehr nutzt, in den Papierkorb."""
+    if not _behaltene():
+        return
+    # erst den Studio-Stand lesen, dann sperren – change_state hält state_lock und ruft vorlage_behalten
+    with state_lock:
+        genutzt = {u for r in load_state()["runs"] if isinstance(r, dict) for u in r.get("urls") or []}
+    genutzt |= vorlagen_urls()
+    with vorlagen_lock:
+        liste = _behaltene()
+        bleibt = [u for u in liste if u in genutzt]
+        for url in liste:
+            if url not in genutzt and (path := url_to_path(url)):
+                to_trash(path)
+        if bleibt != liste:
+            write_json(VORLAGEN_BEHALTEN_FILE, bleibt)
 
 
 def merge_by_id(current, incoming, deleted):
@@ -4208,10 +4260,14 @@ def change_state(body):
         for run_id in fresh:
             naming_queue.put(("run", run_id))
         still_used = {u for r in state["runs"] if isinstance(r, dict) for u in r.get("urls") or []}
+        vorlagen = vorlagen_urls()
         for url in doomed_urls:  # … und die Originaldatei kommt in den Papierkorb
             path = url_to_path(url)
             if path and url not in still_used:
-                to_trash(path)
+                if url in vorlagen:  # noch Vorlage in einem Ablauf: nur aus der Galerie, die Datei bleibt
+                    vorlage_behalten(url)
+                else:
+                    to_trash(path)
         for pid in body.get("deleteProjects") or []:  # ein Text-zu-3D-Projekt nimmt seine Szene mit
             szene_loeschen(pid)
         return with_locations(state)
