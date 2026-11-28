@@ -80,6 +80,7 @@ import {
   makeProject,
   startGarment3d,
   startPattern,
+  showLastSentWorkflow,
 } from "@/generation/actions"
 import type { GenerationStatus } from "@/generation/platform"
 import { PromptFeld } from "@/components/studio/prompt-feld"
@@ -1056,6 +1057,55 @@ export function FashionWorkshop(props: WorkshopProps) {
         </div>
       ) : null}
     </>
+  )
+}
+
+const COMFY_ROHFORM_URL = `${process.env.NEXT_PUBLIC_COMFY_URL ?? "http://127.0.0.1:8188"}/?kistudio=1`
+
+/** „ComfyUI-Rohform“: the bridge puts the workflow it last really sent to ComfyUI (API format,
+    /prompt) into the ComfyUI window, whose extension ki-studio-workflow draws it as a graph.
+    Same window as „Aktuellen Workflow anzeigen“ in the AI Studio. */
+function ComfyRohform() {
+  const [hint, setHint] = useState("")
+  const show = async () => {
+    let fehler: string | undefined
+    try {
+      fehler = (await showLastSentWorkflow()).fehler
+    } catch {
+      fehler = "Das Studio erreicht die Brücke gerade nicht."
+    }
+    if (fehler) {
+      setHint(fehler)
+      window.setTimeout(() => setHint(""), 6000)
+      return
+    }
+    setHint("")
+    const win = window.open("", "ki-studio-workflow")
+    if (!win) return
+    try {
+      // a fresh window is still blank (same origin); an open ComfyUI window is another origin
+      if (win.location.href === "about:blank") win.location.href = COMFY_ROHFORM_URL
+    } catch {
+      // already showing ComfyUI – its extension loads the workflow by itself
+    }
+    win.focus()
+  }
+  return (
+    <span className="relative mr-3 flex shrink-0 items-center">
+      <button
+        type="button"
+        onClick={() => void show()}
+        title="Blick unter die Haube: der zuletzt an ComfyUI gesendete Workflow, genau so, wie ComfyUI ihn bekommen hat"
+        className="text-q-body-sm-medium text-q-text-secondary underline underline-offset-4 transition-colors hover:text-primary"
+      >
+        ComfyUI-Rohform
+      </button>
+      {hint ? (
+        <span className="absolute top-full right-0 z-50 mt-2 w-72 rounded-lg border border-white/10 bg-black/85 px-3 py-2 text-xs text-q-text-secondary backdrop-blur-md">
+          {hint}
+        </span>
+      ) : null}
+    </span>
   )
 }
 
@@ -5328,6 +5378,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             zoom at the bottom left and the wide button under the result; back with „Zurück zum
             Ablauf“ on the projects page. This gap keeps „Zurücksetzen“ on the right. */}
         <div className="min-w-0 flex-1" />
+        {/* Hendrik 27.11.2026: a look under the hood – the workflow exactly as it went to ComfyUI */}
+        {!showProjects ? <ComfyRohform /> : null}
         {/* Hendrik 19.11.2026: „Zurücksetzen“ in the top row, „Rückgängig“ in the canvas */}
         {entry && !showProjects ? (
           <button

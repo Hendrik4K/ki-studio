@@ -131,6 +131,11 @@ export function createPlatformClient(options: PlatformClientOptions) {
     ): Promise<unknown> {
       return send("POST", "/local/workflow", { model: path, body })
     },
+    /** Local bridge only: put the workflow last really sent to ComfyUI back into the
+        ComfyUI window ("ComfyUI-Rohform" in the workshop). Answers its title and node count. */
+    async showLastSentWorkflow(): Promise<unknown> {
+      return send("POST", "/local/workflow/zuletzt", {})
+    },
     /** Local bridge only: store the current workflow under Ergebnisse/KI-Workflows and,
         with `show`, open the file manager on it. Answers the file's path. */
     async saveWorkflow(show: boolean): Promise<unknown> {

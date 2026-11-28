@@ -187,6 +187,20 @@ export async function previewWorkflow(
   return (await localClient()).workflow(path, body)
 }
 
+/** "ComfyUI-Rohform": the workflow last sent to ComfyUI goes to the ComfyUI window. */
+export async function showLastSentWorkflow(): Promise<{ fehler?: string }> {
+  try {
+    await (await localClient()).showLastSentWorkflow()
+    return {}
+  } catch (error) {
+    // returned, not thrown: Next.js hides the text of thrown errors in the built studio
+    return {
+      fehler:
+        error instanceof Error ? error.message : "Brücke nicht erreichbar",
+    }
+  }
+}
+
 /** Save the workflow last shown as a ComfyUI file; `show` opens its folder too. */
 export async function saveCurrentWorkflow(show: unknown): Promise<unknown> {
   if (show === true) await nurVorOrt()

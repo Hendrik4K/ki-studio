@@ -183,11 +183,15 @@ def comfy(method, path, body=None, base=COMFY):
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             text = resp.read().decode()
-            return json.loads(text) if text else None
+            answer = json.loads(text) if text else None
     except urllib.error.HTTPError as err:
         raise ValueError(err.read().decode(errors="replace")[:500]) from err
     except (urllib.error.URLError, ConnectionError, TimeoutError) as err:
         raise ComfyDown() from err
+    # „ComfyUI-Rohform“ in der Werkstatt: jeden Auftrag merken, den ComfyUI wirklich angenommen hat
+    if method == "POST" and path == "/prompt" and base == COMFY and isinstance(body, dict):
+        remember_sent(body.get("prompt"))
+    return answer
 
 
 def port_besitzer(host, port):
@@ -6107,7 +6111,36 @@ def show_workflow(titel, workflow, running):
     with current_workflow_lock:
         current_workflow.update(version=current_workflow["version"] + 1, titel=titel, workflow=workflow,
                                 modelle=workflow_models(workflow), laeuft=running)
+        if running and workflow is last_sent["workflow"]:
+            last_sent["titel"] = titel  # schönerer Titel vom Auftrag selbst (Werkzeug oder Modell)
         return current_workflow["version"]
+
+
+# --- „ComfyUI-Rohform“ (Werkstatt, obere Leiste): der zuletzt wirklich an ComfyUI gesendete Workflow ------
+# comfy() merkt sich jeden angenommenen /prompt; der Klick legt ihn als „aktuellen Workflow“ hin, und das
+# ComfyUI-Fenster (?kistudio) zeigt ihn als Graph – genau so, wie er an ComfyUI ging.
+last_sent = {"titel": "", "workflow": None, "zeit": 0.0}
+
+
+def remember_sent(workflow):
+    if not isinstance(workflow, dict) or not workflow:
+        return
+    try:
+        shown = numbered(workflow)  # schon nummeriert bleibt gleich; sonst Nummern statt Namen für ComfyUI
+        titel = (workflow_models(shown) or ["ComfyUI-Auftrag"])[0]
+    except (AttributeError, KeyError, TypeError):
+        return
+    with current_workflow_lock:
+        last_sent.update(titel=titel, workflow=workflow if shown == workflow else shown, zeit=time.time())
+
+
+def show_last_sent():
+    with current_workflow_lock:
+        workflow, titel, zeit = last_sent["workflow"], last_sent["titel"], last_sent["zeit"]
+    if not workflow:
+        raise ValueError("Seit dem Start der Brücke ging noch kein Auftrag an ComfyUI – starte zuerst einen Ablauf.")
+    version = show_workflow(titel, workflow, running=True)
+    return {"version": version, "titel": titel, "zeit": zeit, "knoten": len(workflow)}
 
 
 def preview_workflow(model, body):
@@ -13811,6 +13844,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: (cancel_garment3d(parts[2]), self.send_json(202, {"status": "canceled"})))
         if path == "/local/models/open":
             return self.guarded(lambda: self.send_json(200, open_models_folder(self.read_body().get("art"))))
+        if path == "/local/workflow/zuletzt":  # „ComfyUI-Rohform“ in der Werkstatt
+            return self.guarded(lambda: self.send_json(200, show_last_sent()))
         if path == "/local/workflow/save":
             return self.guarded(lambda: self.send_json(200, save_workflow(bool(self.read_body().get("zeigen")))))
         if path == "/local/workflow":
