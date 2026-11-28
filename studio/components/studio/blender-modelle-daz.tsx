@@ -39,6 +39,7 @@ import { create } from "zustand"
 import { cn } from "@/lib/utils"
 import { BalkenRegler, Regler } from "./blender-modelle-stoff"
 import { useFsk18Fest } from "./fsk18"
+import { textListeLesen } from "@/lib/studio/helfer"
 
 /* ---------- sets ---------- */
 
@@ -1772,17 +1773,7 @@ function KeineHaareSchild() {
 const VERSTECKT_KEY = "ki.daz-ausgeblendet"
 const OHNE_HAARE = "ohne-haare"
 
-function versteckteLesen(): string[] {
-  try {
-    const roh = window.localStorage.getItem(VERSTECKT_KEY)
-    const liste: unknown = roh ? JSON.parse(roh) : []
-    return Array.isArray(liste)
-      ? liste.filter((x): x is string => typeof x === "string")
-      : []
-  } catch {
-    return []
-  }
-}
+const versteckteLesen = () => textListeLesen(VERSTECKT_KEY)
 
 // big like „STANDARD-POSE“, a little smaller – level with the person's name over the picture
 // (Hendrik 19.11.2026)

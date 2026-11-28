@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils"
 import { ZonenRegler } from "@/components/studio/zonen-regler"
 import type { ReglerZone } from "@/components/studio/zonen-regler"
 import { TeileKasten, ZugeschnittenBild } from "./blender-modelle-daz"
+import { warte } from "@/lib/studio/helfer"
 
 /*
  * Kleiderschrank K3 (Hendrik 21.11.2026): under the person's picture a menu of the pieces worn – a small
@@ -778,8 +779,6 @@ export function StoffMenue({
 }
 
 /* ---------- the close-up (Live-Blender) ---------- */
-
-const warte = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export type NahWahl = {
   art: "ganz" | "teil"

@@ -88,6 +88,7 @@ import {
   useZurueckZu,
 } from "./blender-model-block"
 import type { DazPose, Sammlung } from "./blender-model-block"
+import { warte } from "@/lib/studio/helfer"
 
 const ORANGE = "#e87d0d"
 
@@ -96,8 +97,6 @@ const ENTWURF_KEY = "ki.blender-vorlage-entwurf"
 
 /** What is being edited: a Vorlage (its id) or a new one (no id yet). */
 type Entwurf = Omit<BlenderVorlage, "id" | "zeit"> & { id?: string }
-
-const warte = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** DAZ figures dressed here are named after their character file: "daz:<.duf>" */
 const DAZ = "daz:"

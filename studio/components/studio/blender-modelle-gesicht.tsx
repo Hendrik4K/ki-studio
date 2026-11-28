@@ -9,6 +9,7 @@ import { create } from "zustand"
 
 import type { VorlageDaz } from "@/lib/studio/blender-vorlagen"
 import { cn } from "@/lib/utils"
+import { warte } from "@/lib/studio/helfer"
 
 /**
  * Gesichts-Vorschau of the „Aussehen“ section (Hendrik 20.11.2026): a small portrait in clear portrait
@@ -19,8 +20,6 @@ import { cn } from "@/lib/utils"
 const API = "/api/gesicht-vorschau"
 /** wait after the last change before asking Blender */
 const WARTEN_MS = 900
-
-const warte = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** what the portrait shows of a Vorlage – the body and the nails are not in it */
 export function gesichtWahl(daz: VorlageDaz) {

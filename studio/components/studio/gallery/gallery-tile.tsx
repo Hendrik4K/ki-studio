@@ -42,6 +42,7 @@ import { EntryIcon } from "../workshop-entries"
 import { VideoBadge } from "../video-badge"
 import type { TileRect } from "./justified-engine"
 import type { GalleryItem, LoadTier } from "./gallery-types"
+import { isLocalFile } from "@/lib/studio/helfer"
 
 /** The model whose picture a tile's watermark shows: the one that made it – for a tool's result the
     AI model it ran on ("3D-Ansicht veredeln · FLUX.2 Klein 4B"). */
@@ -119,11 +120,6 @@ export interface GalleryTileProps {
 
 function rectStyle(rect: TileRect, top: number): CSSProperties {
   return { left: rect.x, top, width: rect.width, height: rect.height }
-}
-
-/** Results of this PC lie in the bridge's folders (Ergebnisse); cloud ones only online. */
-function isLocalFile(url: string) {
-  return /^http:\/\/(127\.0\.0\.[12]|localhost):(8189|8199)\/files\//.test(url)
 }
 
 /** The buttons of a result – on the tile (top right, on hover) and under the opened picture.
