@@ -53,6 +53,10 @@ def warten(weg, abbruch_weg, max_s, messung):
             g.log(LOG, "ZU HEISS – Auftrag wird abgebrochen", messung.tmax)
             g.rufe("POST", abbruch_weg, {})
             return {**s, "status": "abgebrochen (zu heiß)"}
+        if messung.fremd:
+            g.log(LOG, "VORRANG/SCHUTZ – Auftrag wird abgebrochen:", messung.fremd)
+            g.rufe("POST", abbruch_weg, {})
+            return {**s, "status": f"abgebrochen ({messung.fremd})"}
     g.rufe("POST", abbruch_weg, {})
     return {**s, "status": f"abgebrochen (über {max_s} s)"}
 
@@ -60,6 +64,8 @@ def warten(weg, abbruch_weg, max_s, messung):
 def auftrag(name, art, body, bedarf_gb):
     """Ein Auftrag mit Sicherheitsprüfung, Messung und Zeit. art: modell | tool | licht."""
     ok, info = g.sicher(bedarf_gb, WARTE_MAX, LOG)
+    if ok and art == "modell" and not g.karte_allein(LOG):  # Blender nie neben einem geladenen ComfyUI
+        ok, info = False, "Karte nicht leer"
     if not ok:
         g.log(LOG, f"{name}: übersprungen – kiste nicht frei ({info})")
         return {"name": name, "status": "übersprungen", "grund": info}

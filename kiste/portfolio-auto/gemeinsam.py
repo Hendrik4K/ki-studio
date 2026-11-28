@@ -5,6 +5,8 @@ Brücke und ComfyUI werden über ~/ki-studio-app/bau/frag.sh gefragt (der Zugang
 """
 import glob
 import json
+import shutil
+from urllib.parse import unquote, urlparse
 import os
 import subprocess
 import time
@@ -13,6 +15,7 @@ HOME = os.path.expanduser("~")
 REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 STATE = os.environ.get("PA_STATE") or os.path.join(HOME, ".local", "state", "ki-portfolio-auto")
 FRAG = os.path.join(HOME, "ki-studio-app", "bau", "frag.sh")
+COMFY_AUSGABE = os.path.realpath(os.path.join(HOME, "ki-studio", "ComfyUI", "output"))
 BRUECKE = "http://127.0.0.2:8199"
 COMFY = "http://127.0.0.2:8191"
 WEB = "http://127.0.0.2:3100"
@@ -92,6 +95,15 @@ def gpu_prozesse():
         r = subprocess.run(["ps", "-o", "user:32=", "-p", pid], capture_output=True, text=True)
         liste.append((int(pid), r.stdout.strip() or "?", round(gb, 1)))
     return liste
+
+
+GRENZE_FREMD_ZUWACHS_GB = 1.0   # so viel darf KI_User während eines eigenen Auftrags dazunehmen
+GRENZE_RAM_NOT_GB = 16          # weniger frei → eigenen Auftrag abbrechen
+
+
+def fremd_vram_gb():
+    """Grafikspeicher (GB), den Prozesse von KI_User gerade halten."""
+    return round(sum(gb for _, konto, gb in gpu_prozesse() if konto == FREMDES_KONTO), 1)
 
 
 def cpu_sekunden(konto):
@@ -181,8 +193,43 @@ def laden(url, ziel):
         ziel = f"{basis} ({n}){endung}"
         n += 1
     os.makedirs(os.path.dirname(ziel), exist_ok=True)
-    frag(url, "-o", ziel, "-m", "300", timeout=330)
+    # 28.11.2026: /files/ gibt die Brücke nur mit Studio-Cookie heraus, der Schlüssel reicht nicht – bis dahin landete
+    # {"detail": "Kein Zugang"} als .png im Ordner. Eigene Ergebnisse liegen ohnehin hier: direkt von der Platte kopieren.
+    weg = unquote(urlparse(url or "").path)
+    if weg.startswith("/files/"):
+        quelle = os.path.realpath(os.path.join(COMFY_AUSGABE, weg[len("/files/"):]))
+        if quelle.startswith(COMFY_AUSGABE + os.sep) and os.path.isfile(quelle):
+            shutil.copy2(quelle, ziel)
+    else:
+        frag(url, "-o", ziel, "-m", "300", timeout=330)
+    if os.path.isfile(ziel):
+        with open(ziel, "rb") as fh:
+            kopf = fh.read(16)
+        if not kopf or kopf.lstrip().startswith(b"{") or kopf.lstrip().startswith(b"<"):
+            log("laden.log", "kein Bild (Fehlerantwort) verworfen:", url, kopf[:60])
+            os.remove(ziel)  # die Fehlerantwort, keine Ergebnisdatei
     return ziel if os.path.isfile(ziel) and os.path.getsize(ziel) > 0 else None
+
+
+def comfy_leeren():
+    """Eigenes ComfyUI (ki-comfyui, 8191) gibt seine geladenen Modelle ab – wie es die Brücke selbst tut."""
+    frag(COMFY + "/free", "-X", "POST", "-H", "Content-Type: application/json",
+         "--data-binary", '{"unload_models": true, "free_memory": true}', "-m", "60", timeout=90)
+
+
+def karte_allein(logdatei, rest_gb=3.0, warte_s=120):
+    """Nur EIN Programm auf der Karte (28.11.2026): beide Abstürze von kiste (27.11. 13:42, 28.11. 02:40) kamen, als
+    zwei Prozesse gleichzeitig Grafikspeicher hielten (fremder Prozess + MiniMax; ComfyUI mit FLUX + Blender).
+    Vor Blender, 3D und MiniMax gibt ComfyUI deshalb alles ab, und es geht erst weiter, wenn die Karte fast leer ist."""
+    comfy_leeren()
+    ende = time.time() + warte_s
+    while time.time() < ende:
+        benutzt = vram()[0]
+        if benutzt < rest_gb:
+            return True
+        time.sleep(3)
+    log(logdatei, f"Karte nicht leer geworden ({vram()[0]:.1f} GB belegt, Prozesse {gpu_prozesse()}) – Auftrag übersprungen")
+    return False
 
 
 def sicher(bedarf_gb, warte_max_s, logdatei):
@@ -229,6 +276,11 @@ class Messung(threading.Thread):
         self.last_summe = self.n = 0
         self.tmax = {}
         self.zu_heiss = False
+        # Absturzschutz (28.11.2026, nach dem Absturz vom 27.11. 13:42, 1,5 min nach dem MiniMax-Start):
+        # KI_User greift wieder auf die Karte zu oder der Arbeitsspeicher wird knapp → sofort abbrechen,
+        # damit nie zwei große Prozesse gleichzeitig um VRAM/RAM kämpfen. fremd = Grund oder None.
+        self.fremd = None
+        self.fremd_start = fremd_vram_gb()
 
     def run(self):
         while not self.halt:
@@ -239,6 +291,12 @@ class Messung(threading.Thread):
                 self.tmax[k_] = max(self.tmax.get(k_, 0), v)
                 if (k_ == "junction" and v >= 104) or (k_ == "mem" and v >= 100):
                     self.zu_heiss = True
+            if self.n % 2 == 0 and not self.fremd:
+                fv, ram = fremd_vram_gb(), ram_frei_gb()
+                if fv > self.fremd_start + GRENZE_FREMD_ZUWACHS_GB:
+                    self.fremd = f"KI_User belegt wieder Grafikspeicher ({self.fremd_start:.1f} → {fv:.1f} GB)"
+                elif ram < GRENZE_RAM_NOT_GB:
+                    self.fremd = f"Arbeitsspeicher knapp ({ram:.0f} GB frei)"
             time.sleep(1)
 
     def werte(self):

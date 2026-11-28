@@ -167,10 +167,14 @@ def main():
         g.log(LOG, "MiniMax:", meta["status"], f"({len(liste)} Aufträge)")
         return 1 if fehler else 0
     # freie Karte: eigenes ComfyUI leeren, dann wie jeder Auftrag warten (höchstens 1 h, sonst überspringen)
-    comfy_leeren()
     ok, info = g.sicher(BEDARF_GB, 3600, LOG)
-    if ok and g.ram_frei_gb() < 50:
-        ok, info = False, f"RAM frei {g.ram_frei_gb():.0f} GB < 50 GB"
+    if ok and not g.karte_allein(LOG):
+        ok, info = False, "Karte nicht leer"
+    if ok and g.ram_frei_gb() < 90:
+        ok, info = False, f"RAM frei {g.ram_frei_gb():.0f} GB < 90 GB"
+    if ok and g.fremd_vram_gb() > 1:
+        # 27.11.: KI_User hielt noch einen GPU-Prozess (Pause zwischen zwei Schritten) – nur bei ganz leerer Karte
+        ok, info = False, f"KI_User hält noch {g.fremd_vram_gb()} GB Grafikspeicher"
     if not ok:
         meta["status"] = f"übersprungen – kiste nicht frei ({info})"
         json.dump(meta, open(os.path.join(ordner, "minimax-ergebnisse.json"), "w", encoding="utf-8"),
@@ -193,6 +197,8 @@ def main():
         time.sleep(5)
         if m.zu_heiss:
             grund = f"zu heiß {m.tmax}"
+        elif m.fremd:
+            grund = m.fremd
         elif time.time() - t0 > 2 * 3600:
             grund = "über 2 h"
         if grund:
