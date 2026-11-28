@@ -1,30 +1,27 @@
-# Studio layout contract
+# `layouts/studio.tsx` – der ganze Bildschirm
 
-`studio.tsx` is the full creative workspace. Six structural parts stay intact
-when adapting; replace their content, not their presence:
+`studio.tsx` setzt das Studio zusammen. Die Arbeit selbst steckt in den Bereichs-Dateien unter
+`components/studio/`; hier wird nur entschieden, was gerade zu sehen ist. Neue Logik gehört nicht hierher.
 
-1. **Projects-first sidebar** (`StudioSidebar`): Home, All Generations, the
-   project list with rename/delete, the key status row. Collapsible.
-2. **Atmosphere**: `HERO_GLOW` radial glow and `HERO_DOTS` dot-field masked by
-   `HERO_DOTS_MASK` behind the hero. Tune colours, keep the depth.
-3. **`HeroComposition`**: three latest ready outputs, falling back to
-   `/presets/placeholder-*.svg` until the product has real media.
-4. **`StudioPromptBox` dock**: mode rail (surfaces), one headline setting pill,
-   the settings dialog pill, one mixed reference picker, compact media chips,
-   model-appropriate frame/source slots, and the lime Generate CTA that turns
-   into Cancel while running. Home renders it inline; feed views
-   render it floating over one smooth bottom scrim.
-5. **Explore / My Projects** section under the dock with at least two
-   `TemplateItem` presets in `components/studio/template-picker.tsx`.
-6. **`UserGenerations` feed**: edge-to-edge, virtualized, justified rows;
-   generating and failed tiles stay visible.
+## Teile
 
-Rules:
+1. **Seitenleiste** (`StudioSidebar` aus `components/studio/sidebar.tsx`): Home, Alle Ergebnisse, die Bereiche
+   je Maschine (dieser PC, kiste), die Abläufe der Werkstatt, Projekte. Einklappbar.
+2. **Home**: Hintergrund (`HERO_GLOW`, `HERO_DOTS`, `HERO_DOTS_MASK`), die drei neuesten Ergebnisse (bis dahin
+   die Zeichnungen `HERO_FALLBACKS` aus `public/presets/`), die Kacheln der Bereiche (`AREA_TEXT`) und das Dock.
+3. **Dock** (`StudioPromptBox`): Prompt, Modell, Einstellungen, Bilder als Vorlage, Erzeugen/Abbrechen. Home
+   zeigt es eingebettet, die Ergebnis-Ansichten schwebend über dem unteren Rand.
+4. **Ergebnisse** (`UserGenerations`): randlos, virtualisiert, Blocksatz-Zeilen; laufende und fehlgeschlagene
+   Kacheln bleiben sichtbar.
+5. **Bereiche**: eine Weiche nach `view.kind` (`StudioView` in `sidebar.tsx`) – Werkstatt/Abläufe
+   (`FashionWorkshop`), Übersetzung, Modelltraining, Speicher, Musik, Vocals, Home, Alle, Projekt.
 
-- Studio is full-bleed: no `max-w-*` container on the shell.
-- One controlled dock state (`prompt`, `media`, active model and settings) is
-  shared by Home and feed views. Infer input mode from media; do not fork state.
-- View state is `{ kind: "home" | "all" | "project" }`; a project view filters
-  `galleryItems` by `projectId` — do not keep a second history.
-- All shipped presets, hero fallbacks and template copy are placeholders and
-  must be replaced before shipping.
+## Regeln
+
+- Randlos: kein `max-w-*`-Rahmen um die ganze Seite.
+- Ein gemeinsamer Zustand für das Dock (Prompt, Bilder, aktives Modell, Einstellungen), den Home und
+  Ergebnis-Ansichten teilen. Die Art des Auftrags aus den Bildern ableiten, den Zustand nicht verdoppeln.
+- Eine Projekt-Ansicht filtert `galleryItems` nach `projectId` – keinen zweiten Verlauf führen.
+- Ein neuer Bereich: Art in `StudioView` (sidebar.tsx), Zeile in der Seitenleiste, hier ein Fall in der Weiche,
+  die Arbeit in einer eigenen Datei (siehe `../../ARCHITEKTUR.md`, „So kommt etwas Neues dazu“).
+- Die Datei ist schon über 2 000 Zeilen lang: Teile, die wachsen, in eigene Dateien auslagern.
