@@ -23,6 +23,7 @@ import {
   TIEFENSCHAERFE,
   variantenAusBlenden,
 } from "./reihen/tiefenschaerfe"
+import { VORLAGE_GENAU_PROMPT } from "./prompt-texte"
 
 /**
  * Studio-Reihen: the professor's teaching workflows (Brennweite, Einstellung, Tiefenschärfe, Position).
@@ -142,8 +143,7 @@ export function lichtWahlVon(
 /** The words every picture of a Vergleich starts with – before each variant's own kiText (the
     bridge translates them). The block's prompt field shows them and can change them (Hendrik
     22.11.2026); without a change the series runs with exactly the words it always had. */
-export const REIHE_PROMPT_BASIS =
-  "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und Brennweite, dieselben Formen und Farben."
+export const REIHE_PROMPT_BASIS = VORLAGE_GENAU_PROMPT
 
 /** The series' old standard words (REIHE_PROMPT_BASIS and its kiBasis) – every AI's before Runde 6. */
 function reiheAlterStandard(reihe: StudioReihe): string {

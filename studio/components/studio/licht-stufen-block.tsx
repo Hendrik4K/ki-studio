@@ -52,6 +52,7 @@ import {
   kiWerteVon,
   modellFelder,
 } from "@/lib/studio/modell-werte"
+import { VORLAGE_GENAU_PROMPT } from "@/lib/studio/prompt-texte"
 
 /** The name of the AI that made a block's photos (from result.kiKey) – older results did not say
     which FLUX Klein it was. */
@@ -105,8 +106,7 @@ export const BLENDER_ORANGE = "#e87d0d"
     Blender (low strength, „genau wie die Vorlage“), on the right Krea paints the person anew as a
     photographed human – pose, framing, clothes and the light's direction stay, the 3D look goes.
     Tests: Tests von Claude, 20.11.2026. */
-const KREA_NAH =
-  "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und Brennweite, dieselben Formen und Farben."
+const KREA_NAH = VORLAGE_GENAU_PROMPT
 const KREA_ECHT =
   "Echtes Foto eines echten Menschen, kein 3D-Render, keine Computergrafik, keine Puppe. Dieselbe Person in derselben Pose, derselbe Bildausschnitt, dieselbe Kleidung, dieselben Accessoires und dieselbe Frisur wie in der Vorlage – aber mit echter Haut mit Poren und feinen Härchen, echten Haaren mit einzelnen Strähnen und lebendigen Augen."
 /** from this „Realismus“ on, Krea paints the person anew (KREA_ECHT, 16 steps) */
