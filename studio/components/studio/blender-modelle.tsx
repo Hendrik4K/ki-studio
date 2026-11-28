@@ -76,7 +76,7 @@ import {
 } from "./blender-modelle-stoff"
 import { TeileAnziehen, teileVon } from "./blender-modelle-teile"
 import { Fsk18, useFsk18Fest } from "./fsk18"
-// Hendrik 26.11.2026: the „NO FAB!“ penguin (./no-fab) is no longer shown – her pairs keep her dressed
+// Hendrik 26.11.2026: the „NO FAB!“ penguin is no longer shown (no-fab.tsx removed 28.11.2026) – her pairs keep her dressed
 import {
   PosenWahl,
   PoseGross,
