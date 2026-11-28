@@ -13,11 +13,12 @@ import {
 
 import { listDazPoses, listRooms } from "@/generation/actions"
 import {
+  KI_WAHL,
   naeheOfTreue,
   shotFromText,
   shotLabel,
 } from "@/lib/studio/fashion-flow"
-import type { FlowBlock, LichtKi, ModelChoice } from "@/lib/studio/fashion-flow"
+import type { FlowBlock, ModelChoice } from "@/lib/studio/fashion-flow"
 import { useEigenePosen } from "@/lib/studio/posen-namen"
 import {
   SHOTS_POSEN_FIGUR,
@@ -299,13 +300,7 @@ export function ShotsKiSchalter({
   const art = shotsModellArt(block)
   const ki = shotsKi(block)
   // Hendrik 26.11.2026: bei „AI“ ist FLUX.2 Klein ganz ausgeblendet (es nimmt keine Referenzbilder)
-  const wahl = (
-    [
-      ["flux2", "FLUX.2 Klein"],
-      ["flux", "FLUX 3 Klein"],
-      ["krea", "Krea 2"],
-    ] as [LichtKi, string][]
-  ).filter(([k]) => !(art === "ki" && k === "flux2"))
+  const wahl = KI_WAHL.filter(([k]) => !(art === "ki" && k === "flux2"))
   const stelle = Math.max(
     0,
     wahl.findIndex(([k]) => k === ki)

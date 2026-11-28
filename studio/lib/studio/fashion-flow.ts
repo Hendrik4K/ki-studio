@@ -710,6 +710,13 @@ export const LICHT_KIS = {
 export type LichtKi = keyof typeof LICHT_KIS
 /** The Lichtstufen' AI when none is chosen (Hendrik 21.11.2026: FLUX.2 Klein). */
 export const LICHT_KI_STANDARD: LichtKi = "flux2"
+/** The AI chooser in the headers of Lichtstufen, Shots and the Blender Studio's Render, in its order –
+    the short names shown there (LICHT_KIS has the long ones). One list for all three (Aufräumen 28.11.2026). */
+export const KI_WAHL: readonly [LichtKi, string][] = [
+    ["flux2", "FLUX.2 Klein"],
+    ["flux", "FLUX 3 Klein"],
+    ["krea", "Krea 2"],
+]
 /** FLUX.2 Klein's standard words in the Lichtstudio, Schärfentiefe-, Brennweiten- and Kamerapositionsstudio
     (Hendrik 26.11.2026, Runde 6 – tested in all four: real person, same pose and light, no smears). English,
     no backdrop (the studio's own background stays) and „person“: the flows do not know a figure's gender

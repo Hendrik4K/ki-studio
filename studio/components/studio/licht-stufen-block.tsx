@@ -27,6 +27,7 @@ import {
   LICHT_QUALITAETEN,
   LICHT_SEITE,
   LICHT_STUFEN,
+  KI_WAHL,
   LICHT_VERGLEICHE,
   lichtPixel,
   naeheOfTreue,
@@ -332,11 +333,7 @@ export function LichtKiSchalter({
   onPatch: (patch: Partial<FlowBlock>) => void
 }) {
   const ki = gewaehlt ?? block.lichtKi ?? LICHT_KI_STANDARD
-  const wahl: [LichtKi, string][] = [
-    ["flux2", "FLUX.2 Klein"],
-    ["flux", "FLUX 3 Klein"],
-    ["krea", "Krea 2"],
-  ]
+  const wahl = KI_WAHL
   const stelle = Math.max(
     0,
     wahl.findIndex(([k]) => k === ki)
