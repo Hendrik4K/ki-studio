@@ -1,7 +1,7 @@
 """Show-Szene fürs 3D-Demo-GIF: kleiner schwebender Raum, die KI-Modelle kommen nacheinander dazu.
 
-Rendert nach jedem neuen Teil ein Bild (Stufe 0 = leerer Raum, dann Sessel, Tischchen, Croissant, Schreibtisch,
-Büste) mit durchsichtigem Grund – im GIF ploppt dann genau das neue Teil samt Schatten auf.
+Rendert nach jedem neuen Teil ein Bild (Stufe 0 = Milchglas-Boden, dann Teppich, Sessel, Tischchen, Croissant,
+Schreibtisch, Büste) mit durchsichtigem Grund – im GIF ploppt dann genau das neue Teil samt Schatten auf.
 Nur CPU (Hausregel): Cycles mit Gerät CPU, dazu llvmpipe statt Grafikkarte:
   LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe blender -b --factory-startup --gpu-backend opengl \
       --python docs/demos/szene_3d.py -- <ordner> [breite] [samples]
@@ -17,6 +17,7 @@ args = sys.argv[sys.argv.index("--") + 1:]
 ORDNER = args[0]
 BREITE = int(args[1]) if len(args) > 1 else 1600
 SAMPLES = int(args[2]) if len(args) > 2 else 96
+NUR_LETZTE = "--probe" in args          # nur das fertige Bild (zum Ausprobieren)
 D3 = os.path.expanduser("~/ki-studio/ComfyUI/output/studio/3d/")
 
 # (Name, Datei, Höhe in m, Lage x/y, Drehung um z in Grad, worauf es steht)
@@ -53,14 +54,22 @@ def quader(name, groesse, lage, mat):
     return o
 
 
-# Raum: Bodenplatte und zwei Wände (hinten, links), warm und ruhig
-boden = material("Boden", (0.11, 0.055, 0.025), 0.4)
-wand = material("Wand", (0.40, 0.35, 0.29), 0.85)
+# Raum: nur eine schwebende Bodenplatte aus Milchglas (keine Wände), darauf ploppt zuerst der Teppich.
+# Milchglas = raues, leicht milchiges Glas; im Bild bleibt es durchsichtig (der Hintergrund des GIFs scheint durch).
+glas = bpy.data.materials.new("Milchglas")
+glas.use_nodes = True
+g = glas.node_tree.nodes["Principled BSDF"]
+g.inputs["Base Color"].default_value = (0.95, 0.97, 1.0, 1)
+g.inputs["Roughness"].default_value = 0.3
+g.inputs["Transmission Weight"].default_value = 0.9       # 10 % milchiger Anteil
+g.inputs["IOR"].default_value = 1.45
+g.inputs["Coat Weight"].default_value = 0.6
+g.inputs["Coat Roughness"].default_value = 0.05
+scene.cycles.film_transparent_glass = True
+scene.cycles.film_transparent_roughness = 1.0
 teppich = material("Teppich", (0.055, 0.085, 0.055), 0.95)
-quader("Boden", (2.9, 2.3, 0.10), (0, 0.35, -0.05), boden)
-quader("Wand hinten", (2.9, 0.10, 1.9), (0, 1.55, 0.9), wand)
-quader("Wand links", (0.10, 2.3, 1.9), (-1.5, 0.35, 0.9), wand)
-quader("Teppich", (1.6, 1.25, 0.012), (-0.35, 0.22, 0.006), teppich)
+quader("Boden", (2.9, 2.3, 0.10), (0, 0.35, -0.05), glas)
+teppich_obj = quader("Teppich", (1.6, 1.25, 0.012), (-0.35, 0.22, 0.006), teppich)
 
 
 def laden(name, datei):
@@ -137,8 +146,9 @@ scene.render.image_settings.color_mode = "RGBA"
 scene.view_settings.view_transform = "AgX"
 
 os.makedirs(ORDNER, exist_ok=True)
-reihenfolge = [t[0] for t in TEILE]
-for stufe in range(len(reihenfolge) + 1):
+objekte["Teppich"] = {"leer": teppich_obj, "netze": []}
+reihenfolge = ["Teppich"] + [t[0] for t in TEILE]
+for stufe in ([len(reihenfolge)] if NUR_LETZTE else range(len(reihenfolge) + 1)):
     sichtbar = set(reihenfolge[:stufe])
     for name, o in objekte.items():
         for n in [o["leer"]] + o["netze"] + list(o["leer"].children_recursive):

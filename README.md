@@ -1,6 +1,8 @@
 # <img src="docs/bilder/logo.png" height="34" alt=""> KI-Studio <a href="README.en.md"><img align="right" src="docs/bilder/flagge-gb.svg" height="22" alt="English" title="English"></a><a href="README.md"><img align="right" src="docs/bilder/flagge-de.svg" height="22" alt="Deutsch" title="Deutsch"></a><img align="right" src="docs/bilder/sprache.svg" height="22" alt="Sprache" title="Sprache wählen">
 
-**Proof of Concept: Ein eigenes KI-Studio für die Hochschule. Bilder, Videos, 3D-Modelle, Schnittmuster, Stimmen, Musik und Code, alles mit offenen Modellen auf eigener Hardware. Keine Cloud, kein Abo, und die Daten bleiben im Haus.**
+**Lokale Bild- und Videomodelle, die nicht mehr brauchen als Strom und eine gute Idee: Mit dem KI-Studio habe ich sie während meines Studiums von null auf nutzbar für alle gebracht.**
+
+So können alle Studierenden unserer Hochschule die stärksten offenen KI-Modelle nutzen, ohne einen Cent mehr zu bezahlen, als am Ende der Strom kostet. Die Kosten pro Ergebnis fallen damit auf einen Bruchteil der Abogebühren, denn lokale KI braucht kein Abo, um rund um die Uhr zu laufen.
 
 <p align="center"><img src="https://img.shields.io/badge/Status-Proof%20of%20Concept-d1fe17" alt="Proof of Concept"> <img src="https://img.shields.io/badge/Linux-Fedora%2044-294172" alt="Fedora 44"> <img src="https://img.shields.io/badge/GPU-AMD%20%C2%B7%20ROCm%20%C2%B7%20ohne%20Nvidia-ED1C24" alt="AMD ROCm, ohne Nvidia"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Keine Cloud"> <img src="https://img.shields.io/badge/Modelle-offen%20%26%20lokal-4f8cff" alt="Offene Modelle"></p>
 

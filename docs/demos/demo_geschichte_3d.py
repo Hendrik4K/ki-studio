@@ -45,7 +45,7 @@ BL2, SORT2 = 15.4, (15.75, 16.8)
 MOD2, BAU2 = 16.9, (17.1, 18.6)
 SHOW = (20.2, 20.8)
 RAUM = 20.8
-PLOPP = [21.4, 22.0, 22.6, 23.2, 23.8]                    # Sessel, Tischchen, Croissant, Schreibtisch, Büste
+PLOPP = [21.3, 21.9, 22.5, 23.1, 23.7, 24.3]              # Teppich, Sessel, Tischchen, Croissant, Schreibtisch, Büste
 ENDE = (26.6, 27.2)
 DAUER = 27.4
 N = int(FPS * DAUER)
@@ -157,7 +157,7 @@ def grau(t, name):
 # ---------- Show-Szene ----------
 class Szene:
     def __init__(self, ordner):
-        self.stufen = [Image.open(os.path.join(ordner, f"stufe_{i}.png")).convert("RGBA") for i in range(6)]
+        self.stufen = [Image.open(os.path.join(ordner, f"stufe_{i}.png")).convert("RGBA") for i in range(len(PLOPP) + 1)]
         alpha = np.maximum.reduce([np.asarray(s.getchannel("A")) for s in self.stufen])
         ys, xs = np.nonzero(alpha > 8)
         rand = 12
@@ -170,12 +170,22 @@ class Szene:
         self.neu = []
         for a, b in zip(self.stufen, self.stufen[1:]):
             x, y = np.asarray(a, np.int16), np.asarray(b, np.int16)
-            m = Image.fromarray(((np.abs(x - y).sum(-1) > 24) * 255).astype(np.uint8))
-            m = m.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(3))
+            m = Image.fromarray(((np.abs(x - y).sum(-1) > (150 if not self.neu else 24)) * 255).astype(np.uint8))
+            # Teppich: nur starke Änderung zählt, seine schwache Spiegelung in der Glaskante kommt erst mit dem Ende
+            # Glasrauschen an den Bodenkanten ist dünn: Kern des neuen Teils suchen, alles weit davon weg verwerfen
+            kern = np.nonzero(np.asarray(m.filter(ImageFilter.MinFilter(9))) > 128)
+            if len(kern[0]):
+                rand = int(30 * S)
+                weg_maske = np.zeros(m.size[::-1], np.uint8)
+                weg_maske[max(0, kern[0].min() - rand):kern[0].max() + rand, max(0, kern[1].min() - rand):kern[1].max() + rand] = 1
+                m = Image.fromarray(np.asarray(m) * weg_maske)
+            duenn = 5 if not self.neu else 3
+            m = m.filter(ImageFilter.MinFilter(duenn)).filter(ImageFilter.MaxFilter(duenn + 6)).filter(ImageFilter.GaussianBlur(3))
             ys, xs = np.nonzero(np.asarray(m) > 128)
             teil = b.copy()
             teil.putalpha(Image.fromarray(np.minimum(np.asarray(m), np.asarray(b.getchannel("A")))))
-            self.neu.append((teil, (xs.mean(), ys.max())))
+            # Teppich (flach, erstes Teil) wächst aus seiner Mitte, Möbel aus dem Fußpunkt
+            self.neu.append((teil, (xs.mean(), ys.mean() if not self.neu else ys.max())))
 
     def bild(self, t):
         """die Szene zum Zeitpunkt t (Größe wie gerendert, durchsichtig)"""
@@ -189,20 +199,6 @@ class Szene:
                 gross = teil.resize((max(1, int(teil.width * k)), max(1, int(teil.height * k))), Image.LANCZOS)
                 grund.alpha_composite(gross, (int(fx - fx * k), int(fy - fy * k)))
         return grund
-
-
-def puff(bild, x, y, f):
-    """kleiner Lime-Ring beim Aufploppen"""
-    if not 0 < f < 1:
-        return
-    d = ImageDraw.Draw(bild)
-    r = 18 + 80 * ease_out(f)
-    a = int(220 * (1 - f))
-    d.ellipse([(x - r) * S, (y - r * 0.35) * S, (x + r) * S, (y + r * 0.35) * S], outline=LIME + (a,), width=int(3 * S))
-    for i in range(6):
-        w = i * math.pi / 3 + 0.3
-        px, py = x + math.cos(w) * r * 1.1, y + math.sin(w) * r * 0.45 - 10 * f
-        d.ellipse([(px - 3) * S, (py - 3) * S, (px + 3) * S, (py + 3) * S], fill=LIME + (a,))
 
 
 SZENE_OBJ = None
@@ -221,10 +217,6 @@ def show(bild, t):
         k.putalpha(k.getchannel("A").point(lambda v: int(v * a)))
     x0, y0 = int(MITTE * S - k.width / 2), int((CY - 8) * S - k.height / 2)
     bild.alpha_composite(k, (x0, y0))
-    skala = k.width / sz.width
-    for i, s in enumerate(PLOPP):
-        _, (fx, fy) = SZENE_OBJ.neu[i]
-        puff(bild, (x0 + fx * skala) / S, (y0 + fy * skala) / S, (t - s - 0.15) / 0.6)
     if t >= PLOPP[-1] + 0.6:   # Unterzeile
         txt = "Fünf KI-Modelle, ein Raum – alles lokal gerechnet"
         f = font(18, "Medium")

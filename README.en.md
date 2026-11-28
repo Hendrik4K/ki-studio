@@ -1,6 +1,8 @@
 # <img src="docs/bilder/logo.png" height="34" alt=""> KI-Studio <a href="README.en.md"><img align="right" src="docs/bilder/flagge-gb.svg" height="22" alt="English" title="English"></a><a href="README.md"><img align="right" src="docs/bilder/flagge-de.svg" height="22" alt="Deutsch" title="Deutsch"></a><img align="right" src="docs/bilder/sprache.svg" height="22" alt="Language" title="Choose language">
 
-**Proof of concept: a self-hosted AI studio for universities. Images, videos, 3D models, sewing patterns, voices, music and code, all with open models on your own hardware. No cloud, no subscription, and the data stays in the building.**
+**Local image and video models that need nothing more than electricity and a good idea: with KI-Studio, I took them from zero to usable for everyone during my studies.**
+
+This lets every student at our university use the strongest open AI models without paying a single cent more than the electricity costs in the end. The cost per result drops to a fraction of subscription fees, because local AI doesn't need a subscription to run 24/7.
 
 <p align="center"><img src="https://img.shields.io/badge/Status-Proof%20of%20Concept-d1fe17" alt="Proof of Concept"> <img src="https://img.shields.io/badge/Linux-Fedora%2044-294172" alt="Fedora 44"> <img src="https://img.shields.io/badge/GPU-AMD%20%C2%B7%20ROCm%20%C2%B7%20no%20Nvidia-ED1C24" alt="AMD ROCm, no Nvidia"> <img src="https://img.shields.io/badge/Cloud-none-555" alt="No cloud"> <img src="https://img.shields.io/badge/Models-open%20%26%20local-4f8cff" alt="Open models"></p>
 
