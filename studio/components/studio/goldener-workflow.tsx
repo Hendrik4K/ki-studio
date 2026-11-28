@@ -968,7 +968,10 @@ async function kiFoto(url: string, a: GwAuswahl, block: FlowBlock): Promise<stri
     const antwort = await fetch("/api/werkstatt", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ aktion: "licht", ki: foto, vorlage: url, ...(ki === "krea" && krea.weich ? { weich: true } : {}) }),
+      // hoechstensWeich (28.11.2026): only Blender's large light, never its fine edges – those put a bright
+      // halo around hair and the render's 3D eye shadow back on the AI face (Karate test, FLUX.2/FLUX 3)
+      body: JSON.stringify({ aktion: "licht", ki: foto, vorlage: url, hoechstensWeich: true,
+        ...(ki === "krea" && krea.weich ? { weich: true } : {}) }),
     })
     const daten = (await antwort.json().catch(() => null)) as { url?: string } | null
     return antwort.ok && daten?.url ? daten.url : foto

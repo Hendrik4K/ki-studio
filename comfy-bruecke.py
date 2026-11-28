@@ -8678,6 +8678,15 @@ def write_zip(path, files, titel):
                         ki = next((line.split(":", 1)[1].strip() for line in fh if line.startswith("Werkzeug:")), "")
                 except OSError:
                     pass
+        if not ki:
+            # sonst eine Bild-KI aus KNOWN_MODELS im Titel oder in den Bildnamen („Blender + FLUX.2 Klein“,
+            # „Foto – Krea 2.png“): verglichen wird das erste Wort des Modellnamens (FLUX, Krea, Qwen …)
+            def erstes_wort(text):
+                return re.split(r"[\s.\-]", text.strip(), maxsplit=1)[0].lower()
+            familien = {erstes_wort(name) for art, name in KNOWN_MODELS.values() if art == "Bild"}
+            teile = [teil.strip() for text_ in [titel] + [os.path.splitext(os.path.basename(n))[0] for n in names]
+                     for teil in re.split(r"[+–]", text_)]
+            ki = next((teil for teil in teile if teil and erstes_wort(teil) in familien), "")
         mit_ki = bool(ki) or "fotorealistisch" in titel or any(re.search(r"\bKI\b", name) for name in names) \
             or any(name.startswith("Ansicht") for name in names)
         text += ["", "Wie es entstanden ist:",
