@@ -1,26 +1,67 @@
-# KI-Studio
+# <img src="docs/bilder/logo.png" height="34" alt=""> KI-Studio <a href="README.en.md"><img align="right" src="docs/bilder/flagge-gb.svg" height="22" alt="English" title="English"></a><a href="README.md"><img align="right" src="docs/bilder/flagge-de.svg" height="22" alt="Deutsch" title="Deutsch"></a><img align="right" src="docs/bilder/sprache.svg" height="22" alt="Sprache" title="Sprache wählen">
 
-Von **Hendrik Göpel (Hendrik4K)**, entwickelt mit Claude (Anthropic) – Urheber und Fremdbestandteile: [URHEBER.md](URHEBER.md).
+**Proof of Concept: Ein eigenes KI-Studio für die Hochschule. Bilder, Videos, 3D-Modelle, Schnittmuster, Stimmen, Musik und Code, alles mit offenen Modellen auf eigener Hardware. Keine Cloud, kein Abo, und die Daten bleiben im Haus.**
 
-Ein lokales KI-Studio für einen Linux-PC mit AMD-Grafikkarte (Radeon RX 7800 XT, 16 GB): Bilder, Videos, 3D-Modelle,
-Mode (Schnittmuster und Stoffsimulation), Stimmen und Code – alles auf dem eigenen Rechner, ohne Cloud-Abo.
-Eine Oberfläche im Browser, dahinter eine Brücke, die die Aufträge auf ComfyUI, Ollama, Blender und eigene
-Python-Werkzeuge verteilt.
+<p align="center"><img src="https://img.shields.io/badge/Status-Proof%20of%20Concept-d1fe17" alt="Proof of Concept"> <img src="https://img.shields.io/badge/Linux-Fedora%2044-294172" alt="Fedora 44"> <img src="https://img.shields.io/badge/GPU-AMD%20%C2%B7%20ROCm%20%C2%B7%20ohne%20Nvidia-ED1C24" alt="AMD ROCm, ohne Nvidia"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Keine Cloud"> <img src="https://img.shields.io/badge/Modelle-offen%20%26%20lokal-4f8cff" alt="Offene Modelle"></p>
 
-**Keine Nvidia-Karte nötig:** Alles läuft auf AMD mit ROCm statt CUDA, auch Werkzeuge wie TRELLIS.2 (3D), die
-eigentlich für Nvidia-Karten gebaut sind. Optional übernimmt ein zweiter Rechner mit Radeon Pro W7900 (48 GB) die
-großen Modelle.
+<p align="center"><img src="docs/demos/bild.gif" width="100%" alt="Demo: aus einem Prompt wird eine Person, die dann Schritt für Schritt bearbeitet wird – Mond, Plüsch-Panda-Anzug, Papierfigur, Graswiese, Bowlingkegel"></p>
 
-## So sieht's aus
+Studierende und Lehrende wollen mit KI arbeiten. Aber unveröffentlichte Arbeiten, Fotos von Personen und Entwürfe gehören nicht auf fremde Server, und Abos für alle sind teuer. Das KI-Studio zeigt, dass es auch anders geht: **ein Rechner im Labor, eine Oberfläche im Browser, und alle Modelle rechnen vor Ort.** Text rein, Bild raus, und dann einfach weiter bearbeiten. Alles in der Demo oben ist ein echter Lauf auf meinem PC.
 
-### Bild – Text rein, Bild raus
+- 🏫 **Für Hochschulen gedacht:** Die Oberfläche ist so gebaut, dass auch Leute ohne Technik-Hintergrund damit arbeiten können: Deutsch rein, Ergebnis raus.
+- 🔒 **Die Daten bleiben im Haus:** Studio und Brücke hören nur auf `127.0.0.1`. Kein Konto, kein Upload, keine Nutzungsdaten.
+- 🟥 **Keine Nvidia-Karte nötig:** Alles läuft auf AMD mit ROCm statt CUDA, auch Werkzeuge wie TRELLIS.2, die eigentlich für Nvidia gebaut sind.
+- 🖥️ **Zwei Rechner, eine Warteschlange:** Mein PC (Radeon RX 7800 XT, 16 GB) rechnet selbst, große Modelle kann ein Labor-PC (Radeon Pro W7900, 48 GB) übernehmen.
 
-Ein Bild entsteht und wird Schritt für Schritt weiter bearbeitet: neuer Hintergrund, neuer Anzug, neuer Stil – und es ändert sich jeweils nur das, worum man bittet. Alle Bilder in der Demo sind echte Läufe mit FLUX 3 Klein auf dem eigenen PC.
+<p align="center"><img src="docs/demos/3d.gif" width="100%" alt="Demo: aus dem Foto einer Büste und aus dem Text „Sofasessel“ werden 3D-Modelle, die zusammen mit Tischchen, Croissant und Schreibtisch eine kleine 3D-Szene ergeben"></p>
 
-<p align="center"><img src="docs/demos/bild.gif" alt="Demo: aus einem Prompt wird eine Person, die dann Schritt für Schritt bearbeitet wird – Mond, Plüsch-Panda-Anzug, Papierfigur, Graswiese, Bowlingkegel" width="100%"></p>
+Gebaut habe ich das KI-Studio ab Herbst 2026 in meinem Praxismodul an der Hochschule Schmalkalden, zusammen mit dem KI-Programmierassistenten Claude. Von Anfang an so, dass andere es nachbauen und nutzen können.
+
+> [!IMPORTANT]
+> **Proof of Concept, kein fertiges Produkt.** Das Studio läuft auf genau einem Rechner (Fedora, AMD RX 7800 XT, 16 GB) und einem Labor-PC. Du darfst es gern ausprobieren, aber ohne Gewähr und ohne Support. Am entspanntesten geht das mit einem KI-Agenten (Prompt im Schnellstart).
 
 <details>
-<summary><b>Bildergebnisse ansehen</b> – 15 Bilder, alle lokal erzeugt</summary>
+<summary><b>🚀 Schnellstart</b></summary>
+
+Du brauchst Linux, eine Grafikkarte mit viel Speicher (getestet mit 16 GB von AMD) und Platz für die Modelle. Für alles sind es rund 200 GB, für den Anfang reicht ein Bildmodell. Die ausführliche Anleitung steht in [WIEDERHERSTELLEN.md](WIEDERHERSTELLEN.md), die Modelle mit Quellen und Prüfsummen in [MODELLE.md](MODELLE.md) und `umgebungen/`.
+
+1. Repo nach `~/ki-studio` klonen, Python 3, Node.js mit pnpm, Blender und ffmpeg installieren.
+2. ComfyUI mit den PyTorch-Paketen für deine Karte einrichten (ROCm für AMD, CUDA für Nvidia).
+3. Ein Bildmodell holen, zum Beispiel FLUX.2 Klein 4B mit Text-Encoder und VAE.
+4. Oberfläche bauen (`studio/`: `pnpm install && pnpm build`) und mit `ki-studio-start.sh` starten. Das Studio öffnet sich unter http://127.0.0.1:3000.
+
+**Du bist ein entspannter Typ oder ein entspanntes Girl?** Dann gib einfach diesen Prompt an deinen KI-Agenten (z. B. Claude Code oder Codex). Er prüft erst, was schon da ist, und fragt dich vor jeder Änderung.
+
+```text
+Hilf mir, das KI-Studio (github.com/Hendrik4K/ki-studio) auf diesem Linux-PC einzurichten.
+Lies zuerst WIEDERHERSTELLEN.md und MODELLE.md aus dem Repo. Prüfe zuerst nur und frag mich vor jeder Änderung:
+1. Welche Grafikkarte, wie viel Grafik- und Arbeitsspeicher, welches Linux? Sag mir ehrlich, ob das reicht
+   (getestet wurde eine AMD RX 7800 XT mit 16 GB).
+2. Sind Python 3, Node.js mit pnpm, git, ffmpeg und Blender da? Fehlt etwas, nenn mir die Befehle,
+   sudo führe ich selbst aus.
+3. Klone das Repo nach ~/ki-studio und richte ComfyUI wie in WIEDERHERSTELLEN.md ein, mit den PyTorch-Paketen
+   für meine Grafikkarte (ROCm für AMD, CUDA für Nvidia).
+4. Schlag mir einen kleinen Anfang vor: ein Bildmodell (z. B. FLUX.2 Klein 4B) mit Text-Encoder und VAE.
+   Nenne Größe und offizielle Quelle jeder Datei aus umgebungen/modelle-quellen.tsv, lade erst nach
+   meinem OK und prüfe danach die SHA-256-Summe.
+5. Baue die Oberfläche (studio/.env.example nach studio/.env.local kopieren, pnpm install, pnpm build).
+6. Starte alles mit ki-studio-start.sh und sag mir, wie ich das Studio im Browser öffne.
+Fasse keine anderen Ordner an und lade nichts aus inoffiziellen Quellen.
+```
+
+</details>
+
+<details>
+<summary><b>🖼️ Bild</b>: Text rein, Bild raus, dann Schritt für Schritt weiter</summary>
+
+- **Bild erzeugen** mit FLUX 3 Klein, FLUX.2 Klein, Krea 2, Z-Image und SDXL, mit freiem Seitenverhältnis und festem Seed. Gleicher Seed, gleiches Bild.
+- **Weiter bearbeiten:** Hintergrund tauschen, Kleidung ändern, Stil wechseln. Es ändert sich nur das, worum man bittet, die Person bleibt gleich (siehe Demo ganz oben).
+- **Werkzeuge:** Hintergrund entfernen, Bild bearbeiten, Person tauschen, Charakter- und Fashion-Sheet, Hochskalieren (SeedVR2).
+- **Deutsch rein, Englisch raus:** Der Prompt darf deutsch sein, ein lokales Sprachmodell übersetzt ihn vor dem Rechnen.
+- **Neue Modelle einfach reinlegen:** Eine `.safetensors`-Datei in den Modellordner, die Brücke erkennt die Modellfamilie, macht ein Probebild und schaltet das Modell frei.
+
+<details>
+<summary><b>15 Bildergebnisse ansehen</b>, alle lokal erzeugt</summary>
 
 <table>
 <tr>
@@ -52,14 +93,19 @@ Ein Bild entsteht und wird Schritt für Schritt weiter bearbeitet: neuer Hinterg
 
 </details>
 
-### 3D – Foto rein, 3D-Modell raus
-
-Aus einem Foto (oder einem Bild, das die KI aus Text malt) baut TRELLIS.2 das Modell, Blender sortiert danach das Netz (aus rund 600 000 Flächen und tausenden UV-Schnipseln werden 20 000 Flächen mit wenigen, sauberen Teilen) und backt die Textur neu. Am Ende der Demo stehen fünf solcher Modelle zusammen in einem kleinen Raum, gerendert mit Blender.
-
-<p align="center"><img src="docs/demos/3d.gif" alt="Demo: aus dem Foto einer Büste und aus dem Text „Sofasessel“ werden 3D-Modelle, die zusammen mit Tischchen, Croissant und Schreibtisch eine kleine 3D-Szene ergeben" width="100%"></p>
+</details>
 
 <details>
-<summary><b>3D-Ergebnisse ansehen</b> – 8 Modelle, links das Foto, rechts das fertige Modell (GLB, von Blender gedreht)</summary>
+<summary><b>🧊 3D</b>: vom Foto zum Modell, vom Modell zur Szene</summary>
+
+Aus einem Foto (oder einem Bild, das die KI aus Text malt) baut TRELLIS.2 das Modell. Blender sortiert danach das Netz: Aus rund 600 000 Flächen und tausenden UV-Schnipseln werden 20 000 Flächen mit wenigen, sauberen Teilen, und die Textur wird neu gebacken. Am Ende der Demo stehen fünf solcher Modelle zusammen in einem kleinen Raum, gerendert mit Blender.
+
+- **Bild zu 3D** mit TRELLIS.2, als `.glb` für Blender, Web und AR.
+- **UV aufräumen und 360°-Drehung** rechnet Blender im Hintergrund, ohne dass man es öffnen muss.
+- **Bewegung aus Video** mit SAM 3D Body: Aus einem Clip mit einer Person wird eine Körperbewegung.
+
+<details>
+<summary><b>8 3D-Modelle ansehen</b>: links das Foto, rechts das fertige Modell (GLB, von Blender gedreht)</summary>
 
 <table>
 <tr>
@@ -82,40 +128,111 @@ Aus einem Foto (oder einem Bild, das die KI aus Text malt) baut TRELLIS.2 das Mo
 
 </details>
 
+</details>
 
-```
-Browser ── Studio (Next.js, Port 3000) ── Brücke comfy-bruecke.py (Port 8189) ─┬─ ComfyUI (8188): Bild, Video, 3D
-                                                                               ├─ Ollama (11434): Sprachmodelle
-                                                                               ├─ Blender: 3D-Szenen, UV, Drehansichten
-                                                                               └─ eigene Umgebungen: ChatGarment,
-                                                                                  GarmentCode-Simulation, Vocals, Musik
-```
+<details>
+<summary><b>🎬 Video</b>: Wan 2.2, aus Text, aus einem Bild oder zwischen zwei Bildern</summary>
 
-## Bereiche
+<p align="center"><img src="docs/bilder/videos.gif" width="820" alt="Drei Videos aus dem KI-Studio: Nebel über Bergen, eine Tulpe erblüht, Küstenfahrt im Anime-Stil"></p>
+
+- **Text oder Bild zu Video** mit Wan 2.2 TI2V 5B, bis 720p und 5 Sekunden.
+- **Start- und Endframe:** Wan 2.2 Fun Inpaint rechnet die Bewegung zwischen zwei Bildern, mehrere Bilder ergeben eine Kette. Oben in der Mitte wird aus einer Knospe eine Blüte.
+- Auf der 16-GB-Karte wird das Video in Stücken entpackt, damit der Grafikspeicher reicht.
+
+</details>
+
+<details>
+<summary><b>👗 Fashion-Werkstatt</b>: vom Foto zum Schnittmuster, zur 3D-Anprobe und zur Schneider-Mappe</summary>
+
+<p align="center"><img src="docs/bilder/werkstatt.gif" width="820" alt="Fashion-Sheet, Zuschnittplan, 3D-Anprobe und Schneider-Mappe eines Hoodies mit Cargo-Hose"></p>
+
+Aus einem Foto von einem Outfit macht die Werkstatt in einem Ablauf:
+
+1. ein **Fashion-Sheet** mit Vorder- und Rückansicht,
+2. einen **Stoff-Steckbrief** (Material, Gewicht, Pflege, geschätzt von einem Sprachmodell),
+3. echte **Schnittteile mit Nähten** (ChatGarment und GarmentCode), auf A4-Bögen zum Ausdrucken,
+4. eine **Stoffsimulation** auf einem Standardkörper und daraus eine **3D-Anprobe** mit Drehung (Warp und Blender),
+5. eine **Schneider-Mappe** als PDF mit Zuschnittplan, Prüfbericht und allen Dateien im ZIP.
+
+Ehrlich gesagt: Alle Maße sind aus einem Foto geschätzt, die Simulation nutzt Standardkörper und Standardstoffwerte. Das ist ein Werkzeug zum Entwerfen und Zeigen, keine Profi-Schnittsoftware.
+
+</details>
+
+<details>
+<summary><b>🎙️ Vocals, 🎵 Musik und 💻 Code</b></summary>
+
+<p align="center"><img src="docs/bilder/vocals-musik.jpg" width="820" alt="Vocals und Musik im KI-Studio"></p>
+
+- **Vocals:** Text zu Sprache mit Qwen3-TTS und Chatterbox. Eine Stimme lässt sich mit Worten beschreiben („eine warme, ruhige Frauenstimme um die 40“) oder aus einer Aufnahme klonen. Dazu Audio zu Text mit Qwen3-ASR und Whisper.
+- **Musik:** Songs mit Gesang aus ACE-Step 1.5, ein Songtexter mit einem lokalen Sprachmodell und eine eigene Stimme für Songs (Applio).
+- **Code:** Websites, kleine Spiele und Skripte mit lokalen Code-Modellen über Ollama (z. B. Qwen3-Coder, Devstral, Gemma 4), mit Vorschau direkt im Studio.
+
+</details>
+
+<details>
+<summary><b>📷 Mehr Bilder</b>: vom Desktop ins Studio</summary>
+
+<p align="center"><img src="docs/bilder/studio-start.gif" width="820" alt="Vom leeren Desktop ins KI-Studio: Doppelklick, ComfyUI lädt, ein Prompt wird zum Bild"></p>
+
+Doppelklick auf das Symbol, ComfyUI fährt mit Ladebalken hoch, das Studio öffnet sich im Browser. Ein Satz rein, und kurz darauf ist das Bild da.
+
+<p align="center"><img src="docs/bilder/ladefenster.png" width="440" alt="Ladefenster von ComfyUI mit Fortschrittsbalken"></p>
+
+- **ComfyUI im Infobereich:** Beim Start ein Ladefenster mit Fortschrittsbalken, danach ein Symbol in der Taskleiste. Gibt es ein neues stabiles ComfyUI, läuft das Update mit einem Klick.
+- **Schlafen statt heizen:** Ist das Studio zu und rechnet nichts, beendet sich ComfyUI nach einer Weile und gibt Grafik- und Arbeitsspeicher frei. Im Menü steht der Countdown („ComfyUI beenden in 12:34“).
+- **Tachos für Grafikkarte und Prozessor:** Last, Temperatur und Speicher live neben dem Generate-Knopf.
+- **Abbrechen heißt abbrechen:** Ein Klick stoppt den Auftrag wirklich, auch mitten in Blender oder in der Stoffsimulation.
+
+</details>
+
+<details>
+<summary><b>⚡ Technik und Sicherheit</b></summary>
+
+```mermaid
+flowchart LR
+    B[Browser] -->|127.0.0.1:3000| S[Studio<br/>Next.js]
+    S -->|127.0.0.1:8189| P[Brücke<br/>Python]
+    P -->|:8188| C[ComfyUI<br/>Bild · Video · 3D]
+    P -->|:11434| O[Ollama<br/>Sprache · Code]
+    P --> X[Blender · ChatGarment<br/>Warp · ACE-Step · Whisper]
+    P -.->|Warteschlange| L[Labor-PC<br/>große Modelle]
+```
 
 | Bereich | Was er kann | Wichtigste Dateien |
 |---|---|---|
-| Bild | Text zu Bild (FLUX.2 Klein, Krea 2, Z-Image, SDXL), Bearbeiten, Hintergrund entfernen/tauschen, Hochskalieren | `comfy-bruecke.py`, `studio/` |
+| Bild | Text zu Bild, Bearbeiten, Hintergrund entfernen/tauschen, Hochskalieren | `comfy-bruecke.py`, `studio/` |
 | Video | Wan 2.2 5B: Text/Bild zu Video, Start- und Endframe-Ketten | `comfy-bruecke.py` |
 | 3D | Bild zu 3D (TRELLIS.2) mit automatischer UV und 360°-Drehung, Blender-Anbindung | `blender/`, `comfy-bruecke.py` |
-| Fashion-Werkstatt | Foto → Stoff-Steckbrief (Gemma 4), Schnittmuster (ChatGarment + GarmentCode), echte Stoffsimulation, Schneider-Mappe als PDF | `chatgarment/`, `kleidung3d/`, `studio/components/studio/fashion-workshop.tsx` |
+| Fashion-Werkstatt | Foto → Stoff-Steckbrief (Gemma 4), Schnittmuster (ChatGarment + GarmentCode), Stoffsimulation, Schneider-Mappe | `chatgarment/`, `kleidung3d/` |
 | Vocals | Text zu Sprache, Stimmen klonen, Audio zu Text | `vocals/` |
-| Musik | Songs mit Gesang (ACE-Step), eigene Stimme (RVC) – vorerst als Zusatz („DLC“) | `musik/`, `docs/musik/` |
-| Code | lokale Code-Modelle über Ollama | `comfy-bruecke.py` |
-| Labor-PC | optionaler zweiter Rechner für große Modelle (derzeit pausiert) | `labor-*.sh`, `labor-zentrale.py` |
+| Musik | Songs mit Gesang (ACE-Step), eigene Stimme (RVC) | `musik/` |
+| Code | lokale Code-Modelle über Ollama | `comfy-bruecke.py`, `code-werkstatt.py` |
+| Labor-PC | zweiter Rechner für große Modelle, über dieselbe Warteschlange | `labor-*.sh`, `labor-zentrale.py`, `kiste/` |
 
-## Starten
+- **Studio** (`studio/`): Next.js, React, Tailwind und shadcn, aufgebaut auf der Studio-Vorlage von Higgsfield und komplett umgebaut für lokale Modelle.
+- **Brücke** (`comfy-bruecke.py`): ein Python-Server nur auf `127.0.0.1`. Er übersetzt Aufträge in ComfyUI-Workflows, führt die Warteschlange, startet Blender, die Stoffsimulation und die Sprachmodelle und legt die Ergebnisse in benannte Ordner.
+- **Ein Auftrag nach dem anderen:** Die Brücke gibt den Grafikspeicher zwischen den Modellen frei, damit Bild, Video, 3D, Sprache und Musik auf einer 16-GB-Karte nebeneinander funktionieren.
+- **Nur lokal:** Studio und Brücke lauschen nur auf `127.0.0.1` und weisen fremde Host-Namen ab. Ins Netz gehen nur die Update-Prüfung von ComfyUI (GitHub) und Bibliotheken, die erzeugte Webseiten selbst laden.
+- **Bewusstes Risiko:** Der Blender-Chat lässt ein lokales Sprachmodell Python-Code schreiben, den Blender ausführt. Das ist gewollt, heißt aber: Das Modell kann alles, was dein Benutzer darf.
 
-Das Desktop-Symbol „KI-Studio“ (`ki-studio-start.sh`) startet Brücke, Ollama und Studio im Hintergrund und
-ComfyUI mit Symbol im Infobereich; danach öffnet sich das Studio unter http://127.0.0.1:3000. Alles hört nur auf
-127.0.0.1 und ist aus dem Netzwerk nicht erreichbar.
+Mehr dazu: [ARCHITEKTUR.md](ARCHITEKTUR.md) (wo was im Code liegt), [MODELLE.md](MODELLE.md), [IDEEN.md](IDEEN.md), `forschung/` (Testberichte) und `umgebungen/` (exakte Paketstände).
 
-## Weitere Unterlagen
+</details>
 
-- [ARCHITEKTUR.md](ARCHITEKTUR.md) – wo was im Code liegt, alle Wege der Brücke, wie ein neues Modell oder ein neuer Bereich dazukommt
-- [AUFRAEUMEN.md](AUFRAEUMEN.md) – was beim Aufräumen am 28.11.2026 gefunden und erledigt wurde, und was noch vorgeschlagen ist
-- [WIEDERHERSTELLEN.md](WIEDERHERSTELLEN.md) – das Studio auf einem neuen Rechner aufbauen (auch: Windows)
-- [MODELLE.md](MODELLE.md) – welche Modelldateien wohin gehören
-- [IDEEN.md](IDEEN.md) – offene Punkte und Ausbauideen
-- `forschung/` – Testberichte zu Bild-, Video- und 3D-Kleidungsmodellen
-- `umgebungen/` – exakte Paketstände aller Python-Umgebungen, Fremdprojekte und Systemversionen
+<details>
+<summary><b>🐞 Die Sache mit den Falschfarben</b>: ein ROCm-Fehler, gefunden und behoben</summary>
+
+Beim großen Modelltest im November lieferte Z-Image mit 2 Megapixeln plötzlich blass-bunten Pixelmüll, ganz ohne Fehlermeldung. Gleicher Seed, gleiche Einstellungen: mal heil, mal kaputt, und je länger ComfyUI lief, desto öfter (zuletzt **5 von 5** kaputt).
+
+Die Spur führte zu ComfyUIs „dynamic VRAM“ auf ROCm: Passt ein großes Modell mit seinen Zwischenergebnissen nicht mehr ganz in die 16-GB-Karte, lagert ComfyUI mitten im Bild aus, und genau dabei entstand der Müll. Mit `--disable-dynamic-vram` waren es danach **10 von 10** heile Bilder, und gleicher Seed ergab wieder jedes Mal exakt dasselbe Bild. Der Preis: etwa ein Drittel langsamer. Die Begründung steht als Kommentar in [`comfyui-start.sh`](comfyui-start.sh), zusammen mit den anderen Stabilitätsschaltern für die AMD-Karte.
+
+</details>
+
+<details>
+<summary><b>📜 Urheber und Marken</b></summary>
+
+Konzipiert, gestaltet, getestet und verantwortet von **Hendrik Göpel ([Hendrik4K](https://github.com/Hendrik4K))**, programmiert im Tandem mit dem KI-Programmierassistenten **Claude** (Anthropic). Details und alle Fremdbestandteile mit ihren Lizenzen stehen in [URHEBER.md](URHEBER.md).
+
+Die Oberfläche baut auf der Studio-Vorlage von Higgsfield auf. Higgsfield, ComfyUI, FLUX, Wan, Ollama, Blender, AMD, Radeon, Nvidia, Claude/Anthropic und alle weiteren Namen sind Marken ihrer Inhaber. Das KI-Studio ist ein persönliches Projekt und mit keinem dieser Unternehmen verbunden. Alle Beispielbilder, Videos und 3D-Modelle in dieser README sind mit dem KI-Studio auf meinem Rechner entstanden.
+
+</details>
