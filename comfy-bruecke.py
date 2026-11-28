@@ -11475,16 +11475,18 @@ MODELL_RAEUME = {
               # Fensterlicht (Brennweiten-Studio): Fläche Ø 1,8 m, 300 W in der Fensteröffnung, auf den Kopf gerichtet
               "lampen": [{"ort": [1.008, 2.3, 1.9], "energie": 300, "groesse": 1.8}]},
     # Hendriks eigener Raum (28.11.2026, statt des Salons): The Lotus Suite aus seiner DAZ-Bibliothek, Schlafzimmer.
-    # Die Figur steht 3,6 m vor der Bettwand mit dem Shoji-Fenster und schaut zur Tür (Blick wie LotusCameras005);
+    # Stellplatz per Strahlen vermessen (28.11.): 0,2 m vor dem Fußende des Betts, Blick in die Halle – vorn 3,8 m frei
+    # (in jeder Höhe), hinten in 2,8 m Bett und Shoji-Wand. Das Schlafzimmer liegt in der .blend anders als im DAZ-Plan;
     # die Datei hat weder Lampen noch Welt – drei weiche Flächenlampen machen das Licht (Haupt links vorn, Aufheller
     # rechts, Raumlicht über dem Bett für den Hintergrund).
     "lotus": {"titel": "The Lotus Suite – Schlafzimmer (Hendriks DAZ-Raum)",
               "blend": os.path.join(STUDIO_DIR, "Bibliothek", "DAZ", "Blender", "LotusSuite.blend"),
-              "muster": ".", "lichter": [], "welt": "",
-              "ort": [0.0, -3.6, 0.03], "blick": [0.0, -1.0],
-              "lampen": [{"ort": [-1.3, -5.2, 2.3], "energie": 450, "groesse": 2.0},
-                         {"ort": [1.6, -5.0, 1.8], "energie": 140, "groesse": 1.6},
-                         {"ort": [0.0, -0.8, 2.6], "energie": 350, "groesse": 2.5}]},
+              # „… REF“ = unsichtbare Vorlage-Objekte der DAZ-Instanzen (Gebäude, Zaun, Bäume) im Ursprung – nicht mitnehmen
+              "muster": r"^(?!.* REF$)", "lichter": [], "welt": "",
+              "ort": [-0.7, -1.75, 0.03], "blick": [0.0, -1.0],
+              "lampen": [{"ort": [-2.2, -3.6, 2.3], "energie": 450, "groesse": 2.0},
+                         {"ort": [0.9, -3.4, 1.8], "energie": 140, "groesse": 1.6},
+                         {"ort": [-0.7, 0.0, 2.4], "energie": 300, "groesse": 2.0}]},
     # Bau-Skript (blender/raeume/fabrikhalle.py, Einstellungs-Studio, lizenzfrei): baut um die Figur herum, bringt
     # Softboxen und Tageslicht mit
     "halle": {"titel": "Die Fabrikhalle (Bau-Skript)", "skript": "fabrikhalle"},

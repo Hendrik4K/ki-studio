@@ -25,6 +25,9 @@ SEED = 20261122
 FIGUR_ORDNER, FIGUR_BLEND = os.environ.get("PA_FIGUR", os.path.join(
     g.HOME, "ki-studio", "Bibliothek", "DAZ", "Blender") + "|Eight-Number08-HD.blend").split("|")
 WARTE_MAX = 3 * 3600
+# 28.11.2026: EEVEE („schnell“) lässt DAZ-Haut (Eight) rot glühen (Unterhautstreuung) – Cycles („fein“) rendert sie
+# richtig. Gilt für Lichtstudio und Kamerapositionen, die im Studio „schnell“ als Standard haben.
+QUALITAET = os.environ.get("PA_QUALITAET", "fein")
 # Texte aus dem Studio (studio/components/studio/licht-stufen-block.tsx LICHT_PROMPT, fashion-workshop.tsx STUFEN_TEXT)
 LICHT_PROMPT = ("Fotorealistisches Studioporträt einer echten Person, aufgenommen mit einer Vollformatkamera und "
                 "85-mm-Objektiv bei Blende 4. Echte Haut mit sichtbaren Poren, feinen Härchen und kleinen natürlichen "
@@ -166,7 +169,7 @@ def main():
                       "aufnahme": {"winkel": 0, "hoehe": "auge", "abstand": "portraet", "licht": s["licht"]}}
                      for s in stufen]
         body = {**figur, "aufnahmen": [v["aufnahme"] for v in varianten], "format": "4:5", "mp": 1,
-                "qualitaet": "schnell", "hintergrund": "grau"}
+                "qualitaet": QUALITAET, "hintergrund": "grau"}
         uebersicht.append(reihe_laufen(1, "licht", "Lichtstudio", body, varianten, LICHT_PROMPT, STUFEN_TEXT,
                                        ordner, licht=True))
     # 2–4 (+ Einstellungsgrößen): Vergleich-Bausteine, Standardwahl wie im Studio
@@ -177,7 +180,7 @@ def main():
         standard = {w["id"]: w["standard"] for w in r["wahl"]}
         liste = next(v["liste"] for v in r["varianten"] if v["wahl"] == standard)
         body = {**figur, "aufnahmen": [v["aufnahme"] for v in liste], "format": r["format"],
-                "qualitaet": r["qualitaet"] or "schnell", "hintergrund": r["hintergrund"] or "grau",
+                "qualitaet": r["qualitaet"] or QUALITAET, "hintergrund": r["hintergrund"] or "grau",
                 **({"pose": r["pose"]} if r["pose"] else {}), **({"raum": r["raum"]} if r["raum"] else {})}
         uebersicht.append(reihe_laufen(nr, key, r["titel"], body, liste, r["prompt"],
                                        [v.get("kiText") or "" for v in liste], ordner))

@@ -181,31 +181,51 @@ def main():
                   ensure_ascii=False, indent=1)
         g.log(LOG, "MiniMax übersprungen:", info)
         return 2
-    einheit = f"ki-portfolio-minimax-{time.strftime('%H%M%S')}"
+    # 28.11.2026: EIN Bild pro Prozess. Im selben Prozess lädt ComfyUI beim zweiten Bild das 26-GB-Textmodell neu,
+    # ohne das alte freizugeben – der Speicher lief gegen 64 GB und Swap (27.11.: Absturz von kiste, 28.11.: 30 min
+    # Stillstand). Ein frischer Prozess je Bild lädt ~45 GB neu (≈ 40 s), gibt danach aber alles zurück.
     protokoll = g.pfad("minimax-comfy.log")
-    befehl = ["systemd-run", "--user", "--collect", "--wait", "--quiet", f"--unit={einheit}",
-              "-p", "MemoryHigh=56G", "-p", "MemoryMax=64G", "-p", "OOMPolicy=stop", "-p", "Nice=5",
-              "bash", "-c", f"cd {EINRICHTUNG} && {COMFY_PY} -I comfy_kopflos.py '{datei}' '{ordner}' >> '{protokoll}' 2>&1"]
-    g.log(LOG, f"MiniMax startet: {len(liste)} Bilder, Einheit {einheit}, frei: {info}")
+    g.log(LOG, f"MiniMax startet: {len(liste)} Bilder, je Bild ein Prozess, frei: {info}")
     m = g.Messung()
     m.start()
     t0, grund = time.time(), None
     with open(protokoll, "a") as fh:
         fh.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} Portfolio MiniMax ({ordner}) =====\n")
-    p = subprocess.Popen(befehl)
-    while p.poll() is None:
-        time.sleep(5)
-        if m.zu_heiss:
-            grund = f"zu heiß {m.tmax}"
-        elif m.fremd:
-            grund = m.fremd
-        elif time.time() - t0 > 2 * 3600:
-            grund = "über 2 h"
-        if grund:
-            g.log(LOG, "MiniMax wird angehalten:", grund)
-            subprocess.run(["systemctl", "--user", "stop", einheit], timeout=120)
-            p.wait(timeout=300)
+    einzel = os.path.join(ordner, "minimax-auftrag-einzeln.json")
+    for nr, a in enumerate(liste, 1):
+        if nr > 1 and not g.karte_allein(LOG):
+            grund = "Karte nicht leer geworden"
             break
+        with open(einzel, "w", encoding="utf-8") as fh:
+            json.dump([{"name": a["name"], "prompt": a["prompt"]}], fh, ensure_ascii=False)
+        einheit = f"ki-portfolio-minimax-{time.strftime('%H%M%S')}-{nr:02d}"
+        befehl = ["systemd-run", "--user", "--collect", "--wait", "--quiet", f"--unit={einheit}",
+                  "-p", "MemoryHigh=56G", "-p", "MemoryMax=64G", "-p", "OOMPolicy=stop", "-p", "Nice=5",
+                  "bash", "-c", f"cd {EINRICHTUNG} && {COMFY_PY} -I comfy_kopflos.py '{einzel}' '{ordner}' >> '{protokoll}' 2>&1"]
+        g.log(LOG, f"MiniMax Bild {nr}/{len(liste)}: {a['name']}")
+        p = subprocess.Popen(befehl)
+        t1 = time.time()
+        while p.poll() is None:
+            time.sleep(5)
+            if m.zu_heiss:
+                grund = f"zu heiß {m.tmax}"
+            elif m.fremd:
+                grund = m.fremd
+            elif time.time() - t1 > 15 * 60:
+                grund = f"Bild {a['name']} über 15 min"
+            elif time.time() - t0 > 2 * 3600:
+                grund = "über 2 h"
+            if grund:
+                g.log(LOG, "MiniMax wird angehalten:", grund)
+                subprocess.run(["systemctl", "--user", "stop", einheit], timeout=120)
+                p.wait(timeout=300)
+                break
+        if grund:
+            break
+    try:
+        os.remove(einzel)
+    except OSError:
+        pass
     m.halt = True
     # Ergebnisse aus den ERGEBNIS-Zeilen dieses Laufs
     erg = {}
