@@ -23,6 +23,7 @@ import {
 } from "./blender-modelle-daz"
 import { teilBild } from "./blender-model-block"
 import { useFsk18Fest } from "./fsk18"
+import { textListeLesen } from "@/lib/studio/helfer"
 
 /** a piece as Blender read it – pflicht_ohne (modell_aufnahmen.py): it may only come off while these
     pieces are worn (the Professorin, 21.11.2026: the bikini top only under the jacket, the jacket only
@@ -68,17 +69,7 @@ function farbBild(check: ModelCheck, name: string, farbe: string | undefined) {
 /** pieces hidden from the list – per browser, per model file */
 const VERSTECKT_KEY = "ki.blender-teile-ausgeblendet"
 
-function versteckteLesen(): string[] {
-  try {
-    const roh = window.localStorage.getItem(VERSTECKT_KEY)
-    const liste: unknown = roh ? JSON.parse(roh) : []
-    return Array.isArray(liste)
-      ? liste.filter((x): x is string => typeof x === "string")
-      : []
-  } catch {
-    return []
-  }
-}
+const versteckteLesen = () => textListeLesen(VERSTECKT_KEY)
 
 const titelKlasse =
   "flex h-8 items-center text-[22px] leading-none font-black tracking-wide text-[#e87d0d] uppercase"

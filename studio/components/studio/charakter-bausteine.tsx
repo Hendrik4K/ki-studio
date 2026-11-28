@@ -30,9 +30,6 @@ import { Fsk18Sticker, useFsk18Zu } from "./fsk18"
  * Auftrag „local-tool-charakterkachel“, das Blatt setzt die Brücke zusammen („charakter-blatt“).
  */
 
-/** The ids of the fields, in the bridge's order (CHARAKTER_KACHELN). */
-export const FELD_IDS = FELDER.map((f) => f.id)
-
 /** The detail fields of a Nahaufnahmen block (26.11.2026): what Gemma found on the start picture, or –
     before that – the old Hände, Kleidung, Schuhe. `motiv`: the English words for the picture model. */
 export function detailFelder(block: FlowBlock): { id: string; titel: string; motiv?: string }[] {

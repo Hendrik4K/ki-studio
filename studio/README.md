@@ -1,21 +1,19 @@
-# Next.js template
+# KI-Studio – Oberfläche
 
-This is a Next.js template with shadcn/ui.
+Die Browser-Oberfläche des KI-Studios (Next.js 16, Port 3000). Sie spricht nur mit der Brücke
+`../comfy-bruecke.py` (Port 8189), die die Arbeit auf ComfyUI, Ollama und Blender verteilt.
 
-## Adding components
+- Wo was liegt und wie Neues dazukommt: [`../ARCHITEKTUR.md`](../ARCHITEKTUR.md)
+- Hausregeln für KI-Helfer: `~/ki-studio/AGENTS.md`; Einstieg für neue Sitzungen: [`../HANDOFF.md`](../HANDOFF.md)
 
-To add components to your app, run the following command:
+## Prüfen
 
 ```bash
-npx shadcn@latest add button
+pnpm --dir studio exec tsc --noEmit
+pnpm --dir studio lint
+pnpm --dir studio build
+node studio/scripts/claude-konsole.test.mjs
 ```
 
-This will place the ui components in the `components` directory.
-
-## Using components
-
-To use the components in your app, import them as follows:
-
-```tsx
-import { Button } from "@/components/ui/button";
-```
+Grundbausteine (Knöpfe, Dialoge, Menüs) kommen von shadcn/Base UI und liegen in `components/ui/`;
+neue fügt man mit `pnpm dlx shadcn@latest add <name>` hinzu.

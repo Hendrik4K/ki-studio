@@ -1,5 +1,15 @@
 "use client"
 
+/**
+ * Die Werkstatt-Leinwand: alle Abläufe mit Bausteinen (Fashion-Werkstatt, Lichtstudio, AI Studio,
+ * Charakter-Sheet, Vergleiche, Blender Studio). Die Bausteine und fertigen Abläufe sind Daten in
+ * lib/studio/fashion-flow.ts; hier wird gezeichnet und gerechnet.
+ * Grobe Gliederung: ~330–1000 Konstanten und Helfer · ~1010 FashionWorkshop (wählt Leinwand oder eigene Seite)
+ * · ~1110–5900 Workshop (Zustand, Aufträge an die Brücke, die Läufe je Baustein-Art – perform() und run() –,
+ * Leinwand bearbeiten, Anzeige) · ~6060 BlockCard · ~7470 Dialoge · ~8700 Prompt-/Lichtzeilen · ~9060 Eingaben.
+ * Sehr groß: nur gezielt mit grep lesen. Vorschläge zum Aufteilen: AUFRAEUMEN.md.
+ */
+
 import {
   useEffect,
   useLayoutEffect,
@@ -319,6 +329,7 @@ import {
   RecentProjects,
   useProjects,
 } from "./workshop-projects"
+import { VORLAGE_GENAU_PROMPT } from "@/lib/studio/prompt-texte"
 
 /**
  * Fashion-Werkstatt: building blocks on a canvas, joined by dotted links that one draws from
@@ -8738,8 +8749,7 @@ const NAEHE_HINT: Record<Naehe, string> = {
 }
 
 /** Krea 2's prompt for every view (German like the user's words – the bridge translates it). */
-const KREA_BASE =
-  "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und Brennweite, dieselben Formen und Farben."
+const KREA_BASE = VORLAGE_GENAU_PROMPT
 
 /** Lichtstufen: each stage's light as words for the AI – it must keep it, not light anew. The words
     follow Blender's set-up (lichtstufe() in blender/modell_aufnahmen.py): key about 45° from the side

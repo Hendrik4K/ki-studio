@@ -2,6 +2,13 @@
 
 /* eslint-disable @next/next/no-img-element -- local results bypass the image proxy */
 
+/**
+ * Leinwand-Baustein „Lichtstufen“ (Lichtstudio): Blender rendert die Figur Licht für Licht, eine KI macht
+ * daraus Fotos. Enthält auch die Regeln dazu, die andere Bausteine mitbenutzen: Realismus-Regler, welche KI
+ * (lichtKrea*, kiModell), die Prompts je Verfahren. Prompt-Texte der Verfahren selbst: LICHT_VERFAHREN in
+ * comfy-bruecke.py; gemeinsamer Text „genau wie die Vorlage“: lib/studio/prompt-texte.ts.
+ */
+
 import { useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import {
@@ -27,6 +34,7 @@ import {
   LICHT_QUALITAETEN,
   LICHT_SEITE,
   LICHT_STUFEN,
+  KI_WAHL,
   LICHT_VERGLEICHE,
   lichtPixel,
   naeheOfTreue,
@@ -43,7 +51,7 @@ import { MODELS } from "@/generation/catalog"
 import type { SettingField } from "@/generation/catalog/types"
 import { cn } from "@/lib/utils"
 import { PromptFeld } from "@/components/studio/prompt-feld"
-import { ZonenRegler, zonenFarbe } from "@/components/studio/zonen-regler"
+import { ZonenRegler } from "@/components/studio/zonen-regler"
 import type { ReglerZone } from "@/components/studio/zonen-regler"
 import { ModellEinstellungen } from "@/components/studio/modell-einstellungen"
 import {
@@ -52,6 +60,7 @@ import {
   kiWerteVon,
   modellFelder,
 } from "@/lib/studio/modell-werte"
+import { VORLAGE_GENAU_PROMPT } from "@/lib/studio/prompt-texte"
 
 /** The name of the AI that made a block's photos (from result.kiKey) – older results did not say
     which FLUX Klein it was. */
@@ -105,8 +114,7 @@ export const BLENDER_ORANGE = "#e87d0d"
     Blender (low strength, „genau wie die Vorlage“), on the right Krea paints the person anew as a
     photographed human – pose, framing, clothes and the light's direction stay, the 3D look goes.
     Tests: Tests von Claude, 20.11.2026. */
-const KREA_NAH =
-  "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und Brennweite, dieselben Formen und Farben."
+const KREA_NAH = VORLAGE_GENAU_PROMPT
 const KREA_ECHT =
   "Echtes Foto eines echten Menschen, kein 3D-Render, keine Computergrafik, keine Puppe. Dieselbe Person in derselben Pose, derselbe Bildausschnitt, dieselbe Kleidung, dieselben Accessoires und dieselbe Frisur wie in der Vorlage – aber mit echter Haut mit Poren und feinen Härchen, echten Haaren mit einzelnen Strähnen und lebendigen Augen."
 /** from this „Realismus“ on, Krea paints the person anew (KREA_ECHT, 16 steps) */
@@ -332,11 +340,7 @@ export function LichtKiSchalter({
   onPatch: (patch: Partial<FlowBlock>) => void
 }) {
   const ki = gewaehlt ?? block.lichtKi ?? LICHT_KI_STANDARD
-  const wahl: [LichtKi, string][] = [
-    ["flux2", "FLUX.2 Klein"],
-    ["flux", "FLUX 3 Klein"],
-    ["krea", "Krea 2"],
-  ]
+  const wahl = KI_WAHL
   const stelle = Math.max(
     0,
     wahl.findIndex(([k]) => k === ki)
@@ -799,11 +803,6 @@ export function stelleRealismus(stelle: number): number {
 
 /** „neuer Mensch“: purple, the third area */
 export const NEU_LILA = "#a855f7"
-
-/** the bar's colour for a place: orange (Blender) → green (fotorealistisch) → purple (neuer Mensch) */
-export function realismusFarbe(stelle: number): string {
-  return zonenFarbe(stelle, REALISMUS_ZONEN)
-}
 
 /** The bar of „Realismus der Figur“ – Lichtstufen and Vergleich (studio-reihe-block.tsx) share it:
     three faint areas with a thin gap between them, the filled part and the knob in the colour of

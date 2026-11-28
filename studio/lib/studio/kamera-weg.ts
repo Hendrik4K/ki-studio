@@ -126,10 +126,6 @@ export function meterText(m: number): string {
     : `${m.toFixed(2).replace(".", ",")} m`
 }
 
-export function wertText(modus: KameraModus, wert: number): string {
-  return modus === "wandert" ? meterText(wert) : `${Math.round(wert)} mm`
-}
-
 /** what kind of lens it is (36 × 24 mm sensor) */
 export function artVon(mm: number): string {
   if (mm < 30) return "Weitwinkel"

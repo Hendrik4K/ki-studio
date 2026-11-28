@@ -2,6 +2,13 @@
 
 /* eslint-disable @next/next/no-img-element -- local previews bypass the image proxy */
 
+/**
+ * „Modelle Kleiderschrank“: Vorlagen (angezogene Personen) anlegen und bearbeiten – Figur, Kleidung, Aussehen,
+ * Pose, Licht – mit Vorschau aus Blender. Die Teile stehen in blender-modelle-daz.tsx (DAZ-Kleidung, Aussehen),
+ * blender-modelle-teile.tsx (Teile eines Blender-Modells), blender-modelle-stoff.tsx (Stoff, Nahansicht) und
+ * blender-modelle-gesicht.tsx (Gesichts-Vorschau). Gespeichert über app/api/blender-vorlagen.
+ */
+
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react"
 import { create } from "zustand"
@@ -76,7 +83,7 @@ import {
 } from "./blender-modelle-stoff"
 import { TeileAnziehen, teileVon } from "./blender-modelle-teile"
 import { Fsk18, useFsk18Fest } from "./fsk18"
-// Hendrik 26.11.2026: the „NO FAB!“ penguin (./no-fab) is no longer shown – her pairs keep her dressed
+// Hendrik 26.11.2026: the „NO FAB!“ penguin is no longer shown (no-fab.tsx removed 28.11.2026) – her pairs keep her dressed
 import {
   PosenWahl,
   PoseGross,
@@ -88,6 +95,7 @@ import {
   useZurueckZu,
 } from "./blender-model-block"
 import type { DazPose, Sammlung } from "./blender-model-block"
+import { warte } from "@/lib/studio/helfer"
 
 const ORANGE = "#e87d0d"
 
@@ -96,8 +104,6 @@ const ENTWURF_KEY = "ki.blender-vorlage-entwurf"
 
 /** What is being edited: a Vorlage (its id) or a new one (no id yet). */
 type Entwurf = Omit<BlenderVorlage, "id" | "zeit"> & { id?: string }
-
-const warte = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** DAZ figures dressed here are named after their character file: "daz:<.duf>" */
 const DAZ = "daz:"

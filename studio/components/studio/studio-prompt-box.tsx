@@ -1,5 +1,12 @@
 "use client"
 
+/**
+ * Das Dock unten in Bild und Video: Prompt-Feld, Modellwahl (PillSelect mit Passt-Ring), Seitenverhältnis,
+ * Auflösung, Sprache, Bilder als Vorlage (MediaInputs) und der Erzeugen-Knopf. PillSelect, FitRing und
+ * ModelsFolderRow werden auch von Musik, Vocals, 3D und Sprache-zu-Text benutzt.
+ * Regeln je Werkzeug (welche Bilder es braucht): TOOL_PICTURE_USE, TOOL_SLOT_TEXT; Videogrößen: VIDEO_SIZES.
+ */
+
 import {
   useEffect,
   useLayoutEffect,
@@ -116,10 +123,6 @@ import {
   WorkflowPanel,
   type WorkflowControls,
 } from "./workflow-menu"
-
-/** Settings in the dock by default: aspect ratio and resolution. More (steps, CFG …)
-    can be ticked in "Alle Einstellungen" – see generation/stores/dock-settings.ts. */
-export const MAX_INLINE_SETTINGS = 2
 
 /** Video sizes of the bridge (WAN_SIZES in ~/ki-studio/comfy-bruecke.py). */
 const VIDEO_SIZES: Record<string, Record<string, [number, number]>> = {
@@ -415,13 +418,6 @@ function modelName(model: ModelEntry): { name: string; suffix?: string } {
     name: model.label.replace(/\s*\((lokal|Labor)\)$/, ""),
     suffix: `(${[where, model.info.released].filter(Boolean).join(" · ")})`,
   }
-}
-
-export function headlineSetting(model: ModelEntry): string | undefined {
-  const enums = Object.entries(model.settings).filter(
-    ([, field]) => field.type === "enum"
-  )
-  return (enums.find(([key]) => /aspect|ratio/.test(key)) ?? enums[0])?.[0]
 }
 
 const PICKER_POPUP = {

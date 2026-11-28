@@ -9,6 +9,7 @@ import { create } from "zustand"
 
 import type { VorlageDaz } from "@/lib/studio/blender-vorlagen"
 import { cn } from "@/lib/utils"
+import { warte } from "@/lib/studio/helfer"
 
 /**
  * Gesichts-Vorschau of the „Aussehen“ section (Hendrik 20.11.2026): a small portrait in clear portrait
@@ -19,8 +20,6 @@ import { cn } from "@/lib/utils"
 const API = "/api/gesicht-vorschau"
 /** wait after the last change before asking Blender */
 const WARTEN_MS = 900
-
-const warte = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** what the portrait shows of a Vorlage – the body and the nails are not in it */
 export function gesichtWahl(daz: VorlageDaz) {
@@ -100,47 +99,6 @@ const useMakeupBilder = create<{
     }
   },
 }))
-
-/** the make-ups of a figure that have a small picture of their own (rendered when needed) */
-export function useMakeupBild(figur: string): Record<string, string> {
-  const bilder = useMakeupBilder((s) => s.je[figur])
-  useEffect(() => {
-    if (!useMakeupBilder.getState().je[figur])
-      void useMakeupBilder.getState().laden(figur)
-  }, [figur])
-  return bilder ?? {}
-}
-
-const angefragt = new Set<string>()
-
-/** a make-up rested on for a moment: its small picture (only the make-up, 160 px) – once */
-export async function makeupBildAnfragen(daz: VorlageDaz, makeup: string) {
-  const key = `${daz.figur}|${makeup}`
-  if (angefragt.has(key)) return
-  if (useMakeupBilder.getState().je[daz.figur]?.[makeup]) return
-  angefragt.add(key)
-  try {
-    const a = await bestellen(
-      { figur: daz.figur, makeup, haarfarbe: daz.haarfarbe },
-      true
-    )
-    if (a.spaeter) {
-      // a portrait is waiting: ask again another time
-      angefragt.delete(key)
-      return
-    }
-    if (a.auftrag)
-      for (let i = 0; i < 120; i++) {
-        await warte(2000)
-        const s = await standVon(a.auftrag)
-        if (s.stand === "fertig") break
-        if (s.stand === "fehler" || s.stand === "ersetzt") return
-      }
-    await useMakeupBilder.getState().laden(daz.figur)
-  } catch {
-    angefragt.delete(key)
-  }
-}
 
 /* ---------- the Live-Render switch ---------- */
 

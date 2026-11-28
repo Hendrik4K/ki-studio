@@ -1,5 +1,12 @@
 "use client"
 
+/**
+ * Blender Studio („Goldener Workflow“): gekaufte DAZ-Figuren und -Räume in Blender aufbauen, Kamera und Licht
+ * einstellen, rendern und auf Wunsch mit einer KI veredeln. Leinwand-Bausteine GwBaustein, GwLiveKopf,
+ * GwRenderKopf; Anbindung an die Leinwand GwAnbindung. Server-Seite: app/api/goldener-workflow/route.ts,
+ * Daten: lib/studio/goldener-workflow.ts, Blender-Skripte: blender/daz/*.
+ */
+
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
   Aperture,
@@ -27,6 +34,7 @@ import { useBlenderVorlagen } from "@/lib/studio/blender-vorlagen"
 import type { BlenderVorlage } from "@/lib/studio/blender-vorlagen"
 import {
   fluxVeredeln,
+  KI_WAHL,
   LICHT_KI_STANDARD,
   LICHT_KIS,
   useFashionFlows,
@@ -827,11 +835,7 @@ const GW_PROMPT =
 const GW_REALISMUS = 0.4
 
 /** The Render's AI chooser in its header (Hendrik 22.11.2026, Runde 4 Punkt 6). */
-const GW_MODELLE: [LichtKi, string][] = [
-  ["flux2", "FLUX.2 Klein"],
-  ["flux", "FLUX 3 Klein"],
-  ["krea", "Krea 2"],
-]
+const GW_MODELLE = KI_WAHL
 
 /** After a result project was made: the canvas reads its projects again (fashion-workshop.tsx), so
     the Ergebnis box right of the Render shows it. */

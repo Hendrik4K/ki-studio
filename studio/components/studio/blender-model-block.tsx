@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * Leinwand-Baustein „Blender-Modell“ und seine Teile: Posen (PosenWahl, PoseGross, PosenReiter), Mimik
+ * (MimikWahl, Daten aus blender/daz/mimik.json über die Brücke), Prüfen einer .blend-Datei und die Eingabe
+ * BlenderModelInput. Wird von der Leinwand, dem Kleiderschrank und dem Blender Studio benutzt.
+ */
+
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { PointerEvent, ReactNode, RefObject } from "react"
 import {

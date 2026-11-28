@@ -25,6 +25,7 @@ import { useDetailView } from "@/generation/stores/detail-view"
 import { downloadMedia, nameOf } from "@/lib/studio/download-media"
 import { watermarkFor } from "@/generation/stores/watermark"
 import { cn } from "@/lib/utils"
+import { isLocalFile } from "@/lib/studio/helfer"
 
 /**
  * GenerationDetailModal — the full-screen lightbox every finished generation
@@ -109,11 +110,6 @@ function fileDate(value: string) {
 
 async function copyText(text: string) {
   await navigator.clipboard?.writeText(text)
-}
-
-/** Results of this PC: the bridge reads their full details from the file. */
-function isLocalFile(url: string) {
-  return /^http:\/\/(127\.0\.0\.[12]|localhost):(8189|8199)\/files\//.test(url)
 }
 
 type InfoRow = { label: string; wert: string }

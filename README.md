@@ -36,6 +36,8 @@ ComfyUI mit Symbol im Infobereich; danach öffnet sich das Studio unter http://1
 
 ## Weitere Unterlagen
 
+- [ARCHITEKTUR.md](ARCHITEKTUR.md) – wo was im Code liegt, alle Wege der Brücke, wie ein neues Modell oder ein neuer Bereich dazukommt
+- [AUFRAEUMEN.md](AUFRAEUMEN.md) – was beim Aufräumen am 28.11.2026 gefunden und erledigt wurde, und was noch vorgeschlagen ist
 - [WIEDERHERSTELLEN.md](WIEDERHERSTELLEN.md) – das Studio auf einem neuen Rechner aufbauen (auch: Windows)
 - [MODELLE.md](MODELLE.md) – welche Modelldateien wohin gehören
 - [IDEEN.md](IDEEN.md) – offene Punkte und Ausbauideen

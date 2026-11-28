@@ -1,3 +1,11 @@
+/**
+ * Daten und Regeln der Werkstatt-Leinwand (ohne Oberfläche): Baustein-Arten (BlockKind, BLOCKS, BLOCK_ORDER),
+ * Anschlüsse, Konstanten der Bausteine (Licht, Kamera, Formate), die Einträge der Seitenleiste (FLOWS,
+ * STUDIO_ENTRIES, GOLDEN_ENTRY, CHARAKTER_ENTRY, ENTRY_ORDER), fertige Abläufe (presetFlow, with*), und der
+ * gespeicherte Zustand useFashionFlows mit seinen Umzügen (migrate – bei neuen eingebauten Einträgen die
+ * Version erhöhen). Gezeichnet und gerechnet wird in components/studio/fashion-workshop.tsx.
+ */
+
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
@@ -642,7 +650,6 @@ export const RETIRED_BLOCKS: BlockKind[] = [
 /* ---------------------------------------------------------------- Blender-Modell */
 
 /** Where the camera stands, seen from the figure's front (0) clockwise from above: 90 is her right side. */
-export const MODEL_ANGLES = [0, 45, 90, 135, 180, -135, -90, -45] as const
 export const MODEL_ANGLE_LABEL: Record<number, string> = {
   0: "vorne",
   45: "schräg rechts",
@@ -711,6 +718,13 @@ export const LICHT_KIS = {
 export type LichtKi = keyof typeof LICHT_KIS
 /** The Lichtstufen' AI when none is chosen (Hendrik 21.11.2026: FLUX.2 Klein). */
 export const LICHT_KI_STANDARD: LichtKi = "flux2"
+/** The AI chooser in the headers of Lichtstufen, Shots and the Blender Studio's Render, in its order –
+    the short names shown there (LICHT_KIS has the long ones). One list for all three (Aufräumen 28.11.2026). */
+export const KI_WAHL: readonly [LichtKi, string][] = [
+    ["flux2", "FLUX.2 Klein"],
+    ["flux", "FLUX 3 Klein"],
+    ["krea", "Krea 2"],
+]
 /** FLUX.2 Klein's standard words in the Lichtstudio, Schärfentiefe-, Brennweiten- and Kamerapositionsstudio
     (Hendrik 26.11.2026, Runde 6 – tested in all four: real person, same pose and light, no smears). English,
     no backdrop (the studio's own background stays) and „person“: the flows do not know a figure's gender
@@ -773,10 +787,6 @@ export type LichtVergleich = keyof typeof LICHT_VERGLEICHE
 
 export const AUSSCHNITTE = ["portraet", "closeup"] as const
 export type Ausschnitt = (typeof AUSSCHNITTE)[number]
-export const AUSSCHNITT_LABEL: Record<Ausschnitt, string> = {
-  portraet: "Porträt",
-  closeup: "Close-up",
-}
 export type ModelLight = (typeof MODEL_LIGHTS)[number] | LichtStufe
 export const MODEL_LIGHT_LABEL: Record<ModelLight, string> = {
   stufe1: "Führungslicht",
@@ -793,8 +803,6 @@ export const MODEL_BACKGROUNDS = ["grau", "transparent", "datei"] as const
 export type ModelBackground = (typeof MODEL_BACKGROUNDS)[number]
 export const MODEL_FORMATS = ["4:5", "2:3", "1:1", "9:16", "16:9"] as const
 export type ModelFormat = (typeof MODEL_FORMATS)[number]
-/** the bridge renders at most this many shots per run */
-export const MODEL_MAX_SHOTS = 48
 
 /** What the bridge found in the .blend. */
 export type ModelCheck = {

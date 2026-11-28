@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Brücke zwischen Higgsfield-Studio und lokalem ComfyUI.
+"""Brücke zwischen dem KI-Studio (studio/, Next.js) und den lokalen Werkzeugen.
 
 KI-Studio · © 2026 Hendrik Göpel (Hendrik4K) · entwickelt mit Claude (Anthropic) · siehe URHEBER.md
 
-Das Studio glaubt, mit Higgsfields Cloud-API zu sprechen (HF_API_BASE_URL).
-Diese Brücke beantwortet dieselben Anfragen und gibt sie an ComfyUI weiter:
+Ursprünglich als Ersatz für Higgsfields Cloud-API gebaut (daher HF_API_BASE_URL und /requests/<id>/…);
+heute verteilt sie alle Aufträge des Studios auf ComfyUI (8188), Ollama (11434), Blender und eigene
+Python-Umgebungen – mit einer gemeinsamen Warteschlange für die Grafikkarte (render_queue).
 
-  POST /local/<modell>              Auftrag annehmen  -> ComfyUI /prompt
+Die wichtigsten Wege (vollständige Liste: ARCHITEKTUR.md im Projektordner, Weiche: class Handler unten):
+  POST /local/<modell>              Auftrag annehmen  -> ComfyUI /prompt (Werkzeuge: /local/tool/<name>)
   GET  /requests/<id>/status        Fortschritt       -> ComfyUI /queue + /history
   POST /requests/<id>/cancel        Abbrechen         -> ComfyUI /queue delete bzw. /interrupt
   GET  /files/<pfad>                fertige Bilder aus ComfyUI/output ausliefern
+  GET  /local/queue                 die Warteschlange für die Grafikkarte
   POST /local/code/<modell>         Code-Auftrag      -> Ollama /api/chat, Ergebnis als HTML-Seite
   POST /labor/<modell>              Auftrag für den Labor-PC "kiste" (W7900, 48 GB) -> dessen Studio-ComfyUI
                                     über den Tunnel aus labor-verbindung.sh; Ergebnisse werden per /view abgeholt
+  /local/vocals, /local/musik, /local/3d, /local/modell, /local/kleidung3d, /local/pattern …
+                                    eigene Aufträge je Bereich, Stand unter /local/<bereich>/<id>
 
 Läuft nur auf 127.0.0.1, ist also von außen nicht erreichbar.
 """
@@ -99,15 +104,6 @@ def _zugang_lesen():
 ZUGANG = _zugang_lesen()
 if KI_KISTE and (urlparse(COMFY).port == 8188 or urlparse(OLLAMA).port == 11434):
     sys.exit("Auf kiste gehören ComfyUI 8188 und Ollama 11434 anderen Nutzern – KI_COMFY/KI_OLLAMA prüfen.")
-
-# SDXL arbeitet am besten mit rund 1 Megapixel
-SDXL_SIZES = {
-    "1:1": (1024, 1024), "auto": (1024, 1024),
-    "4:3": (1152, 896), "3:4": (896, 1152),
-    "16:9": (1344, 768), "9:16": (768, 1344),
-}
-SDXL_CHECKPOINT = "sd_xl_base_1.0.safetensors"
-NEGATIVE = "blurry, low quality, watermark, text, deformed"
 
 # Wan 2.2 5B: Breite/Höhe Vielfache von 32, Bildanzahl 4n+1 bei 24 Bildern pro Sekunde
 WAN_SIZES = {  # Vielfache von 32 (Wan 2.2 5B: VAE 16 × Patch 2)
@@ -257,29 +253,6 @@ def comfy_entry(prompt_id, lost):
     if lost[0] >= 3:
         raise ValueError("ComfyUI kennt den Auftrag nicht mehr (neu gestartet oder abgebrochen).")
     return None
-
-def sdxl_workflow(body, model_file=None):
-    ckpt = model_file or SDXL_CHECKPOINT
-    require_files([("checkpoints", ckpt)], "SDXL")
-    prompt = str(body.get("prompt") or "").strip()
-    if not prompt:
-        raise ValueError("Bitte gib einen Text ein, was auf dem Bild zu sehen sein soll.")
-    width, height = SDXL_SIZES.get(str(body.get("aspect_ratio")), (1024, 1024))
-    steps = int(body.get("steps") or 30)
-    tune = tuning(body, 30, 7.0, "dpmpp_2m", "karras")
-    return {
-        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ckpt}},
-        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["1", 1]}},
-        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": NEGATIVE, "clip": ["1", 1]}},
-        "4": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
-        "5": {"class_type": "KSampler", "inputs": {
-            "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0],
-            "seed": seed_of(body), "steps": max(10, min(steps, 60)), "cfg": tune["cfg"],
-            "sampler_name": tune["sampler_name"], "scheduler": tune["scheduler"], "denoise": 1.0}},
-        "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
-        "7": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "filename_prefix": "studio/sdxl"}},
-    }
-
 
 def wan_workflow(body, model_file=None):
     files = {**WAN_FILES, "diffusion_models": model_file} if model_file else WAN_FILES

@@ -2,6 +2,12 @@
 
 /* eslint-disable @next/next/no-img-element -- local previews bypass the image proxy */
 
+/**
+ * Kleiderschrank, DAZ-Teil: Bedeckungs-/FSK-Logik der Kleidung (dazBedeckung, dazFsk18 – auch von Leinwand und
+ * Blender Studio benutzt), Aussehen (Augen, Haut, Körperformen), Anziehen (DazAnziehen), das Archiv und kleine
+ * gemeinsame Bausteine des Kleiderschranks (Kachel, Leiste, ZugeschnittenBild, useRutschen).
+ */
+
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type {
   MouseEvent as ReactMouseEvent,
@@ -39,6 +45,7 @@ import { create } from "zustand"
 import { cn } from "@/lib/utils"
 import { BalkenRegler, Regler } from "./blender-modelle-stoff"
 import { useFsk18Fest } from "./fsk18"
+import { textListeLesen } from "@/lib/studio/helfer"
 
 /* ---------- sets ---------- */
 
@@ -1768,53 +1775,11 @@ function KeineHaareSchild() {
   )
 }
 
-/** „Alles aufdecken“: a big light grey eye, the count in its middle (also the Professorin's pieces) */
-export function AufdeckenAuge({ zahl }: { zahl: number }) {
-  // the eye of „Ausblenden“ (lucide) without its slash – the count in the pupil (Hendrik 19.11.2026)
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="w-24 transition-transform duration-300 group-hover/auge:scale-105"
-      aria-hidden
-    >
-      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
-      <circle cx="12" cy="12" r="4.4" />
-      <text
-        x="12"
-        y="12.2"
-        textAnchor="middle"
-        dominantBaseline="central"
-        fontSize={zahl > 99 ? 3.2 : 4.4}
-        fontWeight="800"
-        fill="currentColor"
-        stroke="none"
-      >
-        {zahl}
-      </text>
-    </svg>
-  )
-}
-
 /** pieces hidden from the list – per browser, one list for the whole library */
 const VERSTECKT_KEY = "ki.daz-ausgeblendet"
 const OHNE_HAARE = "ohne-haare"
 
-function versteckteLesen(): string[] {
-  try {
-    const roh = window.localStorage.getItem(VERSTECKT_KEY)
-    const liste: unknown = roh ? JSON.parse(roh) : []
-    return Array.isArray(liste)
-      ? liste.filter((x): x is string => typeof x === "string")
-      : []
-  } catch {
-    return []
-  }
-}
+const versteckteLesen = () => textListeLesen(VERSTECKT_KEY)
 
 // big like „STANDARD-POSE“, a little smaller – level with the person's name over the picture
 // (Hendrik 19.11.2026)
