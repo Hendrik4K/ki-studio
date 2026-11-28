@@ -23,7 +23,6 @@ import {
   CodeXml,
   House,
   ImageIcon,
-  KeyRound,
   Loader2,
   PanelLeftClose,
   Plus,
@@ -158,8 +157,6 @@ export interface StudioSidebarProps {
   onDissolveProject?: (projectId: string) => void
   collapsed: boolean
   onCollapsedChange: (collapsed: boolean) => void
-  keyConfigured: boolean
-  onOpenKey: () => void
   /** Workspaces with a running generation (see `workspaceKey`): they get the
       spinning ring; the other workspaces stay as they are but can't be opened until
       it finishes. */
@@ -551,8 +548,6 @@ export function StudioSidebar({
   onDissolveProject,
   collapsed,
   onCollapsedChange,
-  keyConfigured,
-  onOpenKey,
   busy = [],
   progress = {},
   progressJob = {},
@@ -1219,26 +1214,6 @@ export function StudioSidebar({
           openSymbol(true)
           onViewChange({ kind: "storage" })
         }}
-        action={
-            // the cloud key is only needed for cloud models – a small button, shown on hover
-            <button
-              type="button"
-              onClick={onOpenKey}
-              aria-label={
-                keyConfigured
-                  ? "Higgsfield-Schlüssel verwalten"
-                  : "Higgsfield-Schlüssel eintragen"
-              }
-              title={
-                keyConfigured
-                  ? "Higgsfield-Schlüssel (nur für Cloud-Modelle)"
-                  : "Higgsfield-Schlüssel eintragen – nur für Cloud-Modelle nötig"
-              }
-              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <KeyRound className="size-3.5" />
-            </button>
-        }
       />
     </aside>
   )

@@ -18,7 +18,6 @@ import {
 import type { LucideIcon } from "lucide-react"
 
 import { StudioPromptBox } from "@/components/studio/studio-prompt-box"
-import { KeyDialog } from "@/components/studio/key-dialog"
 import { MachineStats } from "@/components/studio/machine-stats"
 import { SystemPanel } from "@/components/studio/system-gauges"
 import type {
@@ -79,7 +78,6 @@ import type { GalleryItem } from "@/components/studio/gallery/gallery-types"
 import {
   clearTranslationHistory,
   deleteGenerationFiles,
-  hasPlatformCredentials,
   loadAutoModels,
   previewWorkflow,
   saveCurrentWorkflow,
@@ -145,14 +143,11 @@ import {
 import { AUF_KISTE } from "@/lib/studio/zugang-namen"
 
 /**
- * StudioTemplate — the full creative workspace: projects-first sidebar, hero,
- * the floating prompt dock, Explore / My Projects, and the edge-to-edge
- * generations feed. Generation goes through the model catalog and the
- * platform server actions; history and projects live in the browser.
- *
- * Keep the six structural parts when adapting (see AGENTS.md): sidebar,
- * glow + dot-field atmosphere, HeroComposition, StudioPromptBox, the
- * Explore / My Projects section, and the UserGenerations feed.
+ * Der ganze Bildschirm des KI-Studios: Seitenleiste, Home (Hintergrund, die drei neuesten Ergebnisse, Kacheln
+ * der Bereiche), das Prompt-Dock und die randlose Ergebnis-Galerie. Je nach `view.kind` zeigt eine Weiche den
+ * Bereich (Werkstatt, Übersetzung, Musik …); die Arbeit selbst steckt in den Dateien unter components/studio/.
+ * Erzeugt wird über den Modellkatalog und die Server-Actions in generation/actions.ts. Aufbau und Regeln:
+ * layouts/AGENTS.md.
  */
 
 // Until there are three finished pictures: one drawing per area (Video, Bild, 3D), replaced by
@@ -847,7 +842,7 @@ function FeedState({
   )
 }
 
-/** Which machine runs a model: this PC, the lab PC "kiste", or the Higgsfield cloud. */
+/** Which machine runs a model: this PC or the lab PC "kiste" ("cloud" = unknown model, shown nowhere). */
 function machineOf(modelId: string): Machine | "cloud" {
   return MODELS.find((m) => m.id === modelId)?.info?.runsOn ?? "cloud"
 }
@@ -944,8 +939,6 @@ export function StudioTemplate({
   // – switching to "Hintergrund entfernen" starts empty, and back again the old text is there.
   const [prompts, setPrompts] = useState<Record<string, string>>({})
   const [media, setMedia] = useState<MediaItem[]>([])
-  const [keyOpen, setKeyOpen] = useState(false)
-  const [keyConfigured, setKeyConfigured] = useState(false)
   const [canceling, setCanceling] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
@@ -1107,10 +1100,6 @@ export function StudioTemplate({
     promptLanguage,
     basisUrl,
   ])
-
-  useEffect(() => {
-    void hasPlatformCredentials().then(setKeyConfigured)
-  }, [])
 
   // everything, also what the workflows made – their projects show them
   const allGalleryItems = useMemo(
@@ -1284,11 +1273,6 @@ export function StudioTemplate({
   const handleGenerate = useCallback(() => {
     if (!canGenerate || dockBusy || !prepared.plane) return
     setLocalError(null)
-    // only the Higgsfield cloud needs the key – the bridge here and on the lab PC ignores it
-    if (machineOf(model.id) === "cloud" && !keyConfigured) {
-      setKeyOpen(true)
-      return
-    }
     // A code run outside a project starts its own coding session (project), named after the prompt.
     // Building on a result: the new version joins that result's project.
     const building = model.surface === "code" ? codeBasis : null
@@ -1316,8 +1300,6 @@ export function StudioTemplate({
     canGenerate,
     codeBasis,
     dockBusy,
-    keyConfigured,
-    model.id,
     model.surface,
     prepared.plane,
     projectsStore,
@@ -1753,8 +1735,6 @@ export function StudioTemplate({
         onDeleteProject={handleDeleteProject}
         collapsed={collapsed}
         onCollapsedChange={setCollapsed}
-        keyConfigured={keyConfigured}
-        onOpenKey={() => setKeyOpen(true)}
         busy={busy}
         progress={progress}
         progressJob={progressJob}
@@ -2078,12 +2058,6 @@ export function StudioTemplate({
           />
         )}
       </main>
-      <KeyDialog
-        open={keyOpen}
-        onOpenChange={setKeyOpen}
-        configured={keyConfigured}
-        onChange={setKeyConfigured}
-      />
     </div>
   )
 }

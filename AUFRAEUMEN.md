@@ -31,16 +31,24 @@ Vorschlag, sortiert nach Nutzen und Risiko. Die Landkarte des Projekts steht in 
 | kleine Helfer einmal | `warte()` 3×, `isLocalFile()` 2×, Liste aus dem Browser-Speicher lesen 2× → `studio/lib/studio/helfer.ts`. | −2 (dafür eine Stelle statt sieben) |
 | Kopfbeschreibungen | kurze Beschreibung oben in den 17 größten Dateien (was drin ist, grobe Gliederung, wo die Daten liegen). | +110 |
 | Doku | `ARCHITEKTUR.md` (neu), diese Datei, Hinweise in `README.md` und `studio/README.md`. | |
+| Cloud-Modelle raus (Hendriks Ja, 28.11.) | 28 Modelldateien der Higgsfield-Vorlage, die lokal nie liefen, dazu `defaults.ts`, `tokens.ts` und die Seedance-Umrechner. Alle 53 lokalen Modelle bleiben. | −1 568 (davon ~790 erzeugte Katalogliste) |
+| `next-themes` raus (Hendriks Ja) | Paket aus `package.json` und `pnpm-lock.yaml` (offline, nichts heruntergeladen). | −15 |
+| Regeln für KI-Helfer neu (Hendriks Ja) | `studio/AGENTS.md`, `studio/layouts/AGENTS.md`, `studio/components/studio/AGENTS.md` beschreiben jetzt das echte KI-Studio statt der Vorlage, auf Deutsch, mit den Aufräum-Regeln („erst suchen, dann schreiben“, Prompts nach `prompt-texte.ts`, Neues in eigene Dateien). Die Blender-Menü-Regeln blieben wörtlich. | |
+| Schlüssel-Dialog raus (Hendriks Ja) | Higgsfield-Schlüssel-Dialog `key-dialog.tsx`, der kleine Schlüssel-Knopf unten in der Seitenleiste und die Server-Actions zum Speichern/Löschen. Alle Einstellungen (dieser PC 127.0.0.1, kiste 127.0.0.2) sind lokal; der Zugang zu kiste läuft über das eigene signierte Cookie (`zugang.ts`). Ein noch gespeicherter alter Schlüssel wird weiter gelesen. Dazu der Kopfkommentar in `layouts/studio.tsx` neu. | −235 |
 
-Zusammen: **1 948 Zeilen weg, 212 dazu – also rund 1 740 Zeilen weniger Code** (fast nur Kommentare und die zwei kleinen
-gemeinsamen Dateien). Rückweg für jeden Schritt: den einzelnen Commit mit `git revert <commit>` zurücknehmen.
+Zusammen im Code (TypeScript und Python): **2 985 Zeilen weg, 240 dazu – gut 2 700 Zeilen weniger** (das
+Dazugekommene sind fast nur Kommentare und die zwei kleinen gemeinsamen Dateien). Dazu schrumpfen die erzeugte
+Katalogliste `registry.json` und die Lock-Datei um gut 800 Zeilen. Rückweg für jeden Schritt: den einzelnen Commit mit `git revert <commit>` zurücknehmen.
 
-Nicht angefasst, weil gerade im Hauptchat in Arbeit: `studio/layouts/studio.tsx`.
+In `studio/layouts/studio.tsx` (Hauptchat arbeitet dort) nur kleine Löschungen für den Schlüssel-Dialog und der
+Kopfkommentar – keine Umbauten.
 
 ## Was nach dem Übernehmen zu tun ist
 
 - Studio neu bauen (`pnpm --dir studio build`) und den Dienst `ki-studio-oberflaeche` neu starten.
+- Vorher einmal `pnpm --dir studio install --offline` (wegen `next-themes`; lädt nichts herunter).
 - Brücke neu starten (`ki-studio-bruecke`) – nur nötig für den SDXL-Commit; die Brücke verhält sich gleich.
+- Der Schalter `NEXT_PUBLIC_CLOUD_MODELLE` hat keine Wirkung mehr (es gibt keine Cloud-Modelle mehr).
 - Im Browser bleiben drei alte Einträge im Speicher liegen, die nichts mehr liest (`ki.charakter-workflow.v1`,
   `hf.imagePrompt.v1`/`hf.videoPrompt.v1`, `hf.imageMedia.v1`/`hf.videoMedia.v1`). Sie schaden nicht.
 
@@ -153,12 +161,13 @@ Größtes Hindernis für KI-Helfer: Sie müssen riesige Dateien lesen und verlie
 
 ### D. Toter oder zweifelhafter Code, der eine Entscheidung braucht
 
-1. **Cloud-Modelle der Higgsfield-Vorlage** – ★★, mittel. `generation/catalog/models/` enthält noch
-   Kling, Seedance, Soul, MiniMax, PixVerse, Grok, Ideogram, Recraft … Laut alter Vorlage-Regel bleiben alle
-   sichtbar; im lokalen Studio laufen sie nicht. Mit Hendrik klären, ob sie raus dürfen (spart viel Katalog).
-   Auch `generation/catalog/index.ts` filtert sie nach Standort.
-2. **`next-themes`** ist nach dem Entfernen von `theme-provider.tsx` ungenutzt – aus `package.json` nehmen
-   (ändert `pnpm-lock.yaml`, darum nicht hier gemacht).
+1. ~~Cloud-Modelle der Higgsfield-Vorlage~~ und ~~Schlüssel-Dialog~~ – erledigt (28.11.). Übrig: das Lesen des
+   alten Cookies `api_key` in einigen Routen (Rückfall auf „lokal“) – könnte später ganz auf „lokal“ vereinfacht
+   werden, berührt aber ~10 Server-Dateien. Die Marken-Logos unter `public/model-icons/` bleiben:
+   man kann sie in der Symbol-Auswahl jedem Modell geben.
+2. ~~`next-themes`~~ – erledigt (28.11.).
+   Ebenfalls klein: `components/studio/no-models.tsx` (nur sichtbar, wenn gar kein Modell da ist – kommt nie vor)
+   empfiehlt noch Befehle der Higgsfield-Vorlage; Text anpassen oder die Datei samt Abfrage in `app/page.tsx` streichen.
 3. **`components/ui/label.tsx`, `tabs.tsx`** und mehrere unbenutzte Teile von `dropdown-menu`, `dialog`,
    `select` sind shadcn-Grundbausteine – stören nicht, können bei Bedarf weg.
 4. **`KNOWN_MODELS["sd_xl_base_1.0.safetensors"]`** in der Brücke zeigt SDXL noch in der Modellübersicht,
@@ -173,9 +182,8 @@ Größtes Hindernis für KI-Helfer: Sie müssen riesige Dateien lesen und verlie
 
 ### E. Doku
 
-1. **`studio/AGENTS.md` und `studio/layouts/AGENTS.md`** beschreiben noch die Higgsfield-Vorlage (Platzhalter
-   ersetzen, Cloud-Schlüssel, „nur dunkles Design“ …). KI-Helfer lesen das als Regeln. Neu schreiben – aber
-   das ändert, wie Helfer arbeiten, darum nur mit Hendriks Ja. Die echten Hausregeln stehen in `~/ki-studio/AGENTS.md`.
+1. ~~`studio/AGENTS.md` und `studio/layouts/AGENTS.md` neu schreiben~~ – erledigt (28.11.), samt
+   `components/studio/AGENTS.md`.
 2. **`HANDOFF.md`** sagt noch „fashion-workshop.tsx > 9000 Zeilen“ und „letzter großer Commit Runde 5–6“ –
    beim nächsten Stand mit aktualisieren und auf `ARCHITEKTUR.md` verweisen.
 3. **`docs/fehlersuche-2026-11-08*`** ist ein alter Bericht (erwähnt z. B. SDXL) – als „historisch“ markieren
