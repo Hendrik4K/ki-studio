@@ -329,10 +329,25 @@ const TOOLS: ToolSpec[] = [
         default: "wie 3D",
       },
       ...EDIT_SETTINGS,
+      // Runde 5d (26.11.2026): FLUX.2 Klein (the studios' standard AI) runs as „veredeln“ with
+      // modell „flux2“ and 4 steps (fluxVeredeln in lib/studio/fashion-flow.ts). Without these two
+      // the server dropped „modell“ (FLUX 3 Klein painted instead) and threw „Invalid steps“ at 4 –
+      // the Lichtstudio's AI stage ended without a single photo. Under 8 steps the bridge gives
+      // FLUX 3 Klein its 16 (klein_steps); FLUX.2 Klein takes them as they are.
+      steps: { type: "range", min: 2, max: 24, default: 16, step: 1 },
+      modell: { type: "enum", values: ["flux3", "flux2"], default: "flux3" },
+      // Lichtstudio Runde 6: which way the realism slider takes (comfy-bruecke.py LICHT_VERFAHREN) –
+      // „bisher“ is the old way (fallback), s1/s2/s3 the slider's three stages, „multiref“ one light
+      // stage of „neuer Mensch“ (image 1 Clay = light, image 2 = the photo model)
+      verfahren: {
+        type: "enum",
+        values: ["bisher", "s1", "s2", "s3", "multiref"],
+        default: "bisher",
+      },
     },
   },
   {
-    // Charakter-Workflow (Werkstatt, components/studio/charakter-workflow.tsx): ein Feld des Blatts
+    // Charakter-Sheet (Werkstatt-Leinwand, components/studio/charakter-bausteine.tsx): ein Feld des Blatts
     // für sich – so lässt sich jedes Feld einzeln neu würfeln. Nicht in der Werkzeugleiste.
     // Texte und Felder: CHARAKTER_KACHELN in comfy-bruecke.py
     id: "charakterkachel",
@@ -355,9 +370,14 @@ const TOOLS: ToolSpec[] = [
           "haende",
           "oben",
           "schuhe",
+          // a detail of the figure (Gemma or own words) – its motif is the prompt
+          "detail",
         ],
         default: "vorne",
       },
+      // the detail's place on the sheet: which of how many (comfy-bruecke.py charakter_platz)
+      detail_nr: { type: "range", min: 1, max: 4, default: 1, step: 1 },
+      detail_anzahl: { type: "range", min: 1, max: 4, default: 1, step: 1 },
       // die Vorlagen am Stift des Charakter-Sheets (TOOL_PROMPT_PRESETS)
       vorlage: {
         type: "enum",

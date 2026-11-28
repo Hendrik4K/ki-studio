@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * Licht im Blender Studio und im Kleiderschrank: Licht-Presets (PresetLeiste), der Grundriss mit den Lampen
+ * (LichtPlan), Kacheln je Licht, Qualitätsregler, Umgebung (HDRI) und Live-Blender (useLiveBlender, LiveFenster,
+ * LiveSchalter). Daten der Lichter: lib/studio/licht-setup.ts und lib/studio/licht-presets.ts.
+ */
+
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react"
 import {
@@ -59,6 +65,7 @@ import { cn } from "@/lib/utils"
 import { Slider } from "@/components/ui/slider"
 import { Fsk18Sticker, useFsk18Zu } from "./fsk18"
 import { HdriWahl, useHdris } from "./hdri-wahl"
+import { RENDER_ARTEN, RenderArtBaelle, type RenderArt } from "./render-art-baelle"
 
 /**
  * Baustein „Lichter“ (Tutorial Licht): the four lamps of the portrait set, one tile each – in
@@ -1429,25 +1436,11 @@ const LIVE_WARTEN = 900
 const LIVE_WARTEN_SITZUNG = 250
 
 /** How the figure looks in the live window – changed on the window itself (Hendrik 19.11.2026). */
-type LiveAnsicht = "textur" | "clay" | "mesh" | "flach"
-const LIVE_ANSICHTEN: { wert: LiveAnsicht; label: string; info: string }[] = [
-  {
-    wert: "textur",
-    label: "Textur",
-    info: "Wie sie ist: Haut, Haare, Kleidung – im Licht der Lampen",
-  },
-  {
-    wert: "clay",
-    label: "Clay",
-    info: "Grau wie Ton – das Licht der Lampen ist am besten zu sehen",
-  },
-  { wert: "mesh", label: "Mesh", info: "Nur das Drahtgitter der Figur" },
-  {
-    wert: "flach",
-    label: "Ohne Licht",
-    info: "Nur die Farben, ohne Licht – am schnellsten",
-  },
-]
+/** How the figure looks in the live window – changed on the window itself (Hendrik 19.11.2026);
+    the balls are shared with the Abläufe (render-art-baelle.tsx, Runde 6). „flach“ is left out of
+    the choice (Hendrik 26.11.2026); a stored „flach“ falls back to Textur. */
+type LiveAnsicht = RenderArt | "flach"
+const LIVE_ANSICHTEN = RENDER_ARTEN
 
 export function QualitaetsRegler({
   wert,
@@ -2102,7 +2095,7 @@ function useLiveBlender({
 }
 
 /** The live window of a tile: as big as the plan under it. Under the mouse the ways to look at the
-    figure (Textur, Clay, Mesh, Ohne Licht). */
+    figure (Textur, Clay, Mesh). */
 function LiveFenster({ rolle, live }: { rolle: LichtRolle; live: LiveKachel }) {
   // FSK 18 (Hendrik 20.11.2026): a figure without clothes for the upper body or hips – while the
   // protection is on, the live picture is blurred under the sticker (the picture fills its own box, so
@@ -2153,25 +2146,14 @@ function LiveFenster({ rolle, live }: { rolle: LichtRolle; live: LiveKachel }) {
       {/* under the mouse: how to look at the figure */}
       {/* over the whole width, big (Hendrik 19.11.2026); only under the mouse – or for the keyboard
           (a clicked button keeping the focus does not hold it open) */}
-      <div className="absolute inset-x-0 bottom-0 flex gap-1 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-1.5 pt-8 pb-1.5 opacity-0 transition-opacity duration-200 group-hover/live:opacity-100 has-[:focus-visible]:opacity-100">
-        {LIVE_ANSICHTEN.map((a) => (
-          <button
-            key={a.wert}
-            type="button"
-            title={a.info}
-            aria-pressed={live.ansicht === a.wert}
-            onClick={() => live.onAnsicht(a.wert)}
-            className={cn(
-              "flex-auto rounded-md px-1.5 py-1.5 text-[13px] font-bold whitespace-nowrap transition-colors",
-              live.ansicht === a.wert
-                ? "bg-[#e87d0d] text-black"
-                : "bg-black/40 text-white/85 hover:bg-white/15 hover:text-white"
-            )}
-          >
-            {a.label}
-          </button>
-        ))}
-      </div>
+      {/* the views on one line (wide preview in the Blender Studio, Runde 6), the ball left of its
+          name; the chosen one gets an orange ring */}
+      <RenderArtBaelle
+        wert={live.ansicht === "flach" ? "textur" : live.ansicht}
+        onWert={live.onAnsicht}
+        richtung="waagerecht"
+        className="absolute inset-x-0 bottom-0 flex-wrap bg-gradient-to-t from-black/85 via-black/60 to-black/30 p-1.5 opacity-0 transition-opacity duration-200 group-hover/live:opacity-100 has-[:focus-visible]:opacity-100"
+      />
     </div>
   )
 }

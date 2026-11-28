@@ -52,6 +52,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         vorlage: body.vorlage,
         // Lichtstufen fotorealistisch: only the light's broad course (Professor 20.11.2026)
         ...(body.weich === true ? { weich: true } : {}),
+        // Kamerapositionen s2/s3 (Runde 6): checked like always, but at most the light's broad course
+        ...(body.hoechstensWeich === true ? { hoechstens_weich: true } : {}),
       })
     } else if (aktion === "ansichten") {
       const urls = Array.isArray(body.urls)
@@ -91,12 +93,22 @@ export async function POST(request: Request): Promise<NextResponse> {
         kacheln: body.kacheln,
         startbild: typeof body.startbild === "string" ? body.startbild : "",
         titel: typeof body.titel === "string" ? body.titel : "",
+        // the figure's details (d1 …: titel, motiv) – their places on the sheet follow their number
+        ...(Array.isArray(body.details) ? { details: body.details } : {}),
         // the workflow it belongs to (a copy of the recipe files its sheets apart)
         ...(typeof body.ablauf === "string" ? { ablauf: body.ablauf } : {}),
         protokoll:
           body.protokoll && typeof body.protokoll === "object"
             ? body.protokoll
             : {},
+      })
+    } else if (aktion === "charakter-details") {
+      // Character Sheet Pro: which details this figure has (Gemma looks at the start picture)
+      if (typeof body.startbild !== "string" || !body.startbild)
+        return failure(400, "Es fehlt das Startbild.")
+      answer = await client.characterDetails({
+        startbild: body.startbild,
+        ...(auftrag ? { auftrag } : {}),
       })
     } else return failure(400, "Unbekannte Aktion.")
     return NextResponse.json(answer, {

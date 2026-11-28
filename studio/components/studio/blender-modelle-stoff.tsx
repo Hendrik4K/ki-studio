@@ -6,7 +6,14 @@ import { useEffect, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent } from "react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
-import { ChevronRight, Loader2, RotateCcw, RotateCw, Shirt } from "lucide-react"
+import {
+  Check,
+  ChevronRight,
+  Loader2,
+  RotateCcw,
+  RotateCw,
+  Shirt,
+} from "lucide-react"
 
 import {
   endLiveBlender,
@@ -14,10 +21,17 @@ import {
   orderLiveBlender,
   startLiveBlender,
 } from "@/generation/actions"
-import type { DazStoff, VorlageDaz } from "@/lib/studio/blender-vorlagen"
+import type {
+  DazStoff,
+  DazStoffSim,
+  VorlageDaz,
+} from "@/lib/studio/blender-vorlagen"
 import type { GwBibliothek, GwEintrag } from "@/lib/studio/goldener-workflow"
 import { cn } from "@/lib/utils"
+import { ZonenRegler } from "@/components/studio/zonen-regler"
+import type { ReglerZone } from "@/components/studio/zonen-regler"
 import { TeileKasten, ZugeschnittenBild } from "./blender-modelle-daz"
+import { warte } from "@/lib/studio/helfer"
 
 /*
  * Kleiderschrank K3 (Hendrik 21.11.2026): under the person's picture a menu of the pieces worn – a small
@@ -115,6 +129,213 @@ function useStoffFormen(
   }, [stueck])
   if (!stueck) return []
   return formenLager.get(stueck) ?? "laedt"
+}
+
+/* ---------- cloth simulation values (Runde 6, 26.11.2026) ---------- */
+
+/** the manufacturer's dForce values of a piece (null = no dForce piece, nothing to set) */
+type DforceWerte = Record<string, number> | null
+const dforceLager = new Map<string, DforceWerte | "fehler">()
+const dforceWarten = new Map<string, Promise<void>>()
+
+function useDforce(stueck: string | null): DforceWerte | "laedt" | "fehler" {
+  const [, neu] = useState(0)
+  useEffect(() => {
+    if (!stueck || dforceLager.has(stueck)) return
+    let aktiv = true
+    const warten =
+      dforceWarten.get(stueck) ??
+      fetch(`/api/goldener-workflow?dforce=${encodeURIComponent(stueck)}`, {
+        cache: "no-store",
+      })
+        .then((r) => r.json())
+        .then((d: { dforce?: { werte?: Record<string, number> } | null }) => {
+          dforceLager.set(stueck, d.dforce ? (d.dforce.werte ?? {}) : null)
+        })
+        .catch(() => {
+          dforceLager.set(stueck, "fehler")
+        })
+        .finally(() => dforceWarten.delete(stueck))
+    dforceWarten.set(stueck, warten)
+    void warten.then(() => aktiv && neu((n) => n + 1))
+    return () => {
+      aktiv = false
+    }
+  }, [stueck])
+  if (!stueck) return null
+  return dforceLager.get(stueck) ?? "laedt"
+}
+
+const GRAU_BLAU = "#7dd3fc"
+const SIM_ORANGE = "#f0a050"
+const SIM_GRUEN = "#86efac"
+const SIM_DICHTE_MAX = 400 // g/m² at the right end of the weight slider
+
+type SimFeld = {
+  feld: keyof DazStoffSim
+  name: string
+  titel: string
+  /** the manufacturer's channel in the dForce values and its fallback */
+  kanal: string
+  start: number
+  zonen: ReglerZone[]
+  /** the slider (0…1) ↔ the stored value */
+  zuStelle: (v: number) => number
+  vonStelle: (p: number) => number
+}
+
+const rund = (x: number, schritt: number) => Math.round(x / schritt) * schritt
+const SIM_FELDER: SimFeld[] = [
+  {
+    feld: "steif",
+    name: "Steifigkeit",
+    titel: "Wie steif der Stoff beim Fallen ist: weich fällt in Falten, steif bleibt in Form",
+    kanal: "Bend Stiffness",
+    start: 0.5,
+    zonen: [
+      { text: "weich", farbe: GRAU_BLAU },
+      { text: "mittel", farbe: SIM_GRUEN },
+      { text: "steif", farbe: SIM_ORANGE },
+    ],
+    zuStelle: (v) => v,
+    vonStelle: (p) => rund(p, 0.01),
+  },
+  {
+    feld: "dichte",
+    name: "Gewicht",
+    titel: "Wie schwer der Stoff ist (Gramm je Quadratmeter): schwerer hängt mehr",
+    kanal: "Density",
+    start: 180,
+    zonen: [
+      { text: "leicht", farbe: GRAU_BLAU },
+      { text: "mittel", farbe: SIM_GRUEN },
+      { text: "schwer", farbe: SIM_ORANGE },
+    ],
+    zuStelle: (v) => Math.min(1, v / SIM_DICHTE_MAX),
+    vonStelle: (p) => Math.max(20, rund(p * SIM_DICHTE_MAX, 5)),
+  },
+  {
+    feld: "dehnung",
+    name: "Dehnung",
+    titel: "Wie fest der Stoff gegen Ziehen hält: links gibt er nach, rechts bleibt er straff",
+    kanal: "Stretch Stiffness",
+    start: 0.8,
+    zonen: [
+      { text: "dehnbar", farbe: GRAU_BLAU },
+      { text: "straff", farbe: SIM_ORANGE },
+    ],
+    zuStelle: (v) => v,
+    vonStelle: (p) => rund(p, 0.01),
+  },
+  {
+    feld: "reibung",
+    name: "Reibung",
+    titel: "Wie sehr der Stoff auf der Haut und an sich selbst haftet",
+    kanal: "Friction",
+    start: 0.4,
+    zonen: [
+      { text: "glatt", farbe: GRAU_BLAU },
+      { text: "griffig", farbe: SIM_ORANGE },
+    ],
+    zuStelle: (v) => v,
+    vonStelle: (p) => rund(p, 0.01),
+  },
+]
+
+export type SimStand = "laeuft" | "fertig" | "fehler"
+
+/** the cloth sliders of a dForce piece, in the zones style; start value = the manufacturer's value */
+function SimRegler({
+  stueck,
+  wert,
+  onChange,
+  simStand,
+}: {
+  stueck: string
+  wert: DazStoff
+  onChange: (wert: DazStoff) => void
+  simStand?: SimStand
+}) {
+  const dforce = useDforce(stueck)
+  if (!dforce || dforce === "fehler") return null
+  if (dforce === "laedt") return null
+  const hand = wert.sim ?? {}
+  const setze = (sim: DazStoffSim) => {
+    const rein = Object.keys(sim).length ? sim : undefined
+    const neu = { ...wert }
+    if (rein) neu.sim = rein
+    else delete neu.sim
+    onChange(neu)
+  }
+  return (
+    <div className="mt-0.5 flex flex-col gap-1.5 border-t border-white/8 pt-1.5">
+      <span className="text-[10px] font-semibold tracking-wide text-[#f0a050] uppercase">
+        Stoff beim Fallen
+      </span>
+      {SIM_FELDER.map((f) => {
+        const hersteller = dforce[f.kanal] ?? f.start
+        const jetzt = hand[f.feld] ?? hersteller
+        return (
+          <div key={f.feld} className="flex flex-col gap-0.5">
+            <span
+              title={f.titel}
+              className="flex items-center justify-between text-[11px] text-q-text-secondary"
+            >
+              <span>{f.name}</span>
+              {hand[f.feld] !== undefined ? (
+                <span className="text-[#f0a050]">angepasst</span>
+              ) : (
+                <span className="text-q-text-tertiary">Hersteller</span>
+              )}
+            </span>
+            <ZonenRegler
+              label={f.name}
+              stelle={f.zuStelle(jetzt)}
+              zonen={f.zonen}
+              textKlasse="text-[10px]"
+              onStelle={(p) => {
+                const v = f.vonStelle(p)
+                const sonst = { ...hand }
+                // back on the manufacturer's value = nothing set by hand
+                if (Math.abs(v - hersteller) < (f.feld === "dichte" ? 3 : 0.015))
+                  delete sonst[f.feld]
+                else sonst[f.feld] = v
+                setze(sonst)
+              }}
+            />
+          </div>
+        )
+      })}
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 text-[10px]">
+          {simStand === "laeuft" ? (
+            <span className="flex items-center gap-1.5 text-[#f0a050]">
+              <Loader2 className="size-3 shrink-0 animate-spin" />
+              Stoff wird simuliert …
+            </span>
+          ) : simStand === "fertig" ? (
+            <span className="flex items-center gap-1.5 text-emerald-300">
+              <Check className="size-3 shrink-0" />
+              Stoff fertig
+            </span>
+          ) : simStand === "fehler" ? (
+            <span className="text-red-300">
+              Die Simulation ging nicht – das Bild zeigt die Kleidung ohne.
+            </span>
+          ) : null}
+        </span>
+        {Object.keys(hand).length ? (
+          <button
+            type="button"
+            onClick={() => setze({})}
+            className="shrink-0 rounded-md border border-white/10 px-2 py-0.5 text-[11px] text-q-text-secondary hover:border-[#e87d0d]/60 hover:text-foreground"
+          >
+            Zurück auf Hersteller
+          </button>
+        ) : null}
+      </div>
+    </div>
+  )
 }
 
 /* ---------- the menu ---------- */
@@ -302,6 +523,10 @@ function bereinigt(s: DazStoff): DazStoff | undefined {
     Object.entries(s.formen ?? {}).filter(([, v]) => v)
   )
   if (Object.keys(formen).length) raus.formen = formen
+  const sim = Object.fromEntries(
+    Object.entries(s.sim ?? {}).filter(([, v]) => typeof v === "number")
+  )
+  if (Object.keys(sim).length) raus.sim = sim
   return Object.keys(raus).length ? raus : undefined
 }
 
@@ -310,10 +535,12 @@ function StoffRegler({
   stueck,
   wert,
   onChange,
+  simStand,
 }: {
   stueck: string
   wert: DazStoff
   onChange: (wert: DazStoff) => void
+  simStand?: SimStand
 }) {
   const formen = useStoffFormen(stueck)
   const setze = (patch: Partial<DazStoff>) => onChange({ ...wert, ...patch })
@@ -393,6 +620,12 @@ function StoffRegler({
           ))}
         </div>
       ) : null}
+      <SimRegler
+        stueck={stueck}
+        wert={wert}
+        onChange={onChange}
+        simStand={simStand}
+      />
       {angepasst ? (
         <button
           type="button"
@@ -418,6 +651,7 @@ export function StoffMenue({
   onOffen,
   live,
   fuellen,
+  simStand,
 }: {
   bib: GwBibliothek
   wert: VorlageDaz
@@ -430,6 +664,8 @@ export function StoffMenue({
   /** Punkt 11 (Hendrik 22.11.2026): fill the room given (the column down to the Body Transformer) – a longer list
       scrolls in it, softly fading out at the edge, its bar only shown while it scrolls */
   fuellen?: boolean
+  /** Runde 6: the state of the cloth simulation of the Live-Render (null = off) */
+  simStand?: SimStand
 }) {
   const stuecke = wert.kleidung
     .map((id) => bib.kleidung.find((k) => k.id === id))
@@ -514,6 +750,7 @@ export function StoffMenue({
                       stueck={k.id}
                       wert={wert.stoff?.[k.id] ?? {}}
                       onChange={(s) => stoffSetzen(k.id, s)}
+                      simStand={simStand}
                     />
                   ) : null}
                 </div>
@@ -543,8 +780,6 @@ export function StoffMenue({
 
 /* ---------- the close-up (Live-Blender) ---------- */
 
-const warte = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
 export type NahWahl = {
   art: "ganz" | "teil"
   teil?: string
@@ -553,6 +788,8 @@ export type NahWahl = {
 }
 
 export type NahStand = {
+  /** Runde 6: the cloth simulation behind the picture (only with the switch on and a DAZ pose) */
+  sim?: SimStand
   bild?: string
   /** the picture shows exactly what is asked for now */
   aktuell: boolean
@@ -605,7 +842,15 @@ export function useNahbild({
           stoff: stoff ?? {},
         }
       : null
-  const key = bestellung ? `${sitzungKey}|${JSON.stringify(bestellung)}` : ""
+  // Runde 6: the cloth simulation finished after the picture was ordered → order the same picture once more (the
+  // bridge now gives the Live-Blender the finished result)
+  const [simFertig, setSimFertig] = useState("")
+  const [simStand, setSimStand] = useState<SimStand | undefined>(undefined)
+  const [simBeobachten, setSimBeobachten] = useState<string | null>(null)
+  const simAngewendet = useRef("")
+  const key = bestellung
+    ? `${sitzungKey}|${JSON.stringify(bestellung)}${simFertig ? `|${simFertig}` : ""}`
+    : ""
 
   const [bild, setBild] = useState<{
     url: string
@@ -620,6 +865,22 @@ export function useNahbild({
     fehler?: string
   } | null>(null)
   const sitzung = useRef<{ id: string; fuer: string } | null>(null)
+  /** the bridge's note on the simulation: shown, and while it runs the status is watched on (see below) */
+  const simMelden = (
+    s: { status?: SimStand; schluessel?: string } | undefined,
+    id: string
+  ) => {
+    setSimStand(s?.status)
+    if (s?.status === "laeuft") setSimBeobachten(id)
+    else if (
+      s?.status === "fertig" &&
+      s.schluessel &&
+      simAngewendet.current !== s.schluessel
+    ) {
+      setSimBeobachten(null)
+      setSimFertig(s.schluessel)
+    } else setSimBeobachten(null)
+  }
   const startet = useRef<{ fuer: string; warten: Promise<string> } | null>(null)
   const lauf = useRef<{ fuer: string } | null>(null)
 
@@ -687,7 +948,9 @@ export function useNahbild({
             const o = (await orderLiveBlender(id, order)) as {
               nummer?: number
               fehler?: string
+              stoffsim_netz?: string
             }
+            simAngewendet.current = o?.stoffsim_netz ?? ""
             if (!o?.nummer) {
               // the session is over (another job came first, a pause, the bridge restarted): a new one
               if (sitzung.current?.id === id) sitzung.current = null
@@ -702,8 +965,10 @@ export function useNahbild({
                 bild?: { nummer: number; url: string; hinweis?: string }
                 fehler?: { nummer?: number; text?: string } | string
                 fortschritt?: { nummer: number; x: number; y: number }
+                stoffsim?: { status?: SimStand; schluessel?: string }
               }
               if (!istMeiner()) return
+              simMelden(st.stoffsim, id)
               if (typeof st.fehler === "string") {
                 if (sitzung.current?.id === id) sitzung.current = null
                 break
@@ -759,6 +1024,29 @@ export function useNahbild({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
+  // the simulation runs on after the picture is shown: ask the bridge now and then until it is done
+  useEffect(() => {
+    if (!simBeobachten) return
+    let weg = false
+    const t = window.setInterval(() => {
+      void (async () => {
+        try {
+          const st = (await loadLiveBlender(simBeobachten)) as {
+            stoffsim?: { status?: SimStand; schluessel?: string }
+          }
+          if (!weg) simMelden(st.stoffsim, simBeobachten)
+        } catch {
+          // the session is gone: nothing to watch
+          if (!weg) setSimBeobachten(null)
+        }
+      })()
+    }, 1500)
+    return () => {
+      weg = true
+      window.clearInterval(t)
+    }
+  }, [simBeobachten])
+
   // not wanted any more (switched off) or another figure: the session ends, the card is free at once
   useEffect(() => {
     if (
@@ -781,6 +1069,7 @@ export function useNahbild({
   // a picture of another figure is not shown
   const passend = bild && bild.sitzung === sitzungKey ? bild : null
   return {
+    sim: sitzungKey ? simStand : undefined,
     bild: passend?.url,
     aktuell: !!passend && passend.fuer === key,
     laeuft: !!meins?.laeuft,

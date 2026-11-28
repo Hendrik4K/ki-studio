@@ -6,13 +6,14 @@ import { Footprints, Glasses, Shirt } from "lucide-react"
 import type { ModelCheck } from "@/lib/studio/fashion-flow"
 import {
   istProfessorinDatei,
+  mitPaaren,
   profAusblenden,
-  profBedeckung,
   PROF_HOSE,
   PROF_JACKE,
 } from "@/lib/studio/professorin-kleidung"
 import {
   ArchivZeile,
+  Genesis9Marke,
   Kachel,
   KLAPP_MS,
   LADEN_MS,
@@ -22,6 +23,7 @@ import {
 } from "./blender-modelle-daz"
 import { teilBild } from "./blender-model-block"
 import { useFsk18Fest } from "./fsk18"
+import { textListeLesen } from "@/lib/studio/helfer"
 
 /** a piece as Blender read it – pflicht_ohne (modell_aufnahmen.py): it may only come off while these
     pieces are worn (the Professorin, 21.11.2026: the bikini top only under the jacket, the jacket only
@@ -37,9 +39,14 @@ export type TeileWert = {
 /** The pieces of a model to choose from: clothes first (the always-worn ones after them), then
     accessories (glasses, jewellery), each group in a fixed order. */
 export function teileVon(check: ModelCheck): Stueck[] {
-  const meshes: Stueck[] = check.objekte.filter(
-    (o) =>
-      o.typ === "mesh" && (o.rolle === "kleidung" || o.rolle === "accessoire")
+  // die Professorin's pairs (Hendrik 26.11.2026): jacket ↔ bikini top, trousers ↔ bikini bottom
+  const meshes: Stueck[] = mitPaaren(
+    (check.objekte as Stueck[]).filter(
+      (o) =>
+        o.typ === "mesh" &&
+        (o.rolle === "kleidung" || o.rolle === "accessoire")
+    ),
+    check.blend
   )
   const titel = (o: Stueck) => o.titel ?? o.name.replace(/_Geo$/i, "")
   return [
@@ -62,17 +69,7 @@ function farbBild(check: ModelCheck, name: string, farbe: string | undefined) {
 /** pieces hidden from the list – per browser, per model file */
 const VERSTECKT_KEY = "ki.blender-teile-ausgeblendet"
 
-function versteckteLesen(): string[] {
-  try {
-    const roh = window.localStorage.getItem(VERSTECKT_KEY)
-    const liste: unknown = roh ? JSON.parse(roh) : []
-    return Array.isArray(liste)
-      ? liste.filter((x): x is string => typeof x === "string")
-      : []
-  } catch {
-    return []
-  }
-}
+const versteckteLesen = () => textListeLesen(VERSTECKT_KEY)
 
 const titelKlasse =
   "flex h-8 items-center text-[22px] leading-none font-black tracking-wide text-[#e87d0d] uppercase"
@@ -85,9 +82,9 @@ const titelKlasse =
  * tile; „Alles aufdecken“ brings it all back.
  *
  * The .blend says more about its pieces (ki_* properties, e.g. die Professorin from
- * blender/professorin_teilen.py): a German name, up to three colours, „immer an“ (the bikini bottom:
- * no „Ausziehen“, no eye, no note), „pflicht ohne“ (bikini top and jacket: the last of them has no
- * „Ausziehen“) and „nur mit“ (her blouse is an insert under the jacket: without the jacket it is not
+ * blender/professorin_teilen.py): a German name, up to three colours, „immer an“ (no „Ausziehen“, no eye,
+ * no note), „pflicht ohne“ – a pair (Hendrik 26.11.2026: jacket ↔ bikini top, trousers ↔ bikini bottom):
+ * taking off the last of a pair puts the other one on, so one of them is always worn) and „nur mit“ (her blouse is an insert under the jacket: without the jacket it is not
  * worn). With the FSK-18-Schutz fixed her jacket and trousers stay on too (as strict as Eight). Blender
  * keeps to the same rules when rendering (modell_aufnahmen.py), the server when saving.
  */
@@ -117,8 +114,8 @@ export function TeileAnziehen({
         (!ausblenden.has(p.name) && (!p.nur_mit || !ausblenden.has(p.nur_mit))))
     )
   }
-  /** must stay on now: what covers it (pflicht_ohne) is not all worn – the bikini top without jacket
-      or blouse (Hausregel „geschmackvoll“) */
+  /** must stay on now: its partner (pflicht_ohne) is not all worn – the bikini top without jacket
+      (Hausregel „geschmackvoll“) */
   const pflicht = (o: Stueck, ausblenden: Set<string> = aus) =>
     !!o.pflicht_ohne?.length &&
     o.pflicht_ohne.some((n) => !traegt(n, ausblenden))
@@ -129,10 +126,15 @@ export function TeileAnziehen({
   const prof = istProfessorinDatei(datei)
   const festAn = (o: Stueck) =>
     prof && fest && (o.name === PROF_JACKE || o.name === PROF_HOSE)
-  /** can be taken off now – the bikini bottom never, the last of bikini top and jacket not */
-  const ablegbar = (o: Stueck) =>
-    getragen(o) && !o.immer_an && !pflicht(o) && !festAn(o)
-  const fehlt = prof ? profBedeckung(wert.ausblenden) : []
+  /** can be taken off now – never what is always on or fixed; the last of a pair can: its partner is
+      put on instead (Hendrik 26.11.2026) */
+  const ablegbar = (o: Stueck) => getragen(o) && !o.immer_an && !festAn(o)
+  /** the list without o – and with its partner(s) put on, so of a pair one is always worn */
+  const ohneStueck = (o: Stueck) =>
+    [
+      ...[...aus].filter((n) => !o.pflicht_ohne?.includes(n)),
+      o.name,
+    ].sort()
   const farbeVon = (o: Stueck) =>
     o.farben?.some((f) => f.farbe === wert.farben?.[o.name])
       ? wert.farben?.[o.name]
@@ -202,7 +204,7 @@ export function TeileAnziehen({
     if (getragen(o)) {
       if (hatFarben) setOffen(o.name)
       else if (ablegbar(o)) {
-        setze({ ausblenden: [...aus, o.name].sort() })
+        setze({ ausblenden: ohneStueck(o) })
         setOffen(null)
       }
       return
@@ -218,13 +220,13 @@ export function TeileAnziehen({
   /** „Ausziehen“: the piece taken off – it stays in the list, a click puts it on again */
   const ausziehen = (o: Stueck) => {
     if (laedt || !ablegbar(o)) return
-    setze({ ausblenden: [...aus, o.name].sort() })
+    setze({ ausblenden: ohneStueck(o) })
     if (offen === o.name) setOffen(null)
   }
 
   const ausblenden = (o: Stueck) => {
     if (laedt) return
-    if (ablegbar(o)) setze({ ausblenden: [...aus, o.name].sort() })
+    if (ablegbar(o)) setze({ ausblenden: ohneStueck(o) })
     if (offen === o.name) setOffen(null)
     verstecke([...versteckt, versteckId(o)])
   }
@@ -320,7 +322,11 @@ export function TeileAnziehen({
           {titel(offenStueck)}
         </span>
       ) : (
-        <span className={titelKlasse}>Kleidung und Schmuck</span>
+        <span className="flex h-8 items-center gap-2.5">
+          <span className={titelKlasse}>Kleidung und Schmuck</span>
+          {/* Runde 5c W6: a model Blender recognised as Genesis 9 (an exported DAZ figure) */}
+          {check.daz === "Genesis 9" ? <Genesis9Marke /> : null}
+        </span>
       )}
 
       {/* the strip: colours of the piece just clicked */}
@@ -344,16 +350,7 @@ export function TeileAnziehen({
         )}
       </Leiste>
 
-      {/* as strict as Eight's FSK 18: a bikini does not count as clothes for the upper body or the hips */}
-      {fehlt.length && !fest ? (
-        <p className="flex items-center gap-2 rounded-lg border border-[#d7262e]/50 bg-[#d7262e]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#ffb0b0]">
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-[5px] border-2 border-white bg-[#d7262e] text-[11px] font-black text-white">
-            18
-          </span>
-          Ohne Kleidung für {fehlt.join(" und ")}: Die Bilder dieser Figur sind
-          abgedeckt, solange der FSK-18-Schutz an ist.
-        </p>
-      ) : null}
+      {/* Hendrik 26.11.2026: no FSK-18 note here any more – the cover itself stays (Fsk18, settings) */}
 
       {/* one list of everything – it scrolls on its own under the strip */}
       <TeileKasten>

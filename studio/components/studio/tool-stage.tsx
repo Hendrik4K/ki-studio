@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * Der obere Teil eines Werkzeugs (Bild bearbeiten, Hintergrund, Person, Charakter, Fashion …): große
+ * Ablagefelder für die Bilder (dieselben Plätze wie im Dock), Beispiele und „So funktioniert's“.
+ * Regeln je Werkzeug: STAGES, EDITABLE_PROMPTS, STYLE_TOOLS, TOUR; Beispielbilder unter public/beispiele.
+ */
+
 import { useEffect, useRef, useState } from "react"
 import type {
   ComponentProps,
@@ -198,7 +204,7 @@ const STAGES: Record<string, Stage> = {
       result: "/beispiele/charakter-sheet.webp",
       wide: true,
       caption:
-        "Ein Blatt mit Vorder-, Seiten-, Rück- und Dreiviertelansicht plus großem Gesicht – ideal als Vorlage für weitere Bilder. Unter „Stil“ auch als Turnaround (5 Ansichten) oder Modellblatt mit Köpfen. Mit Gesicht bis zum Ausschnitt, Händen und Nahaufnahmen: Workflow „Charakter-Sheet“.",
+        "Ein Blatt mit Vorder-, Seiten-, Rück- und Dreiviertelansicht plus großem Gesicht – ideal als Vorlage für weitere Bilder. Unter „Stil“ auch als Turnaround (5 Ansichten) oder Modellblatt mit Köpfen. Mit Gesicht bis zum Ausschnitt, Händen und Nahaufnahmen: Workflow „Character Sheet Pro“.",
     },
     modes: {
       Standard: { examples: styleExamples("charakter", "standard") },

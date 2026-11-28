@@ -38,7 +38,11 @@ BASIS_DATEI = "flux-2-klein-base-4b.safetensors"
 BASIS_SCHRITTE = 28
 BASIS_CFG = 4.0
 # diese Einstellungen übernimmt „Als Vorlage für ein neues Training“
-VORLAGE_FELDER = ("gesamt", "abschnitt", "aufloesung", "rang", "lernrate", "seed", "klasse")
+VORLAGE_FELDER = ("gesamt", "abschnitt", "aufloesung", "format", "rang", "lernrate", "seed", "klasse")
+# Bildformat der Trainingsbilder: „anpassen“ = jedes Foto behält sein Seitenverhältnis (musubi sortiert sie in
+# passende Größen-Eimer), sonst werden alle auf dieses Format zugeschnitten (training.py, FORMATE)
+FORMATE = ("anpassen", "1:1", "3:4", "4:3", "2:3", "16:9", "9:16")
+SCHRITTE_MIN, SCHRITTE_MAX = 250, 6000
 # Grafikspeicher, der vor einem Abschnitt frei sein muss (gemessen 18.11.2026; musubi_lauf.py begrenzt PyTorch auf
 # 85 % der Karte). Auf der 48-GB-Karte von kiste läuft ohne fp8 und mit 1024 px.
 BRAUCHT_LOKAL = 12.5 * 2**30
@@ -67,8 +71,10 @@ BESCHRIFTEN_SYSTEM = (
     "that person. Answer only with the requested JSON. In 'klasse' say whether the person is a man, a woman or a "
     "person (if unsure). In 'text' write ONE English sentence of at most 35 words that describes everything that "
     "CHANGES between photos: framing (close-up portrait, upper body, full body), pose, facial expression, clothing "
-    "and accessories, hairstyle, the place and background, the light. Do NOT describe what always stays the same "
-    "about the person: no face shape, eye colour, skin tone, age, ethnicity or body type, no name. "
+    "and accessories, the place and background, the light. Do NOT describe what always stays the same "
+    "about the person: no face shape, eye colour, hair colour or usual haircut, skin tone, age, ethnicity or body "
+    "type, no name – those must stick to the person (mention hair only when it is clearly different, e.g. a hat, "
+    "tied up or wet). "
     "Do not start with 'A photo of'.")
 BESCHRIFTEN_SCHEMA = {
     "type": "object", "required": ["klasse", "text"],
@@ -204,7 +210,41 @@ def eingerichtet():
                             ("FLUX.2 Klein Base 4B", os.path.join(b.COMFY_DIR, "models", "diffusion_models",
                                                                   "flux-2-klein-base-4b.safetensors")))
              if not os.path.exists(p)]
-    return {"ok": not fehlt, "fehlt": fehlt, "rechner": "kiste" if (b.KI_KISTE or b.ON_KISTE) else "pc"}
+    kiste = bool(b.KI_KISTE or b.ON_KISTE)
+    return {"ok": not fehlt, "fehlt": fehlt, "rechner": "kiste" if kiste else "pc",
+            "aufloesungen": aufloesungen(), "formate": list(FORMATE)}
+
+
+def aufloesungen():
+    """Was die Karte schafft: hier (RX 7800 XT, 16 GB, fp8) liefen 512/768/1024 stabil (18.11.2026: Spitze 5,8 /
+    6,5 GiB, 1024 ohne Messung) – mehr nicht ausprobiert, also nicht angeboten. kiste (W7900, 48 GB) schafft mehr."""
+    return [512, 768, 1024, 1280, 1536] if (b.KI_KISTE or b.ON_KISTE) else [512, 768, 1024]
+
+
+def einstellungen_pruefen(tid, daten):
+    """gesamt/aufloesung/format aus einer Anfrage – Auflösung und Format nur, solange noch nicht trainiert wurde
+    (sonst passt der Zwischenstand nicht mehr zu den Bildern)."""
+    werte = {}
+    if daten.get("gesamt"):
+        werte["gesamt"] = max(SCHRITTE_MIN, min(SCHRITTE_MAX, int(daten["gesamt"])))
+    neu_aufl = daten.get("aufloesung")
+    neu_format = daten.get("format")
+    auftrag = auftrag_von(tid)
+    if neu_aufl is not None and int(neu_aufl) != int(auftrag.get("aufloesung") or 0):
+        if int(neu_aufl) not in aufloesungen():
+            raise ValueError(f"{neu_aufl} px schafft die Grafikkarte hier nicht.")
+        if erledigt(tid):
+            raise ValueError("Die Auflösung lässt sich nach Trainingsbeginn nicht mehr ändern – "
+                             "dafür „Neustart“ nehmen.")
+        werte["aufloesung"] = int(neu_aufl)
+    if neu_format is not None and neu_format != (auftrag.get("format") or "anpassen"):
+        if neu_format not in FORMATE:
+            raise ValueError("Unbekanntes Format")
+        if erledigt(tid):
+            raise ValueError("Das Format lässt sich nach Trainingsbeginn nicht mehr ändern – "
+                             "dafür „Neustart“ nehmen.")
+        werte["format"] = neu_format
+    return werte
 
 
 def liste():
@@ -233,6 +273,8 @@ def kurz(tid):
             else (os.path.getmtime(stand) if os.path.isfile(stand) else None),
             "trainingszeit_s": auftrag.get("trainingszeit_s"),
             "basis": auftrag.get("basis") or BASIS, "aufloesung": auftrag.get("aufloesung"),
+            "format": auftrag.get("format") or "anpassen", "kann_weiter": os.path.isdir(
+                os.path.join(ordner(tid), "zustand", "state")),
             "rang": auftrag.get("rang"), "vorlage_von": auftrag.get("vorlage_von"),
             "bewertung": auftrag.get("bewertung"), "kurve": kurven_hinweis(tid)}
 
@@ -255,7 +297,9 @@ def kurven_hinweis(tid):
     gesamt = (anfang - letztes) / anfang if anfang else 0.0
     zuletzt = (vorletztes - letztes) / vorletztes if vorletztes else 0.0
     if zuletzt > 0.03:
-        urteil, text = "lernt", "Die Kurve sinkt am Ende noch – mehr Schritte könnten sich lohnen."
+        urteil, text = "lernt", ("Die Kurve sinkt am Ende noch – das Modell passt sich den Fotos weiter an. Ob es "
+                                 "dadurch besser wird oder die Fotos nur auswendig lernt (gleiche Kleidung, gleicher "
+                                 "Hintergrund), zeigen nur die Probebilder.")
     elif gesamt > 0.02:
         urteil, text = "eingependelt", "Die Kurve ist gesunken und flacht ab – das Training hat das Meiste gelernt."
     else:
@@ -308,7 +352,8 @@ def voll(tid):
     return {
         "id": tid, "name": auftrag.get("name"), "trigger": auftrag.get("trigger"), "klasse": auftrag.get("klasse"),
         "gesamt": auftrag.get("gesamt"), "abschnitt": auftrag.get("abschnitt"),
-        "aufloesung": auftrag.get("aufloesung"), "soll": auftrag.get("soll"), "gewaehlt": auftrag.get("gewaehlt"),
+        "aufloesung": auftrag.get("aufloesung"), "format": auftrag.get("format") or "anpassen",
+        "soll": auftrag.get("soll"), "gewaehlt": auftrag.get("gewaehlt"),
         "phase": phase_von(tid, status, auftrag), "status": status, "erledigt": erledigt(tid),
         "fotos": [{"datei": f, "url": link(os.path.join(pfad, "fotos", f)), "text": texte.get(f, "")}
                   for f in fotos_von(tid)],
@@ -380,6 +425,11 @@ def aktion(daten):
         return {"ok": True}
     if was == "loeschen":
         return loeschen(tid)
+    if was == "einstellungen":
+        werte = einstellungen_pruefen(tid, daten)
+        if werte:
+            auftrag_setzen(tid, **werte)
+        return {"ok": True, **werte}
     if was == "vorlage":
         return vorlage(tid, str(daten.get("name") or "").strip()[:60])
     if was == "bewerten":
@@ -407,7 +457,7 @@ def neu(daten):
 
 
 def vorlage(alt, name):
-    """„Neu trainieren“: ein neues Training mit denselben Fotos, Beschriftungen und Einstellungen wie `alt`.
+    """„Neustart“: ein neues Training mit denselben Fotos, Beschriftungen und Einstellungen wie `alt`.
     Es wird nur angelegt, nicht gestartet. Fotos als harte Links (kein zweiter Platz auf der Platte)."""
     quelle = auftrag_von(alt)
     tid = neu({"name": name or f"{quelle.get('name') or 'Charakter'} (neu)"})["id"]
@@ -561,11 +611,7 @@ def starten(tid, daten):
     n = len(fotos_von(tid))
     if n < 5:
         raise ValueError(f"Zu wenige Fotos ({n}) – mindestens 5, besser 20 bis 30.")
-    werte = {"soll": "laeuft"}
-    if daten.get("gesamt"):
-        werte["gesamt"] = max(250, min(6000, int(daten["gesamt"])))
-    if daten.get("aufloesung") in (512, 768, 1024):
-        werte["aufloesung"] = daten["aufloesung"]
+    werte = {"soll": "laeuft", **einstellungen_pruefen(tid, daten)}
     auftrag = auftrag_setzen(tid, **werte)
     if erledigt(tid) >= int(auftrag["gesamt"]):
         auftrag_setzen(tid, soll="steht")

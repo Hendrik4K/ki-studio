@@ -43,7 +43,10 @@ BILDENDUNGEN = (".jpg", ".jpeg", ".png", ".webp")
 # (danach Loss 1e7) – solche Dateien werden neu berechnet, statt das Training zu verderben.
 LATENT_GRENZE = 100.0
 
-STANDARD = {"gesamt": 2000, "abschnitt": 250, "aufloesung": 768, "rang": 32, "lernrate": 1e-4, "fp8": True,
+# festes Bildformat (Breite:Höhe); „anpassen“ = jedes Foto behält seines (siehe bruecke_training.FORMATE)
+FORMATE = {"1:1": (1, 1), "3:4": (3, 4), "4:3": (4, 3), "2:3": (2, 3), "16:9": (16, 9), "9:16": (9, 16)}
+
+STANDARD = {"format": "anpassen", "gesamt": 2000, "abschnitt": 250, "aufloesung": 768, "rang": 32, "lernrate": 1e-4, "fp8": True,
             "seed": 42}
 
 
@@ -119,7 +122,7 @@ def datensatz_vorbereiten(ordner, auftrag, status):
             text = f"{anfang}, {text[:1].lower()}{text[1:]}" if text else anfang
         zeilen.append((f, text or "a photo"))
     fingerabdruck = hashlib.sha256(json.dumps(
-        [zeilen, auftrag["aufloesung"]] + [os.path.getsize(os.path.join(ordner, "fotos", f)) for f in fotos]
+        [zeilen, auftrag["aufloesung"], auftrag.get("format") or "anpassen"] + [os.path.getsize(os.path.join(ordner, "fotos", f)) for f in fotos]
     ).encode()).hexdigest()
     ziel = os.path.join(ordner, "datensatz")
     stand = lies_json(os.path.join(ziel, "stand.json"), {}) or {}
@@ -129,10 +132,14 @@ def datensatz_vorbereiten(ordner, auftrag, status):
     bilder = os.path.join(ziel, "bilder")
     shutil.rmtree(ziel, ignore_errors=True)
     os.makedirs(bilder)
+    seite = max(1536, int(auftrag["aufloesung"]) * 3 // 2)  # genug Reserve über der Trainingsauflösung
+    format_ = FORMATE.get(auftrag.get("format") or "anpassen")
     for nr, (f, text) in enumerate(zeilen, 1):
         with Image.open(os.path.join(ordner, "fotos", f)) as im:
             im = ImageOps.exif_transpose(im).convert("RGB")
-            im.thumbnail((1536, 1536), Image.LANCZOS)
+            if format_:
+                im = zuschneiden(im, *format_)
+            im.thumbnail((seite, seite), Image.LANCZOS)
             im.save(os.path.join(bilder, f"bild-{nr:03d}.png"))
         with open(os.path.join(bilder, f"bild-{nr:03d}.txt"), "w", encoding="utf-8") as fh:
             fh.write(text + "\n")
@@ -153,6 +160,20 @@ num_repeats = 1
     schreibe_json(os.path.join(ziel, "stand.json"), {"fingerabdruck": fingerabdruck, "gecacht": False,
                                                      "anzahl": len(zeilen)})
     return ziel, True
+
+
+def zuschneiden(im, breite, hoehe):
+    """Auf ein festes Seitenverhältnis zuschneiden. Wird oben/unten gekürzt, bleibt mehr vom oberen Teil stehen
+    (dort ist bei Personenfotos meist der Kopf); links/rechts wird mittig gekürzt."""
+    w, h = im.size
+    ziel = breite / hoehe
+    if w / h > ziel:
+        neu_w = round(h * ziel)
+        x = (w - neu_w) // 2
+        return im.crop((x, 0, x + neu_w, h))
+    neu_h = round(w / ziel)
+    y = round((h - neu_h) * 0.25)
+    return im.crop((0, y, w, y + neu_h))
 
 
 def vae_bereitstellen():

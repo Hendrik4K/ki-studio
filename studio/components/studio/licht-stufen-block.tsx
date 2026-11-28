@@ -2,8 +2,15 @@
 
 /* eslint-disable @next/next/no-img-element -- local results bypass the image proxy */
 
+/**
+ * Leinwand-Baustein „Lichtstufen“ (Lichtstudio): Blender rendert die Figur Licht für Licht, eine KI macht
+ * daraus Fotos. Enthält auch die Regeln dazu, die andere Bausteine mitbenutzen: Realismus-Regler, welche KI
+ * (lichtKrea*, kiModell), die Prompts je Verfahren. Prompt-Texte der Verfahren selbst: LICHT_VERFAHREN in
+ * comfy-bruecke.py; gemeinsamer Text „genau wie die Vorlage“: lib/studio/prompt-texte.ts.
+ */
+
 import { useEffect, useRef, useState } from "react"
-import type { CSSProperties, ReactNode } from "react"
+import type { ReactNode } from "react"
 import {
   Columns2,
   CornerDownLeft,
@@ -21,10 +28,13 @@ import {
   LICHT_KIS,
   fluxVeredeln,
   LICHT_KI_STANDARD,
+  FLUX2_FOTO_PROMPT,
   istFluxKi,
+  kiWechselPatch,
   LICHT_QUALITAETEN,
   LICHT_SEITE,
   LICHT_STUFEN,
+  KI_WAHL,
   LICHT_VERGLEICHE,
   lichtPixel,
   naeheOfTreue,
@@ -40,8 +50,9 @@ import type {
 import { MODELS } from "@/generation/catalog"
 import type { SettingField } from "@/generation/catalog/types"
 import { cn } from "@/lib/utils"
-import { Slider } from "@/components/ui/slider"
 import { PromptFeld } from "@/components/studio/prompt-feld"
+import { ZonenRegler } from "@/components/studio/zonen-regler"
+import type { ReglerZone } from "@/components/studio/zonen-regler"
 import { ModellEinstellungen } from "@/components/studio/modell-einstellungen"
 import {
   gueltigeWerte,
@@ -49,6 +60,7 @@ import {
   kiWerteVon,
   modellFelder,
 } from "@/lib/studio/modell-werte"
+import { VORLAGE_GENAU_PROMPT } from "@/lib/studio/prompt-texte"
 
 /** The name of the AI that made a block's photos (from result.kiKey) – older results did not say
     which FLUX Klein it was. */
@@ -69,6 +81,30 @@ export function lichtKiName(kiKey?: string): string {
 export const LICHT_PROMPT =
   "Fotorealistisches Studioporträt einer echten Person, aufgenommen mit einer Vollformatkamera und 85-mm-Objektiv bei Blende 4. Echte Haut mit sichtbaren Poren, feinen Härchen und kleinen natürlichen Unebenheiten, keine glatte Puppenhaut. Echte Haare mit einzelnen Strähnen, echter Stoff mit sichtbarer Webstruktur, klare feuchte Augen mit Glanzlicht. Dunkelgraue Studiowand."
 
+/** The Lichtstufen' standard words for an AI: FLUX.2 Klein its photo words (Runde 6), the others LICHT_PROMPT. */
+export function lichtPromptStandard(ki: LichtKi): string {
+  return ki === "flux2" ? FLUX2_FOTO_PROMPT : LICHT_PROMPT
+}
+
+/** What the AI chosen gets before each stage's light: the own words, else its standard. A FLUX.2 Klein block
+    still holding the old standard word for word gets the new one (Runde 6). */
+export function lichtPromptVon(
+  block: Pick<FlowBlock, "prompt" | "lichtKi">
+): string {
+  const ki = block.lichtKi ?? LICHT_KI_STANDARD
+  return lichtEigenerPrompt(block, ki)?.trim() || lichtPromptStandard(ki)
+}
+
+/** The block's own words for the field – undefined when they are only the old standard (FLUX.2 Klein). */
+export function lichtEigenerPrompt(
+  block: Pick<FlowBlock, "prompt">,
+  ki: LichtKi
+): string | undefined {
+  return ki === "flux2" && block.prompt?.trim() === LICHT_PROMPT
+    ? undefined
+    : block.prompt
+}
+
 /** Blender's orange (Live-Blender, „Blend“, „wie in Blender“). */
 export const BLENDER_ORANGE = "#e87d0d"
 
@@ -78,8 +114,7 @@ export const BLENDER_ORANGE = "#e87d0d"
     Blender (low strength, „genau wie die Vorlage“), on the right Krea paints the person anew as a
     photographed human – pose, framing, clothes and the light's direction stay, the 3D look goes.
     Tests: Tests von Claude, 20.11.2026. */
-const KREA_NAH =
-  "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und Brennweite, dieselben Formen und Farben."
+const KREA_NAH = VORLAGE_GENAU_PROMPT
 const KREA_ECHT =
   "Echtes Foto eines echten Menschen, kein 3D-Render, keine Computergrafik, keine Puppe. Dieselbe Person in derselben Pose, derselbe Bildausschnitt, dieselbe Kleidung, dieselben Accessoires und dieselbe Frisur wie in der Vorlage – aber mit echter Haut mit Poren und feinen Härchen, echten Haaren mit einzelnen Strähnen und lebendigen Augen."
 /** from this „Realismus“ on, Krea paints the person anew (KREA_ECHT, 16 steps) */
@@ -126,6 +161,13 @@ export function lichtFormat(block: FlowBlock) {
   return { groesse, format, mp }
 }
 
+/** The pictures' shape for CSS (aspect-ratio, „4 / 5“): the AI photos and the empty places stand in
+    the format set in the block (Hendrik 26.11.2026, Runde 5 Punkt 17). */
+export function lichtSeite(block: FlowBlock): string {
+  const [b, h] = lichtFormat(block).format.split(":")
+  return Number(b) > 0 && Number(h) > 0 ? `${b} / ${h}` : "4 / 5"
+}
+
 /** The catalog model behind the Lichtstufen' AI (Hendrik 22.11.2026: all its settings under each
     other): FLUX 3 Klein and FLUX.2 Klein run as „3D-Ansicht veredeln“, Krea 2 Turbo as itself. What
     the block sets itself (format, resolution, Realismus, the light from Blender) is left out; the
@@ -152,10 +194,14 @@ export function kiModell(
   const model = MODELS.find(
     (m) => m.id === (krea ? "local-krea-2" : "local-tool-veredeln")
   )
+  // FLUX 3 Klein keeps its 8 … 24 steps on the card (the catalog's „veredeln“ allows 2 … 24 for
+  // FLUX.2 Klein since Runde 5d)
   const felder: Record<string, SettingField> =
     ki === "flux2"
       ? { steps: { type: "range", min: 2, max: 12, default: 4, step: 1 } }
-      : {}
+      : ki === "flux"
+        ? { steps: { type: "range", min: 8, max: 24, default: 16, step: 2 } }
+        : {}
   const ausser = krea
     ? ["aspectRatio", "resolution", "strength"]
     : ["aspectRatio", "resolution", "naehe", "licht"]
@@ -178,6 +224,29 @@ export function lichtKiWerte(block: FlowBlock) {
   )
 }
 
+/** Lichtstudio Runde 6 (Hendrik 26.11.2026): Blender is the photo studio, the AI the model. With FLUX the
+    realism slider picks one of three ways (comfy-bruecke.py LICHT_VERFAHREN): „s1“ (wie in Blender) keeps the
+    figure and adds photo textures, „s2“ (fotorealistisch) makes a real human that still resembles it, „s3“
+    (neuer Mensch) first makes ONE photo model, then every light stage from a Clay render (light, pose,
+    framing) plus that photo model („multiref“) – the same person in all four stages. Krea keeps its way.
+    `false` = the way before Runde 6 (fallback: nothing else to change). */
+export const LICHT_VERFAHREN_AN = true
+export type LichtVerfahren = "bisher" | "s1" | "s2" | "s3"
+
+/** the way for a „Realismus“ (FLUX only): the slider's thirds – 0 … 0.3 · 0.3 … 0.6 · 0.6 … 1 */
+export function lichtVerfahren(realismus: number): LichtVerfahren {
+  if (!LICHT_VERFAHREN_AN) return "bisher"
+  return realismus < 0.3 ? "s1" : realismus < 0.6 ? "s2" : "s3"
+}
+
+/** how close FLUX starts to the render for a „Realismus“: s1 very close, s2 close → loose, s3 from
+    pure noise (the bridge forces it); the old way keeps naeheOfRealismus */
+export function lichtNaehe(realismus: number): Naehe {
+  const v = lichtVerfahren(realismus)
+  if (v === "bisher") return naeheOfRealismus(realismus) ?? "nah"
+  return v === "s1" ? "sehr nah" : v === "s2" ? (realismus < 0.45 ? "nah" : "locker") : "frei"
+}
+
 /** Which AI made the photos, and how – photos made otherwise are not carried on. The Lichtstufen run
     (fashion-workshop.tsx) stores it as result.kiKey. */
 export function lichtKiKey(block: FlowBlock): string {
@@ -188,9 +257,13 @@ export function lichtKiKey(block: FlowBlock): string {
   return JSON.stringify([
     ki,
     qualitaet.schritte,
-    block.prompt ?? "",
+    // FLUX.2 Klein's standard changed in Runde 6: its photos made with the old one want „Neu rendern“
+    lichtEigenerPrompt(block, ki) ??
+      (ki === "flux2" ? FLUX2_FOTO_PROMPT : ""),
     istFluxKi(ki)
-      ? (naeheOfRealismus(realismus) ?? "nah")
+      ? LICHT_VERFAHREN_AN
+        ? [lichtNaehe(realismus), lichtVerfahren(realismus)]
+        : (naeheOfRealismus(realismus) ?? "nah")
       : [lichtKreaStaerke(realismus), lichtKrea(realismus).schritte],
     // settings changed by hand (older keys have none – they stay the same)
     ...(Object.keys(werte).length ? [werte] : []),
@@ -232,7 +305,9 @@ export function lichtNotiz(block: FlowBlock): string {
       (realismus >= 0.05 && ki === "krea"
         ? ` (Stärke ${krea.staerke}, ${krea.schritte} Schritte)`
         : realismus >= 0.05
-          ? ` (Nähe „${naeheOfRealismus(realismus)}“)`
+          ? LICHT_VERFAHREN_AN && ki !== "krea"
+            ? ` (Verfahren ${lichtVerfahren(realismus)}, Nähe „${lichtNaehe(realismus)}“)`
+            : ` (Nähe „${naeheOfRealismus(realismus)}“)`
           : ""),
     `Qualität: ${LICHT_QUALITAETEN[block.lichtQualitaet ?? "normal"].label}`,
     `Format: ${format}, ${mp} MP`,
@@ -242,7 +317,7 @@ export function lichtNotiz(block: FlowBlock): string {
     `Zufallswert (Seed): ${block.seed ?? "–"}`,
     "",
     "Prompt:",
-    block.prompt?.trim() || LICHT_PROMPT,
+    lichtPromptVon(block),
   ].join("\n")
 }
 
@@ -265,11 +340,7 @@ export function LichtKiSchalter({
   onPatch: (patch: Partial<FlowBlock>) => void
 }) {
   const ki = gewaehlt ?? block.lichtKi ?? LICHT_KI_STANDARD
-  const wahl: [LichtKi, string][] = [
-    ["flux2", "FLUX.2 Klein"],
-    ["flux", "FLUX 3 Klein"],
-    ["krea", "Krea 2"],
-  ]
+  const wahl = KI_WAHL
   const stelle = Math.max(
     0,
     wahl.findIndex(([k]) => k === ki)
@@ -300,7 +371,9 @@ export function LichtKiSchalter({
           role="radio"
           aria-checked={ki === k}
           disabled={disabled}
-          onClick={() => onPatch({ lichtKi: k })}
+          onClick={() =>
+            k !== ki && onPatch({ lichtKi: k, ...kiWechselPatch(block, ki, k) })
+          }
           title={`${LICHT_KIS[k].name} macht die Fotos`}
           className={cn(
             "relative font-bold whitespace-nowrap transition-colors duration-300",
@@ -317,28 +390,32 @@ export function LichtKiSchalter({
   )
 }
 
-/** Top left in the Lichtstufen' header, only once an AI setting changed: renders ONLY the AI photos
-    anew – Blender's pictures are used again – and adds them to the project of the last run. */
+/** Beside „Fertig“ at the bottom of the block, only once an AI setting changed (Hendrik 26.11.2026,
+    Runde 5 Punkt 20 – before: top left in the header): renders ONLY the AI photos anew – Blender's
+    pictures are used again. A dark tile with green writing and a green circling arrow; „Fertig“ and
+    it share the bar, meeting in the middle. In every studio with an AI stage (Lichtstudio, Vergleich). */
 export function NeuRendern({
-  block,
   disabled,
   onRun,
+  title,
 }: {
-  block: FlowBlock
   disabled: boolean
   onRun: () => void
+  title?: string
 }) {
-  if (!lichtNeuNoetig(block)) return null
   return (
     <button
       type="button"
       disabled={disabled}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={onRun}
-      title="Die KI-Einstellungen sind geändert: nur die KI-Fotos neu rechnen – die Bilder aus Blender bleiben. Die neuen Fotos kommen zusätzlich in das Ergebnis-Projekt („Neu gerendert 2“ …)."
-      className="relative z-10 flex h-6 shrink-0 items-center gap-1 rounded-md bg-primary px-2 text-[11px] font-bold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
+      title={
+        title ??
+        "Die KI-Einstellungen sind geändert: nur die KI-Fotos neu rechnen – die Bilder aus Blender bleiben."
+      }
+      className="flex h-full flex-1 items-center justify-center gap-1.5 border-t border-l border-white/10 bg-zinc-900 text-sm font-bold text-primary transition-colors hover:bg-zinc-800 disabled:opacity-50"
     >
-      <RefreshCw className="size-3" />
+      <RefreshCw className="size-3.5" strokeWidth={2.75} />
       Neu rendern
     </button>
   )
@@ -351,7 +428,9 @@ const LEISTE =
 const LABEL =
   "w-[5.25rem] shrink-0 truncate text-[13px] leading-tight font-semibold text-zinc-200"
 
-/** A row of buttons, one of them chosen – for Qualität and Auflösung. */
+/** A row of buttons, one of them chosen – for Qualität and Auflösung (also the AI Studio's KI-Bild,
+    Runde 5c W2: LeistenWahl). */
+export { Wahl as LeistenWahl }
 function Wahl<T extends string | number>({
   label,
   werte,
@@ -550,17 +629,18 @@ export function FormatZeile({
   return (
     <div className="flex flex-col gap-0.5">
       <div className="flex items-center gap-2">
-        {/* left: pixels or shape – a switch as high as the bar, darker */}
+        {/* left: pixels or shape – a switch as high as the bar, darker; the two side by side
+            (Hendrik 26.11.2026) */}
         <div
           role="radiogroup"
           aria-label="Eigenes Format in"
-          className="relative grid w-[5.25rem] shrink-0 grid-rows-2 self-stretch overflow-hidden rounded-lg border border-white/10 bg-black/50 p-0.5"
+          className="relative grid w-[8.5rem] shrink-0 grid-cols-2 self-stretch overflow-hidden rounded-lg border border-white/10 bg-black/50 p-0.5"
         >
           <span
             aria-hidden
             className={cn(
-              "pointer-events-none absolute inset-x-0.5 h-[calc(50%-2px)] rounded-md bg-white/15 transition-transform duration-300 ease-out",
-              art === "verhaeltnis" ? "translate-y-full" : "translate-y-0"
+              "pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-white/15 transition-transform duration-300 ease-out",
+              art === "verhaeltnis" ? "translate-x-full" : "translate-x-0"
             )}
           />
           {(Object.keys(ARTEN) as Art[]).map((a) => (
@@ -577,7 +657,7 @@ export function FormatZeile({
                 setHoehe("")
               }}
               className={cn(
-                "relative text-[11px] leading-none transition-colors",
+                "relative py-1 text-[11px] leading-none transition-colors",
                 art === a
                   ? "font-semibold text-foreground"
                   : "text-q-text-secondary hover:text-foreground"
@@ -590,10 +670,13 @@ export function FormatZeile({
         <div className={cn(LEISTE, "relative")}>
           <div
             className={cn(
-              "flex flex-1 items-center justify-center gap-1.5 transition-opacity duration-300",
+              "flex flex-1 items-center justify-center gap-1.5 self-stretch transition-opacity duration-300",
               uebernommen && "opacity-0"
             )}
           >
+            {/* the whole half around a number is the field (Hendrik 26.11.2026): a click anywhere
+                there puts the cursor into it */}
+            <label className="flex flex-1 cursor-text items-center justify-end self-stretch">
             <input
               type="number"
               inputMode="numeric"
@@ -607,11 +690,13 @@ export function FormatZeile({
               onKeyDown={(event) => event.key === "Enter" && uebernehmen()}
               className={cn(feld, "text-right")}
             />
+            </label>
             <X
               className="size-3 shrink-0 text-white"
               strokeWidth={3}
               aria-hidden
             />
+            <label className="flex flex-1 cursor-text items-center justify-start gap-1.5 self-stretch">
             <input
               type="number"
               inputMode="numeric"
@@ -630,6 +715,7 @@ export function FormatZeile({
                 {einheit}
               </span>
             ) : null}
+            </label>
           </div>
           <span
             aria-live="polite"
@@ -668,11 +754,11 @@ export function FormatZeile({
         </div>
       </div>
       {fehler ? (
-        <span className="pl-[5.75rem] text-[10px] leading-tight text-red-400">
+        <span className="pl-[9rem] text-[10px] leading-tight text-red-400">
           {fehler}
         </span>
       ) : block.lichtGroesse ? (
-        <span className="pl-[5.75rem] text-[10px] leading-tight text-q-text-tertiary">
+        <span className="pl-[9rem] text-[10px] leading-tight text-q-text-tertiary">
           Gilt: {block.lichtGroesse[0]} × {block.lichtGroesse[1]} px (
           {((block.lichtGroesse[0] * block.lichtGroesse[1]) / 1_000_000)
             .toFixed(2)
@@ -680,7 +766,7 @@ export function FormatZeile({
           MP)
         </span>
       ) : block.lichtVerhaeltnis ? (
-        <span className="pl-[5.75rem] text-[10px] leading-tight text-q-text-tertiary">
+        <span className="pl-[9rem] text-[10px] leading-tight text-q-text-tertiary">
           Gilt: {block.lichtVerhaeltnis[0]} : {block.lichtVerhaeltnis[1]} bei{" "}
           {mp} MP → {lichtPixel(block.lichtVerhaeltnis, mp).join(" × ")} px
         </span>
@@ -718,37 +804,6 @@ export function stelleRealismus(stelle: number): number {
 /** „neuer Mensch“: purple, the third area */
 export const NEU_LILA = "#a855f7"
 
-const glatt = (x: number) => {
-  const t = Math.min(1, Math.max(0, x))
-  return t * t * (3 - 2 * t)
-}
-
-/** how far the slider is into the green and into the purple area (0 … 1, soft at the borders) */
-function bereicheVon(stelle: number) {
-  const breite = 0.14
-  return {
-    gruen: glatt((stelle - (DRITTEL - breite / 2)) / breite),
-    lila: glatt((stelle - (2 * DRITTEL - breite / 2)) / breite),
-  }
-}
-
-/** the bar's colour for a place: orange (Blender) → green (fotorealistisch) → purple (neuer Mensch) */
-export function realismusFarbe(stelle: number): string {
-  const { gruen, lila } = bereicheVon(stelle)
-  return `color-mix(in oklab, color-mix(in oklab, ${BLENDER_ORANGE}, var(--color-primary) ${Math.round(gruen * 100)}%), ${NEU_LILA} ${Math.round(lila * 100)}%)`
-}
-
-/** a word under the slider: in its colour while the slider is in its area, else grey */
-function leuchten(anteil: number, farbe: string): CSSProperties {
-  return {
-    color: `color-mix(in oklab, ${farbe} ${Math.round(anteil * 100)}%, var(--color-zinc-500))`,
-    textShadow:
-      anteil > 0.15
-        ? `0 0 ${Math.round(anteil * 8)}px color-mix(in oklab, ${farbe} ${Math.round(anteil * 55)}%, transparent)`
-        : undefined,
-  }
-}
-
 /** The bar of „Realismus der Figur“ – Lichtstufen and Vergleich (studio-reihe-block.tsx) share it:
     three faint areas with a thin gap between them, the filled part and the knob in the colour of
     where it stands, under it „wie in Blender“, „fotorealistisch“ and „neuer Mensch“. */
@@ -771,71 +826,25 @@ export function RealismusLeiste({
   const grenze = bis === undefined ? 1 : Math.min(1, Math.max(0, bis))
   const ende = realismusStelle(grenze)
   const stelle = realismusStelle(Math.min(realismus, grenze))
-  const { gruen, lila } = bereicheVon(stelle)
-  const farbe = realismusFarbe(stelle)
-  const zonen = `linear-gradient(90deg, color-mix(in oklab, ${BLENDER_ORANGE} 24%, transparent) 0 33.33%, color-mix(in oklab, var(--color-primary) 20%, transparent) 33.33% 66.67%, color-mix(in oklab, ${NEU_LILA} 28%, transparent) 66.67% 100%)`
+  // Runde 6: the shared ZonenRegler (Shots: Prompt-Treue, Fotorealismus) – same look as before
   return (
-    <>
-      <div
-        className="relative"
-        style={{ "--regler": farbe, "--zonen": zonen } as CSSProperties}
-      >
-        <Slider
-          aria-label="Realismus der Figur"
-          min={0}
-          max={1}
-          step={0.01}
-          disabled={disabled}
-          value={[Math.round(stelle * 1000) / 1000]}
-          onValueChange={(next) =>
-            onChange(
-              Math.min(
-                grenze,
-                stelleRealismus(Array.isArray(next) ? next[0] : next)
-              )
-            )
-          }
-          className="cursor-pointer [&_[data-slot=slider-range]]:[background:var(--regler)] [&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:size-4! [&_[data-slot=slider-thumb]]:[border-color:var(--regler)] [&_[data-slot=slider-thumb]]:border-2 [&_[data-slot=slider-track]]:h-2! [&_[data-slot=slider-track]]:[background:var(--zonen)] [&>div]:py-3"
-        />
-        {/* the borders of the three areas: a thin gap in the bar */}
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2"
-        >
-          {[DRITTEL, 2 * DRITTEL].map((x) => (
-            <span
-              key={x}
-              className="absolute inset-y-0 w-[3px] -translate-x-1/2 bg-zinc-950"
-              style={{ left: `${x * 100}%` }}
-            />
-          ))}
-          {ende < 0.995 ? (
-            // beyond what the series allows: shaded, striped
-            <span
-              className="absolute inset-y-0 right-0 rounded-r-full bg-[repeating-linear-gradient(135deg,rgba(9,9,11,0.82)_0_4px,rgba(9,9,11,0.55)_4px_8px)]"
-              style={{ left: `${ende * 100}%` }}
-              title={bisText}
-            />
-          ) : null}
-        </span>
-      </div>
-      <span className="-mt-1.5 grid grid-cols-3 text-[12px] leading-none font-semibold transition-colors">
-        <span className="text-left" style={leuchten(1 - gruen, BLENDER_ORANGE)}>
-          wie in Blender
-        </span>
-        <span
-          className="text-center"
-          style={leuchten(gruen * (1 - lila), "var(--color-primary)")}
-        >
-          fotorealistisch
-        </span>
-        <span className="text-right" style={leuchten(lila, NEU_LILA)}>
-          neuer Mensch
-        </span>
-      </span>
-    </>
+    <ZonenRegler
+      label="Realismus der Figur"
+      stelle={stelle}
+      zonen={REALISMUS_ZONEN}
+      ende={ende}
+      endeText={bisText}
+      disabled={disabled}
+      onStelle={(p) => onChange(Math.min(grenze, stelleRealismus(p)))}
+    />
   )
 }
+
+const REALISMUS_ZONEN: ReglerZone[] = [
+  { text: "wie in Blender", farbe: BLENDER_ORANGE, staerke: 24 },
+  { text: "fotorealistisch", farbe: "var(--color-primary)", staerke: 20 },
+  { text: "neuer Mensch", farbe: NEU_LILA, staerke: 28 },
+]
 
 /** "Realismus der Figur", right under the pictures (RealismusLeiste: three areas, Hendrik 22.11.2026,
     Runde 4). The AI is chosen in the header (LichtKiSchalter). */
@@ -857,7 +866,11 @@ export function RealismusRegler({
       title={
         ki === "krea"
           ? `Links („wie in Blender“) bleibt die Figur nah an Blender – ganz links genau wie in Blender. In der Mitte („fotorealistisch“) macht Krea 2 aus jedem der vier Bilder ein Foto, nah an Blender. Rechts („neuer Mensch“) malt Krea die Person neu als echten, fotografierten Menschen – Pose, Bildausschnitt, Kleidung und Lichtrichtung bleiben – und zwar EIN Foto aus der hellsten Stufe; jede Stufe bekommt ihr Licht aus Blender darauf, so unterscheiden sich die Bilder wirklich nur im Licht.${realismus >= 0.05 ? ` Jetzt: Stärke ${lichtKrea(realismus).staerke}.` : ""}`
-          : `Ganz links bleibt die Figur genau wie in Blender. Zur Mitte („fotorealistisch“) macht ${LICHT_KIS[ki].name} aus jedem der vier Bilder ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert. Danach kommt das Licht der Stufe aus Blender zurück auf das Foto, damit sich die Bilder wirklich nur im Licht unterscheiden. Rechts („neuer Mensch“) = freier gemalt, weicht aber mehr von der Figur ab.${naehe ? ` Jetzt: Nähe „${naehe}“.` : ""}`
+          : `Ganz links bleibt die Figur genau wie in Blender. Zur Mitte („fotorealistisch“) macht ${LICHT_KIS[ki].name} aus jedem der vier Bilder ein Foto – echte Haut, Haare und Stoff –, alle mit demselben Zufallswert. Danach kommt das Licht der Stufe aus Blender zurück auf das Foto, damit sich die Bilder wirklich nur im Licht unterscheiden. ${
+              LICHT_VERFAHREN_AN
+                ? "Rechts („neuer Mensch“) nimmt Blender nur noch Licht, Pose und Bildausschnitt: erst entsteht EIN echter Mensch, dann wird er unter jedem der vier Lichter fotografiert – Blender liefert dazu ein Ton-Bild (Clay) jeder Stufe."
+                : "Rechts („neuer Mensch“) = freier gemalt, weicht aber mehr von der Figur ab."
+            }${naehe ? ` Jetzt: ${{ s1: "wie in Blender", s2: "fotorealistisch", s3: "neuer Mensch", bisher: `Nähe „${naehe}“` }[lichtVerfahren(realismus)]}.` : ""}`
       }
     >
       <RealismusLeiste
@@ -959,10 +972,10 @@ export function LightStagesEditor({
         />
       </div>
       <PromptFeld
-        value={block.prompt}
+        value={lichtEigenerPrompt(block, block.lichtKi ?? LICHT_KI_STANDARD)}
         onChange={(prompt) => onPatch({ prompt })}
         hilfe="lichtstufen"
-        standard={LICHT_PROMPT}
+        standard={lichtPromptStandard(block.lichtKi ?? LICHT_KI_STANDARD)}
         placeholder="z. B. „Natürliches Porträtfoto, 85 mm, echte Haut mit Poren, warmgraue Studiowand, ruhige Stimmung“ – leer gilt der Standard"
         disabled={disabled}
         hinweisImInfo
@@ -1060,6 +1073,7 @@ export function Picture({
   working,
   blender,
   schild,
+  aspect = "4 / 5",
 }: {
   url?: string
   alt: string
@@ -1068,6 +1082,8 @@ export function Picture({
   /** Blender's picture: orange behind it, like Blender's own colour */
   blender?: boolean
   schild: ReactNode
+  /** the picture's shape (CSS aspect-ratio): the format set in the block */
+  aspect?: string
 }) {
   const rahmen = cn(
     "group/bild relative block rounded-lg p-0.5",
@@ -1084,7 +1100,8 @@ export function Picture({
       <img
         src={url}
         alt={alt}
-        className="block aspect-[4/5] w-full rounded-md bg-black/30 object-cover"
+        className="block w-full rounded-md bg-black/30 object-cover"
+        style={{ aspectRatio: aspect }}
       />
       <Schild>{schild}</Schild>
     </a>
@@ -1092,7 +1109,10 @@ export function Picture({
     <div className={rahmen}>
       {/* still empty: a stock picture where the photo will go (Hendrik 21.11.2026) – bigger, on a
           darker ground (Runde 4, Punkt 12) */}
-      <div className={PLATZHALTER}>
+      <div
+        className={cn(PLATZHALTER, "aspect-auto")}
+        style={{ aspectRatio: aspect }}
+      >
         {working ? (
           <Loader2 className="size-7 animate-spin text-primary/70" />
         ) : (
@@ -1126,6 +1146,7 @@ export function LightStagesGrid({
   working,
   vergleich = "uebereinander",
   kiName = "FLUX Klein",
+  aspect = "4 / 5",
 }: {
   /** the block's result: the AI photos, or the renders themselves when it is off */
   images: string[]
@@ -1138,6 +1159,8 @@ export function LightStagesGrid({
   vergleich?: LichtVergleich
   /** the AI that made the photos */
   kiName?: string
+  /** the pictures' shape (CSS aspect-ratio): the format set in the block (lichtSeite) */
+  aspect?: string
 }) {
   const twoRows = krea > 0
   // Hendrik 22.11.2026: the titles as big and bold as the room allows – „+ Hintergrundlicht“, the
@@ -1169,6 +1192,7 @@ export function LightStagesGrid({
       working={working}
       blender
       schild="Blender"
+      aspect={aspect}
     />
   )
   const ki = (i: number) => (
@@ -1178,6 +1202,7 @@ export function LightStagesGrid({
       alt={`Lichtstufe ${i + 1} fotorealistisch: ${LICHT_STUFEN[i].name}`}
       title={`${LICHT_STUFEN[i].name} – mit KI (${kiName} + Licht aus Blender) – groß ansehen`}
       working={working}
+      aspect={aspect}
       schild={
         <>
           <span>{kiName}</span>
@@ -1218,6 +1243,7 @@ export function LightStagesGrid({
               nachher={images[i]}
               alt={`Lichtstufe ${i + 1}: ${LICHT_STUFEN[i].name}`}
               kiName={kiName}
+              aspect={aspect}
             />
           ) : (
             ki(i)
@@ -1241,11 +1267,14 @@ export function Schieber({
   nachher,
   alt,
   kiName,
+  aspect = "4 / 5",
 }: {
   vorher: string
   nachher: string
   alt: string
   kiName: string
+  /** the picture's shape (CSS aspect-ratio) */
+  aspect?: string
 }) {
   const [teil, setTeil] = useState(50)
   return (
@@ -1260,7 +1289,8 @@ export function Schieber({
             )
           )
       }}
-      className="group/bild relative aspect-[4/5] w-full overflow-hidden rounded-md bg-black/30"
+      className="group/bild relative w-full overflow-hidden rounded-md bg-black/30"
+      style={{ aspectRatio: aspect }}
     >
       <img
         src={nachher}

@@ -2,6 +2,13 @@
 
 /* eslint-disable @next/next/no-img-element -- local previews bypass the image proxy */
 
+/**
+ * „Modelle Kleiderschrank“: Vorlagen (angezogene Personen) anlegen und bearbeiten – Figur, Kleidung, Aussehen,
+ * Pose, Licht – mit Vorschau aus Blender. Die Teile stehen in blender-modelle-daz.tsx (DAZ-Kleidung, Aussehen),
+ * blender-modelle-teile.tsx (Teile eines Blender-Modells), blender-modelle-stoff.tsx (Stoff, Nahansicht) und
+ * blender-modelle-gesicht.tsx (Gesichts-Vorschau). Gespeichert über app/api/blender-vorlagen.
+ */
+
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react"
 import { create } from "zustand"
@@ -30,7 +37,8 @@ import {
   startBlenderModel,
 } from "@/generation/actions"
 import type { ModelCheck } from "@/lib/studio/fashion-flow"
-import { useFashionFlows } from "@/lib/studio/fashion-flow"
+import { KLEIDERSCHRANK_NAME, useFashionFlows } from "@/lib/studio/fashion-flow"
+import { useKleiderschrankLauf } from "@/lib/studio/kleiderschrank-lauf"
 import {
   auswahlSchluessel,
   personAusgeblendet,
@@ -49,6 +57,7 @@ import {
 } from "@/lib/studio/goldener-workflow"
 import type { GwBibliothek } from "@/lib/studio/goldener-workflow"
 import { useEigenePosen } from "@/lib/studio/posen-namen"
+import { mitPaaren } from "@/lib/studio/professorin-kleidung"
 import { cn } from "@/lib/utils"
 import {
   AussehenKoerper,
@@ -74,7 +83,7 @@ import {
 } from "./blender-modelle-stoff"
 import { TeileAnziehen, teileVon } from "./blender-modelle-teile"
 import { Fsk18, useFsk18Fest } from "./fsk18"
-import { NoFab } from "./no-fab"
+// Hendrik 26.11.2026: the „NO FAB!“ penguin is no longer shown (no-fab.tsx removed 28.11.2026) – her pairs keep her dressed
 import {
   PosenWahl,
   PoseGross,
@@ -86,6 +95,7 @@ import {
   useZurueckZu,
 } from "./blender-model-block"
 import type { DazPose, Sammlung } from "./blender-model-block"
+import { warte } from "@/lib/studio/helfer"
 
 const ORANGE = "#e87d0d"
 
@@ -94,8 +104,6 @@ const ENTWURF_KEY = "ki.blender-vorlage-entwurf"
 
 /** What is being edited: a Vorlage (its id) or a new one (no id yet). */
 type Entwurf = Omit<BlenderVorlage, "id" | "zeit"> & { id?: string }
-
-const warte = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** DAZ figures dressed here are named after their character file: "daz:<.duf>" */
 const DAZ = "daz:"
@@ -183,6 +191,53 @@ class Abgebrochen extends Error {
 }
 /** the render running for the picture: what it is for, and how the bridge stops it */
 type Lauf = { fuer: string; verworfen: boolean; stoppen?: () => void }
+
+/**
+ * Wunsch 21 (Hendrik 26.11.2026): „Als (neue) Vorlage speichern“ runs in the background – its ring sits in the
+ * Style tile itself (a new one gets a tile of its own until it is saved), hovering the ring shows a red square =
+ * „Abbrechen“. Meanwhile the next character can be designed or another area visited: the jobs live here, outside
+ * the component, so they survive leaving the Kleiderschrank (only a reload of the page loses them).
+ */
+type SpeicherJob = {
+  id: string
+  person: string
+  /** the Vorlage being saved over – none: a new one */
+  vorlageId?: string
+  name: string
+  bild?: string
+  text: string
+}
+const useSpeicherJobs = create<{ jobs: SpeicherJob[] }>()(() => ({
+  jobs: [],
+}))
+// Runde 6: the sidebar's orange circle counts the saves going on (lib/studio/kleiderschrank-lauf.ts)
+useSpeicherJobs.subscribe((s) =>
+  useKleiderschrankLauf.setState({ hintergrund: s.jobs.length })
+)
+/** each job's run – „Abbrechen“ stops it (outside the store: it holds functions) */
+const speicherLaeufe = new Map<string, Lauf>()
+function speicherJobSetzen(id: string, patch: Partial<SpeicherJob>) {
+  useSpeicherJobs.setState((s) => ({
+    jobs: s.jobs.map((j) => (j.id === id ? { ...j, ...patch } : j)),
+  }))
+}
+function speicherJobEnde(id: string) {
+  speicherLaeufe.delete(id)
+  useSpeicherJobs.setState((s) => ({
+    jobs: s.jobs.filter((j) => j.id !== id),
+  }))
+}
+function speichernAbbrechen(id: string) {
+  const l = speicherLaeufe.get(id)
+  if (l) {
+    l.verworfen = true
+    l.stoppen?.()
+    l.stoppen = () => undefined
+  }
+  speicherJobEnde(id)
+}
+/** a background job's run and where its words go (instead of the picture's ring) */
+type SpeicherLauf = { l: Lauf; text: (text: string) => void }
 
 export function BlenderModelle() {
   // FSK-18-Schutz fixed (kiste, the Professor's copy): DAZ figures stay always dressed
@@ -510,6 +565,13 @@ export function BlenderModelle() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per file
   }, [quelleKey])
   const check = gelesen?.key === quelleKey ? (gelesen.check ?? null) : null
+  // Runde 6: Blender works for this page (reading the model, or what „arbeit“ tells) – the sidebar's
+  // orange circle (lib/studio/kleiderschrank-lauf.ts); leaving the page ends it
+  const seiteArbeitet = !!arbeit || (!!quelle && gelesen?.key !== quelleKey)
+  useEffect(() => {
+    useKleiderschrankLauf.setState({ seite: seiteArbeitet })
+  }, [seiteArbeitet])
+  useEffect(() => () => useKleiderschrankLauf.setState({ seite: false }), [])
   const lesefehler = gelesen?.key === quelleKey ? gelesen.fehler : undefined
   // Punkt 20: the pieces a person can wear – a DAZ figure: every piece and hair of the library (a set counts by its
   // parts, colours do not count); a Blender model: its pieces, kept once it was read
@@ -699,15 +761,17 @@ export function BlenderModelle() {
   /** A DAZ Vorlage: the Goldener Workflow builds the dressed figure (or takes the one built before)
       and draws it once in its photo studio – on the CPU, it lasts. Gives the Vorlage with its file
       and picture. */
-  async function dazBauen(e: Entwurf): Promise<Entwurf> {
+  async function dazBauen(e: Entwurf, job?: SpeicherLauf): Promise<Entwurf> {
     if (!e.daz) return e
     const fehlt = dazBedeckung(e.daz.kleidung)
     if (fehlt.length && schutzFest)
       throw new Error(
         `Die Figur braucht noch Kleidung für ${fehlt.join(" und ")} – sie ist im Studio immer angezogen.`
       )
-    setArbeit("Die Figur wird angezogen …")
-    const l = laufBeginnen(bauKey(e))
+    const sagen = job ? job.text : setArbeit
+    sagen("Die Figur wird angezogen …")
+    // saving (Wunsch 21): its own run, not the picture's – Live-Render and „Abbrechen“ there leave it alone
+    const l = job ? job.l : laufBeginnen(bauKey(e))
     try {
       const { auftrag } = await gwRuf<{ auftrag: string }>({
         method: "POST",
@@ -772,16 +836,16 @@ export function BlenderModelle() {
         }
         if (stand.stand === "fehler" || stand.stand === "abgebrochen")
           throw new Error(stand.text || "Die Figur ist nicht entstanden.")
-        if (stand.text) setArbeit(stand.text)
+        if (stand.text) sagen(stand.text)
       }
     } finally {
-      laufEnde(l)
+      if (!job) laufEnde(l)
     }
   }
 
   /** what the picture of a (non-DAZ) Vorlage depends on – see auswahlSchluessel */
   const schluesselVon = (e: Entwurf | BlenderVorlage) =>
-    auswahlSchluessel(e, check?.objekte ?? [])
+    auswahlSchluessel(e, mitPaaren(check?.objekte ?? [], check?.blend))
   function passendesBild(e: Entwurf | null): string | undefined {
     if (!e) return undefined
     if (e.daz) return e.vorschau
@@ -795,20 +859,53 @@ export function BlenderModelle() {
     return (e.vorschau && eigen === k ? e.vorschau : undefined) ?? bilder[k]
   }
 
+  /** the same choice (what the picture and the Vorlage depend on) and the same name */
+  const gleicheWahl = (a: Entwurf, b: Entwurf) =>
+    a.person === b.person &&
+    a.id === b.id &&
+    a.name === b.name &&
+    (a.daz || b.daz
+      ? bauKey(a) === bauKey(b)
+      : !check || schluesselVon(a) === schluesselVon(b))
+
+  /** Wunsch 21: saving runs in the background (useSpeicherJobs) – the draft is taken as it is now; whatever is
+      changed or chosen meanwhile stays untouched. */
   async function speichern(alsNeue: boolean) {
-    if (!entwurf) return
-    setArbeit("Speichert …")
+    const start = entwurf
+    if (!start) return
     setFehler(null)
-    // Live-Render never throws away the figure being built for saving
-    speichertJetzt.current = true
+    const jobId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const l: Lauf = { fuer: `speichern:${jobId}`, verworfen: false }
+    speicherLaeufe.set(jobId, l)
+    const name =
+      alsNeue && start.name === gespeichert?.name
+        ? `${start.name} (Variante)`
+        : start.name
+    useSpeicherJobs.setState((s) => ({
+      jobs: [
+        ...s.jobs,
+        {
+          id: jobId,
+          person: start.person,
+          vorlageId: alsNeue ? undefined : start.id,
+          name,
+          bild: bild ?? undefined,
+          text: "Speichert …",
+        },
+      ],
+    }))
+    const job: SpeicherLauf = {
+      l,
+      text: (text) => speicherJobSetzen(jobId, { text }),
+    }
     try {
       // a DAZ figure dressed anew is built first – the block needs its file
-      const k = bauKey(entwurf)
-      let fertig: Entwurf | null =
-        entwurf.daz &&
-        (!entwurf.blend || (k !== bauKey(gespeichert) && k !== gebautFuer))
-          ? await dazBauen(entwurf)
-          : entwurf
+      const k = bauKey(start)
+      let fertig: Entwurf =
+        start.daz &&
+        (!start.blend || (k !== bauKey(gespeichert) && k !== gebautFuer))
+          ? await dazBauen(start, job)
+          : start
       // every choice gets its picture: one rendered for it before, or Blender renders it now
       if (!fertig.daz) {
         // the picture's choice needs the model's pieces (what is always worn, what goes together)
@@ -817,34 +914,29 @@ export function BlenderModelle() {
         const da = passendesBild(fertig)
         fertig = da
           ? { ...fertig, vorschau: da, vorschauFuer: schluesselVon(fertig) }
-          : await vorschauRendern(fertig)
-        if (!fertig) return
+          : await vorschauRendern(fertig, job).then((e) => {
+              if (!e) throw new Error("Die Vorschau ist nicht entstanden.")
+              return e
+            })
       }
-      setArbeit("Speichert …")
+      if (l.verworfen) throw new Abgebrochen()
+      job.text("Speichert …")
       const v = await useBlenderVorlagen.getState().speichern({
         ...fertig,
-        ...(alsNeue
-          ? {
-              id: undefined,
-              standard: false,
-              name:
-                fertig.name === gespeichert?.name
-                  ? `${fertig.name} (Variante)`
-                  : fertig.name,
-            }
-          : {}),
+        ...(alsNeue ? { id: undefined, standard: false, name } : {}),
       })
-      setEntwurf(entwurfVon(v))
+      // still looking at this very choice: it becomes the saved Vorlage – otherwise nothing is changed
+      const jetzt = entwurfJetzt.current
+      if (jetzt && gleicheWahl(jetzt, start)) setEntwurf(entwurfVon(v))
     } catch (caught) {
-      if (caught instanceof Abgebrochen)
-        setNotiz("Abgebrochen – nichts gespeichert, das alte Bild bleibt.")
+      if (caught instanceof Abgebrochen || l.verworfen)
+        setNotiz("Abgebrochen – nichts gespeichert.")
       else setFehler(caught instanceof Error ? caught.message : String(caught))
     } finally {
-      speichertJetzt.current = false
-      setArbeit(null)
+      speicherJobEnde(jobId)
     }
   }
-  const speichertJetzt = useRef(false)
+  const speicherJobs = useSpeicherJobs((s) => s.jobs)
 
   async function loeschen(id: string) {
     setArbeit("Löscht …")
@@ -863,17 +955,22 @@ export function BlenderModelle() {
       queue – the graphics card only through it). Kept for the choice it shows (auswahlSchluessel):
       going back to that choice shows it again at once. Gives the Vorlage with its picture. */
   async function vorschauRendern(
-    e: Entwurf | null = entwurf
+    e: Entwurf | null = entwurf,
+    job?: SpeicherLauf
   ): Promise<Entwurf | null> {
     if (!e) return null
-    setArbeit("Blender rendert die Vorschau …")
-    setFehler(null)
-    setNotiz(null)
+    // saving in the background (Wunsch 21): its own run and words; errors go to the saving
+    const sagen = job ? job.text : setArbeit
+    sagen("Blender rendert die Vorschau …")
+    if (!job) {
+      setFehler(null)
+      setNotiz(null)
+    }
     let l: Lauf | null = null
     try {
-      if (e.daz) return await dazBauen(e)
+      if (e.daz) return await dazBauen(e, job)
       const fuer = schluesselVon(e)
-      l = laufBeginnen(fuer)
+      l = job ? job.l : laufBeginnen(fuer)
       const start = (await startBlenderModel({
         pfad: e.pfad,
         blend: e.blend,
@@ -925,16 +1022,19 @@ export function BlenderModelle() {
         }
         if (stand.status === "failed" || stand.status === "canceled")
           throw new Error(stand.fehler ?? "Die Vorschau ist nicht entstanden.")
-        if (stand.schritt) setArbeit(`Vorschau: ${stand.schritt}`)
+        if (stand.schritt) sagen(`Vorschau: ${stand.schritt}`)
       }
     } catch (caught) {
+      if (job) throw caught
       if (caught instanceof Abgebrochen) setNotiz(caught.message)
       else setFehler(caught instanceof Error ? caught.message : String(caught))
       return null
     } finally {
-      if (l) laufEnde(l)
-      // a newer render already runs (Live-Render): its text stays
-      if (!lauf.current) setArbeit(null)
+      if (!job) {
+        if (l) laufEnde(l)
+        // a newer render already runs (Live-Render): its text stays
+        if (!lauf.current) setArbeit(null)
+      }
     }
   }
 
@@ -1081,6 +1181,25 @@ export function BlenderModelle() {
     setNotiz(null)
     void vorschauRendern(e)
   }
+  /** Hendrik 26.11.2026: „Bild neu rendern“ (beim Darüberfahren über das Bild) – rendert die jetzige Wahl
+      auf jeden Fall neu, auch wenn das Bild schon passt (es hing z. B.). Ist die Wahl die gespeicherte Vorlage,
+      bekommt die Vorlage das neue Bild – Stil-Kachel und Personen-Vorschau folgen. */
+  const neuRendern = async () => {
+    const e = entwurfJetzt.current
+    if (!e || lauf.current || arbeitJetzt.current) return
+    setNotiz(null)
+    const alt = vorlagen.find((v) => v.id === e.id)
+    const unveraendert = !!alt && gleicheWahl(entwurfVon(alt), e)
+    const fertig = await vorschauRendern(e)
+    if (!fertig || !unveraendert) return
+    try {
+      const v = await useBlenderVorlagen.getState().speichern(fertig)
+      const jetzt = entwurfJetzt.current
+      if (jetzt && gleicheWahl(jetzt, e)) setEntwurf(entwurfVon(v))
+    } catch (caught) {
+      setFehler(caught instanceof Error ? caught.message : String(caught))
+    }
+  }
   // Live-Render: a moment after the last change the picture is rendered; a render still running for
   // an older choice is thrown away first. Saving or deleting is never interrupted.
   useEffect(() => {
@@ -1089,12 +1208,12 @@ export function BlenderModelle() {
     if (!live || !renderFuer || nahOffen) return
     if (bildAktuell) {
       // back to the choice the picture shows: a render for another one is not wanted any more
-      if (lauf.current && !speichertJetzt.current) laufVerwerfen()
+      if (lauf.current) laufVerwerfen()
       return
     }
     const t = window.setTimeout(() => {
       const l = lauf.current
-      if (l?.fuer === renderFuer || speichertJetzt.current) return
+      if (l?.fuer === renderFuer) return
       if (l) laufVerwerfen()
       else if (arbeitJetzt.current) return
       anpassungZeigen()
@@ -1122,7 +1241,7 @@ export function BlenderModelle() {
             </button>
           ) : null}
           <h1 className="text-[28px] leading-tight font-black text-foreground">
-            Blender-Modelle Kleiderschrank
+            {KLEIDERSCHRANK_NAME}
           </h1>
         </div>
         {/* K4 Punkt 13 (Hendrik 21.11.2026): no explanation – the page explains itself */}
@@ -1224,6 +1343,9 @@ export function BlenderModelle() {
                     const an = v.id === entwurf?.id
                     const fragt = loeschFrage === v.id
                     const inBausteinen = vorlageBenutzt(v.id)
+                    const speichertHier = speicherJobs.find(
+                      (j) => j.vorlageId === v.id
+                    )
                     return (
                       <div
                         key={v.id}
@@ -1248,11 +1370,6 @@ export function BlenderModelle() {
                           {(v.vorschau ??
                           (v.ausblenden.length ? undefined : gewaehlt.bild)) ? (
                             <Fsk18 an={dazFsk18(v.daz) || zeigtHaut(v)} klein>
-                              <NoFab
-                                an={zeigtHaut(v)}
-                                schluessel={v.vorschau ?? gewaehlt.bild ?? v.id}
-                                klein
-                              >
                                 <img
                                   src={
                                     v.vorschau ??
@@ -1264,7 +1381,6 @@ export function BlenderModelle() {
                                   draggable={false}
                                   className="aspect-[4/5] w-full bg-black/30 object-cover"
                                 />
-                              </NoFab>
                             </Fsk18>
                           ) : (
                             <span className="aspect-[4/5] w-full bg-black/30" />
@@ -1276,9 +1392,12 @@ export function BlenderModelle() {
                             <span className="truncate">{v.name}</span>
                           </span>
                         </button>
+                        {speichertHier ? (
+                          <SpeicherRing job={speichertHier} />
+                        ) : null}
                         {/* Hendrik 20.11.2026: a bin top right on hover – asks in the tile, then deletes,
                           without choosing the Vorlage first */}
-                        {fragt ? (
+                        {speichertHier ? null : fragt ? (
                           <div className="absolute inset-0 z-10 flex animate-in flex-col items-center justify-center gap-1.5 rounded-lg border border-red-400/70 bg-black/85 px-1 text-center duration-150 fade-in">
                             <span className="text-[11px] leading-tight font-semibold text-red-100">
                               Löschen?
@@ -1325,6 +1444,30 @@ export function BlenderModelle() {
                       </div>
                     )
                   })}
+                  {/* Wunsch 21: a new Vorlage being saved – its own tile with the ring until it is there */}
+                  {speicherJobs
+                    .filter((j) => !j.vorlageId && j.person === gewaehlt.id)
+                    .map((j) => (
+                      <div
+                        key={j.id}
+                        className="relative flex w-24 shrink-0 animate-in flex-col overflow-hidden rounded-lg border border-[#e87d0d]/60 bg-black/20 duration-300 fade-in"
+                      >
+                        {j.bild ? (
+                          <img
+                            src={j.bild}
+                            alt=""
+                            draggable={false}
+                            className="aspect-[4/5] w-full bg-black/30 object-cover"
+                          />
+                        ) : (
+                          <span className="aspect-[4/5] w-full bg-black/30" />
+                        )}
+                        <span className="truncate px-1 py-0.5 text-[11px] text-foreground">
+                          {j.name}
+                        </span>
+                        <SpeicherRing job={j} />
+                      </div>
+                    ))}
                   <button
                     type="button"
                     onClick={neueVorlage}
@@ -1489,7 +1632,7 @@ export function BlenderModelle() {
               >
                 {gewaehlt.name}
               </span>
-              <div className="relative">
+              <div className="group/vorschau relative">
                 {nahZeigen && entwurf.daz ? (
                   // K3: the close-up of the piece folded out (or the whole figure, live, until the picture is new)
                   <Fsk18 an={dazFsk18(entwurf.daz)}>
@@ -1520,20 +1663,10 @@ export function BlenderModelle() {
                         zeigtHaut(gespeichert))
                     }
                   >
-                    <NoFab
-                      an={
-                        zeigtHaut(entwurf) ||
-                        (bild !== passend &&
-                          !!gespeichert &&
-                          zeigtHaut(gespeichert))
-                      }
-                      schluessel={bild}
-                    >
                       <WeichesBild
                         src={bild}
                         gedimmt={!entwurf.daz && !passend}
                       />
-                    </NoFab>
                   </Fsk18>
                 ) : (
                   <span className="flex aspect-[4/5] w-full items-center justify-center rounded-lg bg-black/30 text-[11px] text-q-text-tertiary">
@@ -1547,6 +1680,18 @@ export function BlenderModelle() {
                 ) : null}
                 {kleidLetzte ? (
                   <KleidGross bild={kleidLetzte} sichtbar={kleidSichtbar} />
+                ) : null}
+                {/* Hendrik 26.11.2026: beim Darüberfahren unten mittig „Bild neu rendern“ – falls das Bild hängt */}
+                {!rendert && !arbeit && !nahZeigen ? (
+                  <button
+                    type="button"
+                    onClick={() => void neuRendern()}
+                    title="Die Figur mit der jetzigen Auswahl neu rendern – Stil und Personen-Vorschau bekommen das neue Bild"
+                    className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#e87d0d] px-3 py-1.5 text-[12px] font-bold whitespace-nowrap text-black opacity-0 shadow-lg transition-opacity duration-200 group-hover/vorschau:opacity-100 hover:bg-[#f59a3a] focus-visible:opacity-100"
+                  >
+                    <RefreshCw className="size-3.5" strokeWidth={2.75} />
+                    Bild neu rendern
+                  </button>
                 ) : null}
                 {/* each choice has its own picture: none yet for this one */}
                 {!entwurf.daz && !passend && check ? (
@@ -1591,10 +1736,10 @@ export function BlenderModelle() {
                   <button
                     key="anzeigen"
                     type="button"
-                    disabled={live || bildAktuell || !!arbeit}
+                    disabled={(live && !nahOffen) || bildAktuell || !!arbeit}
                     onClick={anpassungZeigen}
                     title={
-                      live
+                      live && !nahOffen
                         ? "Live-Render ist an – jede Änderung wird schon gerendert"
                         : bildAktuell
                           ? "Das Bild zeigt schon die jetzige Auswahl"
@@ -1611,7 +1756,8 @@ export function BlenderModelle() {
                       picture; „Speichern“ (changes the Vorlage everywhere) grey below it */}
               <button
                 type="button"
-                disabled={!!arbeit}
+                // Wunsch 21: saving runs in the background – only reading in or deleting holds it back
+                disabled={!!arbeit && !rendert}
                 onClick={() => void speichern(!!entwurf.id)}
                 title={
                   entwurf.id
@@ -1627,7 +1773,11 @@ export function BlenderModelle() {
               {entwurf.id ? (
                 <button
                   type="button"
-                  disabled={!!arbeit || !geaendert}
+                  disabled={
+                    (!!arbeit && !rendert) ||
+                    !geaendert ||
+                    speicherJobs.some((j) => j.vorlageId === entwurf.id)
+                  }
                   onClick={() => void speichern(false)}
                   title="Ändert diese Vorlage – auch in allen Bausteinen, die sie gewählt haben"
                   className="flex items-center justify-center gap-1.5 rounded-md border border-white/10 bg-black/30 px-3 py-1.5 text-[12px] text-foreground hover:border-[#e87d0d]/60 disabled:opacity-40"
@@ -1663,6 +1813,16 @@ export function BlenderModelle() {
                   className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/30 px-2 py-1 text-[12px] text-foreground outline-none focus:border-[#e87d0d]/70"
                 />
               </label>
+              {/* Runde 5, Punkt 4 (Hendrik 26.11.2026): height, legs and upper body belong to the whole figure –
+                  a fold-out right under „Name“, „Angezogen“ below it */}
+              {istDaz && entwurf.daz ? (
+                <div className="mt-1">
+                  <BodyTransformer
+                    wert={entwurf.daz}
+                    onChange={(daz) => setEntwurf({ ...entwurf, daz })}
+                  />
+                </div>
+              ) : null}
               {/* K3 Punkt 10: the pieces worn, each with its fabric sliders – Punkt 11 (Runde 2): the list fills
                   the column down to the Body Transformer and scrolls there (it never makes the column longer) */}
               {istDaz && entwurf.daz && bib ? (
@@ -1676,18 +1836,9 @@ export function BlenderModelle() {
                       offen={offenesTeil}
                       onOffen={stoffAufklappen}
                       live={live}
+                      simStand={nah.sim}
                     />
                   </div>
-                </div>
-              ) : null}
-              {/* Punkt 21 (Hendrik 22.11.2026): height, legs and upper body belong to the whole figure – at the
-                  bottom of the column; Runde 2, Punkt 10: always shown, no fold-out */}
-              {istDaz && entwurf.daz ? (
-                <div className="mt-auto pt-2">
-                  <BodyTransformer
-                    wert={entwurf.daz}
-                    onChange={(daz) => setEntwurf({ ...entwurf, daz })}
-                  />
                 </div>
               ) : null}
             </div>
@@ -2109,6 +2260,54 @@ function WaagerechteReihe({ children }: { children: ReactNode }) {
       className="flex [scrollbar-width:none] gap-2 overflow-x-auto overscroll-x-contain pb-1 select-none [&::-webkit-scrollbar]:hidden"
     >
       {children}
+    </div>
+  )
+}
+
+/** Wunsch 21 (Hendrik 26.11.2026): the ring of a Vorlage being saved, in its Style tile – the picture dimmed, an
+    orange ring turning; under the mouse a red square in the ring = „Abbrechen“ (nothing is saved). */
+function SpeicherRing({ job }: { job: SpeicherJob }) {
+  return (
+    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 rounded-lg bg-black/45 backdrop-blur-[2px]">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          speichernAbbrechen(job.id)
+        }}
+        title={`${job.text} – Klick: Abbrechen, nichts wird gespeichert`}
+        aria-label={`Speichern von „${job.name}“ abbrechen`}
+        className="group/ring relative flex size-11 items-center justify-center rounded-full bg-black/55 outline-none focus-visible:ring-2 focus-visible:ring-[#e87d0d]"
+      >
+        <svg
+          viewBox="0 0 44 44"
+          aria-hidden
+          className="absolute inset-0 size-full animate-spin [animation-duration:1.1s] motion-reduce:animate-none"
+        >
+          <circle
+            cx="22"
+            cy="22"
+            r="17"
+            fill="none"
+            stroke="rgba(255,255,255,0.2)"
+            strokeWidth="4"
+          />
+          <circle
+            cx="22"
+            cy="22"
+            r="17"
+            fill="none"
+            stroke={ORANGE}
+            strokeWidth="4"
+            strokeLinecap="round"
+            strokeDasharray="30 77"
+          />
+        </svg>
+        <span className="size-3.5 scale-50 rounded-[3px] bg-red-500 opacity-0 transition-[opacity,transform] duration-150 group-hover/ring:scale-100 group-hover/ring:opacity-100 group-focus-visible/ring:scale-100 group-focus-visible/ring:opacity-100" />
+      </button>
+      <span className="max-w-full truncate px-1 text-[9px] leading-tight text-[#f0c090]">
+        {job.text}
+      </span>
     </div>
   )
 }

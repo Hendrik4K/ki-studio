@@ -17,6 +17,7 @@ import type { PromptHilfeKey } from "./prompt-hilfe"
  *
  * Output ("bilder"): the big picture. A Gegenstand gives all its starred pictures instead (oldest
  * first, so their numbers @1, @2 … stay the same when more come) – none starred: the big one.
+ * On „Eigene Bilder“ (kiQuelle "fotos") it gives its own pictures (`images`) in their order instead.
  */
 
 export type KiBildArt = "person" | "kleidung" | "gegenstand" | "hintergrund"
@@ -81,7 +82,7 @@ export const KI_BILD_ARTEN: Record<
   },
   gegenstand: {
     name: "Gegenstand",
-    titel: "KI-Gegenstand",
+    titel: "KI-Gegenstände",
     label: "Welcher Gegenstand?",
     beispiel:
       "z. B. „Kleine Handtasche aus cognacfarbenem Leder mit goldener Schnalle“",
@@ -130,6 +131,10 @@ export function mitBildMenue(
   flow: { blocks: Pick<FlowBlock, "kind">[] }
 ): boolean {
   if (block.kind === "raum") return block.raumQuelle === "beschreiben"
+  // Hendrik 26.11.2026: ein KI-Bild (z. B. KI-Gegenstand) neben den Shots so breit und mit demselben
+  // Bildmenü wie Person und Andere Kleidung
+  if (block.kind === "kibild")
+    return !kiBildEigene(block) && flow.blocks.some((b) => b.kind === "shots")
   return (
     block.kind === "sammelordner" &&
     block.quelle === "beschreiben" &&
@@ -282,16 +287,76 @@ export function kiBildFavorit(
   }
 }
 
+/** „Eigene Bilder“ (Hendrik 26.11.2026): the block holds own pictures (`images`) instead of painting –
+    like Person and Andere Kleidung. Not set: „Beschreiben“. */
+export function kiBildEigene(block: FlowBlock): boolean {
+  return block.kiQuelle === "fotos"
+}
+
 /** A Gegenstand's starred pictures, oldest first – @1, @2 … (for the Shots later). */
 export function kiBildMarken(block: FlowBlock): KiBildEintrag[] {
   if (kiBildArt(block) !== "gegenstand") return []
   return (block.kiBilder ?? []).filter((b) => b.favorit).reverse()
 }
 
-/** What the block gives on: the big picture – a Gegenstand all its starred ones (none: the big one). */
+/** What the block gives on: the big picture – a Gegenstand all its starred ones (none: the big one).
+    „Eigene Bilder“: all own pictures in their order (a Gegenstand: @1, @2 … in that order). */
 export function kiBildAusgang(block: FlowBlock): string[] | undefined {
+  if (kiBildEigene(block)) return block.images?.length ? block.images : undefined
   const marken = kiBildMarken(block)
   if (marken.length) return marken.map((b) => b.url)
   const gross = kiBildGross(block)
   return gross ? [gross.url] : undefined
+}
+
+/** Hendrik 26.11.2026: what a picture of a KI-Gegenstand shows, in a few words (from what it was made
+    from) – the Shots name the Gegenstand with it, so two of them are not mixed up. Own pictures: none. */
+export function kiBildNamen(
+  block: FlowBlock | undefined,
+  urls: string[]
+): (string | undefined)[] {
+  return urls.map((url) => {
+    const text = block?.kiBilder
+      ?.find((b) => b.url === url)
+      ?.prompt?.trim()
+    if (!text || text === "hineingezogen") return undefined
+    const kurz = text.split(/[.\n]/)[0].trim()
+    return kurz.length > 80 ? `${kurz.slice(0, 77).trimEnd()} …` : kurz
+  })
+}
+
+/** Hendrik 26.11.2026: one word for a Gegenstand, for the @ menu in the Shots – „Kleine Handtasche aus
+    cognacfarbenem Leder“ → „Handtasche“ (the last word before „ aus | mit | in | für | von | ,“).
+    Without words (own pictures): the file name without its ending if it is short and readable,
+    else „Gegenstand N“. */
+export function kiBildKurzname(
+  text: string | undefined,
+  nummer: number,
+  url?: string
+): string {
+  const kopf = (text ?? "")
+    .split(/\s+(?:aus|mit|in|im|für|von|vom|zum|zur)\s+|[,;:.\n(–—]/i)[0]
+    .trim()
+  const wort = kopf
+    .split(/\s+/)
+    .filter(Boolean)
+    .pop()
+    ?.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, "")
+  if (wort && wort.length > 1) return wort
+  const datei = url
+    ? decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() ?? "")
+        .replace(/\.[a-z0-9]{2,5}$/i, "")
+        .replace(/[_-]+/g, " ")
+        .trim()
+    : ""
+  // a readable name: short, with letters, not a hash or a numbered camera file
+  if (
+    datei &&
+    datei.length <= 20 &&
+    /\p{L}{3}/u.test(datei) &&
+    !/[0-9a-f]{8}/i.test(datei) &&
+    !/^(img|dsc|pxl|image|bild|foto)\s?\d/i.test(datei)
+  )
+    return datei
+  return `Gegenstand ${nummer}`
 }

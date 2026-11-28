@@ -2,6 +2,12 @@
 
 /* eslint-disable @next/next/no-img-element -- local previews bypass the image proxy */
 
+/**
+ * Kleiderschrank, DAZ-Teil: Bedeckungs-/FSK-Logik der Kleidung (dazBedeckung, dazFsk18 – auch von Leinwand und
+ * Blender Studio benutzt), Aussehen (Augen, Haut, Körperformen), Anziehen (DazAnziehen), das Archiv und kleine
+ * gemeinsame Bausteine des Kleiderschranks (Kachel, Leiste, ZugeschnittenBild, useRutschen).
+ */
+
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type {
   MouseEvent as ReactMouseEvent,
@@ -39,6 +45,7 @@ import { create } from "zustand"
 import { cn } from "@/lib/utils"
 import { BalkenRegler, Regler } from "./blender-modelle-stoff"
 import { useFsk18Fest } from "./fsk18"
+import { textListeLesen } from "@/lib/studio/helfer"
 
 /* ---------- sets ---------- */
 
@@ -52,7 +59,10 @@ export function istSet(e: GwEintrag, alle: GwEintrag[]): boolean {
     (k) => k.id !== e.id && ordnerVon(k.id) === ordnerVon(e.id)
   )
   if (geschwister.length < 2) return false
-  const teile = new Set((e.varianten ?? []).map((v) => v.teil).filter(Boolean))
+  // material zones (Schriftzug, Stitches …) are choices of the piece itself, not parts of a set
+  const teile = new Set(
+    (e.varianten ?? []).filter((v) => !v.zone).map((v) => v.teil).filter(Boolean)
+  )
   return teile.size >= 2 || /\b(set|outfit)\b/i.test(e.name)
 }
 
@@ -1017,11 +1027,65 @@ function KoerperKasten({
 const koerperTitel =
   "flex items-center gap-1.5 text-[12px] font-black tracking-wide text-[#f0a050] uppercase"
 
+/** „Body Transformer“ as a fold-out: the orange heading with a chevron folds the box in and out (a dot when
+    something is set) – in „Aussehen“ and at the top of the person's column (Runde 5, Punkt 4) */
+function KoerperKlappe({
+  auf,
+  onAuf,
+  angepasst,
+  titel,
+  children,
+}: {
+  auf: boolean
+  onAuf: (auf: boolean) => void
+  angepasst: boolean
+  /** what is inside, as the closed heading's tooltip */
+  titel: string
+  children: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={auf}
+        onClick={() => onAuf(!auf)}
+        title={auf ? "Zuklappen" : titel}
+        className={cn(koerperTitel, "transition-colors hover:text-[#f5b56a]")}
+      >
+        <ChevronDown
+          aria-hidden
+          className={cn(
+            "size-4 transition-transform duration-300 ease-out motion-reduce:transition-none",
+            !auf && "-rotate-90"
+          )}
+        />
+        Body Transformer
+        {angepasst ? (
+          <span
+            title="Angepasst"
+            className="size-1.5 rounded-full bg-[#f0a050]"
+          />
+        ) : null}
+      </button>
+      <div
+        inert={!auf}
+        className={cn(
+          "grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none",
+          auf ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">{children}</div>
+      </div>
+    </div>
+  )
+}
+
 /**
  * „Body Transformer“ (Hendrik 22.11.2026, Punkt 21): height, legs, upper body – they belong to the whole figure, so
  * at the bottom of the left column under „Angezogen“; the shoulders are in „Aussehen“ (AussehenKoerper).
- * Runde 2, Punkt 10/12: always shown (no fold-out any more), bold names and fat bars; the picture follows with
- * Live-Render or „Anpassung anzeigen“.
+ * Runde 2, Punkt 10/12: bold names and fat bars; the picture follows with Live-Render or „Anpassung anzeigen“.
+ * Runde 5, Punkt 4 (Hendrik 26.11.2026): at the top of the person's column under „Name“ (above „Angezogen“), a
+ * fold-out like the one in „Aussehen“ (KoerperKlappe) – folded in at first, so „Angezogen“ keeps its room.
  */
 export function BodyTransformer({
   wert,
@@ -1032,6 +1096,7 @@ export function BodyTransformer({
 }) {
   const liste = useAussehen((s) => s.liste.koerper)
   useEffect(aussehenLaden, [])
+  const [auf, setAuf] = useState(false)
   const regler = (liste ?? []).filter((e) => e.id !== "schultern")
   if (!regler.length) return null
   const angepasst = regler.some((e) => !!wert.koerper?.[e.id])
@@ -1044,8 +1109,13 @@ export function BodyTransformer({
     })
   }
   return (
+    <KoerperKlappe
+      auf={auf}
+      onAuf={setAuf}
+      angepasst={angepasst}
+      titel="Größe, Beine, Oberkörper"
+    >
     <KoerperKasten
-      kopf={<span className={koerperTitel}>Body Transformer</span>}
       angepasst={angepasst}
       onZurueck={() =>
         onChange({
@@ -1074,6 +1144,7 @@ export function BodyTransformer({
         />
       ))}
     </KoerperKasten>
+    </KoerperKlappe>
   )
 }
 
@@ -1130,37 +1201,12 @@ export function AussehenKoerper({
   const unterTitel =
     "text-[10px] font-semibold tracking-wide text-q-text-tertiary uppercase"
   return (
-    <div className="flex flex-col gap-2">
-      <button
-        type="button"
-        aria-expanded={auf}
-        onClick={() => setAuf(!auf)}
-        title={auf ? "Zuklappen" : "Haut und Schultern"}
-        className={cn(koerperTitel, "transition-colors hover:text-[#f5b56a]")}
-      >
-        <ChevronDown
-          aria-hidden
-          className={cn(
-            "size-4 transition-transform duration-300 ease-out motion-reduce:transition-none",
-            !auf && "-rotate-90"
-          )}
-        />
-        Body Transformer
-        {angepasst ? (
-          <span
-            title="Angepasst"
-            className="size-1.5 rounded-full bg-[#f0a050]"
-          />
-        ) : null}
-      </button>
-      <div
-        inert={!auf}
-        className={cn(
-          "grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none",
-          auf ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-        )}
-      >
-        <div className="min-h-0 overflow-hidden">
+    <KoerperKlappe
+      auf={auf}
+      onAuf={setAuf}
+      angepasst={angepasst}
+      titel="Haut und Schultern"
+    >
           <KoerperKasten angepasst={angepasst} onZurueck={zurueck}>
             {haut.length ? <span className={unterTitel}>Haut</span> : null}
             {haut.map((e) => (
@@ -1194,9 +1240,7 @@ export function AussehenKoerper({
               />
             ))}
           </KoerperKasten>
-        </div>
-      </div>
-    </div>
+    </KoerperKlappe>
   )
 }
 
@@ -1731,53 +1775,11 @@ function KeineHaareSchild() {
   )
 }
 
-/** „Alles aufdecken“: a big light grey eye, the count in its middle (also the Professorin's pieces) */
-export function AufdeckenAuge({ zahl }: { zahl: number }) {
-  // the eye of „Ausblenden“ (lucide) without its slash – the count in the pupil (Hendrik 19.11.2026)
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="w-24 transition-transform duration-300 group-hover/auge:scale-105"
-      aria-hidden
-    >
-      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
-      <circle cx="12" cy="12" r="4.4" />
-      <text
-        x="12"
-        y="12.2"
-        textAnchor="middle"
-        dominantBaseline="central"
-        fontSize={zahl > 99 ? 3.2 : 4.4}
-        fontWeight="800"
-        fill="currentColor"
-        stroke="none"
-      >
-        {zahl}
-      </text>
-    </svg>
-  )
-}
-
 /** pieces hidden from the list – per browser, one list for the whole library */
 const VERSTECKT_KEY = "ki.daz-ausgeblendet"
 const OHNE_HAARE = "ohne-haare"
 
-function versteckteLesen(): string[] {
-  try {
-    const roh = window.localStorage.getItem(VERSTECKT_KEY)
-    const liste: unknown = roh ? JSON.parse(roh) : []
-    return Array.isArray(liste)
-      ? liste.filter((x): x is string => typeof x === "string")
-      : []
-  } catch {
-    return []
-  }
-}
+const versteckteLesen = () => textListeLesen(VERSTECKT_KEY)
 
 // big like „STANDARD-POSE“, a little smaller – level with the person's name over the picture
 // (Hendrik 19.11.2026)
@@ -1813,7 +1815,8 @@ function SchichtBand({
   return (
     <div
       className={cn(
-        "group/schicht pointer-events-auto flex h-6 items-center gap-1 pr-1 pl-1.5",
+        // Hendrik 26.11.2026: stack and 0–4 spread evenly over the whole header – clear of the round corners
+        "group/schicht pointer-events-auto flex h-6 w-full min-w-0 items-center gap-1 px-2.5",
         frei &&
           "opacity-0 transition-opacity duration-200 group-focus-within/kachel:opacity-100 group-hover/kachel:opacity-100"
       )}
@@ -1832,7 +1835,7 @@ function SchichtBand({
             : "text-[#f0a050] group-hover/schicht:text-white"
         )}
       />
-      <span className="flex items-center gap-0.5">
+      <span className="flex min-w-0 flex-1 items-center justify-evenly">
         {GW_SCHICHTEN.map((name, n) => {
           const gewaehlt = !frei && n === wert
           return (
@@ -1844,7 +1847,7 @@ function SchichtBand({
               title={`${frei ? "Anziehen in " : ""}Schicht ${n}: ${name}${n === vorschlag ? " (Vorschlag)" : ""} – eine höhere Schicht liegt weiter außen`}
               aria-label={`Schicht ${n}: ${name}`}
               className={cn(
-                "flex h-5 min-w-5 items-center justify-center rounded px-1 text-[11px] leading-none font-bold tabular-nums transition-[opacity,color,background-color] duration-200 focus-visible:outline-none",
+                "flex h-5 w-5 items-center justify-center rounded-sm text-[12px] leading-none font-bold tabular-nums transition-[opacity,color,background-color] duration-200 focus-visible:outline-none",
                 gewaehlt
                   ? "text-[#f0a050]"
                   : "text-white/80 opacity-0 group-focus-within/schicht:opacity-100 group-hover/schicht:opacity-100 hover:bg-[#f5b56a]/35 hover:text-white focus-visible:bg-[#f5b56a]/35",
@@ -1858,6 +1861,23 @@ function SchichtBand({
         })}
       </span>
     </div>
+  )
+}
+
+/** Runde 5c W6: a DAZ figure of the library is a Genesis 9 character when its file lies under People/Genesis 9
+    (daz_bibliothek.py offers no Genesis 3/8 and no Genesis 9 Toon) */
+export const istGenesis9 = (figur: string | undefined | null) =>
+  !!figur && /(^|\/)People\/Genesis 9\//.test(figur)
+
+/** the small grey „Genesis 9“ mark beside a title */
+export function Genesis9Marke() {
+  return (
+    <span
+      title="Ein Genesis-9-Charakter (DAZ) – Kleidung, Haare und Posen für Genesis 9 passen"
+      className="shrink-0 rounded-full border border-white/15 bg-white/[0.04] px-2 py-0.5 text-[11px] leading-none font-semibold whitespace-nowrap text-q-text-secondary"
+    >
+      Genesis 9
+    </span>
   )
 }
 
@@ -1920,51 +1940,80 @@ export type ArchivEintrag = {
  * A click folds out the pieces hidden with the eye below it; a click on one brings it back. It sits
  * under the scrolling list – it never scrolls with it.
  */
+/** „Archiv“ with its chevron and count – the head of ArchivZeile, also on its own (the Blender-Modell
+    block puts it top left, level with its „Bild“ label – Runde 5b V8) */
+export function ArchivKnopf({
+  offen,
+  zahl,
+  className,
+  onOffen,
+}: {
+  offen: boolean
+  zahl: number
+  className?: string
+  onOffen: (offen: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={offen}
+      onClick={() => onOffen(!offen)}
+      title={
+        zahl
+          ? "Die ausgeblendeten zeigen – ein Klick auf eines holt es zurück"
+          : "Noch nichts ausgeblendet – das Auge unter einem Bild legt es hierher"
+      }
+      className={cn(
+        "group/archiv flex shrink-0 items-center gap-1 text-[12px] text-q-text-secondary transition-colors hover:text-foreground",
+        className
+      )}
+    >
+      <ChevronRight
+        aria-hidden
+        className={cn(
+          "size-3.5 transition-transform duration-300 ease-out motion-reduce:transition-none",
+          offen && "rotate-90"
+        )}
+      />
+      <span className="underline decoration-white/30 underline-offset-[3px] transition-colors group-hover/archiv:decoration-white/70">
+        Archiv
+      </span>
+      {zahl ? <span className="text-white/40 tabular-nums">{zahl}</span> : null}
+    </button>
+  )
+}
+
 export function ArchivZeile({
   links,
   eintraege,
+  offen: offenAussen,
+  ohneKopf,
   onZurueck,
   onAlle,
 }: {
   links?: ReactNode
   eintraege: ArchivEintrag[]
+  /** opened from outside (with `ohneKopf`: the ArchivKnopf sits elsewhere) */
+  offen?: boolean
+  ohneKopf?: boolean
   onZurueck: (id: string) => void
   onAlle: () => void
 }) {
-  const [offen, setOffen] = useState(false)
+  const [offenSelbst, setOffen] = useState(false)
+  const offen = offenAussen ?? offenSelbst
   return (
     <div className="flex flex-col">
       {/* K4 Punkt 14 (21.11.2026): „Archiv“ left-aligned at the end of the list, the slider beside it */}
-      <div className="flex min-h-7 items-center gap-6">
-        <button
-          type="button"
-          aria-expanded={offen}
-          onClick={() => setOffen(!offen)}
-          title={
-            eintraege.length
-              ? "Die ausgeblendeten Teile zeigen – ein Klick auf eines holt es zurück"
-              : "Noch nichts ausgeblendet – das Auge unter einem Bild legt es hierher"
-          }
-          className="group/archiv flex shrink-0 items-center gap-1 text-[12px] text-q-text-secondary transition-colors hover:text-foreground"
-        >
-          <ChevronRight
-            aria-hidden
-            className={cn(
-              "size-3.5 transition-transform duration-300 ease-out motion-reduce:transition-none",
-              offen && "rotate-90"
-            )}
+      {ohneKopf ? null : (
+        <div className="flex min-h-7 items-center gap-6">
+          <ArchivKnopf
+            offen={offen}
+            zahl={eintraege.length}
+            onOffen={setOffen}
           />
-          <span className="underline decoration-white/30 underline-offset-[3px] transition-colors group-hover/archiv:decoration-white/70">
-            Archiv
-          </span>
-          {eintraege.length ? (
-            <span className="text-white/40 tabular-nums">
-              {eintraege.length}
-            </span>
-          ) : null}
-        </button>
-        {links ? <div className="min-w-0 flex-1">{links}</div> : null}
-      </div>
+          {links ? <div className="min-w-0 flex-1">{links}</div> : null}
+        </div>
+      )}
       <div
         inert={!offen}
         className={cn(
@@ -2411,7 +2460,10 @@ export function DazAnziehen({
       return (
         <div key={teil} className="contents">
           {teil ? (
-            <span className="flex aspect-[4/5] w-12 shrink-0 items-center justify-center text-center text-[11px] text-q-text-tertiary">
+            <span
+              lang="de"
+              className="flex aspect-[4/5] w-14 shrink-0 items-center justify-center text-center text-[11px] leading-tight text-q-text-tertiary [overflow-wrap:anywhere] [hyphens:auto]"
+            >
               {teil === "Coat" ? "Jacke" : teil}
             </span>
           ) : null}
@@ -2653,6 +2705,8 @@ export function DazAnziehen({
             Kleidung und Haare
           </span>
         )}
+        {/* Runde 5c W6: the library's figures under People/Genesis 9 are Genesis 9 characters */}
+        {istGenesis9(wert.figur) ? <Genesis9Marke /> : null}
       </div>
 
       {/* the strip: styles of the piece just clicked */}
@@ -2693,23 +2747,14 @@ export function DazAnziehen({
         )}
       </Leiste>
 
-      {dazBedeckung(wert.kleidung).length ? (
-        fest ? (
-          <p className="rounded-lg border border-[#e87d0d]/40 bg-[#e87d0d]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#f0c090]">
-            Noch nötig: Kleidung für {dazBedeckung(wert.kleidung).join(" und ")}{" "}
-            – die Figur ist im Studio immer angezogen (Unterwäsche, Schuhe und
-            Handschuhe zählen nicht).
-          </p>
-        ) : (
-          <p className="flex items-center gap-2 rounded-lg border border-[#d7262e]/50 bg-[#d7262e]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#ffb0b0]">
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-[5px] border-2 border-white bg-[#d7262e] text-[11px] font-black text-white">
-              18
-            </span>
-            Ohne Kleidung für {dazBedeckung(wert.kleidung).join(" und ")}: Die
-            Bilder dieser Figur sind abgedeckt, solange der FSK-18-Schutz an
-            ist.
-          </p>
-        )
+      {/* Hendrik 26.11.2026 (Runde 5 Q3): no FSK-18 note any more – the cover stays (Fsk18, settings); with
+          the protection fixed the figure still needs its clothes */}
+      {dazBedeckung(wert.kleidung).length && fest ? (
+        <p className="rounded-lg border border-[#e87d0d]/40 bg-[#e87d0d]/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#f0c090]">
+          Noch nötig: Kleidung für {dazBedeckung(wert.kleidung).join(" und ")}{" "}
+          – die Figur ist im Studio immer angezogen (Unterwäsche, Schuhe und
+          Handschuhe zählen nicht).
+        </p>
       ) : null}
 
       {/* one list of everything – it scrolls on its own under the strip; Punkt 6 (Runde 2): what is worn first */}

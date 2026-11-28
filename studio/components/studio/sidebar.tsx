@@ -1,7 +1,13 @@
 /* eslint-disable @next/next/no-img-element */
 "use client"
 
-import { useEffect, useState, useSyncExternalStore } from "react"
+/**
+ * Die Seitenleiste: alle Bereiche (StudioView, WORK_SURFACES), Abläufe der Werkstatt, Projekte, Maschinen
+ * (dieser PC / kiste). Ein neuer Bereich wird hier eingetragen und in layouts/studio.tsx angezeigt
+ * (siehe ARCHITEKTUR.md).
+ */
+
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { ReactNode } from "react"
 import {
   Archive,
@@ -17,7 +23,7 @@ import {
   CodeXml,
   House,
   ImageIcon,
-  KeyRound,
+  Loader2,
   PanelLeftClose,
   Plus,
   Settings,
@@ -35,11 +41,13 @@ import { appSymbolSrc, useAppSymbol } from "@/lib/studio/app-symbol"
 import { PcWechsler } from "@/components/studio/pc-wechsler"
 import {
   BLENDER_MODELLE_ID,
+  useAblaufReihe,
   useFashionFlows,
   useWorkshopRun,
   type Project,
   type WorkshopEntry,
 } from "@/lib/studio/fashion-flow"
+import { useKleiderschrankLauf } from "@/lib/studio/kleiderschrank-lauf"
 import { areaGlyph, useStudioSymbols } from "@/lib/studio/studio-symbole"
 import { shortName, useSystem, vramLabel } from "@/lib/studio/use-system"
 import {
@@ -149,8 +157,6 @@ export interface StudioSidebarProps {
   onDissolveProject?: (projectId: string) => void
   collapsed: boolean
   onCollapsedChange: (collapsed: boolean) => void
-  keyConfigured: boolean
-  onOpenKey: () => void
   /** Workspaces with a running generation (see `workspaceKey`): they get the
       spinning ring; the other workspaces stay as they are but can't be opened until
       it finishes. */
@@ -162,6 +168,9 @@ export interface StudioSidebarProps {
   progressJob?: Record<string, string>
   /** Jobs started one after another in a workspace: "1 von 3" once the first is done. */
   batch?: Record<string, { done: number; total: number }>
+  /** How many jobs of a workspace are still open (running or waiting): „Bild“ shows the number
+      in place of its icon (Hendrik 26.11.2026, Runde 5 Punkt 23). */
+  offen?: Record<string, number>
   /** Stops the job running in that workspace (the X on its row while hovering). */
   onCancel?: (workspace: string) => void
   /** A Vocals job running: its bar on the Vocals row (it runs beside the image queue, so the
@@ -180,7 +189,7 @@ const ENTRY_TEXTS = {
   renameText: "Nur der Name ändert sich – Bausteine und Ergebnisse bleiben.",
   nameLabel: "Name des Ablaufs",
   dissolveText:
-    "Der Ablauf verschwindet aus der Seitenleiste. Was er gemacht hat, bleibt – unter „Alle Projekte“ in der Fashion-Werkstatt und unter Ergebnisse auf der Festplatte.",
+    "Der Ablauf verschwindet aus der Seitenleiste. Was er gemacht hat, bleibt – unter „Alle Projekte“ in Fashion Max Planck und unter Ergebnisse auf der Festplatte.",
   deleteText:
     "Der Ablauf und seine fertigen Projekte (Mappen, Fotoserien, ZIPs) werden gelöscht – die Dateien wandern in den Papierkorb. Bilder in der Galerie bleiben. Nur den Ablauf entfernen und die Projekte behalten: „Auflösen“.",
   // only offered under "Abgelegt": "Löschen" on a shown workflow puts it there first
@@ -214,6 +223,41 @@ function BusyRing() {
       style={RING_MASK}
     >
       <span className="absolute top-1/2 left-1/2 size-[320px] -translate-1/2 animate-spin bg-[conic-gradient(from_0deg,transparent_0deg,var(--primary)_70deg,transparent_150deg)] [animation-duration:1.6s]" />
+    </span>
+  )
+}
+
+/** In place of a running workflow's icon (Runde 5 Punkt 22): a turning circle, as big as the icon.
+    Orange (Runde 6): Blender works for the „Modelle Kleiderschrank“. */
+function LaufSymbol({ orange = false }: { orange?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex size-6 items-center justify-center rounded-md ring-1",
+        orange
+          ? "bg-orange-400/15 ring-orange-400/40"
+          : "bg-primary/15 ring-primary/40"
+      )}
+    >
+      <Loader2
+        className={cn(
+          "size-4 animate-spin",
+          orange ? "text-orange-400" : "text-primary"
+        )}
+      />
+    </span>
+  )
+}
+
+/** In place of „Bild“'s icon while it renders (Runde 5 Punkt 23): how many jobs are open. */
+function ZahlSymbol({ anzahl }: { anzahl: number }) {
+  return (
+    <span
+      aria-hidden
+      className="flex size-6 items-center justify-center rounded-md bg-primary text-[13px] font-black text-black tabular-nums"
+    >
+      {anzahl > 9 ? "9+" : anzahl}
     </span>
   )
 }
@@ -333,7 +377,7 @@ function Row({
             </span>
           ) : null}
           {action ? (
-            <span className="relative z-[2] hidden group-focus-within:inline-flex group-hover:inline-flex has-[[data-popup-open]]:inline-flex">
+            <span data-zieh-nicht className="relative z-[2] hidden group-focus-within:inline-flex group-hover:inline-flex has-[[data-popup-open]]:inline-flex">
               {action}
             </span>
           ) : null}
@@ -350,6 +394,146 @@ function Row({
   )
 }
 
+/** Runde 5c W4 (Hendrik 26.11.2026): the workflows in the sidebar can be put in another order – hold
+    one a moment (it lifts), drag it over another, let go: it flies to its place and the others slide
+    softly aside. A short click still opens the workflow, the ⋯ menu stays. Built on pointer events,
+    no library. `gruppe` keeps pinned and unpinned rows apart (pinned ones always stay on top). */
+const HALTEN_MS = 320
+type Zug = { id: string; von: number; ziel: number; dy: number; tops: number[]; schritt: number; lo: number; hi: number }
+
+function useZiehReihe(ids: string[], gruppe: (id: string) => boolean, speichern: (ids: string[]) => void) {
+  const knoten = useRef(new Map<string, HTMLDivElement>())
+  const [zug, setZug] = useState<Zug | null>(null)
+  const zugRef = useRef<Zug | null>(null)
+  const start = useRef<{ id: string; y: number; x: number; zeiger: number; el: HTMLDivElement; uhr: ReturnType<typeof setTimeout> } | null>(null)
+  const gezogen = useRef(false)
+  // where each row stood before the new order came: from there it flies to its new place (FLIP)
+  const vorher = useRef<Map<string, number> | null>(null)
+  const setze = (z: Zug | null) => {
+    zugRef.current = z
+    setZug(z)
+  }
+  useLayoutEffect(() => {
+    const alt = vorher.current
+    if (!alt) return
+    vorher.current = null
+    for (const [id, el] of knoten.current) {
+      const top = alt.get(id)
+      if (top === undefined) continue
+      const delta = top - el.getBoundingClientRect().top
+      if (Math.abs(delta) < 0.5) continue
+      el.style.transition = "none"
+      el.style.transform = `translateY(${delta}px)`
+      void el.offsetHeight
+      el.style.transition = "transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1)"
+      el.style.transform = ""
+    }
+  })
+  useEffect(() => () => clearTimeout(start.current?.uhr), [])
+
+  const anheben = () => {
+    const s = start.current
+    if (!s) return
+    const von = ids.indexOf(s.id)
+    if (von < 0) return
+    const boxen = ids.map((id) => knoten.current.get(id)?.getBoundingClientRect())
+    if (boxen.some((b) => !b)) return
+    const tops = boxen.map((b) => b!.top)
+    // the rows are equally high: one step from one row to the next
+    const schritt = ids.length > 1 ? (tops[ids.length - 1] - tops[0]) / (ids.length - 1) : boxen[von]!.height
+    const meine = gruppe(s.id)
+    let lo = von, hi = von
+    while (lo > 0 && gruppe(ids[lo - 1]) === meine) lo--
+    while (hi < ids.length - 1 && gruppe(ids[hi + 1]) === meine) hi++
+    try {
+      s.el.setPointerCapture(s.zeiger)
+    } catch {
+      // the pointer is gone already – then nothing is dragged
+      return
+    }
+    setze({ id: s.id, von, ziel: von, dy: 0, tops, schritt, lo, hi })
+  }
+
+  const loslassen = () => {
+    const z = zugRef.current
+    clearTimeout(start.current?.uhr)
+    start.current = null
+    if (!z) return
+    gezogen.current = true
+    setTimeout(() => (gezogen.current = false), 80)
+    const alt = new Map<string, number>()
+    for (const [id, el] of knoten.current) alt.set(id, el.getBoundingClientRect().top)
+    vorher.current = alt
+    setze(null)
+    if (z.ziel !== z.von) {
+      const neu = ids.filter((id) => id !== z.id)
+      neu.splice(z.ziel, 0, z.id)
+      speichern(neu)
+    }
+  }
+
+  /** what a row needs: its ref, its handlers and how it is moved right now */
+  const griff = (id: string) => {
+    const i = ids.indexOf(id)
+    let verschub = 0
+    if (zug && id !== zug.id) {
+      if (zug.von < zug.ziel && i > zug.von && i <= zug.ziel) verschub = -zug.schritt
+      if (zug.ziel < zug.von && i >= zug.ziel && i < zug.von) verschub = zug.schritt
+    }
+    const ich = zug?.id === id
+    return {
+      ref: (el: HTMLDivElement | null) => {
+        if (el) knoten.current.set(id, el)
+        else knoten.current.delete(id)
+      },
+      "data-gezogen": ich || undefined,
+      style: zug
+        ? {
+            transform: `translateY(${ich ? zug.dy : verschub}px)${ich ? " scale(1.03)" : ""}`,
+            transition: ich ? "none" : "transform 200ms ease-out",
+            position: "relative" as const,
+            zIndex: ich ? 20 : undefined,
+          }
+        : undefined,
+      onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+        if (e.button !== 0 || (e.target as HTMLElement).closest("[data-zieh-nicht]")) return
+        clearTimeout(start.current?.uhr)
+        start.current = { id, x: e.clientX, y: e.clientY, zeiger: e.pointerId, el: e.currentTarget, uhr: setTimeout(anheben, HALTEN_MS) }
+      },
+      onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+        const s = start.current
+        const z = zugRef.current
+        if (s && !z) {
+          // moved before the moment was up: an ordinary click or scrolling, no dragging
+          if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 6) {
+            clearTimeout(s.uhr)
+            start.current = null
+          }
+          return
+        }
+        if (!s || !z) return
+        const dy = e.clientY - s.y
+        const mitte = z.tops[z.von] + z.schritt / 2 + dy
+        let ziel = z.von
+        while (ziel < z.hi && mitte > z.tops[ziel + 1] + z.schritt / 2) ziel++
+        while (ziel > z.lo && mitte < z.tops[ziel - 1] + z.schritt / 2) ziel--
+        setze({ ...z, dy, ziel })
+      },
+      onPointerUp: loslassen,
+      onPointerCancel: loslassen,
+      onLostPointerCapture: loslassen,
+      // after a drag the click that follows must not open the workflow
+      onClickCapture: (e: React.MouseEvent) => {
+        if (!gezogen.current) return
+        gezogen.current = false
+        e.preventDefault()
+        e.stopPropagation()
+      },
+    }
+  }
+  return { griff, zieht: !!zug }
+}
+
 export function StudioSidebar({
   title,
   logo,
@@ -364,12 +548,11 @@ export function StudioSidebar({
   onDissolveProject,
   collapsed,
   onCollapsedChange,
-  keyConfigured,
-  onOpenKey,
   busy = [],
   progress = {},
   progressJob = {},
   batch = {},
+  offen = {},
   onCancel,
   vocals,
   onCancelVocals,
@@ -405,6 +588,14 @@ export function StudioSidebar({
             detail: "Brücke und ComfyUI laufen – alles rechnet auf diesem PC.",
           }
   const workshopBusy = busy.includes(WORKSHOP_KEY)
+  // the workflow that runs (Runde 5 Punkt 22): the others stay open to look at meanwhile
+  const laufFlow = useWorkshopRun((state) => state.run?.flow)
+  // Runde 6: workflows waiting for the running one show their place („+1“, „+2“ …)
+  const ablaufReihe = useAblaufReihe((state) => state.reihe)
+  // Runde 6: Blender works for the Kleiderschrank – an orange circle in place of its icon
+  const kleiderschrankLaeuft = useKleiderschrankLauf(
+    (state) => state.seite || state.hintergrund > 0
+  )
   // the workflows live in this browser's storage: the server renders without them, the page
   // shows them right after it woke up (otherwise the two would not match)
   const awake = useSyncExternalStore(
@@ -453,6 +644,18 @@ export function StudioSidebar({
     ...entries.filter((e) => !e.hidden && !e.pinned),
   ]
   const shelvedEntries = entries.filter((e) => e.hidden)
+  // Runde 5c W4: hold a workflow, drag it, let go – the new order is kept with the workflows
+  // (their list's order is the order, saved like every change of them)
+  const reihe = useZiehReihe(
+    shownEntries.map((e) => e.id),
+    (id) => !!entries.find((e) => e.id === id)?.pinned,
+    (neu) =>
+      useFashionFlows.setState((s) => {
+        const nach = new Map(s.entries.map((e) => [e.id, e]))
+        const vorne = neu.flatMap((id) => nach.get(id) ?? [])
+        return { entries: [...vorne, ...s.entries.filter((e) => !neu.includes(e.id))] }
+      })
+  )
   const entryShelfShown =
     entryShelfOpen ||
     (inWorkshop && shelvedEntries.some((e) => e.id === flowActive))
@@ -464,20 +667,36 @@ export function StudioSidebar({
     action: ReactNode,
     entry?: WorkshopEntry
   ) => {
-    const running = workshopBusy && flowActive === id
+    const running = workshopBusy && (laufFlow ?? flowActive) === id
+    const platz = ablaufReihe.indexOf(id) + 1
+    const blenderArbeitet = id === BLENDER_MODELLE_ID && kleiderschrankLaeuft
     return (
       <Row
         collapsed={collapsed}
         selected={inWorkshop && flowActive === id}
-        // while a workflow runs, the others wait (as the switch above the canvas did)
-        disabled={workshopBusy && flowActive !== id}
+        // while a workflow runs, the others can be looked at (Runde 5 Punkt 22) – their „Ablauf
+        // starten“ stays grey; the running one shows a running symbol in place of its icon
         onClick={() => openFlow(id)}
-        start={start}
+        start={
+          running ? (
+            <LaufSymbol />
+          ) : blenderArbeitet ? (
+            <LaufSymbol orange />
+          ) : (
+            start
+          )
+        }
         title={title}
         busy={running}
         progress={running ? progress[WORKSHOP_KEY] : undefined}
         progressKey={running ? progressJob[WORKSHOP_KEY] : undefined}
-        meta={running ? stepCount(batch[WORKSHOP_KEY]) : undefined}
+        meta={
+          running ? (
+            stepCount(batch[WORKSHOP_KEY])
+          ) : platz ? (
+            <span className="font-semibold text-primary">{`+${platz}`}</span>
+          ) : undefined
+        }
         action={
           running && onCancel ? (
             <CancelButton
@@ -493,6 +712,8 @@ export function StudioSidebar({
           title +
           (entry?.pinned ? " (angeheftet)" : "") +
           (entry?.hidden ? " (abgelegt)" : "") +
+          (platz ? ` (in der Warteschlange, Platz ${platz})` : "") +
+          (blenderArbeitet ? " (Blender arbeitet)" : "") +
           stepLabel(batch[WORKSHOP_KEY], running)
         }
       />
@@ -510,7 +731,9 @@ export function StudioSidebar({
     const patch = (change: Partial<WorkshopEntry>) =>
       useFashionFlows.getState().patchEntry(entry.id, change)
     return (
-      <div key={entry.id} className={cn(entry.hidden && "opacity-55")}>
+      <div key={entry.id} {...(entry.hidden ? {} : reihe.griff(entry.id))}
+        className={cn("select-none", entry.hidden && "opacity-55",
+          "data-[gezogen]:cursor-grabbing data-[gezogen]:rounded-lg data-[gezogen]:bg-sidebar data-[gezogen]:shadow-[0_10px_30px_-8px_rgba(0,0,0,0.8)] data-[gezogen]:ring-1 data-[gezogen]:ring-white/15")}>
         {flowRow(
           entry.id,
           entry.title,
@@ -695,6 +918,9 @@ export function StudioSidebar({
             {WORK_SURFACES.map((surface) => {
               const key = workspaceKey(machine.id, surface.id)
               const isBusy = busy.includes(key)
+              // „Bild“: the number of open jobs in place of its icon (Runde 5 Punkt 23)
+              const anzahl =
+                isBusy && surface.id === "image" ? (offen[key] ?? 0) : 0
               return (
                 <Row
                   key={key}
@@ -725,14 +951,21 @@ export function StudioSidebar({
                     })
                   }
                   start={
-                    <IconTile
-                      as={areaGlyph(glyphs[surface.id], surface.icon)}
-                      gradient={surface.gradient}
-                    />
+                    anzahl > 0 ? (
+                      <ZahlSymbol anzahl={anzahl} />
+                    ) : (
+                      <IconTile
+                        as={areaGlyph(glyphs[surface.id], surface.icon)}
+                        gradient={surface.gradient}
+                      />
+                    )
                   }
                   title={surface.title}
                   ariaLabel={
                     `${surface.title} – ${machine.title}` +
+                    (anzahl > 0
+                      ? ` (${anzahl} ${anzahl === 1 ? "Auftrag" : "Aufträge"} offen)`
+                      : "") +
                     stepLabel(batch[key], isBusy)
                   }
                 />
@@ -981,26 +1214,6 @@ export function StudioSidebar({
           openSymbol(true)
           onViewChange({ kind: "storage" })
         }}
-        action={
-            // the cloud key is only needed for cloud models – a small button, shown on hover
-            <button
-              type="button"
-              onClick={onOpenKey}
-              aria-label={
-                keyConfigured
-                  ? "Higgsfield-Schlüssel verwalten"
-                  : "Higgsfield-Schlüssel eintragen"
-              }
-              title={
-                keyConfigured
-                  ? "Higgsfield-Schlüssel (nur für Cloud-Modelle)"
-                  : "Higgsfield-Schlüssel eintragen – nur für Cloud-Modelle nötig"
-              }
-              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <KeyRound className="size-3.5" />
-            </button>
-        }
       />
     </aside>
   )

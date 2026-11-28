@@ -1,4 +1,4 @@
-import { kreaOfRealismus } from "./fashion-flow"
+import { FLUX2_FOTO_PROMPT, kreaOfRealismus } from "./fashion-flow"
 import type {
   Flow,
   FlowBlock,
@@ -23,6 +23,7 @@ import {
   TIEFENSCHAERFE,
   variantenAusBlenden,
 } from "./reihen/tiefenschaerfe"
+import { VORLAGE_GENAU_PROMPT } from "./prompt-texte"
 
 /**
  * Studio-Reihen: the professor's teaching workflows (Brennweite, Einstellung, Tiefenschärfe, Position).
@@ -117,6 +118,11 @@ export type StudioReihe = {
   /** with kiWie: what the Vergleich starts with until it is changed there (otherwise FLUX 3 Klein,
       Normal) – Tiefenschärfe: Krea 2 Turbo and Cycles, which keep the blur */
   kiVorgabe?: { ki?: LichtKi; qualitaet?: LichtQualitaet }
+  /** with kiWie and a FLUX Klein: "Realismus der Figur" picks the Licht-Studio's way (licht-stufen-block.tsx
+      lichtVerfahren: s1 wie in Blender, s2 fotorealistisch, s3 neuer Mensch with Clay and one photo model)
+      instead of only how close FLUX starts – Kamerapositionen since Runde 6 (26.11.2026), whose faces kept
+      the 3D look. The other studios passed their test without it and keep their way. */
+  kiVerfahren?: boolean
 }
 
 /** The Vergleich's AI and quality in the Licht-Studio's way: what was chosen, else the series' kiVorgabe.
@@ -137,17 +143,47 @@ export function lichtWahlVon(
 /** The words every picture of a Vergleich starts with – before each variant's own kiText (the
     bridge translates them). The block's prompt field shows them and can change them (Hendrik
     22.11.2026); without a change the series runs with exactly the words it always had. */
-export const REIHE_PROMPT_BASIS =
-  "Fotorealistisches Foto, genau wie die Vorlage: dieselbe Pose, derselbe Bildausschnitt, dieselbe Perspektive und Brennweite, dieselben Formen und Farben."
+export const REIHE_PROMPT_BASIS = VORLAGE_GENAU_PROMPT
 
-/** The series' standard words (REIHE_PROMPT_BASIS and its kiBasis). */
-export function reihePromptStandard(reihe: StudioReihe): string {
+/** The series' old standard words (REIHE_PROMPT_BASIS and its kiBasis) – every AI's before Runde 6. */
+function reiheAlterStandard(reihe: StudioReihe): string {
   return [REIHE_PROMPT_BASIS, reihe.kiBasis].filter(Boolean).join(" ")
 }
 
+/** Runde 6 (Hendrik 26.11.2026): FLUX.2 Klein has its own photo words (FLUX2_FOTO_PROMPT) in the
+    Schärfentiefe-, Brennweiten- and Kamerapositionsstudio – tested there without the kiBasis. */
+function reiheFlux2Foto(reihe: StudioReihe, ki: LichtKi): boolean {
+  return (
+    ki === "flux2" &&
+    (reihe === BRENNWEITE || reihe === TIEFENSCHAERFE || reihe === POSITION)
+  )
+}
+
+/** The series' standard words for the AI chosen. */
+export function reihePromptStandard(reihe: StudioReihe, ki: LichtKi): string {
+  return reiheFlux2Foto(reihe, ki) ? FLUX2_FOTO_PROMPT : reiheAlterStandard(reihe)
+}
+
+/** The block's own words for the field – undefined when they are only the old standard where FLUX.2 Klein
+    now has its photo words (old flows get the new standard, own words stay). */
+export function reiheEigenerPrompt(
+  block: Pick<FlowBlock, "reihe" | "prompt" | "lichtKi" | "lichtQualitaet">
+): string | undefined {
+  const reihe = reiheVon(block)
+  return reiheFlux2Foto(reihe, lichtWahlVon(block).lichtKi) &&
+    block.prompt?.trim() === reiheAlterStandard(reihe)
+    ? undefined
+    : block.prompt
+}
+
 /** What the Vergleich's AI gets before each variant's words: the block's own prompt, else the standard. */
-export function reihePromptVon(block: Pick<FlowBlock, "reihe" | "prompt">): string {
-  return block.prompt?.trim() || reihePromptStandard(reiheVon(block))
+export function reihePromptVon(
+  block: Pick<FlowBlock, "reihe" | "prompt" | "lichtKi" | "lichtQualitaet">
+): string {
+  return (
+    reiheEigenerPrompt(block)?.trim() ||
+    reihePromptStandard(reiheVon(block), lichtWahlVon(block).lichtKi)
+  )
 }
 
 export const REIHEN_IDS = [

@@ -1,3 +1,8 @@
+/**
+ * HTTP-Kunde zur Brücke comfy-bruecke.py (früher zur Higgsfield-Cloud, daher die Namen): Auftrag abschicken,
+ * Stand abfragen, abbrechen, und die Brücken-Wege der einzelnen Bereiche. Nur auf dem Server benutzen.
+ */
+
 import { toAuthorizationHeader } from "./credentials"
 import { parseUploadTicket, requireUploadContentType } from "./upload-contract"
 import type { UploadTicket } from "./upload-contract"
@@ -131,6 +136,11 @@ export function createPlatformClient(options: PlatformClientOptions) {
     ): Promise<unknown> {
       return send("POST", "/local/workflow", { model: path, body })
     },
+    /** Local bridge only: put the workflow last really sent to ComfyUI back into the
+        ComfyUI window ("ComfyUI-Rohform" in the workshop). Answers its title and node count. */
+    async showLastSentWorkflow(): Promise<unknown> {
+      return send("POST", "/local/workflow/zuletzt", {})
+    },
     /** Local bridge only: store the current workflow under Ergebnisse/KI-Workflows and,
         with `show`, open the file manager on it. Answers the file's path. */
     async saveWorkflow(show: boolean): Promise<unknown> {
@@ -224,6 +234,11 @@ export function createPlatformClient(options: PlatformClientOptions) {
     async characterSheet(body: Record<string, unknown>): Promise<unknown> {
       return send("POST", "/local/charakter-blatt", body)
     },
+    /** Local bridge only: Character Sheet Pro – Gemma (on the processor only) names the details this
+        figure really has on its start picture. Answers `{ details: {titel, motiv}[], erkannt }`. */
+    async characterDetails(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/charakter-details", body)
+    },
     /** Local bridge only: Licht-Studio – the light of a Blender stage on the AI photo of it: the big
         brightness from the render, the fine detail (skin, hair, fabric) from the photo. Answers
         `{ url }`. */
@@ -232,6 +247,9 @@ export function createPlatformClient(options: PlatformClientOptions) {
       vorlage: string
       /** only the light's broad course – no edges of the render (glasses' glare, necklace) */
       weich?: boolean
+      /** without weich the bridge checks whether photo and render lie on each other (fine, weich or
+          none); with this never the fine transfer (Kamerapositionen s2/s3, Runde 6) */
+      hoechstens_weich?: boolean
     }): Promise<unknown> {
       return send("POST", "/local/licht-uebertragen", body)
     },

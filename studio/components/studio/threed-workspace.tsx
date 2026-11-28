@@ -1,5 +1,10 @@
 "use client"
 
+/**
+ * Bereich „3D“: Bild zu 3D (TRELLIS.2), Bewegung aus Video (SAM 3D Body) und Text zu 3D (Blender-Chat).
+ * Aufträge über die Brücke (/local/3d, /local/blender/chat), Zustand der Aufträge: lib/studio/threed-job.ts.
+ */
+
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import {

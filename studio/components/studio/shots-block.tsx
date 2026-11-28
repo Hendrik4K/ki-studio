@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * Leinwand-Baustein „Shots“ (AI Studio): mehrere Aufnahmen einer Figur in einem Raum – Liste der Shots
+ * (ShotsEditor), Schalter Blender/AI (ShotsModellSchalter), KI-Wahl (ShotsKiSchalter), Raum (RoomInput).
+ * Die Planung der Shots aus Text: lib/studio/shots-ki.ts.
+ */
+
 import { useEffect, useState } from "react"
 import type { ReactNode } from "react"
 import {
@@ -13,11 +19,12 @@ import {
 
 import { listDazPoses, listRooms } from "@/generation/actions"
 import {
+  KI_WAHL,
   naeheOfTreue,
   shotFromText,
   shotLabel,
 } from "@/lib/studio/fashion-flow"
-import type { FlowBlock, LichtKi, ModelChoice } from "@/lib/studio/fashion-flow"
+import type { FlowBlock, ModelChoice } from "@/lib/studio/fashion-flow"
 import { useEigenePosen } from "@/lib/studio/posen-namen"
 import {
   SHOTS_POSEN_FIGUR,
@@ -28,6 +35,7 @@ import {
   shotsKi,
   shotsKiHinweis,
   shotsKiMax,
+  shotsKiCfg,
   shotsKreaStaerke,
   shotsModell,
   shotsModellArt,
@@ -41,8 +49,12 @@ import type {
   ShotsPoseArt,
 } from "@/lib/studio/shots-ki"
 import { cn } from "@/lib/utils"
-import { Slider } from "@/components/ui/slider"
+import { ZonenRegler, zonenFarbe } from "@/components/studio/zonen-regler"
+import type { ReglerZone } from "@/components/studio/zonen-regler"
+import { BLENDER_ORANGE } from "@/components/studio/licht-stufen-block"
 import { PromptFeld } from "@/components/studio/prompt-feld"
+import type { AtVorschlag } from "@/components/studio/prompt-feld"
+import { kiBildKurzname } from "@/lib/studio/ki-bild"
 import { ModellEinstellungen } from "@/components/studio/modell-einstellungen"
 import {
   MimikWahl,
@@ -69,13 +81,16 @@ const TREUE_NAME = {
   frei: "frei",
 } as const
 
+/** Prompt-Treue and Fotorealismus (Runde 6, Hendrik 26.11.2026): the shared ZonenRegler like
+    „Realismus der Figur“ in the Lichtstudio – coloured areas, glowing knob, the words under it. */
 function SliderRow({
   title,
   value,
   shown,
   hint,
-  left,
-  right,
+  zonen,
+  grenzen,
+  aus,
   disabled,
   onChange,
 }: {
@@ -83,34 +98,65 @@ function SliderRow({
   value: number
   shown: string
   hint: string
-  left: string
-  right: string
+  zonen: ReglerZone[]
+  grenzen?: number[]
+  /** does nothing right now: grey */
+  aus: boolean
   disabled: boolean
   onChange: (value: number) => void
 }) {
   return (
     <div className="flex flex-col" title={hint}>
-      <span className="flex items-baseline justify-between text-q-caption-sm-regular">
-        <span className="text-q-text-secondary">{title}</span>
-        <span className="font-semibold text-primary">{shown}</span>
+      <span className="flex items-baseline justify-between text-[12.5px] leading-tight">
+        <span className="font-semibold text-zinc-200">{title}</span>
+        <span
+          className="font-bold"
+          style={{
+            color: aus
+              ? "var(--color-zinc-500)"
+              : zonenFarbe(value, zonen, grenzen),
+          }}
+        >
+          {shown}
+        </span>
       </span>
-      <Slider
-        aria-label={title}
-        min={0}
-        max={1}
-        step={0.01}
+      <ZonenRegler
+        label={title}
+        stelle={value}
+        zonen={zonen}
+        grenzen={grenzen}
+        aus={aus}
         disabled={disabled}
-        value={[value]}
-        onValueChange={(next) => onChange(Array.isArray(next) ? next[0] : next)}
-        className="cursor-pointer [&>div]:py-2.5"
+        textKlasse="text-[11px]"
+        onStelle={onChange}
       />
-      <span className="flex justify-between text-[10px] leading-none text-q-text-tertiary">
-        <span>{left}</span>
-        <span>{right}</span>
-      </span>
     </div>
   )
 }
+
+/** the colours of the Shots' sliders */
+const LOCKER_BLAU = "#38bdf8"
+const PRIMAER = "var(--color-primary)"
+/** Prompt-Treue with „AI“: the thirds of shotsKiCfg – CFG 1 up to the middle, then 1,5 and 2 */
+const TREUE_KI_ZONEN: ReglerZone[] = [
+  { text: "locker", farbe: LOCKER_BLAU },
+  { text: "genauer", farbe: "#2dd4bf", staerke: 22 },
+  { text: "streng nach Text", farbe: PRIMAER, staerke: 20 },
+]
+const TREUE_KI_GRENZEN = [0.5, 0.75]
+/** Prompt-Treue with „Blender“: the four steps of naeheOfTreue */
+const TREUE_ZONEN: ReglerZone[] = [
+  { text: "beim Render", farbe: BLENDER_ORANGE },
+  { text: "nah", farbe: "#facc15", staerke: 20 },
+  { text: "locker", farbe: "#a3e635", staerke: 20 },
+  { text: "frei nach Text", farbe: PRIMAER, staerke: 20 },
+]
+/** Fotorealismus: from the render (orange) to the photo (green) */
+const REAL_ZONEN = (links: string): ReglerZone[] => [
+  { text: links, farbe: BLENDER_ORANGE },
+  { text: "mittel", farbe: "#facc15", staerke: 20 },
+  { text: "stark", farbe: PRIMAER, staerke: 20 },
+]
 
 /** A switch of two (Hendrik 21.11.2026: „Blender-Modell | AI-Modell“, „Pose beschreiben |
     Blender-Pose“) – the chosen side lime. */
@@ -164,10 +210,13 @@ export function ShotsModellSchalter({
   block,
   disabled,
   onPatch,
+  hoch,
 }: {
   block: FlowBlock
   disabled: boolean
   onPatch: (patch: Partial<FlowBlock>) => void
+  /** Runde 5b V4: „Blender“ over „AI“, each half level with its connector (18 px apart) */
+  hoch?: boolean
 }) {
   const art = shotsModellArt(block)
   const wahl: [ShotsModellArt, string, string][] = [
@@ -187,7 +236,9 @@ export function ShotsModellSchalter({
       role="radiogroup"
       aria-label="Woher die Person kommt"
       className={cn(
-        "relative grid h-6 w-36 shrink-0 grid-cols-2 rounded-md border border-white/15 bg-black/70 p-0.5",
+        "relative grid shrink-0 rounded-md border border-white/15 bg-black/70 p-0.5",
+        // Runde 5c W1: 34 px – it stays below the header, the halves still by their connectors
+        hoch ? "h-[34px] w-16 grid-rows-2" : "h-6 w-36 grid-cols-2",
         disabled && "opacity-50"
       )}
     >
@@ -195,10 +246,16 @@ export function ShotsModellSchalter({
       <span
         aria-hidden
         className={cn(
-          "pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-[5px] transition-[transform,background-color,box-shadow] duration-300 ease-out motion-reduce:transition-none",
+          "pointer-events-none absolute rounded-[5px] transition-[transform,background-color,box-shadow] duration-300 ease-out motion-reduce:transition-none",
+          hoch
+            ? "inset-x-0.5 top-0.5 h-[calc(50%-2px)]"
+            : "inset-y-0.5 left-0.5 w-[calc(50%-2px)]",
           art === "ki"
-            ? "translate-x-full bg-primary shadow-[0_0_10px_-1px_var(--primary)]"
-            : "translate-x-0 bg-[#e87d0d] shadow-[0_0_10px_-1px_#e87d0d]"
+            ? cn(
+                hoch ? "translate-y-full" : "translate-x-full",
+                "bg-primary shadow-[0_0_10px_-1px_var(--primary)]"
+              )
+            : "translate-0 bg-[#e87d0d] shadow-[0_0_10px_-1px_#e87d0d]"
         )}
       />
       {wahl.map(([id, name, hint]) => (
@@ -219,8 +276,11 @@ export function ShotsModellSchalter({
           }
           className={cn(
             "relative text-center text-[11.5px] leading-none whitespace-nowrap transition-colors duration-300",
+            // Runde 5c W1: „AI“ black on the green bubble – easy to read
             art === id
-              ? "font-bold text-white"
+              ? id === "ki"
+                ? "font-bold text-black"
+                : "font-bold text-white"
               : "font-semibold text-q-text-tertiary hover:text-foreground"
           )}
         >
@@ -233,7 +293,7 @@ export function ShotsModellSchalter({
 
 /** Runde 3 (Hendrik 22.11.2026): the picture model in the middle of the Shots' header, like the
     Lichtstudio – FLUX.2 Klein | FLUX 3 Klein | Krea 2 (the green bubble slides under the chosen one).
-    With „AI“ FLUX.2 Klein waits grey (it takes no Referenzbilder). What each does: shotsKiHinweis. */
+    With „AI“ FLUX.2 Klein is hidden (it takes no Referenzbilder). What each does: shotsKiHinweis. */
 export function ShotsKiSchalter({
   block,
   disabled,
@@ -245,11 +305,8 @@ export function ShotsKiSchalter({
 }) {
   const art = shotsModellArt(block)
   const ki = shotsKi(block)
-  const wahl: [LichtKi, string][] = [
-    ["flux2", "FLUX.2 Klein"],
-    ["flux", "FLUX 3 Klein"],
-    ["krea", "Krea 2"],
-  ]
+  // Hendrik 26.11.2026: bei „AI“ ist FLUX.2 Klein ganz ausgeblendet (es nimmt keine Referenzbilder)
+  const wahl = KI_WAHL.filter(([k]) => !(art === "ki" && k === "flux2"))
   const stelle = Math.max(
     0,
     wahl.findIndex(([k]) => k === ki)
@@ -260,25 +317,28 @@ export function ShotsKiSchalter({
       role="radiogroup"
       aria-label="Bildmodell der Shots"
       className={cn(
-        "relative z-10 grid w-full max-w-[480px] min-w-0 grid-cols-3 rounded-lg border border-white/15 bg-white/[0.06] p-0.5",
+        "relative z-10 grid w-full max-w-[480px] min-w-0 rounded-lg border border-white/15 bg-white/[0.06] p-0.5",
         disabled && "opacity-50"
       )}
+      style={{ gridTemplateColumns: `repeat(${wahl.length}, minmax(0, 1fr))` }}
       onPointerDown={(event) => event.stopPropagation()}
     >
       <span
         aria-hidden
-        className="absolute inset-y-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded-md bg-primary shadow transition-transform duration-300 ease-out motion-reduce:transition-none"
-        style={{ transform: `translateX(${stelle * 100}%)` }}
+        style={{
+          width: `calc((100% - 4px) / ${wahl.length})`,
+          transform: `translateX(${stelle * 100}%)`,
+        }}
+        className="absolute inset-y-0.5 left-0.5 rounded-md bg-primary shadow transition-transform duration-300 ease-out motion-reduce:transition-none"
       />
       {wahl.map(([k, text]) => {
-        const aus = art === "ki" && k === "flux2"
         return (
           <button
             key={k}
             type="button"
             role="radio"
             aria-checked={ki === k}
-            disabled={disabled || aus}
+            disabled={disabled}
             onClick={() =>
               ki !== k &&
               onPatch({
@@ -292,9 +352,7 @@ export function ShotsKiSchalter({
               "relative h-6 min-w-0 truncate px-1.5 text-[12.5px] font-bold whitespace-nowrap transition-colors duration-300 disabled:cursor-default",
               ki === k
                 ? "text-black"
-                : aus
-                  ? "text-q-text-tertiary/50 line-through decoration-1"
-                  : "text-q-text-secondary hover:text-foreground"
+                : "text-q-text-secondary hover:text-foreground"
             )}
           >
             {text}
@@ -710,13 +768,20 @@ export function ShotsEditor({
   const [poseOffen, setPoseOffen] = useState<number | null>(null)
   const shotPosen = block.shotPosen ?? []
   const ein: ShotsKiEingaenge = eingaenge ?? { gegenstaende: [] }
+  // the @ menu in the shot fields: the Gegenstände that arrive, @1, @2 … with a short name
+  const atVorschlaege: AtVorschlag[] = ein.gegenstaende.map((bild, k) => ({
+    nummer: k + 1,
+    name: kiBildKurzname(ein.gegenstandNamen?.[k], k + 1, bild),
+    bild,
+  }))
   const max = shotsKiMax()
   const kette = shotsKette(block)
   // the first shot with words: the scene for every later one
   const ersterShot = shots.findIndex((t) => t.trim())
   const sm = shotsModell(block)
   // Runde 3: which slider does something with the model chosen at the top
-  const treueWirkt = !ki && sm.ki !== "krea"
+  // Runde 6: with „AI“ it sets how strictly FLUX 3 Klein follows the words (CFG, shotsKiCfg)
+  const treueWirkt = ki || sm.ki !== "krea"
   const realWirkt = !ki || sm.ki === "krea"
   // a shot taken out takes its pose along
   const entfernen = (i: number) =>
@@ -866,6 +931,7 @@ export function ShotsEditor({
               disabled={disabled}
               hinweisImInfo
               zeigerHalten
+              atVorschlaege={ki ? atVorschlaege : undefined}
               kopfEnde={
                 shots.length > 1 ? (
                   <button
@@ -941,15 +1007,24 @@ export function ShotsEditor({
           Krea 2 paints (Runde 3: by the model chosen at the top) – grey where they do nothing */}
       <div
         className={cn("flex flex-col gap-2", !treueWirkt && "opacity-40")}
-        title={treueWirkt ? undefined : "Nur bei „Blender“ mit FLUX.2 Klein oder FLUX 3 Klein"}
+        title={treueWirkt ? undefined : "Bei „Blender“ nur mit FLUX.2 Klein oder FLUX 3 Klein"}
       >
         <SliderRow
           title="Prompt-Treue"
           value={treue}
-          shown={TREUE_NAME[naeheOfTreue(treue)]}
-          hint="Wie frei die KI den Text umsetzt: links bleibt sie genau beim Render (Pose, Ausschnitt), rechts setzt sie Pose und Ausdruck aus dem Text freier um – Gesicht und Kleidung kommen weiter vom Modell."
-          left="beim Render"
-          right="frei nach Text"
+          shown={
+            ki
+              ? `CFG ${String(shotsKiCfg(block)).replace(".", ",")}`
+              : TREUE_NAME[naeheOfTreue(treue)]
+          }
+          hint={
+            ki
+              ? "Wie streng FLUX 3 Klein dem Text folgt (CFG): bis zur Mitte wie bisher (1), weiter rechts 1,5 und 2 – setzt Ausschnitt und Kamera genauer um, braucht aber etwa doppelt so lange. Eine von Hand gesetzte CFG gilt vor."
+              : "Wie frei die KI den Text umsetzt: links bleibt sie genau beim Render (Pose, Ausschnitt), rechts setzt sie Pose und Ausdruck aus dem Text freier um – Gesicht und Kleidung kommen weiter vom Modell."
+          }
+          zonen={ki ? TREUE_KI_ZONEN : TREUE_ZONEN}
+          grenzen={ki ? TREUE_KI_GRENZEN : undefined}
+          aus={!treueWirkt}
           disabled={disabled || !treueWirkt}
           onChange={(value) => onPatch({ treue: value })}
         />
@@ -969,8 +1044,8 @@ export function ShotsEditor({
                 : "Wie frei Krea 2 jeden Blender-Render als Foto neu malt: links nah am Render, rechts freier und fotorealistischer – ohne Blender-Look."
               : "Ein zweiter Durchgang mit Krea 2, der Haut, Haare und Stoff echter macht – wichtig, wenn das Modell grob (low poly) ist. Stärker = realistischer, weicht aber etwas mehr ab."
           }
-          left={sm.ki === "krea" ? "leicht" : "aus"}
-          right="stark"
+          zonen={REAL_ZONEN(sm.ki === "krea" ? "leicht" : "aus")}
+          aus={!realWirkt || !krea}
           disabled={disabled || !realWirkt}
           onChange={(value) => onPatch({ realismus: value })}
         />

@@ -1,5 +1,9 @@
 """Vorschaubilder der Kleidung an einer Puppe für den Kleiderschrank (Hendrik 21.11.2026, Wunsch K2/9).
 
+Ausschnitt nach Art (26.11.2026): Unterwäsche unten → Hüfte/Becken, BH/Top ohne Ärmel → Oberkörper.
+Nur ein Stück neu (z. B. nach einer Änderung am Ausschnitt):
+  python3 ~/ki-studio/blender/daz/kleidung_vorschau.py --nur "Girl Boxers Genesis 9" --neu
+
 Jedes Kleidungsstück (in der Farbe, mit der es geliefert wird) an derselben Puppe: Genesis-9-Grundfigur mit der
 weiblichen Grundform von DAZ („Base Feminine 9“), ganz grau, ohne Brauen und Wimpern, ohne Anatomie – in der
 Ruhehaltung (A-Pose), gleiches Licht, heller neutraler Hintergrund, 480 × 600 (4:5 wie die Kacheln). Der Bildausschnitt
@@ -11,7 +15,7 @@ daz_bibliothek.py nimmt das Bild statt des DAZ-Produktbilds, sobald es da ist; f
 
 Aufruf (normales Python; startet Blender selbst, ein Stück nach dem anderen, nur auf dem Prozessor):
   python3 ~/ki-studio/blender/daz/kleidung_vorschau.py [--nur <Textteil> …] [--neu] [--samples 32]
-                                                        [--kontakt <bogen.jpg>]
+                                                        [--kontakt <bogen.jpg>] [--threads 4]
   --nur      nur Stücke, deren Pfad einen der Texte enthält (z. B. --nur "Angie Jeans" "CHH Shoes 01")
   --neu      vorhandene Vorschaubilder ersetzen (sonst nur fehlende)
   --kontakt  Kontaktbogen vorher/nachher (DAZ-Bild links, Puppe rechts) der gewählten Stücke schreiben
@@ -36,9 +40,15 @@ HINTERGRUND = (236, 236, 234)
 
 # Kleidungsart → Bildausschnitt (Anteil der Körperhöhe, Fußsohle 0 … Scheitel 1). Der Ausschnitt wächst, wo das Stück
 # darüber hinausreicht. „zubehoer“: nur das Stück selbst mit Rand.
-AUSSCHNITT = {"ganz": (0.0, 1.0), "oben": (0.42, 1.0), "unten": (0.0, 0.64), "schuhe": (0.0, 0.28), "zubehoer": None}
+# Näher dran (Hendrik 26.11.2026): Unterwäsche unten → Hüfte/Becken, BH und Oberteile ohne Ärmel → Oberkörper,
+# Unterwäsche-Sets → Becken bis Kinn. Ob ein Oberteil Ärmel hat, misst der Blender-Teil („oben“ ohne Punkte draußen am
+# Oberarm wird „brust“). Oberteile mit Ärmeln behalten „oben“.
+AUSSCHNITT = {"ganz": (0.0, 1.0), "oben": (0.42, 1.0), "unten": (0.0, 0.64), "schuhe": (0.0, 0.28), "zubehoer": None,
+              "unterwaesche": (0.40, 0.63), "brust": (0.60, 0.87), "waesche_set": (0.40, 0.87)}
+ARMEL_GRENZE = 0.12  # Anteil der Körperhöhe seitlich der Mitte: weiter draußen (am Oberarm der A-Pose) = Ärmel
 ARTEN = [
-    ("oben", r"underwear|lingerie"),  # Unterwäsche-Sets: Oberteil und Höschen – oberer Ausschnitt reicht
+    ("waesche_set", r"underwear|lingerie"),  # Unterwäsche-Sets: Oberteil und Höschen – Becken bis Kinn
+    ("unterwaesche", r"panty|panties|briefs|boxers|thong|knickers|undies|hipster"),
     ("schuhe", r"shoes?|boots?|footwear|heels|sneakers?|sandals?|pumps"),
     ("zubehoer", r"belt|g[uü]rtel|arm ?guard|bracer|helmet|helm|hat|cap|glasses|necklace|earring|bracelet|jewel|bag|"
                  r"holster|scarf|harness|gloves?"),
@@ -50,12 +60,13 @@ ARTEN = [
 
 
 def kleidungsart(rel):
-    """oben, unten, ganz, schuhe oder zubehoer – aus dem Dateinamen (ohne Ordner), sonst „ganz“."""
+    """oben, unten, ganz, schuhe, zubehoer, unterwaesche oder waesche_set – aus dem Dateinamen (ohne Ordner), sonst
+    „ganz“. Unten-Teile aus einem Unterwäsche-Ordner (JMR Susane Bottom) sind Unterwäsche."""
     stamm = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", os.path.basename(rel)[:-4]).lower()
-    for art, muster in ARTEN:
-        if re.search(r"(^|[^a-z])(" + muster + r")([^a-z]|$)", stamm):
-            return art
-    return "ganz"
+    art = next((a for a, muster in ARTEN if re.search(r"(^|[^a-z])(" + muster + r")([^a-z]|$)", stamm)), "ganz")
+    if art == "unten" and re.search(r"(^|[^a-z])(underwear|lingerie)([^a-z]|$)", rel.lower()):
+        return "unterwaesche"
+    return art
 
 
 try:
@@ -86,6 +97,7 @@ def _treiber():
     p.add_argument("--neu", action="store_true")
     p.add_argument("--samples", type=int, default=32)
     p.add_argument("--kontakt")
+    p.add_argument("--threads", type=int, default=4)
     a = p.parse_args()
 
     kleidung = lesen(STANDARD)["kleidung"]
@@ -105,13 +117,15 @@ def _treiber():
         rezept = {"name": "Puppe", "figur": PUPPE, "kleidung": [e["id"]], "haar": [], "gelenkkorrekturen": False}
         with open(stamm + ".rezept.json", "w", encoding="utf-8") as fh:
             json.dump(rezept, fh, ensure_ascii=False)
-        befehl = ["nice", "-n", "15", "blender", "--background", "--python-exit-code", "1", "--threads", "4",
+        # nur Prozessor: Software-OpenGL, damit Blender auch für seinen Start die Grafikkarte nicht anfasst
+        befehl = ["nice", "-n", "15", "blender", "--background", "--gpu-backend", "opengl", "--python-exit-code", "1",
+                  "--threads", str(a.threads),
                   "--python", os.path.abspath(__file__), "--", stamm + ".rezept.json", stamm + ".blend",
                   stamm + ".png", "art=" + art, "samples=%d" % a.samples, "groesse=%dx%d" % GROESSE]
         t0 = time.time()
         print("[%s] %s (%s) …" % (time.strftime("%H:%M"), e["name"], art), flush=True)
         with open(stamm + ".log", "w") as fh:
-            code = subprocess.run(befehl, env=dict(os.environ, OCIO=OCIO), stdout=fh, stderr=subprocess.STDOUT).returncode
+            code = subprocess.run(befehl, env=dict(os.environ, OCIO=OCIO, LIBGL_ALWAYS_SOFTWARE="1"), stdout=fh, stderr=subprocess.STDOUT).returncode
         for rest in (stamm + ".blend", stamm + ".blend1"):  # die Figur wird nicht aufgehoben (nur ~10 s Bauzeit)
             if os.path.isfile(rest):
                 os.remove(rest)
@@ -277,6 +291,9 @@ def _blender():
 
     # Kamera: orthografisch, leicht von links vorn; Ausschnitt = Körper im Bereich der Kleidungsart + das Stück
     art = opt.get("art", "ganz")
+    if art == "oben" and kleid and not any(abs(p.x) > ARMEL_GRENZE * hoehe and p.z < 0.84 * hoehe for p in kleid):
+        art = "brust"  # BH, Top ohne Ärmel, Weste: nur der Oberkörper (Hendrik 26.11.2026)
+        log("Keine Ärmel – Ausschnitt Oberkörper")
     breite, hoch = (int(v) for v in opt.get("groesse", "480x600").split("x"))
     gieren, neigen = math.radians(20), math.radians(12 if art == "schuhe" else 3)
     richtung = Vector((math.sin(gieren), math.cos(gieren), -math.tan(neigen))).normalized()

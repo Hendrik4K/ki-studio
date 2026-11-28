@@ -7,6 +7,7 @@ import { NextResponse } from "next/server"
 
 import { failure, readBody } from "@/generation/local-route"
 import { profAusblenden } from "@/lib/studio/professorin-kleidung"
+import { fremd } from "@/lib/server/herkunft"
 
 /**
  * „Blender-Modelle“: the Vorlagen (dressed persons) of this PC – see lib/studio/blender-vorlagen.ts.
@@ -20,11 +21,6 @@ const BIBLIOTHEK = path.join(os.homedir(), "ki-studio", "Bibliothek")
 const DATEI = path.join(BIBLIOTHEK, "Blender", "vorlagen.json")
 
 type Vorlage = Record<string, unknown> & { id: string; person: string }
-
-function fremd(request: Request) {
-  const origin = request.headers.get("origin")
-  return !!origin && new URL(origin).host !== request.headers.get("host")
-}
 
 /** the Vorlagen, and every person that ever got its standard one – a person whose Vorlagen were all
     deleted does not get one again (it stays away from the blocks, as Hendrik wants); and the pictures

@@ -31,8 +31,6 @@ export type HdriWert = {
   hintergrund?: boolean
 }
 
-export const HDRI_STANDARD: HdriWert = { hdri: null, staerke: 1, drehung: 0 }
-
 const useHdriListe = create<{
   liste: HdriEintrag[] | null
   fehler: string

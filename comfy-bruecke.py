@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Brücke zwischen Higgsfield-Studio und lokalem ComfyUI.
+"""Brücke zwischen dem KI-Studio (studio/, Next.js) und den lokalen Werkzeugen.
 
 KI-Studio · © 2026 Hendrik Göpel (Hendrik4K) · entwickelt mit Claude (Anthropic) · siehe URHEBER.md
 
-Das Studio glaubt, mit Higgsfields Cloud-API zu sprechen (HF_API_BASE_URL).
-Diese Brücke beantwortet dieselben Anfragen und gibt sie an ComfyUI weiter:
+Ursprünglich als Ersatz für Higgsfields Cloud-API gebaut (daher HF_API_BASE_URL und /requests/<id>/…);
+heute verteilt sie alle Aufträge des Studios auf ComfyUI (8188), Ollama (11434), Blender und eigene
+Python-Umgebungen – mit einer gemeinsamen Warteschlange für die Grafikkarte (render_queue).
 
-  POST /local/<modell>              Auftrag annehmen  -> ComfyUI /prompt
+Die wichtigsten Wege (vollständige Liste: ARCHITEKTUR.md im Projektordner, Weiche: class Handler unten):
+  POST /local/<modell>              Auftrag annehmen  -> ComfyUI /prompt (Werkzeuge: /local/tool/<name>)
   GET  /requests/<id>/status        Fortschritt       -> ComfyUI /queue + /history
   POST /requests/<id>/cancel        Abbrechen         -> ComfyUI /queue delete bzw. /interrupt
   GET  /files/<pfad>                fertige Bilder aus ComfyUI/output ausliefern
+  GET  /local/queue                 die Warteschlange für die Grafikkarte
   POST /local/code/<modell>         Code-Auftrag      -> Ollama /api/chat, Ergebnis als HTML-Seite
   POST /labor/<modell>              Auftrag für den Labor-PC "kiste" (W7900, 48 GB) -> dessen Studio-ComfyUI
                                     über den Tunnel aus labor-verbindung.sh; Ergebnisse werden per /view abgeholt
+  /local/vocals, /local/musik, /local/3d, /local/modell, /local/kleidung3d, /local/pattern …
+                                    eigene Aufträge je Bereich, Stand unter /local/<bereich>/<id>
 
 Läuft nur auf 127.0.0.1, ist also von außen nicht erreichbar.
 """
@@ -100,15 +105,6 @@ ZUGANG = _zugang_lesen()
 if KI_KISTE and (urlparse(COMFY).port == 8188 or urlparse(OLLAMA).port == 11434):
     sys.exit("Auf kiste gehören ComfyUI 8188 und Ollama 11434 anderen Nutzern – KI_COMFY/KI_OLLAMA prüfen.")
 
-# SDXL arbeitet am besten mit rund 1 Megapixel
-SDXL_SIZES = {
-    "1:1": (1024, 1024), "auto": (1024, 1024),
-    "4:3": (1152, 896), "3:4": (896, 1152),
-    "16:9": (1344, 768), "9:16": (768, 1344),
-}
-SDXL_CHECKPOINT = "sd_xl_base_1.0.safetensors"
-NEGATIVE = "blurry, low quality, watermark, text, deformed"
-
 # Wan 2.2 5B: Breite/Höhe Vielfache von 32, Bildanzahl 4n+1 bei 24 Bildern pro Sekunde
 WAN_SIZES = {  # Vielfache von 32 (Wan 2.2 5B: VAE 16 × Patch 2)
     "720p": {"16:9": (1280, 704), "9:16": (704, 1280), "4:3": (1024, 768), "3:4": (768, 1024),
@@ -183,11 +179,15 @@ def comfy(method, path, body=None, base=COMFY):
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             text = resp.read().decode()
-            return json.loads(text) if text else None
+            answer = json.loads(text) if text else None
     except urllib.error.HTTPError as err:
         raise ValueError(err.read().decode(errors="replace")[:500]) from err
     except (urllib.error.URLError, ConnectionError, TimeoutError) as err:
         raise ComfyDown() from err
+    # „ComfyUI-Rohform“ in der Werkstatt: jeden Auftrag merken, den ComfyUI wirklich angenommen hat
+    if method == "POST" and path == "/prompt" and base == COMFY and isinstance(body, dict):
+        remember_sent(body.get("prompt"))
+    return answer
 
 
 def port_besitzer(host, port):
@@ -253,29 +253,6 @@ def comfy_entry(prompt_id, lost):
     if lost[0] >= 3:
         raise ValueError("ComfyUI kennt den Auftrag nicht mehr (neu gestartet oder abgebrochen).")
     return None
-
-def sdxl_workflow(body, model_file=None):
-    ckpt = model_file or SDXL_CHECKPOINT
-    require_files([("checkpoints", ckpt)], "SDXL")
-    prompt = str(body.get("prompt") or "").strip()
-    if not prompt:
-        raise ValueError("Bitte gib einen Text ein, was auf dem Bild zu sehen sein soll.")
-    width, height = SDXL_SIZES.get(str(body.get("aspect_ratio")), (1024, 1024))
-    steps = int(body.get("steps") or 30)
-    tune = tuning(body, 30, 7.0, "dpmpp_2m", "karras")
-    return {
-        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ckpt}},
-        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["1", 1]}},
-        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": NEGATIVE, "clip": ["1", 1]}},
-        "4": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
-        "5": {"class_type": "KSampler", "inputs": {
-            "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0],
-            "seed": seed_of(body), "steps": max(10, min(steps, 60)), "cfg": tune["cfg"],
-            "sampler_name": tune["sampler_name"], "scheduler": tune["scheduler"], "denoise": 1.0}},
-        "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
-        "7": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "filename_prefix": "studio/sdxl"}},
-    }
-
 
 def wan_workflow(body, model_file=None):
     files = {**WAN_FILES, "diffusion_models": model_file} if model_file else WAN_FILES
@@ -2726,7 +2703,12 @@ def translate_prompt(model, body):
         return
     if body.get("reference_image_urls"):  # @Bild2 → "image 2", damit die Übersetzung den Bezug behält
         prompt = mention_images(prompt)
-    english = english_instruction("erzeugen", prompt, body.get("_fuer") or model)
+    teile = re.split(r"«([^«»]*)»", prompt)
+    if len(teile) > 1:  # nur die Worte in «…» übersetzen, der feste englische Rest bleibt (Runde 6)
+        english = "".join(english_instruction("erzeugen", t.strip(), body.get("_fuer") or model) if i % 2 else t
+                          for i, t in enumerate(teile))
+    else:
+        english = english_instruction("erzeugen", prompt, body.get("_fuer") or model)
     if english != prompt:
         body["_original"], body["prompt"] = prompt, english
 
@@ -2742,7 +2724,7 @@ def charakter_figur(body):
     return next((p["figur"] for p in presets if p["text"].strip() == gespeichert), CHARAKTER_FIGUR)
 
 
-def charakter_blatt_workflow(prompt, names, body, megapixels, tune, nur=None):
+def charakter_blatt_workflow(prompt, names, body, megapixels, tune, nur=None, kacheln=None):
     """Charakter-Sheet „Blatt mit Details“: jede Kachel aus CHARAKTER_KACHELN einzeln mit FLUX 3 Klein (alle mit
     denselben Vorlagen und demselben Zufallswert), mittig auf ihre Kachel zugeschnitten und auf ein Blatt gesetzt.
     nur = [Kachel]: nur diese Kacheln, jede als eigenes Bild in voller Größe (Charakter-Workflow, ein Feld)."""
@@ -2769,7 +2751,7 @@ def charakter_blatt_workflow(prompt, names, body, megapixels, tune, nur=None):
     canvas = ["blatt", 0]
     if nur:
         del workflow["blatt"]
-    for key, ((x, y, w, h), text) in CHARAKTER_KACHELN.items():
+    for key, ((x, y, w, h), text) in (kacheln or CHARAKTER_KACHELN).items():
         if nur and key not in nur:
             continue
         text = text.replace("{figur}", figur)
@@ -2815,7 +2797,7 @@ def charakter_kachel_workflow(body, on_labor):
     if on_labor:
         raise ValueError("Die Felder des Charakter-Sheets rechnen nur auf diesem PC.")
     key = str(body.get("kachel") or "")
-    if key not in CHARAKTER_KACHELN:
+    if key not in CHARAKTER_KACHELN and key != "detail":
         raise ValueError("Dieses Feld gibt es im Charakter-Sheet nicht.")
     names = tool_images(body, on_labor)
     if not names:
@@ -2825,7 +2807,100 @@ def charakter_kachel_workflow(body, on_labor):
     match = re.match(r"[\d.]+", str(body.get("resolution") or "1"))
     megapixels = min(max(float(match.group()) if match else 1.0, 0.5), 4.0)
     prompt = mention_images(str(body.get("prompt") or "").strip())
+    if prompt and body.get("_uebersetzen"):  # die eigenen Worte des Felds (oft Deutsch) – Runde 6
+        prompt = english_instruction("erzeugen", prompt, "Character Sheet Pro: Feld")
+    if key == "detail":  # ein Detail der Figur (Gemma oder eigene Worte): der Prompt ist das Motiv
+        if not prompt:
+            raise ValueError("Für dieses Detail fehlt die Beschreibung.")
+        anzahl = int(body.get("detail_anzahl") or 1)
+        nr = int(body.get("detail_nr") or 1)
+        platz = charakter_platz(anzahl).get(f"d{min(max(nr, 1), anzahl)}", (0, 0, 640, 640))
+        kacheln = {"detail": (platz, CHARAKTER_DETAIL_TEXT.replace("{motiv}", prompt[:400]))}
+        return charakter_blatt_workflow("", names, body, megapixels, tuning(body, 16, 1.0, "euler"), nur=[key],
+                                        kacheln=kacheln)
     return charakter_blatt_workflow(prompt, names, body, megapixels, tuning(body, 16, 1.0, "euler"), nur=[key])
+
+
+# Character Sheet Pro mit Details der Figur (Hendrik 26.11.2026): nicht jede Figur hat Ringe – feste Felder
+# („Hände“, „Schuhe“) wurden bei Figuren ohne sie leere oder erfundene Bilder. Fest bleiben Seite, vorne, hinten
+# und Gesicht; die Detail-Felder (0 bis 4) schlägt Gemma aus dem Startbild vor – nur, was die Figur wirklich hat.
+CHARAKTER_DETAIL_TEXT = ("Extreme close-up detail shot of {motiv} of {figur}, filling the frame – the {motiv} is the subject, not a portrait: show only the small part of the body right around it, never the whole face. Exactly the same "
+                         "shapes, colors, materials and number of pieces as in image 1 – show only what image 1 "
+                         "really has and add nothing. Sharp macro detail.")
+CHARAKTER_DETAILS_MAX = 4
+CHARAKTER_DETAILS_SYSTEM = (
+    "You look at the start picture of a character for a professional character sheet. The sheet already has "
+    "full-body side, front and back views and a face close-up. Pick the details of THIS character that deserve "
+    "their own extreme close-up so an artist can reproduce them exactly. Only things clearly visible in the "
+    "picture – never suggest something the character does not have (no rings if the fingers are bare, no shoes "
+    "if the feet are not visible). Good candidates: hands with rings, nail polish or gloves; bracelet or watch; "
+    "earrings; necklace or pendant; glasses; hat or hair accessory; tattoo; bag; belt or buckle; a special "
+    "garment detail (buttons, embroidery, print, lace, collar, zipper); shoes or boots; a held prop; animal "
+    "features such as paws, tail or ears. Most important first, at most 4, fewer if the character is plain. "
+    "Answer ONLY with a JSON array, no other text: "
+    '[{"titel": "<German name, 1 to 3 words>", "motiv": "<English noun phrase of what the close-up shows, '
+    'with the colors and materials as seen, e.g. the two thin gold rings on the left hand>"}]')
+# wenn Gemma nichts sagt: die Details wie bisher
+CHARAKTER_DETAILS_STANDARD = [
+    {"titel": "Hände", "motiv": "the hands with the wrists and the ends of the sleeves"},
+    {"titel": "Kleidung", "motiv": "the outfit at the chest and the neckline, without the face"},
+    {"titel": "Schuhe", "motiv": "the footwear and the lower legs up to the knees, at ground level"},
+]
+
+
+def charakter_platz(anzahl):
+    """Wo die Felder auf dem Blatt liegen: links Seite, vorne, hinten (wie immer); rechts das Gesicht und darunter
+    bzw. daneben die Details d1 … d4 – je weniger Details, desto größer das Gesicht und die übrigen."""
+    platz = {key: CHARAKTER_KACHELN[key][0] for key in ("seite", "vorne", "hinten")}
+    x0, breite = 1776, 1280
+    if anzahl <= 0:
+        platz["gesicht"] = (x0, 16, breite, 1504)
+    elif anzahl == 1:
+        platz.update(gesicht=(x0, 16, breite, 880), d1=(x0, 912, breite, 608))
+    elif anzahl == 2:
+        platz.update(gesicht=(x0, 16, breite, 880), d1=(x0, 912, 632, 608), d2=(2424, 912, 632, 608))
+    elif anzahl == 3:
+        platz.update(gesicht=(x0, 16, 752, 880), d1=(2544, 16, 512, 880), d2=(x0, 912, 632, 608),
+                     d3=(2424, 912, 632, 608))
+    else:
+        platz.update(gesicht=(x0, 16, 752, 880), d1=(2544, 16, 512, 880), d2=(x0, 912, 416, 608),
+                     d3=(2208, 912, 416, 608), d4=(2640, 912, 416, 608))
+    return platz
+
+
+def charakter_details(data, job_id=None):
+    """Gemma schaut aufs Startbild und nennt die Details, die diese Figur wirklich hat (höchstens 4). Gemma
+    rechnet dafür nur auf dem Prozessor (num_gpu 0): die Grafikkarte bleibt der Warteschlange (FLUX)."""
+    path = url_to_path(data.get("startbild")) if isinstance(data.get("startbild"), str) else None
+    if not path or not os.path.isfile(path):
+        raise ValueError("Bitte zuerst ein Startbild wählen.")
+    from PIL import Image
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        im.thumbnail((1024, 1024))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=90)
+    body = {"model": REWRITE_MODEL, "stream": False, "keep_alive": 0, "think": False,
+            "options": {"temperature": 0.1, "num_predict": 400, "num_gpu": 0},
+            "messages": [{"role": "system", "content": CHARAKTER_DETAILS_SYSTEM},
+                         {"role": "user", "content": "Which details does this character have?",
+                          "images": [base64.b64encode(buf.getvalue()).decode()]}]}
+    details = []
+    try:
+        antwort = gemma_chat(body, job_id, timeout=420)
+        treffer = re.search(r"\[.*\]", antwort, re.S)
+        for eintrag in json.loads(treffer.group()) if treffer else []:
+            if not isinstance(eintrag, dict):
+                continue
+            titel = re.sub(r"\s+", " ", str(eintrag.get("titel") or "")).strip()[:40]
+            motiv = re.sub(r"\s+", " ", str(eintrag.get("motiv") or "")).strip()[:300]
+            if titel and motiv:
+                details.append({"titel": titel, "motiv": motiv})
+    except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException, ValueError) as error:
+        text_job_check(job_id)
+        print(f"[bruecke] Charakter-Details nicht erkannt: {error}", flush=True)
+    print(f"[bruecke] Charakter-Details: {[d['titel'] for d in details] or 'keine – Standard'}", flush=True)
+    return {"details": details[:CHARAKTER_DETAILS_MAX] or CHARAKTER_DETAILS_STANDARD, "erkannt": bool(details)}
 
 
 # Namen der Felder im Ergebnis-Ordner (Reihenfolge wie CHARAKTER_KACHELN)
@@ -2839,16 +2914,25 @@ def charakter_blatt_ablegen(data):
     jedes Feld einzeln und ein Protokoll. Fehlende Felder bleiben hellgrau."""
     from PIL import Image, ImageOps
     kacheln = data.get("kacheln") if isinstance(data.get("kacheln"), dict) else {}
+    # die Details der Figur (d1 … d4, Titel und Motiv); ein älterer Stand ohne sie: Hände, Kleidung, Schuhe
+    details = [d for d in (data.get("details") or []) if isinstance(d, dict) and d.get("id")][:CHARAKTER_DETAILS_MAX]
+    if not details:
+        details = [{"id": key, "titel": CHARAKTER_KACHEL_NAMEN[key],
+                    "motiv": CHARAKTER_KACHELN[key][1]} for key in ("haende", "oben", "schuhe")]
+    platz = charakter_platz(len(details))
+    felder = [(key, CHARAKTER_KACHEL_NAMEN[key], platz[key]) for key in ("seite", "vorne", "hinten", "gesicht")]
+    felder += [(str(d["id"]), safe_name(str(d.get("titel") or f"Detail {i}"), 40) or f"Detail {i}", platz[f"d{i}"])
+               for i, d in enumerate(details, 1)]
     blatt = Image.new("RGB", CHARAKTER_BLATT_GROESSE, (246, 246, 246))
     files = []
-    for nummer, (key, ((x, y, w, h), _)) in enumerate(CHARAKTER_KACHELN.items(), 1):
+    for nummer, (key, name, (x, y, w, h)) in enumerate(felder, 1):
         path = url_to_path(kacheln.get(key)) if isinstance(kacheln.get(key), str) else None
         if not path or not os.path.isfile(path):
             continue
         with Image.open(path) as bild:
             blatt.paste(ImageOps.fit(bild.convert("RGB"), (w, h), Image.LANCZOS), (x, y))
         # mit dem KI-Modell im Namen (Hendrik 22.11.2026, Runde 2, Punkt 17) – die Felder rechnen nur hier mit KLEIN
-        files.append((path, f"Felder/{nummer:02d} {CHARAKTER_KACHEL_NAMEN[key]} – {KLEIN['name']}.png"))
+        files.append((path, f"Felder/{nummer:02d} {name} – {KLEIN['name']}.png"))
     if not files:
         raise ValueError("Es ist noch kein Feld fertig.")
     anzahl = len(files)
@@ -2864,8 +2948,13 @@ def charakter_blatt_ablegen(data):
         zeilen.append(f"{key}: {value}")
     zeilen += ["", "Felder (Text an FLUX 3 Klein, image 1 = Startbild):"]
     figur = charakter_figur({"vorlage": str((data.get("protokoll") or {}).get("Vorlage") or "Wie Vorlage")})
-    for key, (_, text) in CHARAKTER_KACHELN.items():
+    for key in ("seite", "vorne", "hinten", "gesicht"):
+        text = CHARAKTER_KACHELN[key][1]
         zeilen.append(f"- {CHARAKTER_KACHEL_NAMEN[key]}: {text.replace('{figur}', figur)} {CHARAKTER_KACHEL_REST}")
+    for d in details:
+        text = CHARAKTER_KACHELN[d["id"]][1] if d["id"] in CHARAKTER_KACHELN \
+            else CHARAKTER_DETAIL_TEXT.replace("{motiv}", str(d.get("motiv") or ""))
+        zeilen.append(f"- {d.get('titel')}: {text.replace('{figur}', figur)} {CHARAKTER_KACHEL_REST}")
     with open(protokoll, "w") as fh:
         fh.write("\n".join(zeilen) + "\n")
     endung = os.path.splitext(start or "")[1].lower() or ".png"  # ein abgelegtes Foto kann JPEG oder WebP sein
@@ -2878,7 +2967,7 @@ def charakter_blatt_ablegen(data):
     change_state({"upsertRuns": [{
         "id": f"charakter-blatt-{stamp}", "requestId": f"charakter-blatt-{stamp}", "surface": "image",
         "modelId": "local-tool-charakter", "modelLabel": "Charakter-Sheet · FLUX 3 Klein (lokal)",
-        "prompt": f"Charakter-Sheet „{titel}“ – {anzahl} von {len(CHARAKTER_KACHELN)} Feldern",
+        "prompt": f"Charakter-Sheet „{titel}“ – {anzahl} von {len(felder)} Feldern",
         "settings": {"style": CHARAKTER_BLATT, "vorlage": str((data.get("protokoll") or {}).get("Vorlage") or "")},
         "werkstatt": {"titel": "Charakter-Sheet", "icon": "idcard"}, "status": "completed",
         "urls": [pattern_link(ziel)], "createdAt": int(time.time() * 1000),
@@ -2886,8 +2975,55 @@ def charakter_blatt_ablegen(data):
     return {"url": pattern_link(ziel), "projekt": project.get("id"), "ablage": project_place(project)}
 
 
+# Lichtstudio Runde 6 (Hendrik 26.11.2026): Blender ist das Fotostudio, die KI das Fotomodell. Der Realismusregler
+# wählt im Studio eines von drei Verfahren (s1 „wie in Blender“, s2 „fotorealistisch“, s3 „neuer Mensch“); bei s3
+# entsteht erst ein Fotomodell (s3), dann jede Lichtstufe als „multiref“: Bild 1 = Clay-Render der Stufe (nur Licht,
+# Pose, Bildausschnitt), Bild 2 = das Fotomodell (Identität). Ohne „verfahren“ bleibt alles wie bisher (Rückfall).
+# Der Vorspann ersetzt TOOL_PROMPTS["veredeln"] – dessen „keep the exact … body“ hielt die 3D-Figur fest.
+LICHT_VERFAHREN = {
+    "s1": "Photorealistic photograph. Enhance the existing character in image 1 with realistic photographic textures "
+          "while preserving facial geometry, identity, pose and lighting. Keep the exact framing, camera angle and "
+          "distance of image 1 and everything in its place. {ansicht}{prompt} Natural skin texture with pores, real "
+          "hair strands, real fabric with fine detail, no 3D render look.",
+    "s2": "Photorealistic photograph. Reconstruct the character in image 1 as a real human with natural anatomy, "
+          "realistic skin, subtle facial asymmetry and organic hair while preserving the overall resemblance, pose, "
+          "framing, clothing and lighting of image 1. {ansicht}{prompt} No 3D render look, no doll skin.",
+    "s3": "Replace the rendered character in image 1 with an entirely new real human. Use image 1 exclusively as a "
+          "lighting, pose and composition guide. Freely reconstruct facial anatomy, skin, eyes and hair strands; keep the "
+          "hairstyle and hair colour, the kind and the colours of the clothing. Preserve the lighting direction, shadow distribution, relative light "
+          "intensities, camera perspective, framing and body pose. {ansicht}{prompt} An authentic, unretouched "
+          "professional studio photograph with natural human imperfections and lifelike presence.",
+    "multiref": "Use image 2 as the exclusive identity and appearance reference: the same real person with the same "
+                "face, hairstyle, hair colour, skin and clothing. Use image 1 only as the lighting, pose and "
+                "composition reference and take nothing of its surfaces, skin, face or materials. Photograph the same "
+                "real person from image 2 under exactly the lighting shown in image 1: the same light direction, "
+                "shadow distribution and relative light intensities, the same camera perspective, framing and body "
+                "pose. {prompt} An authentic, unretouched professional studio photograph with natural human "
+                "imperfections.",
+}
+# s3: der Render geht nur klein und weichgezeichnet als Vorlage mit – Licht, Pose und Aufbau bleiben lesbar, Gesicht und
+# Hautoberfläche der 3D-Figur nicht mehr (für FLUX-Referenzen gibt es kein Gewicht, nur Größe und Schärfe)
+# Runde 6 (26.11.2026): FLUX.2 Kleins Standard-Prompt nennt die Vorlage „the guide image“. Bei s1–s3 ist das Bild 1;
+# bei „multiref“ kommen Kleidung, Frisur und Haarfarbe aber vom Fotomodell (Bild 2) – Bild 1 ist dort ein grauer Clay-
+# Render (keine Haarfarbe). Darum dort „shown in the guide image“ → Bild 2, „as the guide image“ (Pose, Licht) → Bild 1.
+def fuehrungsbild(prompt, verfahren):
+    if verfahren == "multiref":
+        prompt = re.sub(r"\bshown in the guide image\b", "shown in image 2", prompt)
+    return re.sub(r"\bthe guide image\b", "image 1", prompt)
+
+
+LICHT_S3_MP = 0.25
+LICHT_MULTIREF_MP_MAX = 1.0  # Obergrenze bei zwei Vorlagen (Absturzschutz 26.11.)
+LICHT_S3_UNSCHAERFE = (4, 2.0)
+
+
 def edit_workflow(tool, body, on_labor):
     prompt = mention_images(str(body.get("prompt") or "").strip())
+    verfahren = str(body.get("verfahren") or "") if tool == "veredeln" else ""
+    if verfahren not in LICHT_VERFAHREN:
+        verfahren = ""  # „bisher“ und alles Unbekannte: der bisherige Weg
+    if verfahren:
+        prompt = fuehrungsbild(prompt, verfahren)
     if tool in ("bearbeiten", "hintergrund") and not prompt:
         raise ValueError("Bitte beschreibe, was sich ändern soll." if tool == "bearbeiten"
                          else "Bitte beschreibe den neuen Hintergrund.")
@@ -2908,7 +3044,7 @@ def edit_workflow(tool, body, on_labor):
     light = VEREDELN_LICHT.get(str(body.get("licht") or ""), "") if tool == "veredeln" else ""
     if light:
         prompt = f"{prompt} {light}".strip()
-    template = tool_prompt(tool)
+    template = LICHT_VERFAHREN[verfahren] if verfahren else tool_prompt(tool)
     if "{stil}" in template and tool in SHEET_STILE:  # der gewählte Aufbau (eigene Fassungen ohne {stil} bleiben)
         stile, standard = SHEET_STILE[tool]
         template = template.replace("{stil}", stile.get(str(body.get("style") or ""), stile[standard]))
@@ -2935,6 +3071,10 @@ def edit_workflow(tool, body, on_labor):
     tune = tuning(body, 4 if flux2 else 16, 1.0, "euler")
     match = re.match(r"[\d.]+", str(body.get("resolution") or "1"))
     megapixels = min(max(float(match.group()) if match else 1.0, 0.5), 4.0)
+    if verfahren in ("s3", "multiref"):
+        # 26.11.2026: zwei Abstürze (Grafikkarte hing) bei „neuer Mensch“ mit 2 MP – jedes Vorlagebild kostet so viel
+        # wie das Ergebnis; mit zwei Vorlagen also höchstens 1 MP
+        megapixels = min(megapixels, LICHT_MULTIREF_MP_MAX)
     if tool == "charakter" and str(body.get("style") or "") == CHARAKTER_BLATT:  # Kacheln einzeln + Blatt
         return charakter_blatt_workflow(prompt, names, body, megapixels, tune)
     workflow = {
@@ -2948,7 +3088,15 @@ def edit_workflow(tool, body, on_labor):
         workflow[f"load{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
         workflow[f"scale{i}"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {
             "image": [f"load{i}", 0], "upscale_method": "lanczos", "megapixels": megapixels, "resolution_steps": 16}}
-        workflow[f"enc{i}"] = {"class_type": "VAEEncode", "inputs": {"pixels": [f"scale{i}", 0], "vae": ["vae", 0]}}
+        pixels = [f"scale{i}", 0]
+        if verfahren == "s3" and i == 1:  # Runde 6: der Render nur klein und weich als Vorlage
+            workflow["s3_klein"] = {"class_type": "ImageScaleToTotalPixels", "inputs": {
+                "image": [f"scale{i}", 0], "upscale_method": "lanczos", "megapixels": LICHT_S3_MP,
+                "resolution_steps": 16}}
+            workflow["s3_weich"] = {"class_type": "ImageBlur", "inputs": {
+                "image": ["s3_klein", 0], "blur_radius": LICHT_S3_UNSCHAERFE[0], "sigma": LICHT_S3_UNSCHAERFE[1]}}
+            pixels = ["s3_weich", 0]
+        workflow[f"enc{i}"] = {"class_type": "VAEEncode", "inputs": {"pixels": pixels, "vae": ["vae", 0]}}
         workflow[f"ref{i}"] = {"class_type": "ReferenceLatent", "inputs": {
             "conditioning": conditioning, "latent": [f"enc{i}", 0]}}
         conditioning = [f"ref{i}", 0]
@@ -2976,6 +3124,8 @@ def edit_workflow(tool, body, on_labor):
         "save": {"class_type": "SaveImage", "inputs": {"images": ["dec", 0], "filename_prefix": f"{folder}/{tool}"}},
     })
     start = VEREDELN_NAEHE.get(str(body.get("naehe")), VEREDELN_NAEHE["nah"]) if tool == "veredeln" else 1.0
+    if verfahren in ("s3", "multiref"):
+        start = 1.0  # neuer Mensch: nie auf dem Render beginnen (bei s3 ist enc1 ohnehin nur die kleine Vorlage)
     if start < 1:
         # nicht aus reinem Rauschen, sondern aus der 3D-Ansicht selbst: so bleiben Blickwinkel und Bildausschnitt
         del workflow["latent"]
@@ -3671,7 +3821,20 @@ def licht_uebertragen(data):
     # „weich“ (Lichtstufen fotorealistisch, Professor 20.11.2026): nur der große Lichtverlauf des Renders – ohne seine
     # Kanten kämen Brillenglanz, Kette und Ohrring aus Blender als Geister auf das Foto zurück
     weich = bool(data.get("weich"))
-    name = "licht_" + uuid.uuid5(uuid.NAMESPACE_URL, ki + "\n" + vorlage + ("\nweich" if weich else "")).hex[:12] + ".png"
+    # Runde 6 (Kamerapositionen, 26.11.2026): ohne „weich“ prüft die Brücke erst, ob Foto und Render
+    # deckungsgleich sind (licht_deckung) – sonst entsteht ein Doppelbild (Geisterkopf bei Aufsicht +30°).
+    # Deckungsgleich: feine Übertragung wie bisher; etwas verschoben: nur „weich“; stark verschoben: gar keine.
+    # Wer „weich“ ausdrücklich verlangt (Lichtstudio), bekommt es weiter ungeprüft.
+    modus = "weich" if weich else licht_deckung(ki, vorlage)
+    if modus == "fein" and data.get("hoechstens_weich"):  # s2/s3: die feinen Kanten brächten das 3D-Gesicht zurück
+        modus = "weich"
+    if modus == "aus":
+        print(f"[bruecke] Licht übertragen übersprungen – Foto und Render nicht deckungsgleich: "
+              f"{os.path.basename(ki)}", flush=True)
+        return {"url": data.get("ki"), "modus": modus}
+    weich = modus == "weich"
+    zusatz = "\nweich" if weich and data.get("weich") else ("\nauto-weich" if weich else "\nauto-fein")
+    name = "licht_" + uuid.uuid5(uuid.NAMESPACE_URL, ki + "\n" + vorlage + zusatz).hex[:12] + ".png"
     ordner = os.path.join(OUTPUT_DIR, "studio", "lichtstufen")
     target = os.path.join(ordner, name)
     if not os.path.exists(target):
@@ -3708,7 +3871,59 @@ def licht_uebertragen(data):
         os.makedirs(ordner, exist_ok=True)
         Image.fromarray((neu * 255).round().astype(np.uint8)).save(target + ".teil.png")
         os.replace(target + ".teil.png", target)
-    return {"url": f"http://{HOST}:{PORT}/files/studio/lichtstufen/{name}"}
+    return {"url": f"http://{HOST}:{PORT}/files/studio/lichtstufen/{name}", "modus": modus}
+
+
+# Deckung von KI-Foto und Render (Runde 6, 26.11.2026): Kantenbilder beider Bilder (klein, 192 Pixel hoch,
+# geglättet) werden verglichen – über das ganze Bild und in 6 × 5 Feldern, dort, wo der Render Kanten hat.
+# Gemessen an den Läufen vom 25./26.11. (Wert „mittel“ / „zweitschlechtestes Feld“):
+#   Brennweiten- und Schärfentiefe-Studio (bestanden) ⌀ ≥ 0,86 / ≥ 0,69, Lichtstudio s1 ≥ 0,84 / ≥ 0,67,
+#   Kamerapositionen Untersicht 0,81 / 0,58 (Schatten-Doppel am Ärmel), Aufsicht +30° 0,38 / 0,06 (Geisterkopf).
+LICHT_DECKUNG_FEIN = (0.80, 0.65)
+LICHT_DECKUNG_WEICH = (0.55, 0.20)
+
+
+def licht_deckung(ki, vorlage):
+    """„fein“, „weich“ oder „aus“: wie gut das KI-Foto über dem Blender-Render liegt (Prozessor, unter 0,1 s)."""
+    import numpy as np
+    from PIL import Image
+
+    def kanten(pfad, groesse):
+        with Image.open(pfad) as bild:
+            a = np.asarray(bild.convert("L").resize(groesse, Image.BILINEAR), dtype=np.float64) / 255.0
+        gy, gx = np.gradient(a)
+        m = np.hypot(gx, gy)
+        c = np.cumsum(np.cumsum(np.pad(m, ((3, 2), (3, 2)), mode="edge"), 0), 1)  # Kasten 5 × 5
+        return (c[5:, 5:] - c[:-5, 5:] - c[5:, :-5] + c[:-5, :-5]) / 25.0
+
+    def gleich(a, b):
+        a, b = a - a.mean(), b - b.mean()
+        d = np.sqrt((a * a).sum() * (b * b).sum())
+        return float((a * b).sum() / d) if d > 0 else 1.0
+
+    try:
+        with Image.open(ki) as bild:
+            breite, hoehe = bild.size
+        h = 192
+        w = max(16, round(breite * h / hoehe))
+        f, r = kanten(ki, (w, h)), kanten(vorlage, (w, h))
+        felder = []
+        for i in range(6):
+            for j in range(5):
+                teil = (slice(i * h // 6, (i + 1) * h // 6), slice(j * w // 5, (j + 1) * w // 5))
+                if r[teil].mean() > r.mean() * 0.8:  # nur Felder, in denen die Figur Kanten hat
+                    felder.append(gleich(f[teil], r[teil]))
+        felder.sort()
+        mittel = float(np.mean(felder)) if felder else gleich(f, r)
+        zweit = felder[1] if len(felder) > 1 else mittel
+    except Exception as fehler:  # im Zweifel nur der große Lichtverlauf
+        print(f"[bruecke] Deckung nicht messbar ({fehler}) – Licht nur weich", flush=True)
+        return "weich"
+    modus = ("fein" if mittel >= LICHT_DECKUNG_FEIN[0] and zweit >= LICHT_DECKUNG_FEIN[1] else
+             "weich" if mittel >= LICHT_DECKUNG_WEICH[0] and zweit >= LICHT_DECKUNG_WEICH[1] else "aus")
+    print(f"[bruecke] Deckung Foto/Render {mittel:.2f} / {zweit:.2f} → Licht {modus}: {os.path.basename(ki)}",
+          flush=True)
+    return modus
 
 
 def delete_upload(url):
@@ -3895,7 +4110,59 @@ def save_ablaeufe(body, length):
         fenster = str(body.get("fenster") or "")[:20]
         zeiten = {k: v for k, v in zeiten.items() if k in neu.get("flows", {})}
         write_json(ABLAEUFE_FILE, {"daten": daten, "geaendert": geaendert, "fenster": fenster, "zeiten": zeiten})
+    vorlagen_aufraeumen()
     return {"ok": True, "geaendert": geaendert, "neuer": neuer, "neuer_eintraege": neuer_e}
+
+
+# In der Galerie gelöscht, aber noch Vorlage in einem Ablauf (Hendrik 28.11.2026): die Datei bleibt, bis
+# auch kein Ablauf sie mehr nutzt – dann erst in den Papierkorb.
+VORLAGEN_BEHALTEN_FILE = os.path.join(STUDIO_DIR, "vorlagen-behalten.json")
+vorlagen_lock = threading.Lock()
+
+
+def vorlagen_urls():
+    """Alle Ergebnis-Adressen, die ein Ablauf (Bausteine, Vorlagen, Startbilder …) noch nennt."""
+    try:
+        with open(ABLAEUFE_FILE, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return set()
+    return set(re.findall(rf'http://{re.escape(HOST)}:{PORT}/files/[^"\\\s]+', text))
+
+
+def _behaltene():
+    try:
+        with open(VORLAGEN_BEHALTEN_FILE, encoding="utf-8") as fh:
+            liste = json.load(fh)
+        return [u for u in liste if isinstance(u, str)] if isinstance(liste, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def vorlage_behalten(url):
+    with vorlagen_lock:
+        liste = _behaltene()
+        if url not in liste:
+            write_json(VORLAGEN_BEHALTEN_FILE, liste + [url])
+    print(f"[bruecke] aus der Galerie, bleibt als Vorlage: {os.path.basename(url)}", flush=True)
+
+
+def vorlagen_aufraeumen():
+    """Nach jedem Speichern der Abläufe: was nur noch als Vorlage blieb und keiner mehr nutzt, in den Papierkorb."""
+    if not _behaltene():
+        return
+    # erst den Studio-Stand lesen, dann sperren – change_state hält state_lock und ruft vorlage_behalten
+    with state_lock:
+        genutzt = {u for r in load_state()["runs"] if isinstance(r, dict) for u in r.get("urls") or []}
+    genutzt |= vorlagen_urls()
+    with vorlagen_lock:
+        liste = _behaltene()
+        bleibt = [u for u in liste if u in genutzt]
+        for url in liste:
+            if url not in genutzt and (path := url_to_path(url)):
+                to_trash(path)
+        if bleibt != liste:
+            write_json(VORLAGEN_BEHALTEN_FILE, bleibt)
 
 
 def merge_by_id(current, incoming, deleted):
@@ -3966,10 +4233,14 @@ def change_state(body):
         for run_id in fresh:
             naming_queue.put(("run", run_id))
         still_used = {u for r in state["runs"] if isinstance(r, dict) for u in r.get("urls") or []}
+        vorlagen = vorlagen_urls()
         for url in doomed_urls:  # … und die Originaldatei kommt in den Papierkorb
             path = url_to_path(url)
             if path and url not in still_used:
-                to_trash(path)
+                if url in vorlagen:  # noch Vorlage in einem Ablauf: nur aus der Galerie, die Datei bleibt
+                    vorlage_behalten(url)
+                else:
+                    to_trash(path)
         for pid in body.get("deleteProjects") or []:  # ein Text-zu-3D-Projekt nimmt seine Szene mit
             szene_loeschen(pid)
         return with_locations(state)
@@ -4413,7 +4684,7 @@ def settings_info():
     data = load_settings()
     return {"ki_namen": bool(data["ki_namen"]), "bereiche": {key: bool(data["bereiche"][key]) for key in NAME_AREAS},
             "speicherorte": [place_info(kind) for kind in PLACE_KINDS], "ram": ram_info(data),
-            "symbole": load_symbols()}
+            "symbole": load_symbols(), "stoffsim": bool(data.get("stoffsim", False))}
 
 
 def change_settings(body):
@@ -4424,6 +4695,8 @@ def change_settings(body):
         for key, on in (body.get("bereiche") or {}).items():
             if key in NAME_AREAS and isinstance(on, bool):
                 data["bereiche"][key] = on
+        if isinstance(body.get("stoffsim"), bool):  # DAZ-Stoffsimulation beim feinen Render (Pilot 26.11.2026)
+            data["stoffsim"] = body["stoffsim"]
         ram = body.get("ram_prozent")
         if isinstance(ram, (int, float)) and not isinstance(ram, bool):
             data["ram_prozent"] = int(min(max(ram, 10), 100))
@@ -5944,7 +6217,36 @@ def show_workflow(titel, workflow, running):
     with current_workflow_lock:
         current_workflow.update(version=current_workflow["version"] + 1, titel=titel, workflow=workflow,
                                 modelle=workflow_models(workflow), laeuft=running)
+        if running and workflow is last_sent["workflow"]:
+            last_sent["titel"] = titel  # schönerer Titel vom Auftrag selbst (Werkzeug oder Modell)
         return current_workflow["version"]
+
+
+# --- „ComfyUI-Rohform“ (Werkstatt, obere Leiste): der zuletzt wirklich an ComfyUI gesendete Workflow ------
+# comfy() merkt sich jeden angenommenen /prompt; der Klick legt ihn als „aktuellen Workflow“ hin, und das
+# ComfyUI-Fenster (?kistudio) zeigt ihn als Graph – genau so, wie er an ComfyUI ging.
+last_sent = {"titel": "", "workflow": None, "zeit": 0.0}
+
+
+def remember_sent(workflow):
+    if not isinstance(workflow, dict) or not workflow:
+        return
+    try:
+        shown = numbered(workflow)  # schon nummeriert bleibt gleich; sonst Nummern statt Namen für ComfyUI
+        titel = (workflow_models(shown) or ["ComfyUI-Auftrag"])[0]
+    except (AttributeError, KeyError, TypeError):
+        return
+    with current_workflow_lock:
+        last_sent.update(titel=titel, workflow=workflow if shown == workflow else shown, zeit=time.time())
+
+
+def show_last_sent():
+    with current_workflow_lock:
+        workflow, titel, zeit = last_sent["workflow"], last_sent["titel"], last_sent["zeit"]
+    if not workflow:
+        raise ValueError("Seit dem Start der Brücke ging noch kein Auftrag an ComfyUI – starte zuerst einen Ablauf.")
+    version = show_workflow(titel, workflow, running=True)
+    return {"version": version, "titel": titel, "zeit": zeit, "knoten": len(workflow)}
 
 
 def preview_workflow(model, body):
@@ -7025,6 +7327,15 @@ def render_worker():
         finally:
             with render_lock:
                 render_running.update(id=None, model=None, key=None)
+                leer = not render_queue
+            # 26.11.2026: Grafikspeicher nach dem letzten Auftrag freigeben. ComfyUI hielt im Leerlauf ~11 GB,
+            # der Desktop teilt sich die Karte – zweimal „amdgpu: Not enough memory for command submission“
+            # und die Desktop-Sitzung stürzte ab. Vor jedem Auftrag wird ohnehin frisch geladen, das kostet nichts.
+            if leer:
+                try:
+                    comfy("POST", "/free", {"unload_models": True, "free_memory": True})
+                except Exception:  # noqa: BLE001 – ComfyUI gerade weg: nichts zu tun
+                    pass
 
 
 def queue_info():
@@ -11598,6 +11909,10 @@ def enqueue_modell(data):
                **({"pose": "locker"} if data.get("pose") == "locker" else {}),  # Positions-Studio: Arme anlegen
                # DAZ-Figuren: eine Pose aus der DAZ-Bibliothek – nur Pfade, die daz_posen() auch anbietet
                **({"daz_pose": data["daz_pose"]} if daz_pose_erlaubt(data.get("daz_pose")) else {}),
+               # DAZ-Figuren mit Pose, nur beim feinen Render: weite dForce-Kleidung fällt mit Blender Cloth in die
+               # Pose (blender/daz/daz_stoffsim.py, Schalter in den Einstellungen, Pilot 26.11.2026; CPU, ~40–60 s)
+               **({"stoffsim": True} if data.get("qualitaet") == "fein" and daz_pose_erlaubt(data.get("daz_pose"))
+                  and load_settings().get("stoffsim") else {}),
                # DAZ-Figuren: ein Gesichtsausdruck aus blender/daz/mimik.json (mimik_setzen)
                **({"mimik": data["mimik"]} if daz_mimik_erlaubt(data.get("mimik")) else {}),
                # Live-Blender im Licht-Studio: grau wie Ton, Drahtgitter oder nur die Farben (ansicht_setzen)
@@ -11880,6 +12195,134 @@ LIVE_ANSICHTEN = ("textur", "clay", "mesh", "flach")
 live_sitzungen = {}
 
 
+# --- Stoffsimulation für die Live-Vorschau (Runde 6, Hendrik 26.11.2026) ------------------------------------------
+# Schalter „Stoffsimulation“ in den Einstellungen + DAZ-Pose: ein eigener Blender auf der CPU (nice, llvmpipe, 4
+# Kerne – keine Grafikkarte, kein Platz in der Warteschlange) rechnet die Simulation EINMAL (blender/modell_aufnahmen.py
+# „stoffsim“, ~40–60 s) und legt die eingefrorenen Punkte der Stücke als .npz in den Zwischenspeicher. Schlüssel: Figur
+# (Datei + Zeit), Pose, Ausblendliste und die Stoff-Werte (Sim-Regler, Abstand, Formen). Jedes weitere Live-Bild mit
+# demselben Schlüssel bekommt nur den Pfad; der Live-Blender legt das Ergebnis auf (daz_stoffsim.netz_anwenden).
+STOFFSIM_CACHE = os.path.join(MODELL_OUT, "stoffsim-cache")
+STOFFSIM_VERSION = 1  # bei Änderungen an der Rechnung hochzählen: alte Ergebnisse gelten dann nicht mehr
+STOFFSIM_BEHALTEN = 12  # so viele Ergebnisse bleiben, die ältesten fliegen raus
+STOFFSIM_WARTE = 3.0  # Sekunden, ehe die Rechnung beginnt: wer am Regler zieht, bestellt nicht jeden Zwischenwert
+stoffsim_jobs = {}  # Schlüssel → {"status": "laeuft" | "fehler", "text", "start"}
+stoffsim_lock = threading.Lock()
+stoffsim_platz = threading.Semaphore(1)  # nur eine Simulation zugleich (Arbeitsspeicher, ~9,5 GB)
+
+
+def stoffsim_datei(key):
+    return os.path.join(STOFFSIM_CACHE, key + ".npz")
+
+
+def stoffsim_stand(key):
+    """Für das Studio: {"status": "laeuft" | "fertig" | "fehler"} (+ "text") oder None, wenn nichts bestellt ist."""
+    if not key:
+        return None
+    if os.path.isfile(stoffsim_datei(key)):
+        return {"status": "fertig", "schluessel": key}
+    job = stoffsim_jobs.get(key)
+    if job:
+        return {"status": job["status"], "schluessel": key, **({"text": job["text"]} if job.get("text") else {})}
+    return None
+
+
+def stoffsim_aufraeumen():
+    try:
+        dateien = sorted((f for f in os.listdir(STOFFSIM_CACHE) if f.endswith(".npz")),
+                         key=lambda f: os.path.getmtime(os.path.join(STOFFSIM_CACHE, f)), reverse=True)
+        for alt in dateien[STOFFSIM_BEHALTEN:]:
+            for ende in (".npz", ".log"):
+                try:
+                    os.remove(os.path.join(STOFFSIM_CACHE, alt[:-4] + ende))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
+def stoffsim_gewollt(key):
+    return any(st.get("stoffsim_key") == key and st["status"] not in ("ende", "fehler") and not st["ende"]
+               for st in list(live_sitzungen.values()))
+
+
+def stoffsim_rechnen(key, blend, auftrag):
+    """Thread: wartet kurz und auf den freien Platz, rechnet dann in einem CPU-Blender; Fehler bleiben ein Hinweis."""
+    time.sleep(STOFFSIM_WARTE)
+    with stoffsim_platz:
+        if not stoffsim_gewollt(key):  # inzwischen anderer Wert oder Sitzung zu: nicht mehr nötig
+            with stoffsim_lock:
+                stoffsim_jobs.pop(key, None)
+            return
+        os.makedirs(STOFFSIM_CACHE, exist_ok=True)
+        auftrag_datei = os.path.join(STOFFSIM_CACHE, key + ".auftrag.json")
+        logdatei = os.path.join(STOFFSIM_CACHE, key + ".log")
+        write_json(auftrag_datei, dict(auftrag, ziel=stoffsim_datei(key)))
+        blender = shutil.which("blender")
+        text = None
+        try:
+            if not blender:
+                raise RuntimeError("Blender wurde nicht gefunden.")
+            env = dict(modell_env(), LIBGL_ALWAYS_SOFTWARE="1")
+            with open(logdatei, "w") as protokoll:
+                proc = subprocess.run(["nice", "-n", "15", blender, "-b", blend, "--gpu-backend", "opengl", "-t", "4",
+                                       "--python-exit-code", "1", "--python", MODELL_SKRIPT, "--", "stoffsim",
+                                       auftrag_datei], cwd=STOFFSIM_CACHE, env=env, stdin=subprocess.DEVNULL,
+                                      stdout=protokoll, stderr=subprocess.STDOUT, timeout=900)
+            if proc.returncode != 0 or not os.path.isfile(stoffsim_datei(key)):
+                with open(logdatei) as fh:
+                    zeilen = [z for z in fh.read().splitlines() if z.startswith("FEHLER ")]
+                text = (zeilen[-1][7:] if zeilen else "Blender hat kein Ergebnis geliefert")[:300]
+        except (OSError, subprocess.SubprocessError, RuntimeError) as err:
+            text = str(err)[:300]
+        finally:
+            try:
+                os.remove(auftrag_datei)
+            except OSError:
+                pass
+        with stoffsim_lock:
+            if text:
+                stoffsim_jobs[key] = {"status": "fehler", "text": text, "start": time.time()}
+            else:
+                stoffsim_jobs.pop(key, None)
+        stoffsim_aufraeumen()
+
+
+def stoffsim_live(state, stoff):
+    """Live-Bild mit Stoffsimulation: gibt den Pfad des fertigen Ergebnisses (Zwischenspeicher) oder None; startet bei
+    Bedarf die Rechnung im Hintergrund. Merkt sich den Schlüssel in der Sitzung (live_status meldet den Stand)."""
+    if not (load_settings().get("stoffsim") and state.get("daz_pose")):
+        state["stoffsim_key"] = None
+        return None
+    # was die Rechnung ändert: die Sim-Regler, der Abstand und die eigenen Formen – nicht Farbe und Glanz
+    stuecke = {}
+    for rel, w in (stoff or {}).items():
+        teil = {f: w[f] for f in ("sim", "abstand", "formen") if w.get(f)}
+        if teil:
+            stuecke[rel] = teil
+    try:
+        zeit = os.path.getmtime(state["blend"])
+    except OSError:
+        zeit = 0
+    key = hashlib.sha1(json.dumps([STOFFSIM_VERSION, state["blend"], zeit, state["daz_pose"],
+                                   sorted(state.get("ausblenden") or []), stuecke],
+                                  sort_keys=True).encode()).hexdigest()[:24]
+    state["stoffsim_key"] = key
+    datei = stoffsim_datei(key)
+    if os.path.isfile(datei):
+        try:
+            os.utime(datei)  # zuletzt gebraucht: bleibt beim Aufräumen
+        except OSError:
+            pass
+        return datei
+    with stoffsim_lock:
+        if key not in stoffsim_jobs:
+            stoffsim_jobs[key] = {"status": "laeuft", "start": time.time()}
+            auftrag = {"daz_pose": state["daz_pose"], "ausblenden": state.get("ausblenden") or [],
+                       "stoffsim_werte": {r: w["sim"] for r, w in stuecke.items() if isinstance(w.get("sim"), dict)}}
+            threading.Thread(target=stoffsim_rechnen, args=(key, state["blend"], auftrag), daemon=True).start()
+    return None
+
+
 def live_starten(data):
     _, blend, _ = modell_quelle(data.get("pfad"), data.get("blend"))
     blend, ersatz_aus = modell_ersatz(blend)
@@ -11904,7 +12347,10 @@ def live_starten(data):
     write_json(os.path.join(out, "start.json"), start)
     live_sitzungen[sid] = {"status": "wartet", "schritt": "wartet auf die Grafikkarte", "start": time.time(),
                            "zuletzt": time.time(), "auftrag": None, "nummer": 0, "rendert": None, "bild": None,
-                           "fehler": None, "ende": False, "bedingung": threading.Condition()}
+                           "fehler": None, "ende": False, "bedingung": threading.Condition(),
+                           # Stoffsimulation (Runde 6): was die Sitzung braucht, um das Ergebnis zu bestellen
+                           "blend": blend, "daz_pose": start.get("daz_pose"), "ausblenden": start["ausblenden"],
+                           "stoffsim_key": None}
     with render_lock:
         render_queue.append({"id": sid, "model": "live-blender", "body": {},
                              "run": lambda _job: live_laufen(sid, blend, out)})
@@ -11954,13 +12400,22 @@ def live_bild(sid, data):
     stoff = data.get("stoff")
     if isinstance(stoff, dict) and len(json.dumps(stoff)) <= 20000:
         auftrag["stoff"] = {str(k)[:400]: v for k, v in list(stoff.items())[:40] if isinstance(v, dict)}
+        # Stoffsimulation (Runde 6, 26.11.2026): mit DAZ-Pose und Schalter „an“ rechnet ein CPU-Blender das Ergebnis
+        # einmal im Hintergrund; ist es fertig, bekommt das Live-Bild es als Netz, bis dahin die Kleidung wie bisher
+        netz = stoffsim_live(state, auftrag["stoff"])
+        if netz:
+            auftrag["stoffsim_netz"] = netz
+        auftrag["stoff"] = {k: {f: x for f, x in v.items() if f != "sim"} for k, v in auftrag["stoff"].items()}
+    else:
+        state["stoffsim_key"] = None
     with state["bedingung"]:
         state["nummer"] += 1
         auftrag["nummer"] = state["nummer"]
         state["auftrag"] = auftrag
         state["zuletzt"] = time.time()
         state["bedingung"].notify_all()
-    return {"nummer": auftrag["nummer"]}
+    return {"nummer": auftrag["nummer"],
+            **({"stoffsim_netz": state["stoffsim_key"]} if auftrag.get("stoffsim_netz") else {})}
 
 
 def live_ende(sid):
@@ -11986,6 +12441,9 @@ def live_status(sid):
             place = next((i for i, job in enumerate(render_queue) if job["id"] == sid), None)
         if place:
             answer["schritt"] = f"wartet auf die Grafikkarte (Platz {place + 1})"
+    sim = stoffsim_stand(state.get("stoffsim_key"))
+    if sim:
+        answer["stoffsim"] = sim
     return answer
 
 
@@ -13517,6 +13975,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: (cancel_garment3d(parts[2]), self.send_json(202, {"status": "canceled"})))
         if path == "/local/models/open":
             return self.guarded(lambda: self.send_json(200, open_models_folder(self.read_body().get("art"))))
+        if path == "/local/workflow/zuletzt":  # „ComfyUI-Rohform“ in der Werkstatt
+            return self.guarded(lambda: self.send_json(200, show_last_sent()))
         if path == "/local/workflow/save":
             return self.guarded(lambda: self.send_json(200, save_workflow(bool(self.read_body().get("zeigen")))))
         if path == "/local/workflow":
@@ -13534,6 +13994,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, licht_uebertragen(self.read_body())))
         if path == "/local/ansichten":
             return self.guarded(lambda: self.text_job(describe_views))
+        if path == "/local/charakter-details":  # Character Sheet Pro: Gemma nennt die Details der Figur
+            return self.guarded(lambda: self.text_job(charakter_details))
         if path == "/local/beschreiben":
             return self.guarded(lambda: self.text_job(describe_picture))
         if path == "/local/vorschlag":

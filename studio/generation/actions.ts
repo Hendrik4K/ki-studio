@@ -1,5 +1,11 @@
 "use server"
 
+/**
+ * Server-Actions des Studios: alles, was die Oberfläche bei der Brücke bestellt oder abfragt (Aufträge,
+ * Stand, Abbrechen, Projekte, Blender-Modelle, DAZ, Räume …). Läuft nur auf dem Server; der Schlüssel zur
+ * Brücke verlässt den Server nie. Lange Aufrufe (Gemma) laufen stattdessen über Routen (local-route.ts).
+ */
+
 import { cookies } from "next/headers"
 
 import {
@@ -16,10 +22,7 @@ import type { GenerationPlane } from "./catalog/types"
 import {
   MissingCredentialsError,
   PLATFORM_KEY_COOKIE,
-  PLATFORM_KEY_COOKIE_OPTIONS,
   decodeCredentials,
-  encodeCredentials,
-  parseCredentialInput,
 } from "./credentials"
 import { createPlatformClient } from "./platform"
 import { statusFault } from "./status-fault"
@@ -40,30 +43,8 @@ async function nurVorOrt() {
     )
 }
 
-export async function savePlatformCredentials(data: unknown) {
-  const { apiKey } = parseCredentialInput(data)
-  const jar = await cookies()
-  jar.set(
-    PLATFORM_KEY_COOKIE,
-    encodeCredentials(apiKey),
-    PLATFORM_KEY_COOKIE_OPTIONS
-  )
-}
-
-export async function clearPlatformCredentials() {
-  const jar = await cookies()
-  jar.set(PLATFORM_KEY_COOKIE, "", {
-    ...PLATFORM_KEY_COOKIE_OPTIONS,
-    maxAge: 0,
-  })
-}
-
-export async function hasPlatformCredentials() {
-  return (await readStoredCredentials()) !== null || localCredentials() !== null
-}
-
-/** The bridge on this PC (HF_API_BASE_URL = 127.0.0.1) or on the lab PC ignores the key: none is
-    needed there – the studio works without the Higgsfield key dialog. */
+/** The bridge on this PC (HF_API_BASE_URL = 127.0.0.1) or on the lab PC needs no key of its own:
+    the server sends „lokal“ (see credentials.ts). */
 function localCredentials() {
   const baseUrl = process.env.HF_API_BASE_URL ?? ""
   return process.env.KI_STANDORT === "kiste" ||
@@ -185,6 +166,20 @@ export async function previewWorkflow(
     ? model.toPlatform(parsed)
     : toPlatform(parsed)
   return (await localClient()).workflow(path, body)
+}
+
+/** "ComfyUI-Rohform": the workflow last sent to ComfyUI goes to the ComfyUI window. */
+export async function showLastSentWorkflow(): Promise<{ fehler?: string }> {
+  try {
+    await (await localClient()).showLastSentWorkflow()
+    return {}
+  } catch (error) {
+    // returned, not thrown: Next.js hides the text of thrown errors in the built studio
+    return {
+      fehler:
+        error instanceof Error ? error.message : "Brücke nicht erreichbar",
+    }
+  }
 }
 
 /** Save the workflow last shown as a ComfyUI file; `show` opens its folder too. */
@@ -701,13 +696,6 @@ export async function checkBlenderModel(body: unknown): Promise<unknown> {
   return said(async () => {
     await nurVorOrt()
     return (await localClient()).modelCheck(bodyOf(body))
-  })
-}
-
-export async function findBlenderModel(body: unknown): Promise<unknown> {
-  return said(async () => {
-    await nurVorOrt()
-    return (await localClient()).modelFind(bodyOf(body))
   })
 }
 

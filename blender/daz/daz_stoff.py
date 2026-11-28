@@ -34,6 +34,11 @@ INHALT = os.path.expanduser("~/ki-studio/Bibliothek/DAZ/Inhalte")
 GRENZEN = {"hell": (-0.5, 0.5), "satt": (-1.0, 1.0), "glanz": (-1.0, 1.0), "abstand": (-2.0, 6.0)}
 GLANZ_RAUHEIT = 0.35  # glanz +1: Rauheit 0,35 kleiner (0,5 → 0,15), -1: 0,35 größer
 FORMEN_HOECHSTENS = 16
+# Stoff-Werte für die Stoffsimulation (daz_stoffsim.py, Runde 6, 26.11.2026): nur gesetzt, wenn von Hand geändert –
+# fehlt ein Wert, gilt der Herstellerwert (dForce): steif = Biegen/Knicken 0…1, dichte = Gewicht in g/m², dehnung =
+# Dehn-Festigkeit 0…1, reibung 0…1
+SIM_GRENZEN = {"steif": (0.0, 1.0, 0.01), "dichte": (20.0, 800.0, 5.0), "dehnung": (0.0, 1.0, 0.01),
+               "reibung": (0.0, 1.0, 0.01)}
 
 # Formen eines Stücks: Körperformen (Anpassung an die Figur), Gelenkkorrekturen und HD-Feinheiten sind keine Regler
 FORM_KOERPER = re.compile(r"body_|_body|^fid_|pjcm|_cbs|cbs_|_ctrl|ctrl_|_bs_|^base ?(feminine|masculine)|"
@@ -207,6 +212,18 @@ def stoff_von(roh, kleidung):
             w = _zahl(werte.get(feld), lo, hi, 0.5 if feld == "abstand" else 0.05)
             if w:
                 eins[feld] = w
+        sim = werte.get("sim")
+        if isinstance(sim, dict):
+            gewaehlt = {}
+            for feld, (lo, hi, schritt) in SIM_GRENZEN.items():
+                try:
+                    w = float(sim[feld])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if w == w:
+                    gewaehlt[feld] = round(round(max(lo, min(hi, w)) / schritt) * schritt, 3)
+            if gewaehlt:
+                eins["sim"] = gewaehlt
         formen = werte.get("formen")
         if isinstance(formen, dict) and formen:
             bekannt = {f["id"]: f for f in formen_von(rel)}

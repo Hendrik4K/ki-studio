@@ -20,13 +20,6 @@ export function useRolle(): Rolle | null {
   return useSyncExternalStore(ohneAenderung, leseRolle, () => null)
 }
 
-/** Fernansicht oder Zuschauerfenster: Aktionen, die etwas auf dem Bildschirm von kiste öffnen würden
-    (Nemo, Blender, Ordner wählen), ausblenden – Downloads laufen ohnehin über diesen Browser. */
-export function useFernansicht(): boolean {
-  const rolle = useRolle()
-  return rolle === "fern" || rolle === "zuschauer"
-}
-
 /** Ohne Hook (für Listen von Aktionen, die beim Rendern entstehen): Fernansicht oder Zuschauerfenster?
     Auf dem Server immer false. */
 export function istFernansicht(): boolean {

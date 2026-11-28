@@ -68,6 +68,16 @@ export type DazStoff = {
   glanz?: number
   abstand?: number
   formen?: Record<string, number>
+  /** cloth simulation values changed by hand (blender/daz/daz_stoffsim.py, only dForce pieces; missing = the
+      manufacturer's value): stiffness (bending) 0…1, weight in g/m², stretch firmness 0…1, friction 0…1 */
+  sim?: DazStoffSim
+}
+
+export type DazStoffSim = {
+  steif?: number
+  dichte?: number
+  dehnung?: number
+  reibung?: number
 }
 
 export type BlenderVorlage = {
@@ -128,7 +138,7 @@ export const istProfessorin = (person: string) =>
 /** Does the Vorlage's picture show uncovered skin? Die Professorin without her jacket (bikini top,
     bare midriff) or without her trousers (the bikini bottom) – as strict as Eight's FSK 18 (a bikini is
     underwear and does not count, lib/studio/professorin-kleidung.ts): the picture waits behind the
-    „NO FAB!“ penguin (components/studio/no-fab.tsx) and, while the protection is on, the „18“ sticker. */
+    „18“ sticker while the protection is on (the „NO FAB!“ penguin is no longer shown since 26.11.2026). */
 export const zeigtHaut = (v: { person: string; ausblenden: string[] }) =>
   istProfessorin(v.person) && profBedeckung(v.ausblenden).length > 0
 

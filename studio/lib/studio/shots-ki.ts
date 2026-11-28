@@ -2,8 +2,19 @@ import { MODELS } from "@/generation/catalog"
 
 import type { SettingField } from "@/generation/catalog/types"
 
-import type { Flow, FlowBlock, LichtKi, ModelChoice } from "./fashion-flow"
-import { LICHT_KIS, kreaOfRealismus, portsOf } from "./fashion-flow"
+import type {
+  Flow,
+  FlowBlock,
+  LichtKi,
+  ModelChoice,
+  ModelDistance,
+} from "./fashion-flow"
+import {
+  LICHT_KIS,
+  kreaOfRealismus,
+  portsOf,
+  shotFromText,
+} from "./fashion-flow"
 import { KI_BILD_STANDARD_MODELL } from "./ki-bild"
 import { gueltigeWerte, kiWerteVon, modellFelder } from "./modell-werte"
 
@@ -178,7 +189,10 @@ export function shotsModell(block: Pick<FlowBlock, "shotsModell" | "shotsKi">) {
   const felder: Record<string, SettingField> | undefined =
     art === "blender" && ki === "flux2"
       ? { steps: { type: "range", min: 2, max: 12, default: 4, step: 1 } }
-      : undefined
+      : art === "blender" && ki === "flux"
+        ? // FLUX 3 Klein keeps its 8 … 24 (the catalog allows 2 … 24 for FLUX.2 Klein, Runde 5d)
+          { steps: { type: "range", min: 8, max: 24, default: 16, step: 2 } }
+        : undefined
   const ausser =
     art === "ki"
       ? []
@@ -255,13 +269,27 @@ export type ShotsKiEingaenge = {
   kleidung?: string
   raum?: string
   gegenstaende: string[]
+  /** what each Gegenstand is, in a few words (kiBildNamen) – same order as `gegenstaende` */
+  gegenstandNamen?: (string | undefined)[]
 }
 
 export type ShotRef = {
   url: string
-  was: "person" | "szene" | "kleidung" | "gegenstand" | "raum" | "pose"
+  was:
+    | "person"
+    | "szene"
+    | "kleidung"
+    | "gegenstand"
+    | "gegenstaende"
+    | "raum"
+    | "pose"
+  /** "gegenstaende": several Gegenstände on ONE sheet (the run makes it, url "" until then) – in this
+      order on the sheet (Sammelordner: rows from the top left) */
+  teile?: { url: string; nummer: number; name?: string }[]
   /** a Gegenstand: its number (@1 …) */
   nummer?: number
+  /** a Gegenstand: what it is, in a few words */
+  name?: string
 }
 
 export type ShotPlan = {
@@ -289,24 +317,74 @@ export function shotPlan(
   const ohneBild: number[] = []
   for (const n of shotMarken(text)) {
     const url = ein.gegenstaende[n - 1]
-    if (url) alle.push({ url, was: "gegenstand", nummer: n })
+    if (url)
+      alle.push({
+        url,
+        was: "gegenstand",
+        nummer: n,
+        ...(ein.gegenstandNamen?.[n - 1]
+          ? { name: ein.gegenstandNamen[n - 1] }
+          : {}),
+      })
     else ohneBild.push(n)
   }
   if (ein.raum) alle.push({ url: ein.raum, was: "raum" })
   if (pose) alle.push({ url: pose, was: "pose" })
+  // Hendrik 26.11.2026 (Test: Sonnenbrille @2 wurde zur zweiten Handtasche): FLUX 3 Klein nimmt höchstens 4 Bilder –
+  // ab Shot 2 (Person, Szene, Kleidung, @1, @2 …) fiel @2 still weg. Zu viele Bilder: alle Gegenstände auf EIN Blatt.
+  const einzeln = alle.filter((r) => r.was === "gegenstand")
+  if (alle.length > max && einzeln.length > 1) {
+    const erster = alle.indexOf(einzeln[0])
+    const blatt: ShotRef = {
+      url: "",
+      was: "gegenstaende",
+      teile: einzeln.map((r) => ({
+        url: r.url,
+        nummer: r.nummer ?? 0,
+        ...(r.name ? { name: r.name } : {}),
+      })),
+    }
+    const rest = alle.filter((r) => r.was !== "gegenstand")
+    rest.splice(erster, 0, blatt)
+    return { refs: rest.slice(0, max), weg: rest.slice(max), ohneBild }
+  }
   return { refs: alle.slice(0, max), weg: alle.slice(max), ohneBild }
 }
 
 export function shotRefName(ref: ShotRef): string {
   return ref.was === "gegenstand"
     ? `@${ref.nummer}`
-    : {
+    : ref.was === "gegenstaende"
+      ? `${(ref.teile ?? []).map((t) => `@${t.nummer}`).join("+")} (ein Blatt)`
+      : {
         person: "KI-Person",
         szene: "Szene aus Shot 1",
         kleidung: "Kleidung",
         raum: "Raum",
         pose: "Pose",
       }[ref.was]
+}
+
+/** The framing of a shot (its words, as shotFromText reads them) – said plainly, right after the shot. */
+const SHOT_AUSSCHNITT: Record<ModelDistance, string> = {
+  detail:
+    "Bildausschnitt: eine Detailaufnahme aus nächster Nähe – nur das genannte Detail füllt das Bild, Kopf und der größte Teil des Körpers sind nicht im Bild.",
+  nah: "Bildausschnitt: ein Porträt – Kopf und Oberkörper bis zur Brust füllen das Bild, Hüfte, Beine und Füße sind nicht im Bild.",
+  halbnah:
+    "Bildausschnitt: eine halbnahe Aufnahme – die Person von der Hüfte aufwärts, die Beine sind nicht im Bild.",
+  ganz: "Bildausschnitt: die ganze Figur von Kopf bis Fuß.",
+  // the Lichtstufen' framings – shotFromText does not give them
+  portraet:
+    "Bildausschnitt: ein Porträt – Kopf und Oberkörper bis zur Brust füllen das Bild, Hüfte, Beine und Füße sind nicht im Bild.",
+  closeup: "Bildausschnitt: eine Nahaufnahme des Gesichts.",
+}
+
+/** „Prompt-Treue“ with „AI“ (Runde 6): FLUX 3 Klein paints from Referenzbilder – there is no render to stay
+    close to, so the slider sets how strictly it follows the words (CFG 1 … 2, catalog range; from 3 it
+    burns). Up to the middle CFG 1 as before – older shots stay the same. A CFG set by hand wins. */
+export function shotsKiCfg(block: Pick<FlowBlock, "treue">): number {
+  const treue = block.treue ?? 0.35
+  return treue < 0.5 ? 1 : treue < 0.75 ? 1.5 : 2
 }
 
 /** The words for FLUX 3 Klein (German – the bridge translates them; @BildN stays the picture's
@@ -324,25 +402,68 @@ export function shotKiPrompt(
   const raum = von("raum")
   const pose = von("pose")
   const gegenstaende = plan.refs.filter((r) => r.was === "gegenstand")
+  // several Gegenstände on one sheet: where each one lies on it (Sammelordner: rows from the top left)
+  const blatt = von("gegenstaende")
+  const teile = blatt?.teile ?? []
+  const lage = (i: number) =>
+    teile.length === 2
+      ? ["links", "rechts"][i]
+      : teile.length <= 4
+        ? ["oben links", "oben rechts", "unten links", "unten rechts"][i]
+        : `an Stelle ${i + 1}`
+  const aufBlatt = (i: number) => {
+    const t = teile[i]
+    return `der Gegenstand ${lage(i)} auf ${nr(blatt!)}${t.name ? ` („${t.name}“)` : ""}`
+  }
   const worte = text.replace(MARKE, (_, n: string) => {
+    const imBlatt = teile.findIndex((t) => t.nummer === Number(n))
+    if (blatt && imBlatt >= 0) return aufBlatt(imBlatt)
     const ref = gegenstaende.find((r) => r.nummer === Number(n))
-    return ref ? `der Gegenstand aus ${nr(ref)}` : "der Gegenstand"
+    // Hendrik 26.11.2026 (Test: Tasche und Brille vertauscht): der Gegenstand mit seinem Namen
+    return ref
+      ? ref.name
+        ? `der Gegenstand aus ${nr(ref)} („${ref.name}“)`
+        : `der Gegenstand aus ${nr(ref)}`
+      : "der Gegenstand"
   })
+  // Runde 6 (Test 26.11.2026): Closeup und Porträt kamen als ganze Figur – der Shot stand ganz hinten, nach vier
+  // Sätzen „genau dieselbe … wie auf @BildN“, und die Vorlagen (ganze Figur) gaben den Ausschnitt vor. Jetzt steht
+  // der Ausschnitt vorn, ausdrücklich, und die Vorlagen geben nur Person, Kleidung und Ort vor.
+  const abstand = shotFromText(text).abstand
+  const detail = abstand === "detail"
   return [
     "Ein echtes, fotorealistisches Modefoto.",
-    person
-      ? `Die Person ist genau dieselbe wie auf ${nr(person)}: dasselbe Gesicht, dieselbe Frisur, dieselbe Figur${kleidung ? "" : ", dieselbe Kleidung"}.`
+    `Der Shot: ${worte}.`,
+    SHOT_AUSSCHNITT[abstand],
+    plan.refs.length && abstand !== "ganz"
+      ? "Die Referenzbilder zeigen nur, wer und was im Bild ist – ihren Bildausschnitt nicht übernehmen."
       : "",
+    // Runde 6 (Test 26.11.2026): die Sonnenbrille kam nur als dünnes Gestell, in Shot 3 fehlte die Tasche trotz @1 –
+    // die Gegenstände stehen jetzt gleich nach dem Ausschnitt, verbindlich: sichtbar, vollständig, wie auf dem Bild
+    ...gegenstaende.map(
+      (r) =>
+        `Der Gegenstand aus ${nr(r)}${r.name ? ` – „${r.name}“ –` : ""} muss in diesem Foto deutlich sichtbar und gut erkennbar sein, so wie der Shot es beschreibt (getragen, gehalten oder dabei). Er ist genau derselbe Gegenstand wie auf ${nr(r)}: dieselbe Form und Größe, dieselben Farben, dasselbe Material, alle Teile und Details – vollständig, nicht vereinfacht, nicht verkleinert, nicht weggelassen.`
+    ),
+    blatt && teile.length
+      ? `${nr(blatt)} ist kein Foto, sondern ein Sammelblatt: ${teile.length} verschiedene Gegenstände nebeneinander auf weißem Grund – ${teile.map((t, i) => `${lage(i)}${t.name ? ` „${t.name}“` : ` ein Gegenstand`}`).join(", ")}. Jeder ist ein eigener Gegenstand; keinen verdoppeln, keinen mit einem anderen vertauschen.`
+      : "",
+    ...teile.map(
+      (_, i) =>
+        `${aufBlatt(i).replace(/^der/, "Der")} muss in diesem Foto deutlich sichtbar und gut erkennbar sein, so wie der Shot es beschreibt (getragen, gehalten oder dabei) – genau derselbe Gegenstand: dieselbe Form und Größe, dieselben Farben, dasselbe Material, alle Teile und Details, vollständig.`
+    ),
+    person
+      ? detail
+        ? `Es ist dieselbe Person wie auf ${nr(person)}${kleidung ? "" : " mit derselben Kleidung"} – ihr Gesicht ist bei diesem Ausschnitt nicht im Bild.`
+        : `Die Person ist genau dieselbe wie auf ${nr(person)}: dasselbe Gesicht, dieselbe Frisur, dieselbe Figur${kleidung ? "" : ", dieselbe Kleidung"}.`
+      : "",
+    // Runde 6 (Test 26.11.2026): Shot 2 kam fast wie Shot 1 – die Szene zog zu stark. Jetzt ausdrücklich: nur
+    // Ort, Licht, Person und Kleidung bleiben, Ausschnitt, Kamerawinkel und Pose sind neu.
     szene
-      ? `Es ist genau dieselbe Szene wie auf ${nr(szene)}: derselbe Ort, dasselbe Licht, dieselbe Person mit derselben Kleidung – nur der Bildausschnitt und die Kamera sind anders, wie unten beschrieben.`
+      ? `${nr(szene)} ist ein anderes Foto aus demselben Shooting. Von ${nr(szene)} bleiben nur Ort, Licht, Person und Kleidung gleich. Dieses Foto ist ein neues, deutlich anderes Bild: ein neuer Bildausschnitt, ein anderer Kamerawinkel und Abstand und eine neue Pose, wie oben beschrieben – Bildaufbau, Kameraposition und Pose von ${nr(szene)} nicht übernehmen.`
       : "",
     kleidung
       ? `Sie trägt genau die Kleidung von ${nr(kleidung)}: derselbe Schnitt, derselbe Stoff, dieselben Farben und Details.`
       : "",
-    ...gegenstaende.map(
-      (r) =>
-        `Der Gegenstand aus ${nr(r)} sieht genau so aus wie dort: dieselbe Form, dieselben Farben, dasselbe Material.`
-    ),
     raum
       ? `Der Ort sieht genau so aus wie auf ${nr(raum)}, die Person steht natürlich darin, mit passendem Licht und Schatten.`
       : plan.weg.some((r) => r.was === "raum") || szene
@@ -351,7 +472,6 @@ export function shotKiPrompt(
     pose
       ? `Die Körperhaltung übernimmt die Person genau von der grauen Gliederpuppe auf ${nr(pose)}: dieselbe Haltung von Kopf, Oberkörper, Armen, Händen und Beinen${opts.spiegeln ? ", nur seitenverkehrt (links und rechts vertauscht)" : ""}. Die Puppe selbst kommt nicht ins Bild.`
       : "",
-    `Der Shot: ${worte}.`,
   ]
     .filter(Boolean)
     .join(" ")

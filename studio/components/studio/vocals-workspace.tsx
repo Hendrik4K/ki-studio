@@ -1,5 +1,11 @@
 "use client"
 
+/**
+ * Bereich „Vocals“: Text zu Sprache, Stimmen klonen und verwalten, Texte, Lippensynchron-Video.
+ * Aufträge über die Brücke (/local/vocals…, /local/stimmen), Zustand: lib/studio/vocals-job.ts.
+ * Audio zu Text steht in speech-to-text.tsx.
+ */
+
 import {
   Fragment,
   useCallback,

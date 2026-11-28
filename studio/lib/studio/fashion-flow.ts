@@ -1,3 +1,11 @@
+/**
+ * Daten und Regeln der Werkstatt-Leinwand (ohne Oberfläche): Baustein-Arten (BlockKind, BLOCKS, BLOCK_ORDER),
+ * Anschlüsse, Konstanten der Bausteine (Licht, Kamera, Formate), die Einträge der Seitenleiste (FLOWS,
+ * STUDIO_ENTRIES, GOLDEN_ENTRY, CHARAKTER_ENTRY, ENTRY_ORDER), fertige Abläufe (presetFlow, with*), und der
+ * gespeicherte Zustand useFashionFlows mit seinen Umzügen (migrate – bei neuen eingebauten Einträgen die
+ * Version erhöhen). Gezeichnet und gerechnet wird in components/studio/fashion-workshop.tsx.
+ */
+
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
@@ -312,7 +320,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   gwpose: {
     title: "Pose",
-    hint: "Die Pose der Figur aus der DAZ-Bibliothek – Grundposen zuerst. Ohne Wahl gilt die Standard-Pose der Vorlage aus „Blender-Modelle“.",
+    hint: "Die Pose der Figur aus der DAZ-Bibliothek – Grundposen zuerst. Ohne Wahl gilt die Standard-Pose der Vorlage aus „Modelle Kleiderschrank“.",
     inputs: [{ id: "modell", label: "Modell", type: "modell" }],
     output: "szene",
     // no longer offered: the pose is chosen in the Blender-Modell block itself, which links
@@ -350,7 +358,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   gwrender: {
     title: "Render",
-    hint: "Blender rendert die Szene. Oben im Kopf die AI: „Nur Render“ oder Blender und danach FLUX.2 Klein, FLUX 3 Klein oder Krea 2, die ein Foto daraus machen – mit allen Einstellungen des Modells und eigenem Prompt. „Render vs. AI“ zeigt beides als Schieber: das Blender-Bild unter dem AI-Foto. Jedes fertige Bild kommt als Projekt in den Ergebnis-Ordner rechts.",
+    hint: "Blender rendert die Szene. Mit „Render + AI“ (grün = an) macht danach FLUX.2 Klein, FLUX 3 Klein oder Krea 2 ein Foto daraus – mit allen Einstellungen des Modells und eigenem Prompt; der Vergleich zeigt das Blender-Bild unter dem AI-Foto, der Balken folgt der Maus. Das Format kommt aus der Kamera. Jedes fertige Bild kommt als Projekt in den Ergebnis-Ordner rechts.",
     inputs: [{ id: "szene", label: "Szene", type: "szene" }],
     ki: ["Blender + FLUX/Krea AI", "rendert die Szene, auf Wunsch fotorealistisch"],
     only: ["goldener"],
@@ -508,7 +516,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
   },
   kibild: {
     title: "KI-Bild mit Archiv",
-    hint: "Eine Person, ein Kleidungsstück, ein Gegenstand oder ein Hintergrund, mit KI gemalt: oben die Art wählen, beschreiben (auf Wunsch mit Referenzbildern – die nimmt FLUX 3 Klein) und „Bild erzeugen“. Das neue Bild steht groß da, das vorige rutscht ins Archiv darunter (höchstens 12 Bilder). Ein Klick im Archiv macht ein Bild wieder groß; der Stern merkt es sich – ist das Archiv voll, fällt das älteste Bild OHNE Stern heraus, Bilder mit Stern nie. Löschen nimmt ein Bild nur aus dem Archiv, die Datei bleibt in den Ergebnissen. Weitergegeben wird das große Bild – beim Gegenstand alle Bilder mit Stern (@1, @2 …), ohne Stern das große. Damit das Bild als Vorlage taugt, kommt je nach Art ein kurzer Satz dazu (z. B. „ganze Figur, heller Hintergrund“).",
+    hint: "Eine Person, ein Kleidungsstück, ein Gegenstand oder ein Hintergrund. Oben der Schalter „Beschreiben | Eigene Bilder“ – bei „Eigene Bilder“ eigene Bilder hineinziehen oder anklicken und aus der Bibliothek holen; weitergegeben werden alle der Reihe nach (beim Gegenstand als @1, @2 …). „Beschreiben“: mit KI gemalt – oben die Art wählen, beschreiben (auf Wunsch mit Referenzbildern – die nimmt FLUX 3 Klein) und „Bild erzeugen“. Das neue Bild steht groß da, das vorige rutscht ins Archiv darunter (höchstens 12 Bilder). Ein Klick im Archiv macht ein Bild wieder groß; der Stern merkt es sich – ist das Archiv voll, fällt das älteste Bild OHNE Stern heraus, Bilder mit Stern nie. Löschen nimmt ein Bild nur aus dem Archiv, die Datei bleibt in den Ergebnissen. Weitergegeben wird das große Bild – beim Gegenstand alle Bilder mit Stern (@1, @2 …), ohne Stern das große. Damit das Bild als Vorlage taugt, kommt je nach Art ein kurzer Satz dazu (z. B. „ganze Figur, heller Hintergrund“).",
     inputs: [],
     output: "bilder",
     ki: ["FLUX 3 Klein AI", "malt das Bild aus deinen Worten"],
@@ -642,7 +650,6 @@ export const RETIRED_BLOCKS: BlockKind[] = [
 /* ---------------------------------------------------------------- Blender-Modell */
 
 /** Where the camera stands, seen from the figure's front (0) clockwise from above: 90 is her right side. */
-export const MODEL_ANGLES = [0, 45, 90, 135, 180, -135, -90, -45] as const
 export const MODEL_ANGLE_LABEL: Record<number, string> = {
   0: "vorne",
   45: "schräg rechts",
@@ -711,6 +718,40 @@ export const LICHT_KIS = {
 export type LichtKi = keyof typeof LICHT_KIS
 /** The Lichtstufen' AI when none is chosen (Hendrik 21.11.2026: FLUX.2 Klein). */
 export const LICHT_KI_STANDARD: LichtKi = "flux2"
+/** The AI chooser in the headers of Lichtstufen, Shots and the Blender Studio's Render, in its order –
+    the short names shown there (LICHT_KIS has the long ones). One list for all three (Aufräumen 28.11.2026). */
+export const KI_WAHL: readonly [LichtKi, string][] = [
+    ["flux2", "FLUX.2 Klein"],
+    ["flux", "FLUX 3 Klein"],
+    ["krea", "Krea 2"],
+]
+/** FLUX.2 Klein's standard words in the Lichtstudio, Schärfentiefe-, Brennweiten- and Kamerapositionsstudio
+    (Hendrik 26.11.2026, Runde 6 – tested in all four: real person, same pose and light, no smears). English,
+    no backdrop (the studio's own background stays) and „person“: the flows do not know a figure's gender
+    (only the Blender Studio's library does), the guide image shows it anyway. „guide image“ is image 1 –
+    the bridge names it so for its ways s1–s3 and „multiref“ (comfy-bruecke.py, fuehrungsbild). FLUX 3 Klein
+    and Krea 2 keep their own standards. */
+export const FLUX2_FOTO_PROMPT =
+  "Sharp natural studio portrait photograph of a real person, keeping exactly the clothing, hairstyle, hair colour and styling shown in the guide image, rendered with real fabric texture, real skin with fine natural texture and real hair strands. Soft balanced exposure with lifted shadows. Same pose, framing and light direction as the guide image, facing the camera."
+/** Switching the AI in the header (Lichtstudio, Vergleich): the own words written for the AI before are
+    kept under its key (kiPrompte), the field shows the words kept for the new one – or its standard. */
+export function kiWechselPatch(
+  block: Pick<FlowBlock, "prompt" | "kiPrompte">,
+  von: LichtKi,
+  nach: LichtKi
+): Partial<FlowBlock> {
+  if (von === nach) return {}
+  const gemerkt: Partial<Record<LichtKi, string>> = { ...block.kiPrompte }
+  if (block.prompt !== undefined) gemerkt[von] = block.prompt
+  else delete gemerkt[von]
+  const prompt = gemerkt[nach]
+  delete gemerkt[nach]
+  return {
+    lichtKi: nach,
+    prompt,
+    kiPrompte: Object.keys(gemerkt).length ? gemerkt : undefined,
+  }
+}
 /** A FLUX Klein: it refines each Blender picture („veredeln“), then Blender's light goes back on it. */
 export function istFluxKi(ki: LichtKi): boolean {
   return ki !== "krea"
@@ -746,10 +787,6 @@ export type LichtVergleich = keyof typeof LICHT_VERGLEICHE
 
 export const AUSSCHNITTE = ["portraet", "closeup"] as const
 export type Ausschnitt = (typeof AUSSCHNITTE)[number]
-export const AUSSCHNITT_LABEL: Record<Ausschnitt, string> = {
-  portraet: "Porträt",
-  closeup: "Close-up",
-}
 export type ModelLight = (typeof MODEL_LIGHTS)[number] | LichtStufe
 export const MODEL_LIGHT_LABEL: Record<ModelLight, string> = {
   stufe1: "Führungslicht",
@@ -766,8 +803,6 @@ export const MODEL_BACKGROUNDS = ["grau", "transparent", "datei"] as const
 export type ModelBackground = (typeof MODEL_BACKGROUNDS)[number]
 export const MODEL_FORMATS = ["4:5", "2:3", "1:1", "9:16", "16:9"] as const
 export type ModelFormat = (typeof MODEL_FORMATS)[number]
-/** the bridge renders at most this many shots per run */
-export const MODEL_MAX_SHOTS = 48
 
 /** What the bridge found in the .blend. */
 export type ModelCheck = {
@@ -1337,6 +1372,9 @@ export type FlowBlock = {
   lichtVerhaeltnis?: [number, number]
   /** Lichtstufen: the AI for the photos (FLUX 3 Klein when not set) */
   lichtKi?: LichtKi
+  /** Lichtstufen and Vergleich (Runde 6): the own prompt of each AI not chosen now – switching back
+      brings it back (kiWechselPatch); `prompt` holds the one of the AI chosen */
+  kiPrompte?: Partial<Record<LichtKi, string>>
   /** Lichtstufen, Shots and the picture menus of the AI Studio (Hendrik 22.11.2026): the settings of
       each picture model changed by hand, by the model's key in the block (Lichtstufen: its LichtKi,
       Shots: „blender“ / „ki“, picture menus: the model's id) – what is missing runs at the standard */
@@ -1375,6 +1413,9 @@ export type FlowBlock = {
   raumQuelle?: "beschreiben"
   /** KI-Bild (AI Studio): what it paints – Person if not set */
   kiArt?: KiBildArt
+  /** KI-Bild (Hendrik 26.11.2026): „Eigene Bilder“ – it gives on its own pictures (`images`, in
+      order) instead of painting; not set: „Beschreiben“ (the model paints, the archive) */
+  kiQuelle?: "fotos"
   /** KI-Bild: the picture model (FLUX 3 Klein if not set or gone) */
   kiModell?: string
   /** KI-Bild: its shape (the kind's own if not set) and size (1 MP if not set) */
@@ -1396,8 +1437,17 @@ export type FlowBlock = {
     | "Aquarell-Skizze"
   /** Nahaufnahmen: the fields switched off (ids of CHARAKTER_KACHELN) */
   felderAus?: string[]
+  /** Nahaufnahmen (26.11.2026): the figure's own details Gemma found on the start picture (they replace
+      Hände, Kleidung, Schuhe) – and which start picture they belong to */
+  details?: { id: string; titel: string; motiv: string }[]
+  detailsVon?: string
   /** Nahaufnahmen: a field rolled anew with the dice keeps its own random value */
   feldSeeds?: Record<string, number>
+  /** Nahaufnahmen (Runde 5b V6): own words per field – they go with the field's text to the AI */
+  feldTexte?: Record<string, string>
+  /** Nahaufnahmen (Runde 5b V6): own close-ups – named, described, maybe circled red on the start
+      picture (the circle's part of the picture goes with it as a Vorlage). Results under „eigen-<id>“. */
+  nahEigen?: NahEigen[]
   result?: {
     bild?: string
     text?: FabricProfile
@@ -1472,10 +1522,26 @@ export type FlowPreset =
   | StudioPreset
 
 
+/** What the Fashion-Werkstatt is called on screen (Hendrik 26.11.2026, Runde 5 Punkt 24: its
+    pattern AI ChatGarment comes partly from the Max-Planck-Institut für Intelligente Systeme) – the
+    ids („schneiderei“, „fashion“ …) stay. */
+export const FASHION_NAME = "Fashion Max Planck"
+
+/** An own close-up of the Charakter-Sheet (Runde 5b V6): a circle on the start picture (0 … 1 of its
+    width and height: middle and radii) marks what it shows. */
+export type NahEigen = {
+  id: string
+  name: string
+  text?: string
+  kreis?: { x: number; y: number; rx: number; ry: number }
+}
+/** What the Charakter-Sheet workflow is called on screen (Runde 5b V5) – ids and folders stay. */
+export const CHARAKTER_NAME = "Character Sheet Pro"
+
 export const FLOWS: { id: FlowPreset; title: string; hint: string }[] = [
   {
     id: "schneiderei",
-    title: "Fashion-Werkstatt",
+    title: FASHION_NAME,
     hint: "Kleidung von einem Foto für die Schneiderei aufbereiten: Stoff-Steckbrief, Schnittmuster, auf Wunsch 3D-Kleidung und die Schneider-Mappe.",
   },
   {
@@ -1495,7 +1561,7 @@ export const FLOWS: { id: FlowPreset; title: string; hint: string }[] = [
   },
   {
     id: "charakter",
-    title: "Charakter-Sheet",
+    title: CHARAKTER_NAME,
     hint: "Eine Figur von allen Seiten: Fotos hineinziehen oder die Person beschreiben – daraus entstehen sieben Nahaufnahmen (Seite, vorne, hinten, Gesicht, Hände, Kleidung, Schuhe), ein Blatt und ein Ordner mit allem.",
   },
   {
@@ -1597,9 +1663,11 @@ const GOLDEN_ENTRY: WorkshopEntry = {
     Blender-Modell block picks one (components/studio/blender-modelle.tsx). A page of its own, not a
     canvas; it cannot be deleted (sidebar.tsx). */
 export const BLENDER_MODELLE_ID = "blender-modelle"
+/** „Modelle Kleiderschrank“ since Runde 6 (Hendrik 26.11.2026, version 24); the id stays */
+export const KLEIDERSCHRANK_NAME = "Modelle Kleiderschrank"
 const BLENDER_MODELLE_ENTRY: WorkshopEntry = {
   id: BLENDER_MODELLE_ID,
-  title: "Blender-Modelle Kleiderschrank",
+  title: KLEIDERSCHRANK_NAME,
   icon: "user",
 }
 
@@ -1609,7 +1677,7 @@ const BLENDER_MODELLE_ENTRY: WorkshopEntry = {
 export const CHARAKTER_ID = "charakter-sheet"
 const CHARAKTER_ENTRY: WorkshopEntry = {
   id: CHARAKTER_ID,
-  title: "Charakter-Sheet",
+  title: CHARAKTER_NAME,
   icon: "idcard",
   preset: "charakter",
 }
@@ -1722,7 +1790,7 @@ const DEFAULT_ENTRIES: WorkshopEntry[] = sortEntries([
   CHARAKTER_ENTRY,
   {
     id: "schneiderei",
-    title: "Fashion-Werkstatt",
+    title: FASHION_NAME,
     icon: "ruler",
     preset: "schneiderei",
   },
@@ -1735,7 +1803,7 @@ const DEFAULT_ENTRIES: WorkshopEntry[] = sortEntries([
 function shelve(entries: WorkshopEntry[]): WorkshopEntry[] {
   return entries.map((e) =>
     e.id === "schneiderei" && e.title === "Foto → Schneiderei"
-      ? { ...e, title: "Fashion-Werkstatt" }
+      ? { ...e, title: FASHION_NAME }
       : !e.pinned &&
           (SHELVED.includes(e.id) || /^Photoshoot (Test|Fotoset)$/.test(e.title))
         ? { ...e, hidden: true }
@@ -2365,7 +2433,7 @@ export const useFashionFlows = create<FlowState>()(
       // KI-Kiste: nur das Grundgerüst – dort entstehen eigene, größere Abläufe
       active: AUF_KISTE ? MAIN_FLOW : "schneiderei",
       entries: AUF_KISTE ? [] : DEFAULT_ENTRIES,
-      main: { title: "Fashion-Werkstatt", pinned: true, hidden: false },
+      main: { title: FASHION_NAME, pinned: true, hidden: false },
       durations: {},
       setDuration: (kind, seconds) =>
         set((s) => ({ durations: { ...s.durations, [kind]: seconds } })),
@@ -2493,7 +2561,10 @@ export const useFashionFlows = create<FlowState>()(
       //     Position block – the Kamera block moves the person (Hendrik 21.11.2026)
       // 21: the Tutorials are called „Lichtstudio“, „Brennweitenstudio“, „Schärfentiefestudio“ and
       //     „Kamerapositionsstudio“ (Hendrik 22.11.2026, see STUDIO_NAMEN)
-      version: 21,
+      // 22: „Fashion-Werkstatt“ is called „Fashion Max Planck“ (Hendrik 26.11.2026, see FASHION_NAME)
+      // 23: „Charakter-Sheet“ is called „Character Sheet Pro“ (Runde 5b V5, see CHARAKTER_NAME)
+      // 24: „Blender-Modelle Kleiderschrank“ is called „Modelle Kleiderschrank“ (Runde 6, see KLEIDERSCHRANK_NAME)
+      version: 24,
       migrate: (stored, version) => {
         const state = stored as Partial<FlowState>
         try {
@@ -2624,6 +2695,29 @@ export const useFashionFlows = create<FlowState>()(
             )
           if (version < 21 && state?.entries)
             state.entries = state.entries.map(studioName)
+          if (version < 22) {
+            if (state?.entries)
+              state.entries = state.entries.map((e) =>
+                e.id === "schneiderei" && e.title === "Fashion-Werkstatt"
+                  ? { ...e, title: FASHION_NAME }
+                  : e
+              )
+            if (state?.main?.title === "Fashion-Werkstatt")
+              state.main = { ...state.main, title: FASHION_NAME }
+          }
+          if (version < 23 && state?.entries)
+            state.entries = state.entries.map((e) =>
+              e.id === CHARAKTER_ID && e.title === "Charakter-Sheet"
+                ? { ...e, title: CHARAKTER_NAME }
+                : e
+            )
+          if (version < 24 && state?.entries)
+            state.entries = state.entries.map((e) =>
+              e.id === BLENDER_MODELLE_ID &&
+              (e.title === "Blender-Modelle Kleiderschrank" || e.title === "Blender-Modelle")
+                ? { ...e, title: KLEIDERSCHRANK_NAME }
+                : e
+            )
           // 20: the Position block is gone – the Kamera block links straight into the light
           const gw20 = state.flows?.[GOLDEN_ENTRY.id]
           if (version < 20 && gw20?.blocks && gw20.links) {
@@ -2711,6 +2805,9 @@ export type WorkshopRun = {
   runIds: string[]
   /** stops the run (the X on the sidebar row) */
   stop: () => void
+  /** the workflow that runs (Runde 5 Punkt 22: the others stay open to look at meanwhile – their
+      „Ablauf starten“ is grey, there is only one queue on the card) */
+  flow?: string
 }
 
 export const useWorkshopRun = create<{ run: WorkshopRun | null }>(() => ({
@@ -2722,4 +2819,22 @@ export function patchWorkshopRun(
 ) {
   const run = useWorkshopRun.getState().run
   if (run) useWorkshopRun.setState({ run: { ...run, ...patch(run) } })
+}
+
+/** Runde 6 (Hendrik 26.11.2026): workflows waiting for the running one – „In Warteschlange schicken“
+    on a grey „Ablauf starten“. When the run ends, the first of them starts by itself (the workshop
+    stays loaded meanwhile, layouts/studio.tsx). Each workflow at most once; lives only in this tab. */
+export const useAblaufReihe = create<{ reihe: string[] }>(() => ({
+  reihe: [],
+}))
+
+export function ablaufEinreihen(flow: string) {
+  useAblaufReihe.setState((s) =>
+    s.reihe.includes(flow) ? s : { reihe: [...s.reihe, flow] }
+  )
+}
+
+/** out of the waiting list – the ones after it move up */
+export function ablaufHerausnehmen(flow: string) {
+  useAblaufReihe.setState((s) => ({ reihe: s.reihe.filter((f) => f !== flow) }))
 }

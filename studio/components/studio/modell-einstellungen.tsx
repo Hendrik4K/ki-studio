@@ -7,6 +7,7 @@ import { gueltigeWerte, modellFelder } from "@/lib/studio/modell-werte"
 import type { ModellWert } from "@/lib/studio/modell-werte"
 import { cn } from "@/lib/utils"
 import { Slider } from "@/components/ui/slider"
+import { BubbleWahl } from "@/components/studio/bubble-wahl"
 import {
   settingHint,
   settingLabel,
@@ -22,6 +23,10 @@ import {
 
 const SELECT =
   "w-full cursor-pointer appearance-none rounded-md border border-white/10 bg-black/30 py-0.5 pr-5 pl-1.5 text-[12.5px] font-medium text-foreground outline-none focus:border-primary/60 disabled:cursor-default disabled:opacity-50 [&>option]:bg-neutral-900"
+
+/** Runde 6 (Hendrik 26.11.2026): bis zu so vielen Werten Pillen mit gleitender Bubble (BubbleWahl),
+    bei mehr bleibt das Ausklappfeld */
+const BUBBLE_BIS = 6
 
 const zahl = (wert: number) =>
   wert.toLocaleString("de-DE", { maximumFractionDigits: 2 })
@@ -117,7 +122,15 @@ export function ModellEinstellungen({
               >
                 {settingLabel(key)}
               </span>
-              {field.type === "enum" ? (
+              {field.type === "enum" && field.values.length <= BUBBLE_BIS ? (
+                <BubbleWahl
+                  label={settingLabel(key)}
+                  werte={field.values}
+                  wert={String(wert ?? basis)}
+                  disabled={disabled}
+                  onWahl={setzen}
+                />
+              ) : field.type === "enum" ? (
                 <span className="relative min-w-0 flex-1">
                   <select
                     aria-label={settingLabel(key)}

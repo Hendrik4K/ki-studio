@@ -67,11 +67,6 @@ export async function loadTraining(id: unknown): Promise<unknown> {
   return bridge("GET", `/local/modelltraining/${id}`)
 }
 
-/** Fertige Charaktere für „Bild erzeugen“ und die Fashion-Werkstatt. */
-export async function loadCharacters(): Promise<unknown> {
-  return bridge("GET", "/local/modelltraining/charaktere")
-}
-
 const ACTIONS = new Set([
   "neu",
   "fotos",
@@ -85,6 +80,7 @@ const ACTIONS = new Set([
   "loeschen",
   "vorlage",
   "bewerten",
+  "einstellungen",
 ])
 
 export async function trainingAction(data: unknown): Promise<unknown> {

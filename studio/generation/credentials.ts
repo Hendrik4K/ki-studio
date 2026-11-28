@@ -1,22 +1,18 @@
+/**
+ * Schlüssel für die Brücke. Die Brücke auf diesem PC und auf kiste braucht keinen eigenen Schlüssel:
+ * Server-Code schickt „lokal“ (auf kiste wird daraus KI_ZUGANG). Der Zugang zu kiste selbst läuft über
+ * das signierte Cookie aus `lib/studio/zugang.ts`, nicht hierüber.
+ *
+ * Das Cookie `api_key` stammt aus der Zeit der Higgsfield-Cloud (Dialog am 28.11.2026 entfernt). Ein noch
+ * gespeichertes wird weiter gelesen, damit sich nichts ändert; neu gesetzt wird es nicht mehr.
+ */
 export const PLATFORM_KEY_COOKIE = "api_key"
-
-export const PLATFORM_KEY_COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "lax" as const,
-  path: "/",
-  maxAge: 60 * 60 * 24 * 30,
-}
 
 export class MissingCredentialsError extends Error {
   constructor() {
-    super("Für Cloud-Modelle fehlt der Higgsfield-Schlüssel – in der Seitenleiste unten eintragen.")
+    super("Die Brücke ist weder auf diesem PC noch auf kiste eingestellt – HF_API_BASE_URL prüfen.")
     this.name = "MissingCredentialsError"
   }
-}
-
-export function encodeCredentials(apiKey: string): string {
-  return JSON.stringify({ apiKey })
 }
 
 export function decodeCredentials(
@@ -35,17 +31,6 @@ export function decodeCredentials(
   }
 }
 
-export function parseCredentialInput(data: unknown): { apiKey: string } {
-  if (data === null || typeof data !== "object" || Array.isArray(data)) {
-    throw new Error("Bitte einen Schlüssel eingeben")
-  }
-  const record = data as { apiKey?: unknown; api_key?: unknown }
-  const apiKey = record.apiKey ?? record.api_key
-  if (typeof apiKey !== "string" || !apiKey.trim())
-    throw new Error("Bitte einen Schlüssel eingeben")
-  return { apiKey: requireApiKey(apiKey) }
-}
-
 export function toAuthorizationHeader(apiKey: string): string {
   // KI-Kiste: die Brücke dort nimmt nur den Zugangsschlüssel an (studio/lib/studio/zugang.ts)
   if (apiKey === "lokal" && process.env.KI_ZUGANG) return `Key ${process.env.KI_ZUGANG}`
@@ -54,10 +39,7 @@ export function toAuthorizationHeader(apiKey: string): string {
 
 function requireApiKey(apiKey: string): string {
   const key = apiKey.trim()
-  if (!key) throw new Error("Bitte einen Schlüssel eingeben")
-  if (/[^\x21-\x7E]/.test(key))
-    throw new Error(
-      "Füge den Schlüssel genau so ein, wie er auf open.higgsfield.ai kopiert wurde"
-    )
+  if (!key) throw new Error("Der Schlüssel fehlt")
+  if (/[^\x21-\x7E]/.test(key)) throw new Error("Der Schlüssel enthält ungültige Zeichen")
   return key
 }

@@ -5,11 +5,12 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import {
   Boxes,
   Check,
-  Copy,
   ImagePlus,
   Loader2,
   Pause,
+  Pencil,
   Play,
+  RotateCcw,
   Plus,
   Sparkles,
   Star,
@@ -19,6 +20,7 @@ import {
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { ToolPills } from "@/components/studio/tool-bar"
 import {
   loadTraining,
   loadTrainings,
@@ -66,6 +68,9 @@ type Summary = {
   vorlage_von?: string | null
   bewertung?: number | null
   kurve?: CurveHint | null
+  format?: string
+  /** a saved training state exists: "Weiter trainieren" can go on from the last step */
+  kann_weiter?: boolean
 }
 
 /** What the bridge reads from the loss curve – deliberately weak, see kurven_hinweis() in bruecke_training.py. */
@@ -86,6 +91,7 @@ type Detail = {
   gesamt: number
   abschnitt: number
   aufloesung: number
+  format: string
   soll: string
   gewaehlt: number | null
   phase: Phase
@@ -99,11 +105,37 @@ type Detail = {
   fotos: Photo[]
   stufen: Stage[]
   kurve: [number, number][]
-  eingerichtet: { ok: boolean; fehlt: string[]; rechner: "pc" | "kiste" }
+  eingerichtet: {
+    ok: boolean
+    fehlt: string[]
+    rechner: "pc" | "kiste"
+    /** what this machine's card can train (bridge: aufloesungen()) */
+    aufloesungen?: number[]
+    formate?: string[]
+  }
 }
 
 const ACCEPTED = ["image/jpeg", "image/png", "image/webp"]
-const LENGTHS = [1000, 2000, 3000]
+const STEP_CHOICES = [1000, 2000, 3000, 4000, 5000]
+const MAX_STEPS = 6000
+
+const FORMAT_LABEL: Record<string, string> = {
+  anpassen: "passt sich an",
+  "1:1": "1:1",
+  "3:4": "3:4",
+  "4:3": "4:3",
+  "2:3": "2:3",
+  "16:9": "16:9",
+  "9:16": "9:16",
+}
+
+/** "festes Format" picked: portrait photos of people fit 3:4 best */
+const DEFAULT_FIXED_FORMAT = "3:4"
+
+/** "Weiter trainieren" on a finished model: the next full thousand. */
+function nextTotal(done: number) {
+  return Math.min(MAX_STEPS, Math.floor(done / 1000) * 1000 + 1000)
+}
 const RUNNING: Phase[] = ["wartet", "vorbereiten", "training", "beschriften"]
 
 const PHASE_LABEL: Record<Phase, string> = {
@@ -151,7 +183,6 @@ export function ModelTraining() {
   const [detail, setDetail] = useState<Detail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [newName, setNewName] = useState("")
   const [hint, setHint] = useState<string[]>([])
 
   const refresh = useCallback(async () => {
@@ -197,14 +228,32 @@ export function ModelTraining() {
     }
   }
 
-  const create = async () => {
-    const name = newName.trim()
-    if (!name) return
+  const create = async (name: string) => {
     const result = await act("neu", { aktion: "neu", name })
     if (result && typeof result.id === "string") {
-      setNewName("")
       setSelected(result.id)
+      return true
     }
+    return false
+  }
+
+  const rename = (id: string, name: string) =>
+    void act("umbenennen", { aktion: "umbenennen", id, name })
+
+  const scrollToTraining = () =>
+    document
+      .getElementById("training-bereich")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" })
+
+  // a finished model goes on: raise the total, open it – the user starts it there
+  const continueTraining = async (id: string, done: number) => {
+    const result = await act("weiter", {
+      aktion: "einstellungen",
+      id,
+      gesamt: nextTotal(done),
+    })
+    setSelected(id)
+    if (result) scrollToTraining()
   }
 
   const fromTemplate = async (id: string) => {
@@ -228,7 +277,8 @@ export function ModelTraining() {
             <h1 className="text-q-headline-sm-semi-bold">Eigene Modelle</h1>
             <p className="text-q-body-sm-regular text-q-text-secondary">
               Alles, was du selbst trainiert hast – eigene Charaktere als LoRA
-              für FLUX.2 Klein. Neu trainieren geht mit einem Klick.
+              für FLUX.2 Klein. Ein Neustart mit denselben Fotos geht mit einem
+              Klick.
             </p>
           </div>
         </header>
@@ -253,11 +303,10 @@ export function ModelTraining() {
           busy={busy}
           onOpen={(id) => {
             setSelected(id)
-            document
-              .getElementById("training-bereich")
-              ?.scrollIntoView({ behavior: "smooth", block: "start" })
+            scrollToTraining()
           }}
           onTemplate={(id) => void fromTemplate(id)}
+          onContinue={(id, done) => void continueTraining(id, done)}
           onRate={(id, value) =>
             void act("bewerten", { aktion: "bewerten", id, wert: value })
           }
@@ -268,71 +317,21 @@ export function ModelTraining() {
         </h2>
         <div className="grid gap-5 md:grid-cols-[15rem_minmax(0,1fr)]">
           <aside className="flex flex-col gap-2">
-            <form
-              className="flex gap-2"
-              onSubmit={(event) => {
-                event.preventDefault()
-                void create()
-              }}
-            >
-              <Input
-                value={newName}
-                onChange={(event) => setNewName(event.target.value)}
-                placeholder="Name des Charakters"
-                aria-label="Name des neuen Charakters"
-                maxLength={60}
-              />
-              <Button
-                type="submit"
-                variant="outline"
-                size="icon"
-                aria-label="Neuen Charakter anlegen"
-                disabled={!newName.trim() || busy !== null}
-              >
-                <Plus />
-              </Button>
-            </form>
+            <NewCharacter busy={busy !== null} onCreate={create} />
             {list.length === 0 ? (
               <p className="px-1 text-q-caption-sm-regular text-q-text-secondary">
-                Noch kein Charakter. Gib oben einen Namen ein, zum Beispiel
-                „Lena“, und lege dann ihre Fotos ab.
+                Noch kein Charakter. Klick auf „Neuer Charakter“, gib einen
+                Namen ein, zum Beispiel „Lena“, und lege dann ihre Fotos ab.
               </p>
             ) : null}
             {list.map((item) => (
-              <button
+              <CharacterRow
                 key={item.id}
-                type="button"
-                onClick={() => setSelected(item.id)}
-                aria-pressed={item.id === selected}
-                className={cn(
-                  "flex items-center gap-3 rounded-xl border p-2 text-left transition-colors",
-                  item.id === selected
-                    ? "border-primary/60 bg-primary/10"
-                    : "border-white/8 bg-white/[0.02] hover:bg-white/5"
-                )}
-              >
-                <span className="size-11 shrink-0 overflow-hidden rounded-lg bg-white/5">
-                  {item.bild ? (
-                    <img
-                      src={item.bild}
-                      alt=""
-                      className="size-full object-cover"
-                    />
-                  ) : null}
-                </span>
-                <span className="flex min-w-0 flex-col">
-                  <span className="truncate text-q-body-sm-medium">
-                    {item.name}
-                  </span>
-                  <span className="truncate text-q-caption-sm-regular text-q-text-secondary">
-                    {item.gewaehlt
-                      ? `fertig · Stand ${item.gewaehlt}`
-                      : RUNNING.includes(item.phase)
-                        ? `${PHASE_LABEL[item.phase]} · ${item.schritt}/${item.gesamt}`
-                        : `${PHASE_LABEL[item.phase]} · ${item.fotos} Fotos`}
-                  </span>
-                </span>
-              </button>
+                item={item}
+                selected={item.id === selected}
+                onSelect={() => setSelected(item.id)}
+                onRename={(name) => rename(item.id, name)}
+              />
             ))}
           </aside>
 
@@ -343,6 +342,7 @@ export function ModelTraining() {
               busy={busy}
               hint={hint}
               act={act}
+              onRename={(name) => rename(detail.id, name)}
               onTemplate={() => void fromTemplate(detail.id)}
               onHint={setHint}
               onError={setError}
@@ -351,7 +351,10 @@ export function ModelTraining() {
             <section className="flex min-h-64 flex-col justify-center gap-3 rounded-2xl border border-white/8 bg-white/[0.02] p-6">
               <h2 className="text-q-body-md-medium">So geht es</h2>
               <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-q-body-sm-regular text-q-text-secondary">
-                <li>Links einen Namen eingeben und anlegen.</li>
+                <li>
+                  Links auf „Neuer Charakter“ klicken, Namen eingeben, mit Enter
+                  oder dem grünen Haken anlegen.
+                </li>
                 <li>
                   20 bis 30 gute Fotos der Person hineinziehen: scharf, nur
                   diese Person, verschiedenes Licht, verschiedene Orte und
@@ -382,11 +385,13 @@ function TrainingDetail({
   busy,
   hint,
   act,
+  onRename,
   onTemplate,
   onHint,
   onError,
 }: {
   detail: Detail
+  onRename: (name: string) => void
   busy: string | null
   hint: string[]
   act: (
@@ -402,7 +407,6 @@ function TrainingDetail({
     all: number
   } | null>(null)
   const [dragging, setDragging] = useState(false)
-  const [length, setLength] = useState(detail.gesamt)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -458,16 +462,19 @@ function TrainingDetail({
       <section className="flex flex-col gap-4 rounded-2xl border border-white/8 bg-white/[0.02] p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <h2 className="truncate text-q-headline-sm-semi-bold">
-              {detail.name}
-            </h2>
+            <EditableName
+              name={detail.name}
+              onRename={onRename}
+              className="text-q-headline-sm-semi-bold"
+            />
             <p className="text-q-caption-sm-regular text-q-text-secondary">
               Erkennungswort{" "}
               <code className="text-foreground">{detail.trigger}</code>
               {" · "}
               {detail.eingerichtet.rechner === "kiste"
-                ? "trainiert auf kiste (W7900, 1024 px)"
+                ? "trainiert auf kiste (W7900)"
                 : "trainiert auf diesem PC (RX 7800 XT, Sparmodus)"}
+              {` · ${detail.aufloesung} px · Format ${FORMAT_LABEL[detail.format ?? "anpassen"] ?? detail.format}`}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -488,11 +495,12 @@ function TrainingDetail({
                   void act("start", {
                     aktion: "start",
                     id: detail.id,
-                    gesamt: length,
+                    gesamt: detail.gesamt,
                   })
                 }
                 disabled={
                   busy !== null ||
+                  detail.erledigt >= detail.gesamt ||
                   detail.phase === "beschriften" ||
                   detail.fotos.length < 5 ||
                   !detail.eingerichtet.ok
@@ -510,15 +518,15 @@ function TrainingDetail({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Als Vorlage für ein neues Training"
-                title="Als Vorlage für ein neues Training: gleiche Fotos, Texte und Einstellungen"
+                aria-label="Neustart mit denselben Fotos"
+                title="Neustart: neues Training mit denselben Fotos und Beschriftungen, Einstellungen frei wählbar"
                 onClick={onTemplate}
                 disabled={busy !== null}
               >
                 {busy === "vorlage" ? (
                   <Loader2 className="animate-spin" />
                 ) : (
-                  <Copy />
+                  <RotateCcw />
                 )}
               </Button>
             ) : null}
@@ -590,27 +598,17 @@ function TrainingDetail({
             </div>
           ) : null}
           {!training ? (
-            <div className="flex flex-wrap items-center gap-2 text-q-caption-sm-regular text-q-text-secondary">
-              Länge:
-              {LENGTHS.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={length === value}
-                  disabled={value <= detail.erledigt}
-                  onClick={() => setLength(value)}
-                  className={cn(
-                    "rounded-full border px-2.5 py-0.5 transition-colors disabled:opacity-40",
-                    length === value
-                      ? "border-primary/60 bg-primary/10 text-foreground"
-                      : "border-white/10 hover:bg-white/5"
-                  )}
-                >
-                  {value} Schritte
-                </button>
-              ))}
-              <span>– Zwischenstand alle {detail.abschnitt} Schritte</span>
-            </div>
+            <TrainingSettings
+              detail={detail}
+              busy={busy !== null}
+              onChange={(values) =>
+                void act("einstellungen", {
+                  aktion: "einstellungen",
+                  id: detail.id,
+                  ...values,
+                })
+              }
+            />
           ) : null}
           {detail.kurve.length > 2 ? <LossCurve points={detail.kurve} /> : null}
         </div>
@@ -913,6 +911,7 @@ function ModelOverview({
   busy,
   onOpen,
   onTemplate,
+  onContinue,
   onRate,
 }: {
   items: Summary[]
@@ -920,6 +919,7 @@ function ModelOverview({
   busy: string | null
   onOpen: (id: string) => void
   onTemplate: (id: string) => void
+  onContinue: (id: string, done: number) => void
   onRate: (id: string, value: number) => void
 }) {
   return (
@@ -949,6 +949,9 @@ function ModelOverview({
               busy={busy}
               onOpen={() => onOpen(item.id)}
               onTemplate={() => onTemplate(item.id)}
+              onContinue={() =>
+                onContinue(item.id, item.erledigt ?? item.schritt)
+              }
               onRate={(value) => onRate(item.id, value)}
             />
           ))}
@@ -964,6 +967,7 @@ function ModelCard({
   busy,
   onOpen,
   onTemplate,
+  onContinue,
   onRate,
 }: {
   item: Summary
@@ -971,9 +975,16 @@ function ModelCard({
   busy: string | null
   onOpen: () => void
   onTemplate: () => void
+  onContinue: () => void
   onRate: (value: number) => void
 }) {
   const done = item.erledigt ?? item.schritt
+  // finished, but the loss curve still falls: offer to go on from the saved state
+  const canContinue =
+    !!item.kann_weiter &&
+    item.kurve?.urteil === "lernt" &&
+    done >= item.gesamt &&
+    done < MAX_STEPS
   const time = item.trainingszeit_s ? duration(item.trainingszeit_s) : null
   const facts: [string, string | null][] = [
     ["Basismodell", item.basis ?? "FLUX.2 Klein Base 4B"],
@@ -987,6 +998,9 @@ function ModelCard({
       "Einstellungen",
       [
         item.aufloesung ? `${item.aufloesung} px` : null,
+        item.format && item.format !== "anpassen"
+          ? `Format ${item.format}`
+          : null,
         item.rang ? `Rang ${item.rang}` : null,
         `${item.fotos} Fotos`,
       ]
@@ -1043,23 +1057,39 @@ function ModelCard({
               : "zu kurz für eine Aussage"}
           </dd>
         </dl>
-        <div className="mt-auto flex gap-2">
+        <div className="mt-auto flex flex-wrap gap-1.5 [&>button]:px-2">
           <Button variant="outline" size="sm" onClick={onOpen}>
             Öffnen
           </Button>
+          {canContinue ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onContinue}
+              disabled={busy !== null}
+              title={`Macht beim letzten Stand (Schritt ${done}) weiter, bis ${nextTotal(done)} Schritte – gestartet wird erst mit „Weiter trainieren“ im Training unten.`}
+            >
+              {busy === "weiter" ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <Play />
+              )}
+              Weiter trainieren
+            </Button>
+          ) : null}
           <Button
             variant="outline"
             size="sm"
             onClick={onTemplate}
             disabled={busy !== null || item.fotos === 0}
-            title="Legt ein neues Training mit denselben Fotos, Beschriftungen und Einstellungen an – gestartet wird es erst mit „Training starten“."
+            title="Neustart mit denselben Fotos und Beschriftungen: unten öffnet sich ein neues Training, dort wählst du Schritte, Auflösung und Format neu – gestartet wird erst mit „Training starten“. Das alte Modell bleibt, bis du es löschst."
           >
             {busy === "vorlage" ? (
               <Loader2 className="animate-spin" />
             ) : (
-              <Copy />
+              <RotateCcw />
             )}
-            Neu trainieren
+            Neustart
           </Button>
         </div>
       </div>
@@ -1099,5 +1129,319 @@ function Stars({
         </button>
       ))}
     </span>
+  )
+}
+
+/** The dashed "+ Neuer Charakter" tile; a click turns it into a name field with X (cancel) and a green tick
+    (create) – Enter creates as well (Hendrik 26.11.2026). */
+function NewCharacter({
+  busy,
+  onCreate,
+}: {
+  busy: boolean
+  onCreate: (name: string) => Promise<boolean>
+}) {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState("")
+  const cancel = () => {
+    setName("")
+    setOpen(false)
+  }
+  const submit = async () => {
+    const value = name.trim()
+    if (!value || busy) return
+    if (await onCreate(value)) cancel()
+  }
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex h-15 items-center justify-center gap-2 rounded-xl border border-dashed border-white/20 text-q-body-sm-medium text-q-text-secondary transition-colors hover:border-white/40 hover:bg-white/5 hover:text-foreground"
+      >
+        <Plus className="size-5 text-white" />
+        Neuer Charakter
+      </button>
+    )
+  return (
+    <form
+      className="flex h-15 items-center gap-1.5 rounded-xl border border-dashed border-white/30 px-1.5"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+    >
+      <button
+        type="button"
+        aria-label="Abbrechen"
+        onClick={cancel}
+        className="flex size-8 shrink-0 items-center justify-center rounded-full text-q-text-secondary hover:bg-white/8 hover:text-foreground"
+      >
+        <X className="size-4" />
+      </button>
+      <Input
+        autoFocus
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") cancel()
+        }}
+        placeholder="Name, z. B. Lena"
+        aria-label="Name des neuen Charakters"
+        maxLength={60}
+        className="h-8 min-w-0"
+      />
+      <button
+        type="submit"
+        aria-label="Charakter anlegen"
+        disabled={!name.trim() || busy}
+        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-black transition-colors hover:bg-emerald-400 disabled:opacity-40"
+      >
+        {busy ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : (
+          <Check className="size-4" />
+        )}
+      </button>
+    </form>
+  )
+}
+
+/** A name with a grey pencil on hover; the pencil (or, where `clickName`, the name) turns it into a field –
+    Enter or leaving it saves, Escape cancels. */
+function EditableName({
+  name,
+  onRename,
+  className,
+  clickName = true,
+}: {
+  name: string
+  onRename: (name: string) => void
+  className?: string
+  clickName?: boolean
+}) {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState(name)
+  const start = () => {
+    setValue(name)
+    setEditing(true)
+  }
+  const save = () => {
+    setEditing(false)
+    const next = value.trim()
+    if (next && next !== name) onRename(next)
+  }
+  if (editing)
+    return (
+      <Input
+        autoFocus
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={save}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") save()
+          if (event.key === "Escape") setEditing(false)
+        }}
+        maxLength={60}
+        aria-label="Neuer Name"
+        className="relative z-10 h-8"
+      />
+    )
+  return (
+    <span className="group/name flex min-w-0 items-center gap-1.5">
+      {clickName ? (
+        <button
+          type="button"
+          onClick={start}
+          title="Umbenennen"
+          className={cn("truncate text-left", className)}
+        >
+          {name}
+        </button>
+      ) : (
+        <span className={cn("truncate", className)}>{name}</span>
+      )}
+      <button
+        type="button"
+        onClick={start}
+        aria-label={`„${name}“ umbenennen`}
+        className="relative z-10 shrink-0 text-q-text-tertiary opacity-0 transition-opacity group-hover/name:opacity-100 group-hover/row:opacity-100 hover:text-foreground focus-visible:opacity-100"
+      >
+        <Pencil className="size-3.5" />
+      </button>
+    </span>
+  )
+}
+
+/** One character in the list: a click opens it, the pencil beside the name renames it. */
+function CharacterRow({
+  item,
+  selected,
+  onSelect,
+  onRename,
+}: {
+  item: Summary
+  selected: boolean
+  onSelect: () => void
+  onRename: (name: string) => void
+}) {
+  return (
+    <div
+      className={cn(
+        "group/row relative flex items-center gap-3 rounded-xl border p-2 transition-colors",
+        selected
+          ? "border-primary/60 bg-primary/10"
+          : "border-white/8 bg-white/[0.02] hover:bg-white/5"
+      )}
+    >
+      {/* the whole row opens the character; name field and pencil sit above it */}
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={selected}
+        aria-label={`${item.name} öffnen`}
+        className="absolute inset-0 rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      />
+      <span className="pointer-events-none size-11 shrink-0 overflow-hidden rounded-lg bg-white/5">
+        {item.bild ? (
+          <img src={item.bild} alt="" className="size-full object-cover" />
+        ) : null}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <EditableName
+          name={item.name}
+          onRename={onRename}
+          clickName={false}
+          className="text-q-body-sm-medium"
+        />
+        <span className="pointer-events-none truncate text-q-caption-sm-regular text-q-text-secondary">
+          {item.gewaehlt
+            ? `fertig · Stand ${item.gewaehlt}`
+            : RUNNING.includes(item.phase)
+              ? `${PHASE_LABEL[item.phase]} · ${item.schritt}/${item.gesamt}`
+              : `${PHASE_LABEL[item.phase]} · ${item.fotos} Fotos`}
+        </span>
+      </span>
+    </div>
+  )
+}
+
+/** Steps, resolution and picture format as pill bars (style of the tool bar). Resolution and format only before
+    the first step – a saved state belongs to its pictures. Every change is saved at once; nothing starts. */
+function TrainingSettings({
+  detail,
+  busy,
+  onChange,
+}: {
+  detail: Detail
+  busy: boolean
+  onChange: (values: Record<string, unknown>) => void
+}) {
+  const fresh = detail.erledigt === 0
+  const steps = [...new Set([...STEP_CHOICES, detail.gesamt])]
+    .filter((value) => value > detail.erledigt && value <= MAX_STEPS)
+    .sort((a, b) => a - b)
+  const resolutions = detail.eingerichtet.aufloesungen ?? [512, 768, 1024]
+  const format = detail.format ?? "anpassen"
+  const fixed = format !== "anpassen"
+  const formats = detail.eingerichtet.formate ?? Object.keys(FORMAT_LABEL)
+  const pick = (values: Record<string, unknown>) => {
+    if (!busy) onChange(values)
+  }
+  const row = (label: string, bar: React.ReactNode, note?: string) => (
+    <div className="grid gap-1.5 sm:grid-cols-[6.5rem_minmax(0,1fr)] sm:items-center sm:gap-3">
+      <span className="text-q-caption-sm-medium text-q-text-secondary">
+        {label}
+      </span>
+      <div className="flex min-w-0 flex-col gap-1">
+        {bar}
+        {note ? (
+          <span className="text-q-caption-sm-regular text-q-text-tertiary">
+            {note}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  )
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-white/8 p-3">
+      {steps.length
+        ? row(
+            fresh ? "Schritte" : "Weiter bis",
+            <ToolPills
+              thin
+              dense
+              entries={steps.map((value) => ({
+                key: String(value),
+                active: detail.gesamt === value,
+                label: value.toLocaleString("de-DE"),
+                onClick: () => pick({ gesamt: value }),
+              }))}
+            />,
+            `Zwischenstand mit Probebildern alle ${detail.abschnitt} Schritte – oft ist ein früher Stand der beste.`
+          )
+        : null}
+      {fresh
+        ? row(
+            "Auflösung",
+            <ToolPills
+              thin
+              dense
+              entries={resolutions.map((value) => ({
+                key: String(value),
+                active: detail.aufloesung === value,
+                label: `${value} px`,
+                onClick: () => pick({ aufloesung: value }),
+              }))}
+            />,
+            detail.eingerichtet.rechner === "kiste"
+              ? "Höher = schärfere Gesichter und Details, aber deutlich länger."
+              : "Höher = schärfere Gesichter und Details, aber deutlich länger. Mehr als 1024 px schafft die 16-GB-Karte hier nicht sicher."
+          )
+        : null}
+      {fresh
+        ? row(
+            "Format",
+            <div className="flex flex-col gap-1.5">
+              <ToolPills
+                thin
+                entries={[
+                  {
+                    key: "anpassen",
+                    active: !fixed,
+                    label: "passt sich an die Fotos an",
+                    onClick: () => pick({ format: "anpassen" }),
+                  },
+                  {
+                    key: "fest",
+                    active: fixed,
+                    label: "festes Format",
+                    onClick: () => {
+                      if (!fixed) pick({ format: DEFAULT_FIXED_FORMAT })
+                    },
+                  },
+                ]}
+              />
+              {fixed ? (
+                <ToolPills
+                  thin
+                  dense
+                  entries={formats
+                    .filter((value) => value !== "anpassen")
+                    .map((value) => ({
+                      key: value,
+                      active: format === value,
+                      label: FORMAT_LABEL[value] ?? value,
+                      onClick: () => pick({ format: value }),
+                    }))}
+                />
+              ) : null}
+            </div>,
+            fixed
+              ? "Alle Fotos werden auf dieses Format zugeschnitten – oben bleibt mehr stehen, dort ist meist der Kopf."
+              : "Jedes Foto behält sein eigenes Format – gut, wenn Hoch- und Querformate gemischt sind."
+          )
+        : null}
+    </div>
   )
 }

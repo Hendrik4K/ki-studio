@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import type { CSSProperties } from "react"
+import type { CSSProperties, RefObject } from "react"
 import type { ComponentProps, ReactNode } from "react"
 import {
   AudioLines,
@@ -18,7 +18,6 @@ import {
 import type { LucideIcon } from "lucide-react"
 
 import { StudioPromptBox } from "@/components/studio/studio-prompt-box"
-import { KeyDialog } from "@/components/studio/key-dialog"
 import { MachineStats } from "@/components/studio/machine-stats"
 import { SystemPanel } from "@/components/studio/system-gauges"
 import type {
@@ -43,7 +42,7 @@ import { lockReason, ToolBar, ToolPills } from "@/components/studio/tool-bar"
 import { nominalGb, useSystem } from "@/lib/studio/use-system"
 import { ToolStage, hasToolStage } from "@/components/studio/tool-stage"
 import { FashionWorkshop } from "@/components/studio/fashion-workshop"
-import { useWorkshopRun } from "@/lib/studio/fashion-flow"
+import { useAblaufReihe, useWorkshopRun } from "@/lib/studio/fashion-flow"
 import { useFeedFilter } from "@/generation/stores/feed-filter"
 import { useWatermark, watermarkLabel } from "@/generation/stores/watermark"
 import { useCodeBasis } from "@/generation/stores/code-basis"
@@ -80,7 +79,6 @@ import type { GalleryItem } from "@/components/studio/gallery/gallery-types"
 import {
   clearTranslationHistory,
   deleteGenerationFiles,
-  hasPlatformCredentials,
   loadAutoModels,
   previewWorkflow,
   saveCurrentWorkflow,
@@ -146,14 +144,11 @@ import {
 import { AUF_KISTE } from "@/lib/studio/zugang-namen"
 
 /**
- * StudioTemplate — the full creative workspace: projects-first sidebar, hero,
- * the floating prompt dock, Explore / My Projects, and the edge-to-edge
- * generations feed. Generation goes through the model catalog and the
- * platform server actions; history and projects live in the browser.
- *
- * Keep the six structural parts when adapting (see AGENTS.md): sidebar,
- * glow + dot-field atmosphere, HeroComposition, StudioPromptBox, the
- * Explore / My Projects section, and the UserGenerations feed.
+ * Der ganze Bildschirm des KI-Studios: Seitenleiste, Home (Hintergrund, die drei neuesten Ergebnisse, Kacheln
+ * der Bereiche), das Prompt-Dock und die randlose Ergebnis-Galerie. Je nach `view.kind` zeigt eine Weiche den
+ * Bereich (Werkstatt, Übersetzung, Musik …); die Arbeit selbst steckt in den Dateien unter components/studio/.
+ * Erzeugt wird über den Modellkatalog und die Server-Actions in generation/actions.ts. Aufbau und Regeln:
+ * layouts/AGENTS.md.
  */
 
 // Until there are three finished pictures: one drawing per area (Video, Bild, 3D), replaced by
@@ -288,7 +283,7 @@ function HomeState({
     }),
     {
       view: { kind: "fashion" },
-      title: "Fashion-Werkstatt",
+      title: "Fashion Max Planck",
       text: "Vom Foto zur Schneider-Mappe",
       icon: areaGlyph(glyphs.fashion, Scissors),
       gradient: "red",
@@ -583,6 +578,110 @@ function RecentPreview({
   )
 }
 
+/** the way back, mirrored (Hendrik 26.11.2026): in „Alle Generationen“, scrolling on UP past the
+    very top fills a red ring round „Schließen“ – the same ZIEHEN_PX, the same pause of 450 ms
+    that lets it sink back; full, it closes and Home is back. Wheel and trackpad as on Home, a
+    finger pulling down at the top too (letting go empties the ring). */
+function useZurueckZiehen(
+  root: RefObject<HTMLDivElement | null>,
+  onClose: (() => void) | undefined
+) {
+  const [zug, setZug] = useState(0)
+  const schliessen = useRef(onClose)
+  useEffect(() => {
+    schliessen.current = onClose
+  })
+  const an = onClose !== undefined
+  useEffect(() => {
+    if (!an) return
+    let summe = 0
+    let pause = 0
+    let fingerY: number | null = null
+    const scrollbar = (el: Element) => {
+      const y = getComputedStyle(el).overflowY
+      return (y === "auto" || y === "scroll") && el.scrollHeight > el.clientHeight
+    }
+    // the scroller under the pointer (inside the feed), else the feed's own list
+    const scroller = (target: EventTarget | null) => {
+      const box = root.current
+      if (!box || !(target instanceof Node) || !box.contains(target)) return undefined
+      for (
+        let el = target instanceof Element ? target : target.parentElement;
+        el && el !== box;
+        el = el.parentElement
+      )
+        if (scrollbar(el)) return el
+      for (const el of box.querySelectorAll("*")) if (scrollbar(el)) return el
+      return null
+    }
+    const leeren = () => {
+      summe = 0
+      setZug(0)
+    }
+    const ziehen = (px: number) => {
+      summe += px
+      const anteil = Math.min(1, summe / ZIEHEN_PX)
+      setZug(anteil)
+      clearTimeout(pause)
+      if (anteil >= 1) {
+        leeren()
+        fingerY = null
+        schliessen.current?.()
+        return
+      }
+      pause = window.setTimeout(leeren, 450)
+    }
+    const rad = (e: WheelEvent) => {
+      const box = scroller(e.target)
+      if (box === undefined) return
+      if (e.deltaY >= 0) {
+        leeren()
+        return
+      }
+      if (box && box.scrollTop > 2) return
+      const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
+      ziehen(-e.deltaY * lines)
+    }
+    const fingerAn = (e: TouchEvent) => {
+      fingerY = e.touches.length === 1 ? e.touches[0]!.clientY : null
+    }
+    const fingerZieht = (e: TouchEvent) => {
+      if (fingerY === null || e.touches.length !== 1) return
+      const y = e.touches[0]!.clientY
+      const dy = y - fingerY
+      fingerY = y
+      const box = scroller(e.target)
+      if (box === undefined) return
+      if (dy <= 0) {
+        leeren()
+        return
+      }
+      if (box && box.scrollTop > 2) return
+      // a finger travels less than a wheel: twice the weight
+      ziehen(dy * 2)
+    }
+    const fingerWeg = () => {
+      fingerY = null
+      clearTimeout(pause)
+      leeren()
+    }
+    window.addEventListener("wheel", rad, { passive: true })
+    window.addEventListener("touchstart", fingerAn, { passive: true })
+    window.addEventListener("touchmove", fingerZieht, { passive: true })
+    window.addEventListener("touchend", fingerWeg, { passive: true })
+    window.addEventListener("touchcancel", fingerWeg, { passive: true })
+    return () => {
+      window.removeEventListener("wheel", rad)
+      window.removeEventListener("touchstart", fingerAn)
+      window.removeEventListener("touchmove", fingerZieht)
+      window.removeEventListener("touchend", fingerWeg)
+      window.removeEventListener("touchcancel", fingerWeg)
+      clearTimeout(pause)
+    }
+  }, [an, root])
+  return zug
+}
+
 function FeedState({
   items,
   previewItems,
@@ -634,6 +733,8 @@ function FeedState({
 }) {
   const images = useMemo(() => heroImages(previewItems), [previewItems])
   const dockRef = useRef<HTMLDivElement>(null)
+  const feedRef = useRef<HTMLDivElement>(null)
+  const zug = useZurueckZiehen(feedRef, locked ? undefined : onClose)
   const [dockHeight, setDockHeight] = useState(180)
   useEffect(() => {
     const node = dockRef.current
@@ -653,6 +754,7 @@ function FeedState({
     )
   return (
     <div
+      ref={feedRef}
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
       // room an overlay on the feed leaves for the dock (EditOverlay)
       style={{ "--dock-space": `${dockHeight + 24}px` } as CSSProperties}
@@ -703,8 +805,29 @@ function FeedState({
             <button
               type="button"
               onClick={onClose}
-              className="pointer-events-auto flex items-center gap-2 rounded-full bg-red-500 px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_30px_-8px_rgba(0,0,0,0.9)] transition-colors hover:bg-red-600 focus-visible:ring-2 focus-visible:ring-red-300 focus-visible:outline-none"
+              className="pointer-events-auto relative flex items-center gap-2 rounded-full bg-red-500 px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_30px_-8px_rgba(0,0,0,0.9)] transition-colors hover:bg-red-600 focus-visible:ring-2 focus-visible:ring-red-300 focus-visible:outline-none"
             >
+              {/* scrolling on up at the top: a red ring runs round the button – a little apart
+                  from it, so it shows beside the red */}
+              <svg
+                aria-hidden
+                className="pointer-events-none absolute -inset-[5px] size-[calc(100%+10px)] overflow-visible drop-shadow-[0_0_8px_rgba(239,68,68,0.7)] transition-opacity duration-150 ease-out"
+                style={{ opacity: zug > 0 ? 1 : 0 }}
+              >
+                <rect
+                  x="1"
+                  y="1"
+                  rx="9999"
+                  ry="9999"
+                  style={{ width: "calc(100% - 2px)", height: "calc(100% - 2px)" }}
+                  pathLength={100}
+                  fill="none"
+                  className="stroke-red-500 transition-[stroke-dashoffset] duration-150 ease-out"
+                  strokeWidth={2}
+                  strokeDasharray="100 100"
+                  strokeDashoffset={100 * (1 - zug)}
+                />
+              </svg>
               <X className="size-4" />
               Schließen
             </button>
@@ -723,7 +846,7 @@ function FeedState({
   )
 }
 
-/** Which machine runs a model: this PC, the lab PC "kiste", or the Higgsfield cloud. */
+/** Which machine runs a model: this PC or the lab PC "kiste" ("cloud" = unknown model, shown nowhere). */
 function machineOf(modelId: string): Machine | "cloud" {
   return MODELS.find((m) => m.id === modelId)?.info?.runsOn ?? "cloud"
 }
@@ -820,8 +943,6 @@ export function StudioTemplate({
   // – switching to "Hintergrund entfernen" starts empty, and back again the old text is there.
   const [prompts, setPrompts] = useState<Record<string, string>>({})
   const [media, setMedia] = useState<MediaItem[]>([])
-  const [keyOpen, setKeyOpen] = useState(false)
-  const [keyConfigured, setKeyConfigured] = useState(false)
   const [canceling, setCanceling] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
@@ -984,10 +1105,6 @@ export function StudioTemplate({
     basisUrl,
   ])
 
-  useEffect(() => {
-    void hasPlatformCredentials().then(setKeyConfigured)
-  }, [])
-
   // everything, also what the workflows made – their projects show them
   const allGalleryItems = useMemo(
     () => runs.records.flatMap(runToGalleryItems),
@@ -1079,6 +1196,8 @@ export function StudioTemplate({
   const dockBusy = !queues(model.id, model.surface) && waitsFor.length > 0
   // The Fashion-Werkstatt runs its steps through the same queue: while it works, it owns them
   const workshop = useWorkshopRun((state) => state.run)
+  // Runde 6: workflows waiting for the running one – the workshop stays loaded, it starts them
+  const ablaufWartet = useAblaufReihe((state) => state.reihe.length > 0)
   const vocalsJob = useVocalsJob((state) => currentVocals(state.jobs))
   const vocalsProgress = useVocalsJob((state) => state.progress)
   // after a reload: what the bridge still speaks or writes down shows up again
@@ -1158,11 +1277,6 @@ export function StudioTemplate({
   const handleGenerate = useCallback(() => {
     if (!canGenerate || dockBusy || !prepared.plane) return
     setLocalError(null)
-    // only the Higgsfield cloud needs the key – the bridge here and on the lab PC ignores it
-    if (machineOf(model.id) === "cloud" && !keyConfigured) {
-      setKeyOpen(true)
-      return
-    }
     // A code run outside a project starts its own coding session (project), named after the prompt.
     // Building on a result: the new version joins that result's project.
     const building = model.surface === "code" ? codeBasis : null
@@ -1190,8 +1304,6 @@ export function StudioTemplate({
     canGenerate,
     codeBasis,
     dockBusy,
-    keyConfigured,
-    model.id,
     model.surface,
     prepared.plane,
     projectsStore,
@@ -1431,6 +1543,14 @@ export function StudioTemplate({
     if (value !== undefined) progress[WORKSHOP_KEY] = value
     progressJob[WORKSHOP_KEY] = step.id
   }
+  // how many jobs each workspace still has open – „Bild“ shows the number (Runde 5 Punkt 23)
+  const offen: Record<string, number> = {}
+  for (const r of ownRuns) {
+    const machine = machineOf(r.modelId)
+    if (machine === "cloud") continue
+    const key = workspaceKey(machine, r.surface)
+    offen[key] = (offen[key] ?? 0) + 1
+  }
   const batch = workshop
     ? {
         ...counts,
@@ -1619,12 +1739,11 @@ export function StudioTemplate({
         onDeleteProject={handleDeleteProject}
         collapsed={collapsed}
         onCollapsedChange={setCollapsed}
-        keyConfigured={keyConfigured}
-        onOpenKey={() => setKeyOpen(true)}
         busy={busy}
         progress={progress}
         progressJob={progressJob}
         batch={batch}
+        offen={offen}
         onCancel={cancelRunning}
         vocals={
           vocalsJob
@@ -1640,7 +1759,7 @@ export function StudioTemplate({
         onCancelMusic={() => stopMusic()}
       />
       <main className="relative flex min-w-0 flex-1 flex-col">
-        {view.kind === "fashion" || workshop ? (
+        {view.kind === "fashion" || workshop || ablaufWartet ? (
           <div className={view.kind === "fashion" ? "contents" : "hidden"}>
             <FashionWorkshop
               records={runs.records}
@@ -1943,12 +2062,6 @@ export function StudioTemplate({
           />
         )}
       </main>
-      <KeyDialog
-        open={keyOpen}
-        onOpenChange={setKeyOpen}
-        configured={keyConfigured}
-        onChange={setKeyConfigured}
-      />
     </div>
   )
 }

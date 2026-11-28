@@ -129,7 +129,12 @@ def _spiegel_partner(name, namen):
     """l_thigh ↔ r_thigh (Genesis 9), lThighBend ↔ rThighBend (Genesis 8); Knochen der Mitte bleiben."""
     if name[:2] in ("l_", "r_"):
         neu = ("r_" if name[0] == "l" else "l_") + name[2:]
-        return neu if neu in namen else name
+        if neu in namen:
+            return neu
+        # Kleidung mit eigener Schreibweise (XF Sunshine Top: „l_Forearmtwist1“ statt „l_forearmtwist1“, 26.11.2026):
+        # der Importer legt dafür einen zweiten Knochen an. Ohne Partner spiegelte er sich selbst → Ärmel als Schlauch.
+        klein = neu.lower()
+        return next((n for n in sorted(namen) if n.lower() == klein), name)
     if len(name) > 1 and name[0] in "lr" and name[1].isupper():
         neu = ("r" if name[0] == "l" else "l") + name[1:]
         return neu if neu in namen else name
@@ -143,7 +148,10 @@ def fusspose_aus_kleidung(kleidung):
     """Die Fußhaltung, die Schuhe mitbringen (High Heels: Fuß 30° gestreckt, Zehen −25°): DAZ setzt sie beim Anziehen
     über „@selection“ auf die Figur, der Blender-Importer übergeht sie. → {"l_foot": {"x": 30, …}, …} oder {}."""
     from urllib.parse import unquote
+    import re
+    FLACHE_SCHUHE = re.compile(r"shoes?|boots?|footwear|sneakers?|sandals?|loafers?|slippers?|greaves", re.I)
     fuss = {}
+    flach = False
     for rel in kleidung or []:
         pfad = pfad_in_bibliothek(rel)
         if not pfad:
@@ -164,6 +172,12 @@ def fusspose_aus_kleidung(kleidung):
                 eigen.setdefault(knochen, {})[achse] = float(wert)
         if any(abs(w) > 0.5 for k in eigen.values() for w in k.values()):
             fuss.update(eigen)  # nur Schuhe, die den Fuß wirklich biegen (flache Schuhe tragen lauter Nullen)
+        elif "Genesis 9" in rel and FLACHE_SCHUHE.search(os.path.basename(rel)):
+            flach = True
+    if not fuss and flach:
+        # Flache Schuhe (Sneaker, Arbeitsstiefel, Rüstungsschuhe – Hendrik 26.11.2026): Fuß und Zehen gerade stellen.
+        # Viele Posen (z. B. Space Valkyrie) strecken den Fuß wie für Absätze – im Sneaker sah das nach High Heels aus.
+        fuss = {s + k: {"x": 0.0, "y": 0.0, "z": 0.0} for s in ("l_", "r_") for k in ("foot", "metatarsal", "toes")}
     return fuss
 
 

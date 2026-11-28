@@ -45,6 +45,9 @@ export type GwVariante = {
   bild: string | null
   teil?: string
   standard?: boolean
+  /** `teil` is a material zone of the piece itself (Girl Boxers: „Unterwäsche-Farbe“, „Schriftzug“, „Stitches“ –
+      26.11.2026): one choice per zone, all applied together – not a part of a set */
+  zone?: boolean
   /** hair: "farbe" (a colour of its own) or "stil" */
   art?: string
 }
