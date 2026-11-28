@@ -3,12 +3,9 @@ import { parseSettings } from "./parse-settings"
 import { autoModelEntry, type AutoModelSpec } from "./auto-models"
 import type { ModelEntry } from "./types"
 
-/** Our own hardware only: the Higgsfield cloud models (no `info`) stay in the catalog but
-    out of sight – unless NEXT_PUBLIC_CLOUD_MODELLE=1. */
-const OWN_MODELS =
-  process.env.NEXT_PUBLIC_CLOUD_MODELLE === "1"
-    ? [...ALL_MODELS]
-    : ALL_MODELS.filter((m) => m.info)
+/** Only our own hardware: every model in generation/catalog/models/ runs locally or on the lab PC
+    (the Higgsfield cloud models of the old template were removed on 28.11.2026). */
+const OWN_MODELS = [...ALL_MODELS]
 
 /** The studio on the lab PC "kiste" itself only offers what runs there: the "(Labor)" models.
     While the lab PC is paused (NEXT_PUBLIC_LABOR_PAUSIERT=1) this PC hides them instead. */
