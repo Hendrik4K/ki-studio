@@ -20,7 +20,6 @@ rückwärtskompatibel erweitern. Wo welcher Bereich liegt: `../../../ARCHITEKTUR
 - **`UserGenerations`** ist die einzige Ergebnis-Galerie; `gallery/` ist ihr Innenleben – nicht direkt importieren.
 - **`ScreenEmptyState`** für jeden leeren Bildschirm.
 - **`ProjectCreateModal`, `ProjectActions`** (`project-dialogs.tsx`) für alles rund um Projekte.
-- **`KeyDialog`** ist die einzige Stelle, die einen Schlüssel für die Brücke abfragt.
 - **FSK-18-Schutz**: jede neue Bildanzeige mit `Fsk18` / `Fsk18Ergebnis` (`fsk18.tsx`).
 - **Regler**: `ZonenRegler` (`zonen-regler.tsx`, farbige Bereiche wie „Realismus der Figur“) und `PunkteLeiste`
   (`punkte-leiste.tsx`, Stufen wie Brennweite/Blende).

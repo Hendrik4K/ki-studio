@@ -22,10 +22,7 @@ import type { GenerationPlane } from "./catalog/types"
 import {
   MissingCredentialsError,
   PLATFORM_KEY_COOKIE,
-  PLATFORM_KEY_COOKIE_OPTIONS,
   decodeCredentials,
-  encodeCredentials,
-  parseCredentialInput,
 } from "./credentials"
 import { createPlatformClient } from "./platform"
 import { statusFault } from "./status-fault"
@@ -46,30 +43,8 @@ async function nurVorOrt() {
     )
 }
 
-export async function savePlatformCredentials(data: unknown) {
-  const { apiKey } = parseCredentialInput(data)
-  const jar = await cookies()
-  jar.set(
-    PLATFORM_KEY_COOKIE,
-    encodeCredentials(apiKey),
-    PLATFORM_KEY_COOKIE_OPTIONS
-  )
-}
-
-export async function clearPlatformCredentials() {
-  const jar = await cookies()
-  jar.set(PLATFORM_KEY_COOKIE, "", {
-    ...PLATFORM_KEY_COOKIE_OPTIONS,
-    maxAge: 0,
-  })
-}
-
-export async function hasPlatformCredentials() {
-  return (await readStoredCredentials()) !== null || localCredentials() !== null
-}
-
-/** The bridge on this PC (HF_API_BASE_URL = 127.0.0.1) or on the lab PC ignores the key: none is
-    needed there – the studio works without the Higgsfield key dialog. */
+/** The bridge on this PC (HF_API_BASE_URL = 127.0.0.1) or on the lab PC needs no key of its own:
+    the server sends „lokal“ (see credentials.ts). */
 function localCredentials() {
   const baseUrl = process.env.HF_API_BASE_URL ?? ""
   return process.env.KI_STANDORT === "kiste" ||

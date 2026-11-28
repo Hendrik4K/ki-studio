@@ -347,7 +347,7 @@ const TOOLS: ToolSpec[] = [
     },
   },
   {
-    // Charakter-Workflow (Werkstatt, components/studio/charakter-workflow.tsx): ein Feld des Blatts
+    // Charakter-Sheet (Werkstatt-Leinwand, components/studio/charakter-bausteine.tsx): ein Feld des Blatts
     // für sich – so lässt sich jedes Feld einzeln neu würfeln. Nicht in der Werkzeugleiste.
     // Texte und Felder: CHARAKTER_KACHELN in comfy-bruecke.py
     id: "charakterkachel",

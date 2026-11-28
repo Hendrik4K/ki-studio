@@ -24,9 +24,10 @@ Einstieg für neue Sitzungen: `../HANDOFF.md`. Offene Aufräum-Vorschläge: `../
 
 ## Grenzen, die bleiben müssen
 
-- Server-Grenzen sind `generation/actions.ts` („use server“) und die Routen unter `app/api/`. Der Schlüssel zur
-  Brücke liegt in einem httpOnly-Cookie (`generation/credentials.ts`), `HF_API_BASE_URL` wird nur auf dem
-  Server gelesen. Aufrufe an die Brücke bleiben auf dem Server.
+- Server-Grenzen sind `generation/actions.ts` („use server“) und die Routen unter `app/api/`. Den Schlüssel
+  für die Brücke setzt nur der Server (`toAuthorizationHeader` in `generation/credentials.ts`, auf kiste
+  `KI_ZUGANG`); `HF_API_BASE_URL` wird nur auf dem Server gelesen. Aufrufe an die Brücke bleiben auf dem Server.
+  Der Zugang zu kiste läuft über das signierte Cookie aus `lib/studio/zugang.ts`.
 - Jede Route, die etwas ändert, prüft die Herkunft mit `fremd()` aus `lib/server/herkunft.ts` bzw. über
   `routeClient()` aus `generation/local-route.ts`.
 - Erzeugen und Abbrechen erreichen beide die Brücke (`submitGeneration`, `cancelGeneration`). Abbrechen nie
