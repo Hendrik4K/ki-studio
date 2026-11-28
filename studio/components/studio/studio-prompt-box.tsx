@@ -117,10 +117,6 @@ import {
   type WorkflowControls,
 } from "./workflow-menu"
 
-/** Settings in the dock by default: aspect ratio and resolution. More (steps, CFG …)
-    can be ticked in "Alle Einstellungen" – see generation/stores/dock-settings.ts. */
-export const MAX_INLINE_SETTINGS = 2
-
 /** Video sizes of the bridge (WAN_SIZES in ~/ki-studio/comfy-bruecke.py). */
 const VIDEO_SIZES: Record<string, Record<string, [number, number]>> = {
   "480p": { "16:9": [832, 480], "9:16": [480, 832], "1:1": [640, 640] },
@@ -415,13 +411,6 @@ function modelName(model: ModelEntry): { name: string; suffix?: string } {
     name: model.label.replace(/\s*\((lokal|Labor)\)$/, ""),
     suffix: `(${[where, model.info.released].filter(Boolean).join(" · ")})`,
   }
-}
-
-export function headlineSetting(model: ModelEntry): string | undefined {
-  const enums = Object.entries(model.settings).filter(
-    ([, field]) => field.type === "enum"
-  )
-  return (enums.find(([key]) => /aspect|ratio/.test(key)) ?? enums[0])?.[0]
 }
 
 const PICKER_POPUP = {

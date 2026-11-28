@@ -718,13 +718,6 @@ export async function checkBlenderModel(body: unknown): Promise<unknown> {
   })
 }
 
-export async function findBlenderModel(body: unknown): Promise<unknown> {
-  return said(async () => {
-    await nurVorOrt()
-    return (await localClient()).modelFind(bodyOf(body))
-  })
-}
-
 /** The collection "Blender-Modelle" on the Desktop – every model in it; `oeffnen` shows the folder. */
 export async function listBlenderModels(oeffnen = false): Promise<unknown> {
   return said(async () => {

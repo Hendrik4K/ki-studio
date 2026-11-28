@@ -642,7 +642,6 @@ export const RETIRED_BLOCKS: BlockKind[] = [
 /* ---------------------------------------------------------------- Blender-Modell */
 
 /** Where the camera stands, seen from the figure's front (0) clockwise from above: 90 is her right side. */
-export const MODEL_ANGLES = [0, 45, 90, 135, 180, -135, -90, -45] as const
 export const MODEL_ANGLE_LABEL: Record<number, string> = {
   0: "vorne",
   45: "schräg rechts",
@@ -773,10 +772,6 @@ export type LichtVergleich = keyof typeof LICHT_VERGLEICHE
 
 export const AUSSCHNITTE = ["portraet", "closeup"] as const
 export type Ausschnitt = (typeof AUSSCHNITTE)[number]
-export const AUSSCHNITT_LABEL: Record<Ausschnitt, string> = {
-  portraet: "Porträt",
-  closeup: "Close-up",
-}
 export type ModelLight = (typeof MODEL_LIGHTS)[number] | LichtStufe
 export const MODEL_LIGHT_LABEL: Record<ModelLight, string> = {
   stufe1: "Führungslicht",
@@ -793,8 +788,6 @@ export const MODEL_BACKGROUNDS = ["grau", "transparent", "datei"] as const
 export type ModelBackground = (typeof MODEL_BACKGROUNDS)[number]
 export const MODEL_FORMATS = ["4:5", "2:3", "1:1", "9:16", "16:9"] as const
 export type ModelFormat = (typeof MODEL_FORMATS)[number]
-/** the bridge renders at most this many shots per run */
-export const MODEL_MAX_SHOTS = 48
 
 /** What the bridge found in the .blend. */
 export type ModelCheck = {

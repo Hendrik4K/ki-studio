@@ -194,11 +194,6 @@ export function areaGlyph(
   return (chosen ? AREA_GLYPHS[chosen]?.icon : undefined) ?? usual
 }
 
-export function useAreaGlyph(art: string, usual: LucideIcon): LucideIcon {
-  const chosen = useStudioSymbols((state) => state.bereiche[art])
-  return areaGlyph(chosen, usual)
-}
-
 /** A model's picture: its own (an uploaded PNG or another brand's logo), else its brand logo.
     brand: a white-on-dark logo (shown inverted), not a photo. */
 export function modelPicture(

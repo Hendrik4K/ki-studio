@@ -101,47 +101,6 @@ const useMakeupBilder = create<{
   },
 }))
 
-/** the make-ups of a figure that have a small picture of their own (rendered when needed) */
-export function useMakeupBild(figur: string): Record<string, string> {
-  const bilder = useMakeupBilder((s) => s.je[figur])
-  useEffect(() => {
-    if (!useMakeupBilder.getState().je[figur])
-      void useMakeupBilder.getState().laden(figur)
-  }, [figur])
-  return bilder ?? {}
-}
-
-const angefragt = new Set<string>()
-
-/** a make-up rested on for a moment: its small picture (only the make-up, 160 px) – once */
-export async function makeupBildAnfragen(daz: VorlageDaz, makeup: string) {
-  const key = `${daz.figur}|${makeup}`
-  if (angefragt.has(key)) return
-  if (useMakeupBilder.getState().je[daz.figur]?.[makeup]) return
-  angefragt.add(key)
-  try {
-    const a = await bestellen(
-      { figur: daz.figur, makeup, haarfarbe: daz.haarfarbe },
-      true
-    )
-    if (a.spaeter) {
-      // a portrait is waiting: ask again another time
-      angefragt.delete(key)
-      return
-    }
-    if (a.auftrag)
-      for (let i = 0; i < 120; i++) {
-        await warte(2000)
-        const s = await standVon(a.auftrag)
-        if (s.stand === "fertig") break
-        if (s.stand === "fehler" || s.stand === "ersetzt") return
-      }
-    await useMakeupBilder.getState().laden(daz.figur)
-  } catch {
-    angefragt.delete(key)
-  }
-}
-
 /* ---------- the Live-Render switch ---------- */
 
 /**

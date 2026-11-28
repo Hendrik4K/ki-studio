@@ -43,7 +43,7 @@ import { MODELS } from "@/generation/catalog"
 import type { SettingField } from "@/generation/catalog/types"
 import { cn } from "@/lib/utils"
 import { PromptFeld } from "@/components/studio/prompt-feld"
-import { ZonenRegler, zonenFarbe } from "@/components/studio/zonen-regler"
+import { ZonenRegler } from "@/components/studio/zonen-regler"
 import type { ReglerZone } from "@/components/studio/zonen-regler"
 import { ModellEinstellungen } from "@/components/studio/modell-einstellungen"
 import {
@@ -799,11 +799,6 @@ export function stelleRealismus(stelle: number): number {
 
 /** „neuer Mensch“: purple, the third area */
 export const NEU_LILA = "#a855f7"
-
-/** the bar's colour for a place: orange (Blender) → green (fotorealistisch) → purple (neuer Mensch) */
-export function realismusFarbe(stelle: number): string {
-  return zonenFarbe(stelle, REALISMUS_ZONEN)
-}
 
 /** The bar of „Realismus der Figur“ – Lichtstufen and Vergleich (studio-reihe-block.tsx) share it:
     three faint areas with a thin gap between them, the filled part and the knob in the colour of
