@@ -7,6 +7,10 @@ Mode (Schnittmuster und Stoffsimulation), Stimmen und Code – alles auf dem eig
 Eine Oberfläche im Browser, dahinter eine Brücke, die die Aufträge auf ComfyUI, Ollama, Blender und eigene
 Python-Werkzeuge verteilt.
 
+**Keine Nvidia-Karte nötig:** Alles läuft auf AMD mit ROCm statt CUDA, auch Werkzeuge wie TRELLIS.2 (3D), die
+eigentlich für Nvidia-Karten gebaut sind. Optional übernimmt ein zweiter Rechner mit Radeon Pro W7900 (48 GB) die
+großen Modelle.
+
 ## So sieht's aus
 
 ### Bild – Text rein, Bild raus
