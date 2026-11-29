@@ -30,6 +30,8 @@
 /ordner-symbole/*.png
 !/labor-*.sh
 !/labor-zentrale.py
+!/geheimnis-check.py
+!/geheimnis-check-hook.sh
 !/blender/
 !/kleidung3d/
 !/chatgarment/
