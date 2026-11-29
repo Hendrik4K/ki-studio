@@ -405,6 +405,17 @@ def main():
             start_datei = figur if fremd else raum
         else:
             start_datei = figur
+            # HDRI als Hintergrund ohne Raum (Testchat 28.11.2026): nur wenn der Auftrag es ausdrücklich verlangt
+            licht = a.get("licht") or {}
+            hdri = hdri_datei(licht.get("hdri"), vorschau) if licht.get("hdriHintergrund") else None
+            if hdri:
+                kam = a.get("kamera") or {}
+                opt += ["hdri=" + hdri, "hdri_hintergrund=1",
+                        "hdri_staerke=%.2f" % max(0.0, min(10.0, float(licht.get("hdriStaerke", 1)))),
+                        "hdri_drehung=%.1f" % (float(licht.get("hdriDrehung", 0)) % 360)]
+                if kam.get("ort"):
+                    opt += ["kamera_ort=%.3f,%.3f,%.3f" % tuple(kam["ort"]),
+                            "brennweite=%.1f" % float(kam.get("brennweite", 50))]
         text = "Blender zeichnet die Vorschau …" if vorschau else "Blender rendert das Bild …"
         stand(stand_datei, stand="render", text=text)
         os.makedirs(os.path.dirname(a["ausgabe"]), exist_ok=True)
