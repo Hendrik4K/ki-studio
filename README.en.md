@@ -23,6 +23,10 @@ Students and teachers want to work with AI. But unpublished work, photos of peop
 
 <p align="center"><img src="docs/demos/video.gif" width="100%" alt="Demo: from a prompt and a start image the lab PC renders short videos with sound – a cathedral turned greenhouse, a skeleton watch, a floating castle"></p>
 
+<p align="center"><img src="docs/demos/sprache.gif" width="100%" alt="Demo: a voice is recorded, learned by the lab PC and saved, then speaks a new text; sliders for emotion, age and tempo change the face"></p>
+
+<p align="center"><img src="docs/demos/mode.gif" width="100%" alt="Demo: a photo of a T-shirt becomes a sewing pattern that is printed page by page on A4, sewn, shipped and worn"></p>
+
 I built KI-Studio starting in autumn 2026 during my internship module at Hochschule Schmalkalden (University of Applied Sciences), together with the AI coding assistant Claude. From day one it was meant for others to rebuild and use.
 
 > [!IMPORTANT]
