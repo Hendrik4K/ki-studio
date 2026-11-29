@@ -16,6 +16,7 @@ Auftrag, wird fortgeschrieben). Zeiten = Brücke (inkl. Laden) und ComfyUI („P
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -60,6 +61,7 @@ REIHEN = {
     "M0": ("Grundlinie: jeder Auftrag einzeln und kalt (wie heute)", [
         [("klein1_a", *klein("1 MP"))], [("klein1_b", *klein("1 MP"))],
         [("klein2_a", *klein("2 MP"))], [("klein2_b", *klein("2 MP"))],
+        [("dev1", *flux_dev("1 MP"))], [("dev2", *flux_dev("2 MP"))],
         [("ltx720_5s", *ltx("720p", 5))],
         [("wan480_i2v_5s", *wan("480p", 5))],
     ]),
@@ -88,14 +90,18 @@ REIHEN = {
 }
 
 
+STOPP = os.path.join(HIER, ".stopp")  # nach einem Abbruch wegen fremdem Speicher: keine weitere Reihe mehr
+
+
 def gemeinsam():
-    sys.path.insert(0, os.path.join(HIER, "..", "portfolio-auto"))
+    # TUNING_GEMEINSAM: Ordner mit dem gemeinsam.py, das die Automatik gerade benutzt (nur lesen/importieren)
+    sys.path.insert(0, os.environ.get("TUNING_GEMEINSAM") or os.path.join(HIER, "..", "portfolio-auto"))
     import gemeinsam as g  # noqa: E402 – erst hier: --liste/--trocken brauchen es nicht
     return g
 
 
-def zielordner(g):
-    ordner = os.path.join(g.ERGEBNIS_BASIS, time.strftime("%Y-%m-%d") + " Tuning (KI-Kiste)")
+def zielordner(g, name=None):
+    ordner = os.path.join(g.ERGEBNIS_BASIS, name or time.strftime("%Y-%m-%d") + " Tuning-Messreihen (KI-Kiste)")
     os.makedirs(ordner, exist_ok=True)
     return ordner
 
@@ -104,24 +110,50 @@ def mit_startbild(body, startbild):
     return {k: (startbild if v == "{startbild}" else v) for k, v in body.items()}
 
 
+TQDM = re.compile(r"(\d+)/(\d+) \[(?:(\d+):)?(\d+):(\d+)<")
+
+
 def comfy_zeiten(seit):
-    """„Prompt executed in …“ aus dem Protokoll des eigenen ComfyUI (Dienst ki-comfyui) seit `seit`."""
+    """Aus dem Protokoll des eigenen ComfyUI (Dienst ki-comfyui) seit `seit`, je Auftrag („got prompt“ …
+    „Prompt executed in …“): Gesamtzeit, Sampler-Abschnitte (Schritte, Sekunden – aus den Fortschrittsbalken) und
+    wie viel geladen wurde. Gesamt − Sampler ≈ Laden + Text-Kodierer + VAE."""
     try:
         roh = subprocess.run(["journalctl", "--user", "-u", "ki-comfyui", "--no-pager", "-o", "cat",
                               "--since", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(seit))],
                              capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
         return []
-    zeiten = []
-    for zeile in roh.splitlines():
-        if "Prompt executed in" in zeile:
-            wert = zeile.rsplit("in", 1)[1].strip()
+    fertig, jetzt = [], None
+    for zeile in roh.splitlines():  # Fortschrittsbalken: jedes \r ist eine Zeile
+        if "got prompt" in zeile:
+            jetzt = {"sampler": [], "geladen_mb": 0.0, "modelle": []}
+        elif jetzt is None:
+            continue
+        elif "Requested to load" in zeile:
+            jetzt["modelle"].append(zeile.rsplit("load", 1)[1].strip())
+        elif "MB loaded" in zeile:
+            treffer = re.search(r"([\d.]+) MB loaded", zeile)
+            jetzt["geladen_mb"] += float(treffer.group(1)) if treffer else 0
+        elif "Prompt executed in" in zeile:
+            wert = re.sub(r"\x1b\[[0-9;]*m", "", zeile).rsplit("in", 1)[1].strip()
             if wert.endswith("seconds"):
-                zeiten.append(float(wert.split()[0]))
+                jetzt["gesamt"] = float(wert.split()[0])
             elif ":" in wert:
-                h, m, s = (float(x) for x in wert.split(":"))
-                zeiten.append(h * 3600 + m * 60 + s)
-    return zeiten
+                h, m, sek = (float(x) for x in wert.split(":"))
+                jetzt["gesamt"] = h * 3600 + m * 60 + sek
+            sampler = round(sum(x[1] for x in jetzt["sampler"]), 1)
+            jetzt.pop("vorige", None)
+            jetzt.update(sampler_s=sampler, rest_s=round(jetzt.get("gesamt", 0) - sampler, 1),
+                         geladen_mb=round(jetzt["geladen_mb"]))
+            fertig.append(jetzt)
+            jetzt = None
+        else:
+            balken = [t for t in TQDM.findall(zeile) if t[0] == t[1]]
+            vorige, jetzt["vorige"] = jetzt.get("vorige"), (balken[-1] if balken else None)
+            if balken and balken[-1] != vorige:  # tqdm schreibt den fertigen Balken beim Schließen noch einmal
+                n, _g, h, m, sek = balken[-1]
+                jetzt["sampler"].append((int(n), int(h or 0) * 3600 + int(m) * 60 + int(sek)))
+    return fertig
 
 
 def cgroup_werte():
@@ -166,10 +198,12 @@ def gruppe_laufen(g, gruppe, startbild, max_s):
                     if andere:
                         g.rufe("POST", f"/requests/{andere}/cancel", {})
                 g.notbremse(LOG)
+                if m.fremd:
+                    open(STOPP, "w").write(f"{time.strftime('%H:%M')} {grund}\n")
                 s = {**s, "status": f"abgebrochen ({grund})"}
                 break
         jetzt = time.time()
-        erg.append({"name": name, "route": route, "status": s.get("status"),
+        erg.append({"name": name, "route": route, "status": s.get("status"), "urls": urls(s),
                     "sekunden_seit_start": round(jetzt - t0, 1), "sekunden_einzeln": round(jetzt - start, 1),
                     "fehler": s.get("fehler") or s.get("error") or (None if rid else antwort)})
         start = jetzt
@@ -180,9 +214,23 @@ def gruppe_laufen(g, gruppe, startbild, max_s):
     for nr, e in enumerate(erg):
         e.update(werte)  # Spitze über die ganze Gruppe
         if nr < len(zeiten):
-            e["comfy_sekunden"] = zeiten[nr]
+            z = zeiten[nr]
+            e.update(comfy_sekunden=z.get("gesamt"), sampler_s=z["sampler_s"], rest_s=z["rest_s"],
+                     sampler=z["sampler"], geladen_mb=z["geladen_mb"], modelle=z["modelle"])
     erg[-1].update(cgroup_werte())
     return erg
+
+
+def urls(antwort):
+    return sorted(set(re.findall(r"https?://[^\s\"']+\.(?:png|jpg|jpeg|webp|mp4|webm)", json.dumps(antwort))))
+
+
+def dateien_sichern(g, ordner, reihe, notiz, erg):
+    marke = re.sub(r"[^a-z0-9]+", "-", notiz.lower()).strip("-")
+    for e in erg:
+        e["dateien"] = [d for d in (g.laden(u, os.path.join(ordner, "Dateien", "_".join(
+            x for x in (reihe, marke, e["name"], str(i)) if x) + os.path.splitext(u)[1]))
+            for i, u in enumerate(e.get("urls") or [])) if d]
 
 
 def schreiben(ordner, reihe, notiz, erg):
@@ -196,10 +244,12 @@ def schreiben(ordner, reihe, notiz, erg):
     with open(md, "a", encoding="utf-8") as fh:
         if neu:
             fh.write("# Tuning-Messungen (kiste, W7900)\n\n| Zeit | Reihe | Notiz | Auftrag | Status | Brücke s | "
-                     "ComfyUI s | VRAM GB | Hotspot °C | RAM-Spitze GB |\n|---|---|---|---|---|---|---|---|---|---|\n")
+                     "ComfyUI s | davon Sampler s | Rest s | VRAM GB | Hotspot °C | RAM-Spitze GB |\n"
+                     "|---|---|---|---|---|---|---|---|---|---|---|---|\n")
         for e in erg:
             fh.write(f"| {time.strftime('%d.%m. %H:%M')} | {reihe} | {notiz} | {e['name']} | {e['status']} | "
-                     f"{e.get('sekunden_einzeln', '')} | {e.get('comfy_sekunden', '')} | {e.get('vram_spitze_gb', '')} | "
+                     f"{e.get('sekunden_einzeln', '')} | {e.get('comfy_sekunden', '')} | {e.get('sampler_s', '')} | "
+                     f"{e.get('rest_s', '')} | {e.get('vram_spitze_gb', '')} | "
                      f"{(e.get('temperatur_max') or {}).get('junction', '')} | {e.get('ram_spitze_gb', '')} |\n")
 
 
@@ -211,6 +261,8 @@ def main():
     ap.add_argument("--startbild", default="", help="URL eines Bildes aus dem Studio (für Wan Bild zu Video)")
     ap.add_argument("--notiz", default="", help="Stand der Schalter, z. B. „cache-ram 24“ oder „AOTriton aus“")
     ap.add_argument("--max-minuten", type=int, default=90, help="je Gruppe")
+    ap.add_argument("--ordner", default="", help="Name des Ergebnisordners unter KI-Vergleiche")
+    ap.add_argument("--nur", default="", help="nur diese Aufträge (Namen, mit Komma)")
     a = ap.parse_args()
     if a.liste or not a.reihe:
         for name, (titel, gruppen) in REIHEN.items():
@@ -230,13 +282,20 @@ def main():
                                   "body": {**mit_startbild(b, a.startbild or "<startbild>"), "seed": SEED}},
                                  ensure_ascii=False))
         return 0
+    if a.nur:
+        wahl = {x.strip() for x in a.nur.split(",")}
+        gruppen = [gr for gr in ([x for x in gr if x[0] in wahl] for gr in gruppen) if gr]
+    if os.path.isfile(STOPP):
+        print("Gestoppt (fremder Speicher):", open(STOPP).read().strip(), "– keine weitere Reihe.")
+        return 3
     g = gemeinsam()
-    ordner = zielordner(g)
+    ordner = zielordner(g, a.ordner)
     g.log(LOG, f"Reihe {a.reihe} startet ({titel}) – Notiz: {a.notiz or '–'}")
     alle = []
     for gruppe in gruppen:
         erg = gruppe_laufen(g, gruppe, a.startbild, a.max_minuten * 60)
         alle += erg
+        dateien_sichern(g, ordner, a.reihe, a.notiz, erg)
         schreiben(ordner, a.reihe, a.notiz, erg)
         if any(str(e["status"]).startswith(("abgebrochen", "übersprungen")) for e in erg):
             g.log(LOG, f"Reihe {a.reihe} angehalten: {erg[-1].get('grund') or erg[-1]['status']}")
