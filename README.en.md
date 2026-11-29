@@ -17,6 +17,8 @@ Students and teachers want to work with AI. But unpublished work, photos of peop
 
 <p align="center"><img src="docs/demos/3d.gif" width="100%" alt="Demo: a photo of a bust and the text “sofa armchair” become 3D models that, together with a side table, a croissant and a desk, form a small 3D scene"></p>
 
+<p align="center"><img src="docs/demos/video.gif" width="100%" alt="Demo: from a prompt and a start image the lab PC renders short videos with sound – a cathedral turned greenhouse, a skeleton watch, a floating castle"></p>
+
 I built KI-Studio starting in autumn 2026 during my internship module at Hochschule Schmalkalden (University of Applied Sciences), together with the AI coding assistant Claude. From day one it was meant for others to rebuild and use.
 
 > [!IMPORTANT]

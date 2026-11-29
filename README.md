@@ -17,6 +17,8 @@ Studierende und Lehrende wollen mit KI arbeiten. Aber unveröffentlichte Arbeite
 
 <p align="center"><img src="docs/demos/3d.gif" width="100%" alt="Demo: aus dem Foto einer Büste und aus dem Text „Sofasessel“ werden 3D-Modelle, die zusammen mit Tischchen, Croissant und Schreibtisch eine kleine 3D-Szene ergeben"></p>
 
+<p align="center"><img src="docs/demos/video.gif" width="100%" alt="Demo: aus einem Prompt und einem Startbild rechnet der Labor-PC kurze Videos mit Ton – eine Kathedrale als Gewächshaus, eine Skelettuhr, eine schwebende Burg"></p>
+
 Gebaut habe ich das KI-Studio ab Herbst 2026 in meinem Praxismodul an der Hochschule Schmalkalden, zusammen mit dem KI-Programmierassistenten Claude. Von Anfang an so, dass andere es nachbauen und nutzen können.
 
 > [!IMPORTANT]
