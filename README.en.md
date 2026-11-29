@@ -6,6 +6,10 @@ This lets every student at our university use the strongest open AI models witho
 
 <p align="center"><img src="https://img.shields.io/badge/Status-Proof%20of%20Concept-d1fe17" alt="Proof of Concept"> <img src="https://img.shields.io/badge/Linux-Fedora%2044-294172" alt="Fedora 44"> <img src="https://img.shields.io/badge/GPU-AMD%20%C2%B7%20ROCm%20%C2%B7%20no%20Nvidia-ED1C24" alt="AMD ROCm, no Nvidia"> <img src="https://img.shields.io/badge/Cloud-none-555" alt="No cloud"> <img src="https://img.shields.io/badge/Models-open%20%26%20local-4f8cff" alt="Open models"></p>
 
+<p align="center"><img src="docs/bilder/studio-start.gif" width="100%" alt="From an empty desktop into KI-Studio: double-click, ComfyUI loads, a prompt becomes an image"></p>
+
+<p align="center"><sub>Double-click the icon, ComfyUI starts with a progress bar, the studio opens in the browser. Type a sentence, and shortly after the image is there.</sub></p>
+
 <p align="center"><img src="docs/demos/bild.gif" width="100%" alt="Demo: a prompt becomes a person who is then edited step by step – moon, plush panda suit, paper figure, meadow, bowling pin"></p>
 
 Students and teachers want to work with AI. But unpublished work, photos of people and drafts don't belong on someone else's servers, and subscriptions for everyone are expensive. KI-Studio shows there is another way: **one computer in the lab, one interface in the browser, and every model runs on site.** Text in, image out, then just keep editing. Everything in the demo above is a real run on my PC.
@@ -175,10 +179,6 @@ To be honest: all measurements are estimated from a photo, the simulation uses s
 
 <details>
 <summary><b>📷 More pictures</b>: from the desktop into the studio</summary>
-
-<p align="center"><img src="docs/bilder/studio-start.gif" width="820" alt="From an empty desktop into KI-Studio: double-click, ComfyUI loads, a prompt becomes an image"></p>
-
-Double-click the icon, ComfyUI starts with a progress bar, the studio opens in the browser. Type a sentence, and shortly after the image is there.
 
 <p align="center"><img src="docs/bilder/ladefenster.png" width="440" alt="ComfyUI loading window with progress bar"></p>
 

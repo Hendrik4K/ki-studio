@@ -6,6 +6,10 @@ So können alle Studierenden unserer Hochschule die stärksten offenen KI-Modell
 
 <p align="center"><img src="https://img.shields.io/badge/Status-Proof%20of%20Concept-d1fe17" alt="Proof of Concept"> <img src="https://img.shields.io/badge/Linux-Fedora%2044-294172" alt="Fedora 44"> <img src="https://img.shields.io/badge/GPU-AMD%20%C2%B7%20ROCm%20%C2%B7%20ohne%20Nvidia-ED1C24" alt="AMD ROCm, ohne Nvidia"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Keine Cloud"> <img src="https://img.shields.io/badge/Modelle-offen%20%26%20lokal-4f8cff" alt="Offene Modelle"></p>
 
+<p align="center"><img src="docs/bilder/studio-start.gif" width="100%" alt="Vom leeren Desktop ins KI-Studio: Doppelklick, ComfyUI lädt, ein Prompt wird zum Bild"></p>
+
+<p align="center"><sub>Doppelklick auf das Symbol, ComfyUI fährt mit Ladebalken hoch, das Studio öffnet sich im Browser. Ein Satz rein, und kurz darauf ist das Bild da.</sub></p>
+
 <p align="center"><img src="docs/demos/bild.gif" width="100%" alt="Demo: aus einem Prompt wird eine Person, die dann Schritt für Schritt bearbeitet wird – Mond, Plüsch-Panda-Anzug, Papierfigur, Graswiese, Bowlingkegel"></p>
 
 Studierende und Lehrende wollen mit KI arbeiten. Aber unveröffentlichte Arbeiten, Fotos von Personen und Entwürfe gehören nicht auf fremde Server, und Abos für alle sind teuer. Das KI-Studio zeigt, dass es auch anders geht: **ein Rechner im Labor, eine Oberfläche im Browser, und alle Modelle rechnen vor Ort.** Text rein, Bild raus, und dann einfach weiter bearbeiten. Alles in der Demo oben ist ein echter Lauf auf meinem PC.
@@ -175,10 +179,6 @@ Ehrlich gesagt: Alle Maße sind aus einem Foto geschätzt, die Simulation nutzt 
 
 <details>
 <summary><b>📷 Mehr Bilder</b>: vom Desktop ins Studio</summary>
-
-<p align="center"><img src="docs/bilder/studio-start.gif" width="820" alt="Vom leeren Desktop ins KI-Studio: Doppelklick, ComfyUI lädt, ein Prompt wird zum Bild"></p>
-
-Doppelklick auf das Symbol, ComfyUI fährt mit Ladebalken hoch, das Studio öffnet sich im Browser. Ein Satz rein, und kurz darauf ist das Bild da.
 
 <p align="center"><img src="docs/bilder/ladefenster.png" width="440" alt="Ladefenster von ComfyUI mit Fortschrittsbalken"></p>
 
