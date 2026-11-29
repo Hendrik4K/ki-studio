@@ -235,6 +235,8 @@ The trail led to ComfyUI's “dynamic VRAM” on ROCm: when a big model plus its
 
 Conceived, designed, tested and owned by **Hendrik Göpel ([Hendrik4K](https://github.com/Hendrik4K))**, programmed in tandem with the AI coding assistant **Claude** (Anthropic). Details and all third-party components with their licenses are in [URHEBER.md](URHEBER.md).
 
+**License:** free software under the [AGPL-3.0](LICENSE). Third-party components are excluded, including the parts taken from the Higgsfield template under `studio/` (see [URHEBER.md](URHEBER.md)).
+
 The interface is based on the Higgsfield studio template. Higgsfield, ComfyUI, FLUX, Wan, Ollama, Blender, AMD, Radeon, Nvidia, Claude/Anthropic and all other names are trademarks of their owners. KI-Studio is a personal project and not affiliated with any of these companies. All sample images, videos and 3D models in this README were made with KI-Studio on my computer.
 
 </details>

@@ -235,6 +235,8 @@ Die Spur führte zu ComfyUIs „dynamic VRAM“ auf ROCm: Passt ein großes Mode
 
 Konzipiert, gestaltet, getestet und verantwortet von **Hendrik Göpel ([Hendrik4K](https://github.com/Hendrik4K))**, programmiert im Tandem mit dem KI-Programmierassistenten **Claude** (Anthropic). Details und alle Fremdbestandteile mit ihren Lizenzen stehen in [URHEBER.md](URHEBER.md).
 
+**Lizenz:** freie Software unter der [AGPL-3.0](LICENSE). Ausgenommen sind die Fremdbestandteile, darunter die übernommenen Teile der Higgsfield-Vorlage unter `studio/` (siehe [URHEBER.md](URHEBER.md)).
+
 Die Oberfläche baut auf der Studio-Vorlage von Higgsfield auf. Higgsfield, ComfyUI, FLUX, Wan, Ollama, Blender, AMD, Radeon, Nvidia, Claude/Anthropic und alle weiteren Namen sind Marken ihrer Inhaber. Das KI-Studio ist ein persönliches Projekt und mit keinem dieser Unternehmen verbunden. Alle Beispielbilder, Videos und 3D-Modelle in dieser README sind mit dem KI-Studio auf meinem Rechner entstanden.
 
 </details>
