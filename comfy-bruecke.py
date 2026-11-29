@@ -7224,6 +7224,19 @@ def wait_for_memory(job):
     return True
 
 
+render_zuletzt = {"modell": None}  # Weg des zuletzt sauber fertigen ComfyUI-Auftrags (für modell_behalten)
+
+
+def modell_behalten(model, body, vorher):
+    """Messhilfe für das Tuning auf KI-Kiste (docs/TUNING-PLAN.md, Messreihe M1): Ein Auftrag mit
+    "_modell_behalten": true lässt das Modell des vorigen Auftrags in der Karte, wenn der denselben Weg hatte und
+    sauber fertig wurde – statt vor dem Auftrag alles auszuladen. Das Studio schickt das Feld nie (parseSettings
+    verwirft es), nur die Messreihen tun es. Nie bei Werkzeugen und Übersetzung: die fragen Gemma (zweites Programm
+    auf der Karte). Nur auf KI-Kiste (48 GB); auf dem PC bleibt es beim Ausladen (Pixelmüll-Befund vom 2.11.2026)."""
+    return (KI_KISTE and body.get("_modell_behalten") is True and vorher == model
+            and "/tool/" not in model and not body.get("_uebersetzen"))
+
+
 def render_worker():
     down_since = None
     while True:
@@ -7256,6 +7269,8 @@ def render_worker():
             body, model = job["body"], job["model"]
             render_running.update(id=job["id"], model=model, key=duration_key(model, body), start=time.time(),
                                   schaetzung=estimate_seconds(model, body))
+            # was der vorige Auftrag geladen hat – gilt nur, wenn er mit demselben Weg sauber fertig wurde
+            vorher, render_zuletzt["modell"] = render_zuletzt["modell"], None
         try:
             if job.get("run"):  # kein ComfyUI-Auftrag (Schnittmuster mit ChatGarment)
                 job["run"](job)
@@ -7270,7 +7285,8 @@ def render_worker():
             # getestet am 2.11.2026). Frisch geladen rechnet jedes Bild sauber. Auch nach Vocals, 3D
             # oder einem Neustart der Brücke – dann weiß sie nicht, was noch in der Karte liegt; vor
             # allem ein 720p-Video braucht den ganzen Grafikspeicher.
-            comfy("POST", "/free", {"unload_models": True, "free_memory": True})
+            if not modell_behalten(model, body, vorher):
+                comfy("POST", "/free", {"unload_models": True, "free_memory": True})
             free_ollama_vram()
             # Rücksicht auf andere Programme: Ist gerade zu wenig Arbeitsspeicher frei, wartet der Auftrag, statt
             # ihn sich zu nehmen (17.11.2026 war der Speicher voll, Linux beendete ComfyUI samt Desktop)
@@ -7311,6 +7327,7 @@ def render_worker():
                     if (entry.get("status") or {}).get("status_str") == "success":
                         remember_duration(render_running["key"], time.time() - render_running["start"])
                         remember_result_time(entry, time.time() - render_running["start"])
+                        render_zuletzt["modell"] = model
                     break
                 time.sleep(1)
         except ComfyDown:
@@ -7332,6 +7349,7 @@ def render_worker():
             # der Desktop teilt sich die Karte – zweimal „amdgpu: Not enough memory for command submission“
             # und die Desktop-Sitzung stürzte ab. Vor jedem Auftrag wird ohnehin frisch geladen, das kostet nichts.
             if leer:
+                render_zuletzt["modell"] = None
                 try:
                     comfy("POST", "/free", {"unload_models": True, "free_memory": True})
                 except Exception:  # noqa: BLE001 – ComfyUI gerade weg: nichts zu tun
