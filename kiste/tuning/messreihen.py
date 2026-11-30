@@ -170,9 +170,9 @@ def cgroup_werte():
         return {}
 
 
-def gruppe_laufen(g, gruppe, startbild, max_s):
+def gruppe_laufen(g, gruppe, startbild, max_s, warte_s=3600):
     bedarf = max(b for _n, _r, _body, b in gruppe)
-    ok, info = g.sicher(bedarf, 3600, LOG)
+    ok, info = g.sicher(bedarf, warte_s, LOG)
     if ok and not g.karte_allein(LOG):
         ok, info = False, "Karte nicht leer"
     if not ok:
@@ -263,6 +263,7 @@ def main():
     ap.add_argument("--max-minuten", type=int, default=90, help="je Gruppe")
     ap.add_argument("--ordner", default="", help="Name des Ergebnisordners unter KI-Vergleiche")
     ap.add_argument("--nur", default="", help="nur diese Aufträge (Namen, mit Komma)")
+    ap.add_argument("--warte-s", type=int, default=3600, help="so lange vor einer Gruppe auf freie Karte warten")
     a = ap.parse_args()
     if a.liste or not a.reihe:
         for name, (titel, gruppen) in REIHEN.items():
@@ -271,6 +272,9 @@ def main():
                 print("   " + " + ".join(f"{n} ({r})" for n, r, _b, _x in gruppe))
         return 0
     titel, gruppen = REIHEN[a.reihe]
+    if a.nur:
+        wahl = {x.strip() for x in a.nur.split(",")}
+        gruppen = [gr for gr in ([x for x in gr if x[0] in wahl] for gr in gruppen) if gr]
     braucht_bild = any(v == "{startbild}" for gr in gruppen for _n, _r, b, _x in gr for v in b.values())
     if braucht_bild and not a.startbild:
         print("Diese Reihe braucht --startbild (ein Bild aus dem Studio, z. B. ein FLUX.2-dev-Ergebnis).")
@@ -282,9 +286,6 @@ def main():
                                   "body": {**mit_startbild(b, a.startbild or "<startbild>"), "seed": SEED}},
                                  ensure_ascii=False))
         return 0
-    if a.nur:
-        wahl = {x.strip() for x in a.nur.split(",")}
-        gruppen = [gr for gr in ([x for x in gr if x[0] in wahl] for gr in gruppen) if gr]
     if os.path.isfile(STOPP):
         print("Gestoppt (fremder Speicher):", open(STOPP).read().strip(), "– keine weitere Reihe.")
         return 3
@@ -293,7 +294,7 @@ def main():
     g.log(LOG, f"Reihe {a.reihe} startet ({titel}) – Notiz: {a.notiz or '–'}")
     alle = []
     for gruppe in gruppen:
-        erg = gruppe_laufen(g, gruppe, a.startbild, a.max_minuten * 60)
+        erg = gruppe_laufen(g, gruppe, a.startbild, a.max_minuten * 60, a.warte_s)
         alle += erg
         dateien_sichern(g, ordner, a.reihe, a.notiz, erg)
         schreiben(ordner, a.reihe, a.notiz, erg)
