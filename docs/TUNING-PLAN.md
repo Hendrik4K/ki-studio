@@ -59,6 +59,26 @@ Protokoll von `ki-comfyui` („Prompt executed in …“).
    `MemoryHigh=56G` bremst ComfyUI beim Laden (kurzzeitig ~50 GB nötig). Die 1-MP-Läufe waren vermutlich die
    ersten nach einem Neustart (kalte Platte).
 
+### Ergebnis GPU-Fenster 30.11.2026 (abgebrochen nach M0-Teil)
+
+KI_User kam um ~00:30 auf die Karte zurück → aufgehört (Absprache). Gemessen: Klein 1 MP 15–16 s, 2 MP 28,5–28,8 s
+(ComfyUI), gleicher Seed pixelgleich. Wichtiger ist die neue Auswertung der alten Läufe: `messreihen.comfy_zeiten()`
+liest die Sampler-Balken aus dem ComfyUI-Protokoll, Gesamt − Sampler = Laden + Text-Kodierer + VAE:
+
+| Modell | gesamt s | Rechnen s | Rest s |
+|---|---|---|---|
+| FLUX.2 Klein 4B | 13 | 4 | 9 (69 %) |
+| FLUX 3 Klein 2 MP | 28 | 20 | 8 (28 %) |
+| LTX-2.5 1080p | 692 | 590 | 100 (14 %) |
+| Wan I2V 480p/5 s | 450 | 205 | 250 (55 %) |
+| Wan I2V 720p/5 s | 4121 | 2031 | 2090 (51 %) |
+
+- **Wan: Die VAE ist der größte Hebel** (Rest wächst mit der Auflösung, das Laden nicht) → neue Messung M6 unten.
+- **Idee A** lohnt vor allem bei den kleinen Bildmodellen (Klein 4B: 9 von 13 s).
+- **`ki-comfyui` läuft ständig an `MemoryHigh`:** `memory.events high` = 71 823, `memory.peak` = 56,0 GB.
+
+Einzelheiten: `~/ki-studio/Ergebnisse/KI-Vergleiche/2026-11-30 Tuning-Messreihen (KI-Kiste)/Zusammenfassung.md`.
+
 ## 2. Ideen und ehrliche Einschätzung
 
 Nutzen = geschätzte Ersparnis, bevor gemessen wurde. „Risiko“ meint vor allem: zwei Programme auf der Karte
@@ -170,6 +190,12 @@ Bild- und Videoqualität jeweils gegen Variante 1 prüfen (gleicher Seed).
 Wan 480p/2 s als Text zu Video (fp8 + LoRA, nachgebildet) gegen Bild zu Video (int8, nativ). Beide Dateien liegen
 schon da. Zeigt, wie viel „fp8 nachgebildet“ kostet – daraus folgt, ob sich int8-Dateien für FLUX.2 dev und Wan
 T2V lohnen (Herunterladen nur mit Hendriks Ja).
+
+### M6 – Wan-VAE (≈ 30 min) · Ergebnis 30.11.
+
+Wan 480p/2 s und 720p/1 s: heute gegen `VAEDecodeTiled` (räumlich + zeitlich gekachelt) und gegen
+`MIOPEN_FIND_MODE=FAST` (Startschalter, Drop-in). Messen mit `comfy_zeiten()` (Rest-Anteil), Video vergleichen.
+Braucht eine kleine Brücken-Option für die gekachelte VAE (noch nicht gebaut).
 
 ### Ohne GPU-Fenster entscheidbar
 
