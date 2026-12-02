@@ -117,6 +117,7 @@ import { PromptBox, type PromptBoxSurface } from "./prompt-box"
 import { Ticker, tickerSpeedAt } from "./ticker"
 import { WaveText } from "./wave-text"
 import { SettingsDialog, settingLabel } from "./settings-dialog"
+import { StaerkenFaecher } from "./staerken-faecher"
 import { ModelIcon } from "./symbol-picker"
 import {
   WorkflowButton,
@@ -456,6 +457,8 @@ export function PillSelect({
     description?: string
     /** a further line under the description, e.g. what the model can be set to (Vocals) */
     extra?: ReactNode
+    /** right of the text, e.g. the Stärken-Fächer with example pictures of an image model */
+    aside?: ReactNode
     icon?: ReactNode
   }[]
   onValueChange: (value: string) => void
@@ -640,6 +643,7 @@ export function PillSelect({
                 <OptionLabel option={option} />
               </SelectItemText>
             )}
+            {option.aside}
           </SelectItem>
         ))}
       </SelectContent>
@@ -2620,6 +2624,8 @@ export function StudioPromptBox({
             // for a moment, then the new name slides in – this is another AI model now
             switchKey={model.id}
             switchGroup="model"
+            // as wide as needed: the Stärken-Fächer sits right of the text instead of squeezing it
+            popupClassName="w-max max-w-[calc(100vw-2rem)]"
             header={
               model.info?.runsOn === "local" ? (
                 <ModelsFolderRow surface={model.surface} />
@@ -2639,6 +2645,7 @@ export function StudioPromptBox({
                   : entry.label,
                 description: entry.info?.unavailable ?? modelDescription(entry),
                 extra: <CapabilityBubbles model={entry} />,
+                aside: <StaerkenFaecher modelId={entry.id} />,
                 disabled: Boolean(entry.info?.unavailable),
                 hoverText: entry.info?.strengths ?? entry.tool?.hint,
                 icon: (
