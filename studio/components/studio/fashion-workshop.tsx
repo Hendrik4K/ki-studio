@@ -327,7 +327,12 @@ import {
   StilEditor,
   stilSatz,
 } from "./kamera-skizze-block"
-import { kameraPrompt, shootingSchluessel } from "@/lib/studio/kamera-skizze"
+import {
+  hintergrundStaerke,
+  kameraPrompt,
+  shootingSchluessel,
+  starkUnscharf,
+} from "@/lib/studio/kamera-skizze"
 import { useDropTarget } from "./tool-stage"
 import {
   ProjectResult,
@@ -978,7 +983,8 @@ async function workshopCall(
     | "vorschlag"
     | "licht"
     | "charakter-blatt"
-    | "charakter-details",
+    | "charakter-details"
+    | "schaerfe",
   body: Record<string, unknown>
 ): Promise<unknown> {
   const response = await fetch("/api/werkstatt", {
@@ -2423,11 +2429,25 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           spiegeln: pose?.spiegeln,
           kamera: kameraVon(i),
           stil,
+          unscharf: kameraBlock ? starkUnscharf(kameraFuerShot(kameraBlock, i)) : false,
         }),
         true,
         settings,
         seed
       )
+      // Shooting: FLUX copies the room sharp – the depth of field comes afterwards, like a lens: the
+      // person cut out (Hintergrund entfernen) stays sharp, the bridge blurs the room behind her
+      const staerke = kameraBlock ? hintergrundStaerke(kameraFuerShot(kameraBlock, i)) : 0
+      let scharf = gemalt
+      if (staerke >= 0.003) {
+        if (stop.current) throw new Error("Angehalten")
+        patchBlock(active, block.id, { progress: `${step} · Schärfentiefe` })
+        const maske = await tool(block.id, "freistellen", gemalt, [], "", false)
+        const fertig = (await workshopCall("schaerfe", { bild: gemalt, maske, staerke })) as {
+          url?: string
+        } | null
+        if (fertig?.url) scharf = fertig.url
+      }
       if (krea && stop.current) throw new Error("Angehalten")
       if (krea)
         patchBlock(active, block.id, {
@@ -2438,13 +2458,13 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           ? await generate(
               block.id,
               "local-krea-2",
-              { source: [{ id: gemalt, url: gemalt, role: "source", kind: "image" }] },
+              { source: [{ id: scharf, url: scharf, role: "source", kind: "image" }] },
               `${KREA_BASE} Krass inszenierter, fotorealistischer Mode-Shot mit echtem Licht, echter Haut, echten Haaren und echtem Stoff. ${text}.`,
               true,
               { strength: krea },
               seed
             )
-          : gemalt
+          : scharf
       )
       // shown while it works – and kept when it is stopped, "Fortsetzen" goes on from here
       patchBlock(active, block.id, {

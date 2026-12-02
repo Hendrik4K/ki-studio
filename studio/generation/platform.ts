@@ -253,6 +253,11 @@ export function createPlatformClient(options: PlatformClientOptions) {
     }): Promise<unknown> {
       return send("POST", "/local/licht-uebertragen", body)
     },
+    /** Local bridge only: Shooting – the person stays sharp, the room behind blurs like a lens would
+        (`staerke`: blur circle as a share of the picture's width). Answers `{ url }`. */
+    async depthOfField(body: { bild: string; maske: string; staerke: number }): Promise<unknown> {
+      return send("POST", "/local/tiefenschaerfe", body)
+    },
     /** Local bridge only: Fashion-Werkstatt – Gemma 4 says for each 3D view which way the person faces
         and how close it is, once before the photo series. Answers `{ notizen }`; stoppable like the
         Steckbrief via `auftrag`. */

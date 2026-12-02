@@ -3874,6 +3874,54 @@ def licht_uebertragen(data):
     return {"url": f"http://{HOST}:{PORT}/files/studio/lichtstufen/{name}", "modus": modus}
 
 
+def tiefenschaerfe(data):
+    """Shooting „Kamera & Schärfe“ (Hendrik 02.12.2026): FLUX übernimmt den Raum gestochen scharf von seiner Vorlage,
+    auch bei f/1.4 (Probelauf 02.12.). Darum die Unschärfe danach, wie ein Objektiv: die freigestellte Person bleibt
+    scharf, der Hintergrund verschwimmt so stark, wie Brennweite, Blende und Abstand es ergeben („staerke“: Durchmesser
+    des Unschärfekreises als Anteil der Bildbreite, vom Studio aus der Skizze gerechnet). Der Hintergrund wird ohne die
+    Person geglättet (normierte Faltung), damit kein Lichthof der Person um sie herum entsteht. Prozessor, unter 1 s."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    bild, maske = (url_to_path(data.get(k)) if isinstance(data.get(k), str) else None for k in ("bild", "maske"))
+    if not bild or not maske:
+        raise ValueError("Es fehlt das Foto oder die freigestellte Person.")
+    try:
+        staerke = min(0.06, max(0.0, float(data.get("staerke") or 0)))
+    except (TypeError, ValueError):
+        staerke = 0.0
+    if staerke < 0.003:
+        return {"url": data.get("bild")}
+    name = "schaerfe_" + uuid.uuid5(uuid.NAMESPACE_URL, f"{bild}\n{maske}\n{staerke:.4f}").hex[:12] + ".png"
+    ordner = os.path.join(OUTPUT_DIR, "studio", "schaerfe")
+    target = os.path.join(ordner, name)
+    if not os.path.exists(target):
+        with Image.open(bild) as b:
+            foto = b.convert("RGB")
+        with Image.open(maske) as m:
+            alpha = m.convert("RGBA").getchannel("A").resize(foto.size, Image.LANCZOS)
+        # weicher Rand wie bei einem echten Objektiv – nicht ausgeschnitten wirken
+        alpha = alpha.filter(ImageFilter.GaussianBlur(max(1.0, foto.width / 800)))
+        a = np.asarray(alpha, dtype=np.float64)[..., None] / 255.0
+        f = np.asarray(foto, dtype=np.float64)
+
+        def box(x, r):  # Mittelwert über (2r+1)² Punkte, über Summentabellen, je Kanal
+            c = np.cumsum(np.cumsum(np.pad(x, ((r + 1, r), (r + 1, r), (0, 0)), mode="edge"), 0), 1)
+            n = 2 * r + 1
+            return (c[n:, n:] - c[:-n, n:] - c[n:, :-n] + c[:-n, :-n]) / (n * n)
+
+        r = max(1, round(staerke * foto.width / 2 / 1.7))
+        hinten = 1.0 - a
+        oben, unten = f * hinten, hinten
+        for _ in range(3):  # dreimal ein Kasten ≈ weiche, runde Unschärfe
+            oben, unten = box(oben, r), box(unten, r)
+        weich = np.where(unten > 1e-3, oben / np.maximum(unten, 1e-3), f)
+        neu = a * f + (1.0 - a) * weich
+        os.makedirs(ordner, exist_ok=True)
+        Image.fromarray(np.clip(neu, 0, 255).round().astype(np.uint8)).save(target + ".teil.png")
+        os.replace(target + ".teil.png", target)
+    return {"url": f"http://{HOST}:{PORT}/files/studio/schaerfe/{name}"}
+
+
 # Deckung von KI-Foto und Render (Runde 6, 26.11.2026): Kantenbilder beider Bilder (klein, 192 Pixel hoch,
 # geglättet) werden verglichen – über das ganze Bild und in 6 × 5 Feldern, dort, wo der Render Kanten hat.
 # Gemessen an den Läufen vom 25./26.11. (Wert „mittel“ / „zweitschlechtestes Feld“):
@@ -13899,6 +13947,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, charakter_blatt_ablegen(self.read_body())))
         if path == "/local/licht-uebertragen":
             return self.guarded(lambda: self.send_json(200, licht_uebertragen(self.read_body())))
+        if path == "/local/tiefenschaerfe":  # Shooting: Hintergrund unscharf, Person scharf
+            return self.guarded(lambda: self.send_json(200, tiefenschaerfe(self.read_body())))
         if path == "/local/ansichten":
             return self.guarded(lambda: self.text_job(describe_views))
         if path == "/local/charakter-details":  # Character Sheet Pro: Gemma nennt die Details der Figur

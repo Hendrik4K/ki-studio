@@ -235,11 +235,30 @@ export function aenderung(vorher: KameraStand, jetzt: KameraStand): { kamera: bo
 
 /** Ein kurzer Schlüssel für Kameras und Stil: ändert sich einer, rechnen die Shots neue Fotos. */
 export function shootingSchluessel(staende: unknown, stil: string): string {
-  const text = JSON.stringify([staende ?? null, stil])
+  // die Zahl vorn: steigt, wenn sich die Prompt-Worte der Shots ändern (3: Schärfentiefe danach, 02.12.2026)
+  const text = JSON.stringify([3, staende ?? null, stil])
   let h = 2166136261
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i)
     h = Math.imul(h, 16777619)
   }
   return (h >>> 0).toString(36)
+}
+
+/** Offene Blende mit Fokus auf der Person: der Raum soll deutlich verschwimmen (scharf weniger als 1,5 m tief). */
+export function starkUnscharf(s: KameraStand): boolean {
+  if (!s.fokusPerson) return false
+  const { nah, fern } = schaerfebereich(s)
+  return fern - nah < 1.5
+}
+
+/** Wie stark der Raum hinter der Person verschwimmt: Durchmesser des Unschärfekreises als Anteil der Bildbreite
+    (für die Brücke, „tiefenschaerfe“). Der Raum gilt als gut 3 m hinter der Person; ohne Fokus auf der Person 0. */
+export function hintergrundStaerke(s: KameraStand): number {
+  if (!s.fokusPerson) return 0
+  const f = s.brennweite / 1000
+  const d = fokusAbstand(s)
+  const hinten = d + 3
+  const kreis = (((hinten - d) / hinten) * f * f) / (s.blende * Math.max(d - f, 0.01))
+  return Math.min(0.06, kreis / SENSOR_BREITE)
 }
