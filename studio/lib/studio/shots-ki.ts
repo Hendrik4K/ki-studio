@@ -392,7 +392,14 @@ export function shotsKiCfg(block: Pick<FlowBlock, "treue">): number {
 export function shotKiPrompt(
   text: string,
   plan: ShotPlan,
-  opts: { farbe: string; spiegeln?: boolean }
+  opts: {
+    farbe: string
+    spiegeln?: boolean
+    /** Shooting: the camera sentence of „Kamera & Schärfe“ – it sets framing, angle and sharpness */
+    kamera?: string
+    /** Shooting: the look and the replacements of „Stil & Ersetzen“ */
+    stil?: string
+  }
 ): string {
   const nr = (ref: ShotRef) => `@Bild${plan.refs.indexOf(ref) + 1}`
   const von = (was: ShotRef["was"]) => plan.refs.find((r) => r.was === was)
@@ -434,7 +441,8 @@ export function shotKiPrompt(
   return [
     "Ein echtes, fotorealistisches Modefoto.",
     `Der Shot: ${worte}.`,
-    SHOT_AUSSCHNITT[abstand],
+    // Shooting: the camera of the sketch wins over the framing guessed from the words
+    opts.kamera ? `Kamera und Objektiv: ${opts.kamera}.` : SHOT_AUSSCHNITT[abstand],
     plan.refs.length && abstand !== "ganz"
       ? "Die Referenzbilder zeigen nur, wer und was im Bild ist – ihren Bildausschnitt nicht übernehmen."
       : "",
@@ -469,6 +477,7 @@ export function shotKiPrompt(
       : plan.weg.some((r) => r.was === "raum") || szene
         ? ""
         : `Einfarbiger, nahtloser Studiohintergrund in der Farbe ${opts.farbe}, weiches Studiolicht.`,
+    opts.stil ?? "",
     pose
       ? `Die Körperhaltung übernimmt die Person genau von der grauen Gliederpuppe auf ${nr(pose)}: dieselbe Haltung von Kopf, Oberkörper, Armen, Händen und Beinen${opts.spiegeln ? ", nur seitenverkehrt (links und rechts vertauscht)" : ""}. Die Puppe selbst kommt nicht ins Bild.`
       : "",

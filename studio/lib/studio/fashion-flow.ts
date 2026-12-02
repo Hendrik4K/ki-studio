@@ -15,6 +15,7 @@ import type { LichtSetup } from "./licht-setup"
 import type { ReiheId } from "./studio-reihen"
 import type { KiBildArt, KiBildEintrag } from "./ki-bild"
 import type { ShotPose, ShotsModellArt, ShotsPoseArt } from "./shots-ki"
+import type { KameraStand } from "./kamera-skizze"
 
 /**
  * Fashion-Werkstatt: small workflows made of building blocks ("Bausteine") joined by dotted
@@ -40,6 +41,9 @@ export type PortType =
   | "bogen"
   // Goldener Workflow: the scene as it grows block by block – figure, pose, room, camera … (gold link)
   | "szene"
+  // Shooting (Hendrik 02.12.2026): the camera of each shot from „Kamera & Schärfe“, the look from „Stil“
+  | "aufnahme"
+  | "stil"
 
 /** The inputs a block shows: a Vergleich has some only for its series (the Brennweiten-Studio's
     „Kamera wandert“ and „Objektiv wechselt“). */
@@ -96,6 +100,10 @@ export type BlockKind =
   // AI Studio (Hendrik 21.11.2026): a picture model paints a Person, Kleidung, a Gegenstand or a
   // Hintergrund – the big picture plus an archive of twelve (see lib/studio/ki-bild.ts)
   | "kibild"
+  // Shooting (Hendrik 02.12.2026): a quick 3D sketch for camera, position and sharpness of each shot,
+  // and the look of all shots (style words, „färbe um“, „tausche … gegen …“) – see lib/studio/kamera-skizze.ts
+  | "kameraskizze"
+  | "stil"
 
 export type BlockSpec = {
   title: string
@@ -402,6 +410,9 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
       // by the switch: see portPflicht
       { id: "kiperson", label: "KI-Person", type: "bilder", optional: true },
       { id: "gegenstaende", label: "Gegenstände", type: "bilder", optional: true },
+      // Shooting: shot 1 takes camera 1 of the sketch, shot 2 camera 2 … (the last one for the rest)
+      { id: "kamera", label: "Kamera & Schärfe", type: "aufnahme", optional: true },
+      { id: "stil", label: "Stil", type: "stil", optional: true },
     ],
     output: "bilder",
     // FLUX 3 Klein since 19.11.2026 („3D-Ansicht veredeln“ runs on it) – Hendrik 22.11.2026
@@ -409,7 +420,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
       "Blender + FLUX 3 Klein AI",
       "rendert jeden Shot und macht ein Foto daraus",
     ],
-    only: [],
+    only: ["shooting"],
   },
   lichtstufen: {
     title: "Lichtstufen",
@@ -512,7 +523,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
     hint: "Der Hintergrund der Shots. Oben der Schalter „Beschreiben | Eigene Bilder“. „Eigene Bilder“: eins der Beispiele anklicken, ein eigenes Bild hineinziehen (dann verschwinden die Beispiele) – oder unter den Beispielen „Einfarbig“ wählen, dann steht die Figur vor einer einfarbigen Fläche (Standard: Weiß). Die Beispiele liegen in ~/ki-studio/werkstatt-raeume und lassen sich dort austauschen. „Beschreiben“: das Menü „Bild erzeugen“ (Modell, Übersetzung, Format) malt den Raum; die Bilder bleiben im Baustein – mit Stern gemerkt, ohne Stern fällt bei vollem Archiv das älteste heraus.",
     inputs: [],
     output: "bild",
-    only: [],
+    only: ["shooting"],
   },
   kibild: {
     title: "KI-Bild mit Archiv",
@@ -520,7 +531,23 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
     inputs: [],
     output: "bilder",
     ki: ["FLUX 3 Klein AI", "malt das Bild aus deinen Worten"],
-    only: ["fotoserie"],
+    only: ["fotoserie", "shooting"],
+  },
+  kameraskizze: {
+    title: "Kamera & Schärfe",
+    hint: "Eine schnelle 3D-Skizze statt Blender: die Figur (Körper und Kopf) steht auf dem Boden, die Kamera kreist um sie. „Person schieben“: die Figur mit der Maus über den Boden ziehen, nach vorn oder nach hinten. „Kamera fliegen“: ziehen dreht die Kamera um die Person, nach oben oder unten fährt sie heran; das Mausrad zoomt. Darunter Brennweite, Blende und Kamerahöhe – die Unschärfe ändert sich sofort, der Plan rechts zeigt von oben, was scharf ist (blaues Feld). „Fokus auf Person“ stellt auf die Augen scharf, sonst auf den Raum; „Blick zur Kamera“ lässt die Person in die Kamera schauen. Oben eine Kachel je Shot: „+“ legt eine weitere Kamera an (sie übernimmt die gerade gewählte). Shot 1 in den Shots nimmt Kamera 1, Shot 2 Kamera 2 … – die Kamera geht als Satz mit in den Prompt (Brennweite, Blende, Einstellungsgröße, Perspektive, Seite, Schärfe, Blick).",
+    inputs: [],
+    output: "aufnahme",
+    ki: ["3D-Skizze", "sofort, ohne Rechnen – die Shots machen das Foto"],
+    only: ["shooting"],
+  },
+  stil: {
+    title: "Stil & Ersetzen",
+    hint: "Der Look aller Shots: oben der Stil in Worten (z. B. „Filmkorn, warmes Abendlicht, Kodak Portra“), darunter Ersetzungen, eine je Zeile – z. B. „Kleid rot färben“ oder „Handtasche gegen Rucksack tauschen“. Beides geht in jeden Shot mit. Ausgeschaltet bleibt alles wie im Raum und an der Person.",
+    inputs: [],
+    output: "stil",
+    ki: ["Worte", "gehen mit in jeden Shot"],
+    only: ["shooting"],
   },
   szenen: {
     title: "Szenen",
@@ -621,6 +648,8 @@ export const BLOCK_ORDER: BlockKind[] = [
   "studioreihe",
   "raum",
   "kibild",
+  "kameraskizze",
+  "stil",
   "gwpose",
   "gwraum",
   "gwkamera",
@@ -1403,6 +1432,12 @@ export type FlowBlock = {
   kameraGrenzen?: [number, number]
   /** Raum: switched off – the figure stands before a plain colour */
   raumAus?: boolean
+  /** Kamera & Schärfe (Shooting): one camera per shot (read with kameraStandLesen) and the one shown */
+  kameraStaende?: KameraStand[]
+  kameraAktiv?: number
+  /** Stil & Ersetzen (Shooting): the look in words and one replacement per line */
+  stilText?: string
+  ersetzenText?: string
   /** Raum switched off: its colour (#rrggbb, white if not set) */
   farbe?: string
   /** Raum: the chosen example room (its file name) – an own picture (image) takes its place */
@@ -1519,6 +1554,7 @@ export type FlowPreset =
   | "lichtstudio"
   | "goldener"
   | "charakter"
+  | "shooting"
   | StudioPreset
 
 
@@ -1539,6 +1575,11 @@ export type NahEigen = {
 export const CHARAKTER_NAME = "Character Sheet Pro"
 
 export const FLOWS: { id: FlowPreset; title: string; hint: string }[] = [
+  {
+    id: "shooting",
+    title: "Shooting",
+    hint: "Ein Fotoshooting in fünf Bausteinen: Person, Raum, Kamera & Schärfe (eine Kamera je Shot, live als Skizze), Stil & Ersetzen – und die Shots, die alles zu Fotos rechnen.",
+  },
   {
     id: "schneiderei",
     title: FASHION_NAME,
@@ -1675,6 +1716,14 @@ const BLENDER_MODELLE_ENTRY: WorkshopEntry = {
     described, with Vorlagen), seven close-ups made one by one, sheet + folder. Blocks on the canvas since
     version 18 (presetFlow("charakter")); the icon is the Charakter-Sheet tool's (IdCard). */
 export const CHARAKTER_ID = "charakter-sheet"
+/** Shooting (Hendrik 02.12.2026): Person, Raum, Kamera & Schärfe, Stil and the Shots – version 25. */
+export const SHOOTING_ID = "shooting"
+const SHOOTING_ENTRY: WorkshopEntry = {
+  id: SHOOTING_ID,
+  title: "Shooting",
+  icon: "camera",
+  preset: "shooting",
+}
 const CHARAKTER_ENTRY: WorkshopEntry = {
   id: CHARAKTER_ID,
   title: CHARAKTER_NAME,
@@ -1685,6 +1734,7 @@ const CHARAKTER_ENTRY: WorkshopEntry = {
 /** Hendrik's order of the workflows (18.11.2026): the Fashion-Werkstatt, then the professor's
     studios; what is not in it keeps its place behind them. The Goldene Workflow comes first. */
 const ENTRY_ORDER = [
+  SHOOTING_ID,
   "goldener-workflow",
   BLENDER_MODELLE_ID,
   CHARAKTER_ID,
@@ -1785,6 +1835,7 @@ function tidy(state: Partial<FlowState>) {
 }
 
 const DEFAULT_ENTRIES: WorkshopEntry[] = sortEntries([
+  SHOOTING_ENTRY,
   GOLDEN_ENTRY,
   BLENDER_MODELLE_ENTRY,
   CHARAKTER_ENTRY,
@@ -2030,6 +2081,24 @@ export function presetFlow(id: FlowPreset | undefined): Flow {
         link("raum", "kamera", "szene"),
         link("kamera", "licht", "szene"),
         link("licht", "render", "szene"),
+      ],
+    }
+  if (id === "shooting")
+    return {
+      // top: the person (with the picture menu, wide); below it the room, the camera sketch and the
+      // look side by side; the Shots on the right take all four (Hendrik 02.12.2026)
+      blocks: [
+        block("person", "kibild", 0, 24, { kiArt: "person", quelle: "beschreiben" }),
+        block("raum", "raum", 0, 1000),
+        block("kamera", "kameraskizze", 0, 1000, { x: 24 + 256 + 72 }),
+        block("stil", "stil", 0, 1000, { x: 24 + 256 + 72 + 760 + 72 }),
+        block("shots", "shots", 0, 1000, { x: 24 + 256 + 72 + 760 + 72 + 320 + 96, shotsModell: "ki" }),
+      ],
+      links: [
+        link("person", "shots", "kiperson"),
+        link("raum", "shots", "raum"),
+        link("kamera", "shots", "kamera"),
+        link("stil", "shots", "stil"),
       ],
     }
   if (id === "charakter")
@@ -2373,6 +2442,9 @@ const FEEDS: (keyof FlowBlock)[] = [
   "lichter",
   "kameraPunkte",
   "blenden",
+  "kameraStaende",
+  "stilText",
+  "ersetzenText",
 ]
 /** What a block computes from: changed, its own result is out of date too. */
 const OWN_INPUTS: (keyof FlowBlock)[] = [
@@ -2564,7 +2636,8 @@ export const useFashionFlows = create<FlowState>()(
       // 22: „Fashion-Werkstatt“ is called „Fashion Max Planck“ (Hendrik 26.11.2026, see FASHION_NAME)
       // 23: „Charakter-Sheet“ is called „Character Sheet Pro“ (Runde 5b V5, see CHARAKTER_NAME)
       // 24: „Blender-Modelle Kleiderschrank“ is called „Modelle Kleiderschrank“ (Runde 6, see KLEIDERSCHRANK_NAME)
-      version: 24,
+      // 25: „Shooting“ on top of the workflows (Hendrik 02.12.2026, see SHOOTING_ENTRY)
+      version: 25,
       migrate: (stored, version) => {
         const state = stored as Partial<FlowState>
         try {
@@ -2711,6 +2784,13 @@ export const useFashionFlows = create<FlowState>()(
                 ? { ...e, title: CHARAKTER_NAME }
                 : e
             )
+          if (
+            version < 25 &&
+            state?.entries &&
+            !AUF_KISTE &&
+            !state.entries.some((e) => e.id === SHOOTING_ID)
+          )
+            state.entries = sortEntries([SHOOTING_ENTRY, ...state.entries])
           if (version < 24 && state?.entries)
             state.entries = state.entries.map((e) =>
               e.id === BLENDER_MODELLE_ID &&

@@ -13,9 +13,10 @@ export ROCPROFILER_REGISTER_ENABLED=0
 # Stabilität: Am 30.10. hat das Auslagern großer Modelle (Qwen-Image, 20 GB) über gepinnten Speicher
 # einen Grafikkarten-Absturz ausgelöst (SDMA page fault -> GPU-Reset -> Desktop weg). Deshalb:
 #   --disable-pinned-memory / --disable-async-offload: sicherer Kopierweg zwischen RAM und Grafikkarte
-#   --reserve-vram 4: 4 GB Grafikspeicher bleiben immer für den Bildschirm frei (26.11.: mit 1,5 GB zweimal
+#   --reserve-vram 5: 5 GB Grafikspeicher bleiben immer für den Bildschirm frei (26.11.: mit 1,5 GB zweimal
 #     Desktop-Absturz „amdgpu: Not enough memory for command submission“ bei FLUX 3 Klein / Krea 2;
-#     30.11.: mit 3 GB dieselbe Meldung bei Wan-2.2-5B-Videos, danach PC eingefroren)
+#     30.11.: mit 3 GB dieselbe Meldung bei Wan-2.2-5B-Videos, danach PC eingefroren; 02.12.: mit 4 GB
+#     dieselbe Meldung bei FLUX 3 Klein mit Referenzbildern (Shots), danach PC eingefroren)
 #   --disable-dynamic-vram: Modelltest 5.11.: Z-Image (12 GB) mit 2 MP lieferte mit „dynamic VRAM“ zufällig
 #     Falschfarben-Müll, auch mit den Standardwerten – gleicher Seed mal heil, mal kaputt, je länger ComfyUI
 #     lief, desto öfter (zuletzt 5 von 5). Ohne: 10 von 10 heil, gleicher Seed = gleiches Bild; dafür etwa
@@ -26,4 +27,4 @@ export ROCPROFILER_REGISTER_ENABLED=0
 #     Modelle im RAM, dazu liefen andere Programme). ComfyUI gibt seinen Zwischenspeicher nach jedem Rechenschritt
 #     frei, sobald weniger als so viele GB RAM frei sind – Vorgabe wären 6 GB (10 %), jetzt 16 GB Abstand.
 exec ./venv/bin/python main.py --listen 127.0.0.1 --port 8188 \
-    --disable-pinned-memory --disable-async-offload --reserve-vram 4 --disable-dynamic-vram --cache-ram 16 "$@"
+    --disable-pinned-memory --disable-async-offload --reserve-vram 5 --disable-dynamic-vram --cache-ram 16 "$@"
