@@ -140,28 +140,33 @@ def luecke_abwarten(g):
         time.sleep(10)
 
 
-def ergebnis(g, reihe, name):
-    """Status des letzten Laufs dieses Auftrags aus <Reihe>.json."""
+def laeufe_von(g, reihe, name, notiz):
+    """Alle Läufe dieses Auftrags in dieser Variante (gleiche Notiz) aus <Reihe>.json, älteste zuerst."""
     pfad = os.path.join(g.ERGEBNIS_BASIS, ORDNER, f"{reihe}.json")
     try:
         laeufe = json.load(open(pfad, encoding="utf-8"))
     except (OSError, ValueError):
-        return None
-    for lauf in reversed(laeufe):
-        for e in lauf.get("auftraege", []):
-            if e.get("name") == name:
-                return str(e.get("status"))
-    return None
+        return []
+    # 02.12.2026: früher nur nach dem Namen gesucht – dann galt split/quad als „completed“, weil der ältere Lauf
+    # derselben Aufgabe (Variante „heute“) gefunden wurde, obwohl messreihen.py gar nicht gelaufen war
+    return [e for lauf in laeufe if lauf.get("notiz") == notiz
+            for e in lauf.get("auftraege", []) if e.get("name") == name]
 
 
 def auftrag(g, reihe, name, variante):
     stopp = os.path.join(HIER, ".stopp")
     if os.path.exists(stopp):
         os.remove(stopp)  # der Abbruch von vorhin ist vorbei – die Lücke ist neu geprüft
+    vorher = len(laeufe_von(g, reihe, name, NOTIZ[variante]))
+    # „--notiz=…“ statt „--notiz …“: die Notizen der Attention-Varianten beginnen mit „--“, argparse hielt sie
+    # sonst für einen eigenen Schalter und brach sofort ab (01.12.2026, 6 Läufe ohne Messung)
     cmd = [sys.executable, "-I", os.path.join(HIER, "messreihen.py"), reihe, "--nur", name, "--ordner", ORDNER,
-           "--startbild", STARTBILD, "--notiz", NOTIZ[variante], "--warte-s", "300", "--max-minuten", "120"]
+           "--startbild", STARTBILD, "--notiz=" + NOTIZ[variante], "--warte-s", "300", "--max-minuten", "120"]
     subprocess.run(cmd, timeout=3 * 3600)
-    return ergebnis(g, reihe, name)
+    neu = laeufe_von(g, reihe, name, NOTIZ[variante])
+    if len(neu) <= vorher:
+        return "fehler"  # kein neuer Lauf eingetragen → zählt als Versuch, statt fälschlich als fertig
+    return str(neu[-1].get("status"))
 
 
 def main():
