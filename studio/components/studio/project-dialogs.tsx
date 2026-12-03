@@ -152,6 +152,9 @@ const PROJECT_TEXTS: ActionTexts = {
     "Das Projekt verschwindet aus der Liste. Alles, was darin erzeugt wurde, bleibt erhalten – unter Bild, Video, Code und „Alle Generationen“, auch die Dateien auf der Festplatte.",
   deleteText:
     "Das Projekt und alles darin werden gelöscht: Websites, Spiele, Code, Bilder und Videos. Die Dateien auf der Festplatte wandern in den Papierkorb.",
+  // wie bei den Workflows (Hendrik 03.12.2026)
+  hideLabel: "Archivieren",
+  showLabel: "Freigeben",
 }
 
 /** Hover ⋯ menu on a sidebar row: Umbenennen, Anheften, Ablegen, Auflösen, Löschen – in this
