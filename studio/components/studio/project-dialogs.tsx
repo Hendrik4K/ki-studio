@@ -140,6 +140,9 @@ export type ActionTexts = {
   nameLabel?: string
   /** the delete item and its button – "Löschen" unless said otherwise ("Endgültig löschen") */
   deleteLabel?: string
+  /** "Ablegen" / "Wieder einblenden" unless said otherwise (Abläufe: "Archivieren" / "Freigeben") */
+  hideLabel?: string
+  showLabel?: string
 }
 
 const PROJECT_TEXTS: ActionTexts = {
@@ -210,7 +213,9 @@ export function ProjectActions({
           {onHide ? (
             <DropdownMenuItem onClick={() => onHide(!hidden)}>
               {hidden ? <ArchiveRestore /> : <Archive />}
-              {hidden ? "Wieder einblenden" : "Ablegen"}
+              {hidden
+                ? (texts.showLabel ?? "Wieder einblenden")
+                : (texts.hideLabel ?? "Ablegen")}
             </DropdownMenuItem>
           ) : null}
           {onDissolve ? (

@@ -80,6 +80,7 @@ import {
 } from "@/components/studio/generationen-filter"
 import { kiBildModellName } from "@/lib/studio/ki-bild"
 import { useModellVorschau } from "@/lib/studio/modell-vorschau"
+import { nurFavoriten } from "@/lib/studio/modell-favoriten"
 import type { GalleryItem } from "@/components/studio/gallery/gallery-types"
 import {
   clearTranslationHistory,
@@ -1518,10 +1519,12 @@ export function StudioTemplate({
   const vorschauMal = useModellVorschau((state) => state.mal)
   const modellVorschau = useMemo(() => {
     if (!vorschauModell) return null
-    const items = runs.records
+    const alle = runs.records
       .filter((r) => r.modelId === vorschauModell && !r.werkstatt)
       .flatMap(runToGalleryItems)
       .filter((item) => item.status === "ready")
+    // nur Hendriks Favoriten (03.12.2026) – gelöschte Renders fallen so heraus
+    const items = nurFavoriten(alle)
     if (!items.length) return null
     const name = kiBildModellName(MODELS.find((m) => m.id === vorschauModell))
     return {
