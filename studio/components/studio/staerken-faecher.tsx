@@ -3,9 +3,11 @@
 /** Stärken-Fächer: rechts neben einem Bildmodell im Modell-Menü liegen drei kleine Beispielbilder leicht
     übereinander gefächert (weißer Rand, jedes in seinem eigenen Format). Alle paar Sekunden wird eine
     Karte weich durch das nächste Bild ersetzt, so laufen nach und nach alle Favoriten durch.
-    Bei „weniger Bewegung“ im System bleibt der Fächer stehen. Daten: `lib/studio/modell-staerken.ts`. */
+    Bei „weniger Bewegung“ im System bleibt der Fächer stehen. Daten: `lib/studio/modell-staerken.ts`.
+    Liegt die Maus auf dem Fächer, zeigt die Galerie dahinter die eigenen Bilder des Modells
+    (`lib/studio/modell-vorschau.ts`). */
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { useReducedMotion } from "@/components/studio/gallery/use-reduced-motion"
 import {
@@ -15,6 +17,10 @@ import {
   staerkenLaden,
   type StaerkenBild,
 } from "@/lib/studio/modell-staerken"
+import {
+  useModellVorschau,
+  VORSCHAU_VERZOEGERUNG_MS,
+} from "@/lib/studio/modell-vorschau"
 
 // Lage der drei Karten: links nach hinten gekippt, Mitte vorn, rechts nach vorn gekippt
 const LAGE = [
@@ -29,6 +35,18 @@ export function StaerkenFaecher({ modelId }: { modelId: string }) {
   // welches Bild (Nummer in der Liste) in welcher Karte liegt, und wie oft schon gewechselt wurde
   const [stand, setStand] = useState({ karten: [0, 1, 2], schritt: 0 })
   const still = useReducedMotion()
+  const vorschauZeigen = useModellVorschau((s) => s.zeigen)
+  const vorschauLoesen = useModellVorschau((s) => s.loesen)
+  const warten = useRef<number | undefined>(undefined)
+
+  // Menü zu oder anderes Modell: die Vorschau endet mit dem Fächer
+  useEffect(
+    () => () => {
+      window.clearTimeout(warten.current)
+      vorschauLoesen(modelId)
+    },
+    [modelId, vorschauLoesen]
+  )
 
   useEffect(() => {
     if (!ordner) return
@@ -62,7 +80,18 @@ export function StaerkenFaecher({ modelId }: { modelId: string }) {
   return (
     <span
       aria-hidden
-      className="pointer-events-none relative ml-3 block h-14 w-28 shrink-0 self-center"
+      className="relative ml-3 block h-14 w-28 shrink-0 self-center"
+      onPointerEnter={() => {
+        window.clearTimeout(warten.current)
+        warten.current = window.setTimeout(
+          () => vorschauZeigen(modelId),
+          VORSCHAU_VERZOEGERUNG_MS
+        )
+      }}
+      onPointerLeave={() => {
+        window.clearTimeout(warten.current)
+        vorschauLoesen(modelId)
+      }}
     >
       {stand.karten.slice(0, Math.min(FAECHER_KARTEN, bilder.length)).map((nummer, platz) => {
         const bild = bilder[nummer]
@@ -72,7 +101,7 @@ export function StaerkenFaecher({ modelId }: { modelId: string }) {
           // die Lage sitzt außen, das Einblenden innen – sonst überschreibt die Einblend-Animation die Drehung
           <span
             key={`${platz}-${nummer}`}
-            className="absolute top-1/2"
+            className="pointer-events-none absolute top-1/2"
             style={{
               left: lage.x,
               zIndex: lage.z,

@@ -47,6 +47,10 @@ export interface UserGenerationsProps {
     label: string
     title: string
   }
+  /** Modell-Vorschau aus dem Modell-Menü: die Bilder eines Modells, solange die Maus auf seinem Fächer liegt */
+  vorschau?: { key: string; titel: ReactNode; items: GalleryItem[] } | null
+  /** rechts neben der Überschrift, z. B. „Alle / Bilder / Videos“ und die Modelle (Alle Generationen) */
+  filter?: ReactNode
 }
 
 export function UserGenerations(props: UserGenerationsProps) {

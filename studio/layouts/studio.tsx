@@ -74,6 +74,12 @@ import {
   type WorkSurface,
 } from "@/components/studio/sidebar"
 import { UserGenerations } from "@/components/studio/user-generations"
+import {
+  GenerationenFilter,
+  type GenerationenArt,
+} from "@/components/studio/generationen-filter"
+import { kiBildModellName } from "@/lib/studio/ki-bild"
+import { useModellVorschau } from "@/lib/studio/modell-vorschau"
 import type { GalleryItem } from "@/components/studio/gallery/gallery-types"
 import {
   clearTranslationHistory,
@@ -697,6 +703,8 @@ function FeedState({
   onlyMade,
   locked,
   onClose,
+  vorschau,
+  filter,
 }: {
   items: GalleryItem[]
   previewItems: GalleryItem[]
@@ -716,6 +724,10 @@ function FeedState({
   onlyMade?: Parameters<typeof UserGenerations>[0]["onlyMade"]
   /** shown instead of `title` above the feed */
   heading?: ReactNode
+  /** Modell-Vorschau aus dem Modell-Menü (lib/studio/modell-vorschau.ts) */
+  vorschau?: Parameters<typeof UserGenerations>[0]["vorschau"]
+  /** neben der Überschrift: „Alle / Bilder / Videos“ und die Modelle (Alle Generationen) */
+  filter?: ReactNode
   pick?: Parameters<typeof UserGenerations>[0]["pick"]
   overlay?: ReactNode
   dock: DockProps
@@ -772,6 +784,8 @@ function FeedState({
           scope={scope}
           toTop={toTop}
           onlyMade={onlyMade}
+          vorschau={vorschau}
+          filter={filter}
           emptyState={{
             images,
             title:
@@ -1179,6 +1193,28 @@ export function StudioTemplate({
     view.kind === "project"
       ? (byProject.get(view.projectId) ?? [])
       : galleryItems
+  // „Alle Generationen“: Alle / Bilder / Videos und rechts davon ein einzelnes Modell (Hendrik 03.12.2026)
+  const [alleArt, setAlleArt] = useState<GenerationenArt>("alle")
+  const [alleModell, setAlleModell] = useState<string | null>(null)
+  const alleModelle = useMemo(() => {
+    const benutzt = new Set(
+      galleryItems
+        .filter((i) => alleArt === "alle" || i.kind === alleArt)
+        .map((i) => i.modelId)
+    )
+    return MODELS.filter((m) => !m.tool && benutzt.has(m.id))
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((m) => ({ id: m.id, name: kiBildModellName(m) }))
+  }, [galleryItems, alleArt])
+  const alleItems = useMemo(
+    () =>
+      galleryItems.filter(
+        (i) =>
+          (alleArt === "alle" || i.kind === alleArt) &&
+          (!alleModell || i.modelId === alleModell)
+      ),
+    [galleryItems, alleArt, alleModell]
+  )
 
   const generating = runs.running.length > 0
   // Pictures, videos and code on this PC join the bridge's waiting list, one after another on
@@ -1477,6 +1513,23 @@ export function StudioTemplate({
         : [],
     [runs.records, workspace, activeTool, onlyMade, codeKind]
   )
+  // Modell-Vorschau: Maus auf dem Stärken-Fächer im Modell-Menü → die eigenen Bilder dieses Modells
+  const vorschauModell = useModellVorschau((state) => state.modelId)
+  const vorschauMal = useModellVorschau((state) => state.mal)
+  const modellVorschau = useMemo(() => {
+    if (!vorschauModell) return null
+    const items = runs.records
+      .filter((r) => r.modelId === vorschauModell && !r.werkstatt)
+      .flatMap(runToGalleryItems)
+      .filter((item) => item.status === "ready")
+    if (!items.length) return null
+    const name = kiBildModellName(MODELS.find((m) => m.id === vorschauModell))
+    return {
+      key: `${vorschauModell}-${vorschauMal}`,
+      titel: `${name} Generierungen`,
+      items,
+    }
+  }, [vorschauModell, vorschauMal, runs.records])
   // Running generations light up their workspace; the others stay visible but locked meanwhile.
   // Steps of the Fashion-Werkstatt light up its own row, not "Bild".
   const ownRuns = runs.running.filter((r) => !workshop?.runIds.includes(r.id))
@@ -1803,6 +1856,7 @@ export function StudioTemplate({
               <FeedState
                 items={workspaceItems}
                 previewItems={galleryItems}
+                vorschau={modellVorschau}
                 scope={promptCategory(model)}
                 toTop={feedToTop}
                 onlyMade={
@@ -2034,10 +2088,23 @@ export function StudioTemplate({
           // opened from Home's preview: the whole list unfolds
           <div className="flex min-h-0 flex-1 animate-[q-unfold_380ms_cubic-bezier(0.2,0.7,0.2,1)] flex-col motion-reduce:animate-none">
             <FeedState
-              items={visibleItems}
+              items={alleItems}
               previewItems={galleryItems}
               scope="all"
               title="Alle Generationen"
+              filter={
+                <GenerationenFilter
+                  art={alleArt}
+                  onArt={(art) => {
+                    setAlleArt(art)
+                    // das gewählte Modell hat in der neuen Art vielleicht nichts – dann wieder alle
+                    setAlleModell(null)
+                  }}
+                  modelle={alleModelle}
+                  modell={alleModell}
+                  onModell={setAlleModell}
+                />
+              }
               dock={dock}
               onClose={() => setView({ kind: "home" })}
               onDelete={(item) => runs.remove(item.runId)}

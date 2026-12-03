@@ -28,6 +28,11 @@ import { detailOf, GalleryTile, tileActions } from "./gallery-tile"
 import type { GalleryItem, LoadTier } from "./gallery-types"
 import { useJustifiedGallery } from "./use-justified-gallery"
 import { useReducedMotion } from "./use-reduced-motion"
+import { useVorschauWelle, type WellenPhase } from "./use-vorschau-welle"
+import {
+  VORSCHAU_KACHEL_MS,
+  VORSCHAU_WELLE_MS,
+} from "@/lib/studio/modell-vorschau"
 
 /**
  * JustifiedGallery — the virtualized justified-masonry feed. The engine owns
@@ -76,6 +81,12 @@ export interface JustifiedGalleryProps {
     /** what it shows now, and what a click changes */
     title: string
   }
+  /** Modell-Vorschau aus dem Modell-Menü (`lib/studio/modell-vorschau.ts`): solange gesetzt, laufen
+      die Kacheln Zeile für Zeile grau und zeigen dann `items` unter der Überschrift `titel`.
+      `key` wechselt bei jedem neuen Zeigen, dann beginnt die Welle von vorn. */
+  vorschau?: { key: string; titel: ReactNode; items: GalleryItem[] } | null
+  /** rechts neben der Überschrift, z. B. „Alle / Bilder / Videos“ und die Modelle (Alle Generationen) */
+  filter?: ReactNode
 }
 
 /** The file of a result: the video itself, not its poster. */
@@ -110,8 +121,8 @@ const LEADING_ITEM: GalleryItem = {
 }
 
 export function JustifiedGallery({
-  items,
-  title = "Deine Generationen",
+  items: eigene,
+  title: eigenerTitel = "Deine Generationen",
   grouped = false,
   hasMore,
   loadingMore,
@@ -127,8 +138,15 @@ export function JustifiedGallery({
   scope,
   toTop,
   onlyMade,
+  vorschau,
+  filter,
 }: JustifiedGalleryProps) {
   const reducedMotion = useReducedMotion()
+  // Modell-Vorschau: ab „auf“ stehen die Bilder des Modells in der Galerie
+  const welle = useVorschauWelle(vorschau?.key ?? null, reducedMotion)
+  const vorschauSteht = vorschau != null && (welle === "auf" || welle === "zeigen")
+  const items = vorschauSteht ? vorschau.items : eigene
+  const title = vorschauSteht ? vorschau.titel : eigenerTitel
   const leadRef = useRef<HTMLDivElement>(null)
   const [leadHeight, setLeadHeight] = useState(0)
   const hasLead = lead != null
@@ -155,6 +173,38 @@ export function JustifiedGallery({
     topOffset: leadHeight,
   })
   const viewBottom = gallery.scrollTop + gallery.viewportHeight
+
+  // Die Vorschau beginnt oben; danach geht es dorthin zurück, wo man vorher war.
+  const vorschauVorher = useRef<{ phase: WellenPhase; scroll: number }>({
+    phase: "aus",
+    scroll: 0,
+  })
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    const vorher = vorschauVorher.current
+    const stand = (phase: WellenPhase) => phase === "auf" || phase === "zeigen"
+    if (viewport) {
+      if (vorher.phase === "aus" && welle !== "aus")
+        vorher.scroll = viewport.scrollTop
+      if (stand(welle) && !stand(vorher.phase)) viewport.scrollTop = 0
+      if (welle === "aus" && vorher.phase !== "aus")
+        viewport.scrollTop = vorher.scroll
+    }
+    vorher.phase = welle
+  }, [welle, viewportRef])
+  // Reihenfolge der Welle: die sichtbaren Kacheln Zeile für Zeile, jeweils von links nach rechts
+  const welleLaeuft = welle === "grau" || welle === "auf"
+  const wellenPlatz = new Map<string, number>()
+  if (welleLaeuft)
+    for (const row of gallery.visibleRows)
+      if (
+        row.type !== "header" &&
+        row.y < viewBottom &&
+        row.y + row.height > gallery.scrollTop
+      )
+        for (const rect of row.tiles ?? [])
+          wellenPlatz.set(rect.item.id, wellenPlatz.size)
+  const wellenSchritt = VORSCHAU_WELLE_MS / Math.max(1, wellenPlatz.size)
 
   // One detail view for the whole feed: ← / → step through the finished pictures in feed order.
   const [openId, setOpenId] = useState<string | null>(null)
@@ -292,6 +342,7 @@ export function JustifiedGallery({
             {title}
           </h1>
         ) : null}
+        {filter}
         {gallery.loadingMore ? (
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Loader2 className="size-3 animate-spin" /> Lädt …
@@ -501,6 +552,34 @@ export function JustifiedGallery({
                   )
                 )
               })}
+              {welleLaeuft
+                ? gallery.visibleRows.flatMap((row) =>
+                    row.type === "header"
+                      ? []
+                      : (row.tiles ?? []).map((rect) => {
+                          const platz = wellenPlatz.get(rect.item.id)
+                          if (platz == null) return null
+                          return (
+                            // „grau“: die Decke blendet ein; „auf“: dieselbe Animation rückwärts
+                            <span
+                              key={`${welle}-${rect.item.id}`}
+                              aria-hidden
+                              className="vorschau-welle"
+                              style={{
+                                left: rect.x,
+                                top: row.y,
+                                width: rect.width,
+                                height: rect.height,
+                                animationDuration: `${VORSCHAU_KACHEL_MS}ms`,
+                                animationDelay: `${Math.round(platz * wellenSchritt)}ms`,
+                                animationDirection:
+                                  welle === "auf" ? "reverse" : "normal",
+                              }}
+                            />
+                          )
+                        })
+                  )
+                : null}
             </div>
           )}
         </div>

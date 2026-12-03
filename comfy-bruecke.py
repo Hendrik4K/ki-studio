@@ -634,7 +634,7 @@ def krea2_workflow(body, model_file=None):
     body = with_picture_shape(body)
     prompt, width, height, seed, save = image_basics(body, "krea2")
     tune = tuning(body, 8, 1.0, "euler")
-    return from_picture({
+    graph = {
         "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}},
         "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen3vl_4b_fp8_scaled.safetensors", "type": "krea2"}},
         "vae": {"class_type": "VAELoader", "inputs": {"vae_name": "qwen_image_vae.safetensors"}},
@@ -647,7 +647,38 @@ def krea2_workflow(body, model_file=None):
             "scheduler": tune["scheduler"], "denoise": 1.0}},
         "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
         "save": save,
-    }, body, width, height)
+    }
+    return from_picture(krea2_stil(graph, body, width, height), body, width, height)
+
+
+KREA2_STIL_LORA = "krea2_style_reference.safetensors"
+
+
+def krea2_stil(graph, body, width, height):
+    """Stil-Vorlagen für Krea 2 (03.12.2026, offizielle ComfyUI-Vorlage „Krea-2 Int8: Image Style Reference“):
+    bis zu drei Bilder, deren Farben, Oberflächen und Stimmung ins neue Bild wandern. Das Stil-LoRA von Ostris
+    (Comfy-Org/Krea-2, loras/) bringt Krea bei, die Bilder als Vorlage zu lesen; sie gehen über den
+    Qwen3-VL-Textkodierer und als Referenz-Latents (Zeitschritt 0) hinein. `style_strength` ist die Stärke des
+    LoRA (0,3 … 1,5, Standard 1). Ohne Vorlagen bleibt der Ablauf, wie er war."""
+    urls = [u for u in (body.get("reference_image_urls") or []) if u][:3]
+    if not urls:
+        return graph
+    require_files([("loras", KREA2_STIL_LORA)], "Krea-2-Stilvorlage")
+    images = {}
+    for i, url in enumerate(urls, 1):
+        graph[f"stil_bild{i}"] = {"class_type": "LoadImage", "inputs": {"image": upload_image(url, False)}}
+        images[f"image{i}"] = [f"stil_bild{i}", 0]
+    graph["stil_lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+        "model": ["unet", 0], "lora_name": KREA2_STIL_LORA,
+        "strength_model": clamp_number(body.get("style_strength"), 0.3, 1.5, 1.0)}}
+    graph["stil_shift"] = {"class_type": "ModelSamplingFlux", "inputs": {
+        "model": ["stil_lora", 0], "max_shift": 1.15, "base_shift": 0.5, "width": width, "height": height}}
+    graph["stil_text"] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {
+        "clip": ["clip", 0], "prompt": graph["pos"]["inputs"]["text"], "vae": ["vae", 0], **images}}
+    graph["pos"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {
+        "conditioning": ["stil_text", 0], "reference_latents_method": "index_timestep_zero"}}
+    graph["sample"]["inputs"]["model"] = ["stil_shift", 0]
+    return graph
 
 
 def qwen_image_workflow(body, on_labor=False):
