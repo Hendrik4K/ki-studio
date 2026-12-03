@@ -2091,8 +2091,8 @@ export function presetFlow(id: FlowPreset | undefined): Flow {
         block("person", "kibild", 0, 24, { kiArt: "person", quelle: "beschreiben" }),
         block("raum", "raum", 0, 1000),
         block("kamera", "kameraskizze", 0, 1000, { x: 24 + 256 + 72 }),
-        block("stil", "stil", 0, 1000, { x: 24 + 256 + 72 + 760 + 72 }),
-        block("shots", "shots", 0, 1000, { x: 24 + 256 + 72 + 760 + 72 + 320 + 96, shotsModell: "ki" }),
+        block("stil", "stil", 0, 1000, { x: 24 + 256 + 72 + 1240 + 72 }),
+        block("shots", "shots", 0, 1000, { x: 24 + 256 + 72 + 1240 + 72 + 320 + 96, shotsModell: "ki" }),
       ],
       links: [
         link("person", "shots", "kiperson"),
@@ -2637,7 +2637,9 @@ export const useFashionFlows = create<FlowState>()(
       // 23: „Charakter-Sheet“ is called „Character Sheet Pro“ (Runde 5b V5, see CHARAKTER_NAME)
       // 24: „Blender-Modelle Kleiderschrank“ is called „Modelle Kleiderschrank“ (Runde 6, see KLEIDERSCHRANK_NAME)
       // 25: „Shooting“ on top of the workflows (Hendrik 02.12.2026, see SHOOTING_ENTRY)
-      version: 25,
+      // 26: „Kamera & Schärfe“ zeigt zwei Shots nebeneinander und ist 480 px breiter – die Bausteine
+      //     rechts daneben rücken mit (Hendrik 03.12.2026)
+      version: 26,
       migrate: (stored, version) => {
         const state = stored as Partial<FlowState>
         try {
@@ -2798,6 +2800,18 @@ export const useFashionFlows = create<FlowState>()(
                 ? { ...e, title: KLEIDERSCHRANK_NAME }
                 : e
             )
+          if (version < 26 && state?.flows)
+            for (const flow of Object.values(state.flows)) {
+              if (!flow?.blocks) continue
+              for (const kamera of flow.blocks.filter((b) => b.kind === "kameraskizze" && b.w === undefined)) {
+                // alles rechts der Kamera in ihrer Höhe rückt mit, wenn es sonst unter ihr läge
+                const rechts = flow.blocks.filter(
+                  (b) => b !== kamera && b.x > kamera.x && Math.abs(b.y - kamera.y) < 1200
+                )
+                if (rechts.length && Math.min(...rechts.map((b) => b.x)) < kamera.x + 1264 + 24)
+                  for (const b of rechts) b.x += 480
+              }
+            }
           // 20: the Position block is gone – the Kamera block links straight into the light
           const gw20 = state.flows?.[GOLDEN_ENTRY.id]
           if (version < 20 && gw20?.blocks && gw20.links) {

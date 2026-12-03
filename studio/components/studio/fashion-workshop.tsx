@@ -455,7 +455,7 @@ const BILDMENUE_MAX = 2200
 /** Shots (Runde 3): the model switch in the header, „Modell“ with its switch, the poses' grid */
 const SHOTS_WIDTH = 520
 /** Shooting: the 3D sketch of „Kamera & Schärfe“ and the words of „Stil & Ersetzen“ */
-const KAMERASKIZZE_WIDTH = 784
+const KAMERASKIZZE_WIDTH = 1264
 const STIL_WIDTH = 344
 /** `flow`: a Raum or Sammelordner with the picture menu (AI Studio) is wide – its own width there is
     `wBild` (`w` stays the width of „Eigene Bilder“) */

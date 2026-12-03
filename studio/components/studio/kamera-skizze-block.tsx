@@ -1,14 +1,22 @@
 "use client"
 
 /**
- * Baustein „Kamera & Schärfe“ (Shooting, Hendrik 02.12.2026): oben eine Kachel je Shot (Kamera 1, 2 … und
- * „+“), darunter die 3D-Skizze – eine einfache Figur auf dem Boden vor der Rückwand, die Kamera kreist um
- * sie. „Person schieben“ zieht die Figur über den Boden, „Kamera fliegen“ dreht die Kamera um sie und
- * fährt heran, das Mausrad zoomt. Darunter Brennweite, Blende und Höhe, rechts der Plan von oben mit dem
- * Bereich, der scharf ist. Alles sofort, ohne Rechnen. Logik: lib/studio/kamera-skizze.ts.
+ * Baustein „Kamera & Schärfe“ (Shooting, Hendrik 02.12.2026, neu geordnet 03.12.2026): oben eine Kachel je
+ * Shot (Kamera 1, 2 … und „+“), darunter groß nebeneinander zwei Shots als 3D-Skizze (Frame 1 → Frame 2) –
+ * eine einfache Figur vor der Rückwand, die Kamera kreist um sie – und rechts in Bildhöhe der
+ * Blendenstreifen. Mittig darunter der Schieber „Personen schieben“ (weiß) / „Kamera fliegen“ (blau) und
+ * die Einstellung in Worten. Unten links Brennweite, Höhe, Abstand und „Fokus auf die Person“ / „Blick zur
+ * Kamera“, rechts der Plan von oben. Blau steht nur für die Kamera. Die Regler gleiten weich
+ * (weicher-regler.tsx). Alles sofort, ohne Rechnen. Logik: lib/studio/kamera-skizze.ts.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import type { ReactNode } from "react"
 import type { PointerEvent as ReactPointerEvent } from "react"
 import { Eye, Focus, Move3d, Plus, RotateCcw, User, X } from "lucide-react"
@@ -39,29 +47,42 @@ import {
 } from "@/lib/studio/kamera-skizze"
 import { cn } from "@/lib/utils"
 
-import { EINSTELL_ORANGE as ORANGE } from "./punkte-leiste"
+import { mitAlpha } from "./punkte-leiste"
+import {
+  KAMERA_BLAU,
+  ModusSchieber,
+  PERSON_WEISS,
+  WeicherRegler,
+} from "./weicher-regler"
 
 const BREITE = 720
 const HOEHE = 405
-const PLAN_B = 220
-const PLAN_H = 150
+const PLAN_B = 400
+const PLAN_H = 272
 /** höchstens so viele Kameras (Shots) */
 const MAX_KAMERAS = 8
 const FIGUR = "#f1f1ee"
 const LINIE = "rgba(255,255,255,0.16)"
 const WAND = "rgba(255,255,255,0.42)"
-const SCHARF = "rgba(96,165,250,0.32)"
+/** der scharfe Bereich im Plan: hell, nicht blau (Blau ist nur die Kamera) */
+const SCHARF = "rgba(255,255,255,0.13)"
 
-const grenze = (w: number, min: number, max: number) => Math.min(max, Math.max(min, w))
+const grenze = (w: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, w))
 
 /** die Kameras des Bausteins (mindestens eine) */
-export function kamerasVon(block: Pick<FlowBlock, "kameraStaende">): KameraStand[] {
+export function kamerasVon(
+  block: Pick<FlowBlock, "kameraStaende">
+): KameraStand[] {
   const liste = (block.kameraStaende ?? []).map(kameraStandLesen)
   return liste.length > 0 ? liste : [KAMERA_START]
 }
 
 /** Die Kamera für Shot i (ab 0): Shot 1 nimmt Kamera 1 …, die übrigen Shots die letzte. */
-export function kameraFuerShot(block: Pick<FlowBlock, "kameraStaende">, i: number): KameraStand {
+export function kameraFuerShot(
+  block: Pick<FlowBlock, "kameraStaende">,
+  i: number
+): KameraStand {
   const liste = kamerasVon(block)
   return liste[Math.min(i, liste.length - 1)]!
 }
@@ -77,8 +98,26 @@ function linie(
   for (let i = 0; i < teile; i++) {
     const t0 = i / teile
     const t1 = (i + 1) / teile
-    const p = projizieren(s, [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0, a[2] + (b[2] - a[2]) * t0], BREITE, HOEHE)
-    const q = projizieren(s, [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1, a[2] + (b[2] - a[2]) * t1], BREITE, HOEHE)
+    const p = projizieren(
+      s,
+      [
+        a[0] + (b[0] - a[0]) * t0,
+        a[1] + (b[1] - a[1]) * t0,
+        a[2] + (b[2] - a[2]) * t0,
+      ],
+      BREITE,
+      HOEHE
+    )
+    const q = projizieren(
+      s,
+      [
+        a[0] + (b[0] - a[0]) * t1,
+        a[1] + (b[1] - a[1]) * t1,
+        a[2] + (b[2] - a[2]) * t1,
+      ],
+      BREITE,
+      HOEHE
+    )
     if (!p || !q) continue
     g.beginPath()
     g.moveTo(p.x, p.y)
@@ -120,7 +159,13 @@ function zeichneSkizze(g: CanvasRenderingContext2D, s: KameraStand) {
   const halb = 0.22 * fuss.massstab
   const r = Math.min(halb * 0.9, (fuss.y - schulter.y) / 2)
   g.beginPath()
-  g.roundRect(fuss.x - halb, schulter.y, halb * 2, Math.max(2, fuss.y - schulter.y), r)
+  g.roundRect(
+    fuss.x - halb,
+    schulter.y,
+    halb * 2,
+    Math.max(2, fuss.y - schulter.y),
+    r
+  )
   g.fill()
   const kr = 0.12 * kopf.massstab
   g.beginPath()
@@ -131,7 +176,13 @@ function zeichneSkizze(g: CanvasRenderingContext2D, s: KameraStand) {
     g.fillStyle = "#17181a"
     for (const seite of [-1, 1]) {
       g.beginPath()
-      g.arc(kopf.x + seite * kr * 0.36, kopf.y - kr * 0.08, Math.max(1, kr * 0.13), 0, Math.PI * 2)
+      g.arc(
+        kopf.x + seite * kr * 0.36,
+        kopf.y - kr * 0.08,
+        Math.max(1, kr * 0.13),
+        0,
+        Math.PI * 2
+      )
       g.fill()
     }
   }
@@ -142,24 +193,32 @@ function zeichnePlan(g: CanvasRenderingContext2D, s: KameraStand) {
   g.clearRect(0, 0, PLAN_B, PLAN_H)
   g.fillStyle = "#17181a"
   g.fillRect(0, 0, PLAN_B, PLAN_H)
-  const m = 13
+  const m = PLAN_B / 17
   const X = (x: number) => PLAN_B / 2 + x * m
-  const Z = (z: number) => 18 + (z - WAND_Z) * m * 0.62
+  const Z = (z: number) => PLAN_H * 0.07 + (z - WAND_Z) * m * 0.62
   const c = kameraPosition(s)
   const { nah, fern } = schaerfebereich(s)
   const blick = Math.atan2(s.personX - c[0], s.personZ - c[2])
   const halb = (bildwinkel(s.brennweite) * Math.PI) / 360
   const weit = 14
-  // Bildwinkel als Kegel, darin der scharfe Bereich
-  const punkt = (d: number, w: number) => [X(c[0] + Math.sin(blick + w) * d), Z(c[2] + Math.cos(blick + w) * d)] as const
+  // Bildwinkel als Kegel, darin der scharfe Bereich (hell, nicht blau – Blau ist nur die Kamera)
+  const punkt = (d: number, w: number) =>
+    [
+      X(c[0] + Math.sin(blick + w) * d),
+      Z(c[2] + Math.cos(blick + w) * d),
+    ] as const
   g.fillStyle = SCHARF
   g.beginPath()
   const ende = Math.min(fern, weit)
-  ;[punkt(nah, -halb), punkt(ende, -halb), punkt(ende, halb), punkt(nah, halb)].forEach(([x, y], i) =>
-    i === 0 ? g.moveTo(x, y) : g.lineTo(x, y)
-  )
+  ;[
+    punkt(nah, -halb),
+    punkt(ende, -halb),
+    punkt(ende, halb),
+    punkt(nah, halb),
+  ].forEach(([x, y], i) => (i === 0 ? g.moveTo(x, y) : g.lineTo(x, y)))
   g.fill()
-  g.strokeStyle = "rgba(255,255,255,0.35)"
+  g.strokeStyle = mitAlpha(KAMERA_BLAU, 0.45)
+  g.lineWidth = 1.5
   g.beginPath()
   for (const w of [-halb, halb]) {
     const [x, y] = punkt(weit, w)
@@ -168,56 +227,20 @@ function zeichnePlan(g: CanvasRenderingContext2D, s: KameraStand) {
   }
   g.stroke()
   g.strokeStyle = WAND
+  g.lineWidth = 2
   g.beginPath()
   g.moveTo(X(-6), Z(WAND_Z))
   g.lineTo(X(6), Z(WAND_Z))
   g.stroke()
+  const r = m * 0.4
   g.fillStyle = FIGUR
   g.beginPath()
-  g.arc(X(s.personX), Z(s.personZ), 4.5, 0, Math.PI * 2)
+  g.arc(X(s.personX), Z(s.personZ), r, 0, Math.PI * 2)
   g.fill()
-  g.fillStyle = ORANGE
+  g.fillStyle = KAMERA_BLAU
   g.beginPath()
-  g.arc(X(c[0]), Z(c[2]), 4.5, 0, Math.PI * 2)
+  g.arc(X(c[0]), Z(c[2]), r, 0, Math.PI * 2)
   g.fill()
-}
-
-function Regler({
-  name,
-  wert,
-  text,
-  min,
-  max,
-  schritt,
-  disabled,
-  onChange,
-}: {
-  name: string
-  wert: number
-  text: string
-  min: number
-  max: number
-  schritt: number
-  disabled: boolean
-  onChange: (wert: number) => void
-}) {
-  return (
-    <label className="grid grid-cols-[5.5rem_1fr_3.5rem] items-center gap-2 text-q-caption-sm-regular text-q-text-secondary">
-      {name}
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={schritt}
-        value={wert}
-        disabled={disabled}
-        onChange={(e) => onChange(Number(e.target.value))}
-        onPointerDown={(e) => e.stopPropagation()}
-        className="accent-primary"
-      />
-      <span className="text-right text-foreground tabular-nums">{text}</span>
-    </label>
-  )
 }
 
 function Schalter({
@@ -241,10 +264,10 @@ function Schalter({
       disabled={disabled}
       onClick={() => onChange(!an)}
       className={cn(
-        "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-q-caption-sm-medium transition-colors",
+        "flex h-11 items-center justify-center gap-2 rounded-xl border px-3 text-q-caption-sm-medium transition-colors",
         an
-          ? "border-primary/60 bg-primary/15 text-foreground"
-          : "border-white/15 text-q-text-secondary hover:text-foreground"
+          ? "border-white/60 bg-white/12 text-foreground"
+          : "border-white/15 text-q-text-secondary hover:border-white/30 hover:text-foreground"
       )}
     >
       {icon}
@@ -263,15 +286,29 @@ export function KameraSkizzeEditor({
   onPatch: (patch: Partial<FlowBlock>) => void
 }) {
   const gespeichert = kamerasVon(block)
-  const aktiv = grenze(block.kameraAktiv ?? 0, 0, gespeichert.length - 1)
+  const anzahl = gespeichert.length
+  const aktiv = grenze(block.kameraAktiv ?? 0, 0, anzahl - 1)
   // beim Ziehen und Schieben zeichnet die Skizze den Entwurf; gespeichert wird kurz danach
   const [entwurf, setEntwurf] = useState<KameraStand | null>(null)
   const s = entwurf ?? gespeichert[aktiv]!
+  // der neueste Stand, auch zwischen zwei Bildern (die Regler melden bis zu 60-mal je Sekunde)
+  const aktuell = useRef(s)
+  useLayoutEffect(() => {
+    aktuell.current = s
+  }, [s])
   const [modus, setModus] = useState<"person" | "kamera">("person")
-  const leinwand = useRef<HTMLCanvasElement>(null)
+  const leinwaende = useRef<(HTMLCanvasElement | null)[]>([])
   const plan = useRef<HTMLCanvasElement>(null)
   const zug = useRef<{ x: number; y: number } | null>(null)
   const warte = useRef<number | undefined>(undefined)
+
+  // groß nebeneinander: immer zwei Shots (Frame 1 → Frame 2); der gewählte ist einer davon
+  const [paarStart, setPaarStart] = useState(0)
+  let links = paarStart
+  if (aktiv < links || aktiv > links + 1)
+    links = aktiv === anzahl - 1 ? Math.max(0, aktiv - 1) : aktiv
+  if (links !== paarStart) setPaarStart(links)
+  const paar = [links, links + 1] as const
 
   const speichern = useCallback(
     (neu: KameraStand) => {
@@ -281,48 +318,101 @@ export function KameraSkizzeEditor({
     },
     [block, aktiv, onPatch]
   )
-  const aendern = useCallback(
-    (teil: Partial<KameraStand>, sofort = false) => {
-      const neu = kameraStandLesen({ ...(entwurf ?? gespeichert[aktiv]), ...teil })
-      setEntwurf(neu)
-      window.clearTimeout(warte.current)
-      warte.current = window.setTimeout(
-        () => {
-          speichern(neu)
-          setEntwurf(null)
-        },
-        sofort ? 0 : 350
-      )
-    },
-    [entwurf, gespeichert, aktiv, speichern]
-  )
+  const aendern = (teil: Partial<KameraStand>, sofort = false) => {
+    const neu = kameraStandLesen({ ...aktuell.current, ...teil })
+    aktuell.current = neu
+    setEntwurf(neu)
+    window.clearTimeout(warte.current)
+    warte.current = window.setTimeout(
+      () => {
+        speichern(neu)
+        setEntwurf(null)
+      },
+      sofort ? 0 : 350
+    )
+  }
   useEffect(() => () => window.clearTimeout(warte.current), [])
+  // das Mausrad braucht immer das neueste aendern, ohne sich bei jedem Bild neu anzumelden
+  const aendernNeu = useRef(aendern)
+  useLayoutEffect(() => {
+    aendernNeu.current = aendern
+  })
 
+  const kameraStaende = block.kameraStaende
   useEffect(() => {
-    const g = leinwand.current?.getContext("2d")
+    paar.forEach((i, platz) => {
+      const g = leinwaende.current[platz]?.getContext("2d")
+      const stand = i === aktiv ? s : kamerasVon({ kameraStaende })[i]
+      if (g && stand) zeichneSkizze(g, stand)
+    })
     const p = plan.current?.getContext("2d")
-    if (g) zeichneSkizze(g, s)
     if (p) zeichnePlan(p, s)
-  }, [s])
+    // paar hängt nur an links
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s, kameraStaende, aktiv, links])
 
-  // das Mausrad fährt die Kamera heran – und zoomt nicht die Leinwand der Werkstatt
+  // das Mausrad fährt die Kamera des gewählten Shots heran – und zoomt nicht die Leinwand der Werkstatt
   useEffect(() => {
-    const el = leinwand.current
+    const el = leinwaende.current[aktiv - links]
     if (!el) return
     const rad = (e: WheelEvent) => {
       e.preventDefault()
       e.stopPropagation()
       if (disabled) return
-      aendern({ abstand: grenze(s.abstand + e.deltaY * 0.004, ABSTAND_MIN, ABSTAND_MAX) })
+      aendernNeu.current({
+        abstand: grenze(
+          aktuell.current.abstand + e.deltaY * 0.004,
+          ABSTAND_MIN,
+          ABSTAND_MAX
+        ),
+      })
     }
     el.addEventListener("wheel", rad, { passive: false })
     return () => el.removeEventListener("wheel", rad)
-  }, [aendern, disabled, s.abstand])
+  }, [disabled, aktiv, links])
 
-  const greifen = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+  const kameraWaehlen = (i: number) => {
+    if (i === aktiv) return
+    window.clearTimeout(warte.current)
+    if (entwurf) speichern(entwurf)
+    setEntwurf(null)
+    aktuell.current = gespeichert[i] ?? aktuell.current
+    onPatch({ kameraAktiv: i })
+  }
+  const kameraDazu = () => {
+    window.clearTimeout(warte.current)
+    const liste = [...kamerasVon(block)]
+    if (entwurf) liste[aktiv] = entwurf
+    setEntwurf(null)
+    liste.push(liste[aktiv]!)
+    onPatch({
+      kameraStaende: liste,
+      kameraAktiv: liste.length - 1,
+      status: "idle",
+      error: undefined,
+    })
+  }
+  const kameraWeg = (i: number) => {
+    window.clearTimeout(warte.current)
+    setEntwurf(null)
+    const liste = kamerasVon(block).filter((_, j) => j !== i)
+    onPatch({
+      kameraStaende: liste,
+      kameraAktiv: Math.min(
+        aktiv >= i && aktiv > 0 ? aktiv - 1 : aktiv,
+        liste.length - 1
+      ),
+      status: "idle",
+      error: undefined,
+    })
+  }
+
+  const greifen = (i: number) => (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (disabled || e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
+    // ein Griff in den anderen Shot wählt ihn und bewegt ihn gleich
+    kameraWaehlen(i)
     e.currentTarget.setPointerCapture(e.pointerId)
     zug.current = { x: e.clientX, y: e.clientY }
   }
@@ -333,19 +423,28 @@ export function KameraSkizzeEditor({
     const dx = ((e.clientX - zug.current.x) * BREITE) / box.width
     const dy = ((e.clientY - zug.current.y) * HOEHE) / box.height
     zug.current = { x: e.clientX, y: e.clientY }
+    const jetzt = aktuell.current
     if (modus === "person") {
       // nach rechts/links quer zur Kamera, nach oben/unten weg von ihr bzw. auf sie zu
-      const w = (s.winkel * Math.PI) / 180
+      const w = (jetzt.winkel * Math.PI) / 180
       const quer = dx * 0.012
       const tief = dy * 0.02
       aendern({
-        personX: grenze(s.personX + Math.cos(w) * quer + Math.sin(w) * tief, BODEN.xMin, BODEN.xMax),
-        personZ: grenze(s.personZ - Math.sin(w) * quer + Math.cos(w) * tief, BODEN.zMin, BODEN.zMax),
+        personX: grenze(
+          jetzt.personX + Math.cos(w) * quer + Math.sin(w) * tief,
+          BODEN.xMin,
+          BODEN.xMax
+        ),
+        personZ: grenze(
+          jetzt.personZ - Math.sin(w) * quer + Math.cos(w) * tief,
+          BODEN.zMin,
+          BODEN.zMax
+        ),
       })
     } else {
       aendern({
-        winkel: s.winkel - dx * 0.5,
-        abstand: grenze(s.abstand + dy * 0.02, ABSTAND_MIN, ABSTAND_MAX),
+        winkel: jetzt.winkel - dx * 0.5,
+        abstand: grenze(jetzt.abstand + dy * 0.02, ABSTAND_MIN, ABSTAND_MAX),
       })
     }
   }
@@ -353,47 +452,30 @@ export function KameraSkizzeEditor({
     zug.current = null
   }
 
-  const kameraWaehlen = (i: number) => {
-    window.clearTimeout(warte.current)
-    if (entwurf) speichern(entwurf)
-    setEntwurf(null)
-    onPatch({ kameraAktiv: i })
-  }
-  const kameraDazu = () => {
-    window.clearTimeout(warte.current)
-    const liste = [...kamerasVon(block)]
-    if (entwurf) liste[aktiv] = entwurf
-    setEntwurf(null)
-    liste.push(liste[aktiv]!)
-    onPatch({ kameraStaende: liste, kameraAktiv: liste.length - 1, status: "idle", error: undefined })
-  }
-  const kameraWeg = (i: number) => {
-    window.clearTimeout(warte.current)
-    setEntwurf(null)
-    const liste = kamerasVon(block).filter((_, j) => j !== i)
-    onPatch({
-      kameraStaende: liste,
-      kameraAktiv: Math.min(aktiv >= i && aktiv > 0 ? aktiv - 1 : aktiv, liste.length - 1),
-      status: "idle",
-      error: undefined,
-    })
-  }
-
   const { nah, fern } = schaerfebereich(s)
   const vorher = aktiv > 0 ? gespeichert[aktiv - 1] : undefined
   const geaendert = vorher ? aenderung(vorher, s) : undefined
-  const blendeStufe = BLENDEN.reduce((beste, b, i) => (Math.abs(b - s.blende) < Math.abs(BLENDEN[beste]! - s.blende) ? i : beste), 0)
+  const blendeStufe = BLENDEN.reduce(
+    (beste, b, i) =>
+      Math.abs(b - s.blende) < Math.abs(BLENDEN[beste]! - s.blende) ? i : beste,
+    0
+  )
+  const kameraFarbe = modus === "kamera"
 
   return (
-    <div className="flex w-[760px] flex-col gap-3 p-3">
-      {/* eine Kachel je Shot */}
+    <div className="flex w-[1240px] flex-col gap-4 p-3">
+      {/* eine Kachel je Shot – die zwei großen darunter sind das gewählte Paar */}
       <div className="flex flex-wrap items-center gap-2">
         {gespeichert.map((k, i) => (
           <div
             key={i}
             className={cn(
               "group relative flex h-12 w-28 flex-col justify-center rounded-lg border px-2 text-left",
-              i === aktiv ? "border-primary bg-primary/10" : "border-white/15 hover:border-white/35"
+              i === aktiv
+                ? "border-white/70 bg-white/10"
+                : i === paar[0] || i === paar[1]
+                  ? "border-white/30"
+                  : "border-white/15 hover:border-white/35"
             )}
           >
             <button
@@ -403,11 +485,13 @@ export function KameraSkizzeEditor({
               className="absolute inset-0 rounded-lg"
               aria-label={`Kamera für Shot ${i + 1} zeigen`}
             />
-            <span className="pointer-events-none text-q-caption-sm-medium">Shot {i + 1}</span>
+            <span className="pointer-events-none text-q-caption-sm-medium">
+              Shot {i + 1}
+            </span>
             <span className="pointer-events-none truncate text-[11px] text-q-text-secondary">
               {Math.round(k.brennweite)} mm · f/{k.blende}
             </span>
-            {gespeichert.length > 1 ? (
+            {anzahl > 1 ? (
               <button
                 type="button"
                 disabled={disabled}
@@ -420,7 +504,7 @@ export function KameraSkizzeEditor({
             ) : null}
           </div>
         ))}
-        {gespeichert.length < MAX_KAMERAS ? (
+        {anzahl < MAX_KAMERAS ? (
           <button
             type="button"
             disabled={disabled}
@@ -444,49 +528,118 @@ export function KameraSkizzeEditor({
         </button>
       </div>
 
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex overflow-hidden rounded-full border border-white/15">
-          {(
-            [
-              ["person", "Person schieben", <User key="p" className="size-3.5" />],
-              ["kamera", "Kamera fliegen", <Move3d key="k" className="size-3.5" />],
-            ] as const
-          ).map(([art, name, icon]) => (
+      {/* Shot und nächster Shot groß nebeneinander, rechts der Blendenstreifen in Bildhöhe */}
+      <div className="grid grid-cols-[1fr_1fr_4rem] gap-3">
+        {paar.map((i, platz) =>
+          i < anzahl ? (
+            <div key={platz} className="relative">
+              <canvas
+                ref={(el) => {
+                  leinwaende.current[platz] = el
+                }}
+                width={BREITE}
+                height={HOEHE}
+                onPointerDown={greifen(i)}
+                onPointerMove={ziehen}
+                onPointerUp={loslassen}
+                onPointerCancel={loslassen}
+                className={cn(
+                  "block w-full touch-none rounded-lg transition-shadow",
+                  i === aktiv
+                    ? kameraFarbe
+                      ? "ring-2 ring-[#38bdf8]"
+                      : "ring-2 ring-white/80"
+                    : "opacity-80 ring-1 ring-white/10 hover:opacity-100 hover:ring-white/30",
+                  disabled
+                    ? "cursor-default"
+                    : i === aktiv
+                      ? "cursor-grab active:cursor-grabbing"
+                      : "cursor-pointer"
+                )}
+                aria-label={`3D-Skizze Shot ${i + 1}: Person und Kamera mit der Maus verschieben`}
+              />
+              <span className="pointer-events-none absolute top-2 left-2 rounded-full bg-black/55 px-2.5 py-0.5 text-q-caption-sm-medium text-foreground">
+                Shot {i + 1}
+              </span>
+              <span className="pointer-events-none absolute top-2 right-2 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] text-q-text-secondary tabular-nums">
+                {Math.round((i === aktiv ? s : gespeichert[i]!).brennweite)} mm
+                · f/{(i === aktiv ? s : gespeichert[i]!).blende}
+              </span>
+            </div>
+          ) : (
             <button
-              key={art}
+              key={platz}
               type="button"
-              onClick={() => setModus(art)}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1 text-q-caption-sm-medium",
-                modus === art ? "bg-white/12 text-foreground" : "text-q-text-secondary hover:text-foreground"
-              )}
+              disabled={disabled || anzahl >= MAX_KAMERAS}
+              onClick={kameraDazu}
+              className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-white/20 text-q-text-secondary hover:border-white/45 hover:text-foreground"
             >
-              {icon}
-              {name}
+              <Plus className="size-6" />
+              <span className="text-q-caption-sm-medium">
+                Shot {i + 1} anlegen
+              </span>
+              <span className="text-[11px]">
+                übernimmt Shot {aktiv + 1} – dann Kamera oder Person verändern
+              </span>
             </button>
-          ))}
-        </div>
-        <span className="truncate text-q-caption-sm-regular text-q-text-secondary">{kameraKurz(s)}</span>
+          )
+        )}
+        <WeicherRegler
+          senkrecht
+          name="Blende"
+          wert={blendeStufe}
+          text={`f/${BLENDEN[blendeStufe]}`}
+          min={0}
+          max={BLENDEN.length - 1}
+          schritt={1}
+          disabled={disabled}
+          marken={BLENDEN.map((b, i) => ({ wert: i, text: String(b) }))}
+          onChange={(stufe) => aendern({ blende: BLENDEN[stufe] })}
+          className="h-full border border-white/10"
+        />
       </div>
 
-      <canvas
-        ref={leinwand}
-        width={BREITE}
-        height={HOEHE}
-        onPointerDown={greifen}
-        onPointerMove={ziehen}
-        onPointerUp={loslassen}
-        onPointerCancel={loslassen}
-        className={cn(
-          "w-full touch-none rounded-lg ring-1 ring-white/10",
-          disabled ? "cursor-default" : "cursor-grab active:cursor-grabbing"
-        )}
-        aria-label="3D-Skizze: Person und Kamera mit der Maus verschieben"
-      />
+      {/* mittig: was die Maus bewegt, darunter die Einstellung in Worten */}
+      <div className="flex flex-col items-center gap-2">
+        <ModusSchieber
+          wert={modus}
+          onChange={setModus}
+          stellungen={[
+            {
+              id: "person",
+              name: "Personen schieben",
+              icon: <User className="size-4" />,
+              farbe: PERSON_WEISS,
+            },
+            {
+              id: "kamera",
+              name: "Kamera fliegen",
+              icon: <Move3d className="size-4" />,
+              farbe: KAMERA_BLAU,
+            },
+          ]}
+        />
+        <span className="text-q-body-md-medium text-foreground">
+          {kameraKurz(s)}
+        </span>
+        {geaendert ? (
+          <span className="text-q-caption-sm-regular text-q-text-secondary">
+            Gegenüber Shot {aktiv}:{" "}
+            {geaendert.kamera && geaendert.person
+              ? "Kamera und Person bewegt"
+              : geaendert.kamera
+                ? "nur die Kamera bewegt – Person und Raum bleiben"
+                : geaendert.person
+                  ? "die Person hat sich bewegt – die Kamera bleibt"
+                  : "noch gleich wie Shot " + aktiv}
+          </span>
+        ) : null}
+      </div>
 
-      <div className="grid grid-cols-[1fr_220px] gap-3">
-        <div className="flex flex-col gap-1.5">
-          <Regler
+      {/* links die Kamera-Regler und darunter Fokus/Blick, rechts der Plan von oben mit der Person */}
+      <div className="grid grid-cols-[1fr_1fr_4rem] gap-3">
+        <div className="flex flex-col gap-1">
+          <WeicherRegler
             name="Brennweite"
             wert={s.brennweite}
             text={`${Math.round(s.brennweite)} mm`}
@@ -496,17 +649,7 @@ export function KameraSkizzeEditor({
             disabled={disabled}
             onChange={(brennweite) => aendern({ brennweite })}
           />
-          <Regler
-            name="Blende"
-            wert={blendeStufe}
-            text={`f/${BLENDEN[blendeStufe]}`}
-            min={0}
-            max={BLENDEN.length - 1}
-            schritt={1}
-            disabled={disabled}
-            onChange={(stufe) => aendern({ blende: BLENDEN[stufe] })}
-          />
-          <Regler
+          <WeicherRegler
             name="Kamerahöhe"
             wert={s.hoehe}
             text={`${s.hoehe.toFixed(1)} m`}
@@ -516,7 +659,7 @@ export function KameraSkizzeEditor({
             disabled={disabled}
             onChange={(hoehe) => aendern({ hoehe })}
           />
-          <Regler
+          <WeicherRegler
             name="Abstand"
             wert={s.abstand}
             text={`${s.abstand.toFixed(1)} m`}
@@ -526,49 +669,37 @@ export function KameraSkizzeEditor({
             disabled={disabled}
             onChange={(abstand) => aendern({ abstand })}
           />
-          <div className="mt-1 flex flex-wrap gap-2">
+          <div className="mt-2 grid grid-cols-2 gap-2 px-1">
             <Schalter
               an={s.fokusPerson}
-              name="Fokus auf Person"
-              icon={<Focus className="size-3.5" />}
+              name="Fokus auf die Person"
+              icon={<Focus className="size-4" />}
               disabled={disabled}
               onChange={(fokusPerson) => aendern({ fokusPerson }, true)}
             />
             <Schalter
               an={s.blickKamera}
               name="Blick zur Kamera"
-              icon={<Eye className="size-3.5" />}
+              icon={<Eye className="size-4" />}
               disabled={disabled}
               onChange={(blickKamera) => aendern({ blickKamera }, true)}
             />
           </div>
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col items-center gap-2">
           <canvas
             ref={plan}
             width={PLAN_B}
             height={PLAN_H}
-            className="w-full rounded-lg ring-1 ring-white/10"
-            aria-label="Plan von oben: Kamera, Person und der scharfe Bereich"
+            className="w-full max-w-[400px] rounded-lg ring-1 ring-white/10"
+            aria-label="Plan von oben: Person (weiß), Kamera (blau) und der scharfe Bereich"
           />
           <span className="text-q-caption-sm-regular text-q-text-secondary">
-            Scharf von {nah.toFixed(1)} bis {fern === Infinity || fern > 99 ? "∞" : fern.toFixed(1)} m
+            Scharf von {nah.toFixed(1)} bis{" "}
+            {fern === Infinity || fern > 99 ? "∞" : fern.toFixed(1)} m
           </span>
         </div>
       </div>
-
-      {geaendert ? (
-        <p className="text-q-caption-sm-regular text-q-text-secondary">
-          Gegenüber Shot {aktiv}:{" "}
-          {geaendert.kamera && geaendert.person
-            ? "Kamera und Person bewegt"
-            : geaendert.kamera
-              ? "nur die Kamera bewegt – Person und Raum bleiben"
-              : geaendert.person
-                ? "die Person hat sich bewegt – die Kamera bleibt"
-                : "noch gleich wie Shot " + aktiv}
-        </p>
-      ) : null}
     </div>
   )
 }
@@ -593,7 +724,13 @@ export function StilEditor({
           rows={3}
           disabled={disabled}
           value={block.stilText ?? ""}
-          onChange={(e) => onPatch({ stilText: e.target.value, status: "idle", error: undefined })}
+          onChange={(e) =>
+            onPatch({
+              stilText: e.target.value,
+              status: "idle",
+              error: undefined,
+            })
+          }
           onPointerDown={(e) => e.stopPropagation()}
           placeholder="Filmkorn, warmes Abendlicht, Kodak Portra"
           className={feld}
@@ -605,7 +742,13 @@ export function StilEditor({
           rows={4}
           disabled={disabled}
           value={block.ersetzenText ?? ""}
-          onChange={(e) => onPatch({ ersetzenText: e.target.value, status: "idle", error: undefined })}
+          onChange={(e) =>
+            onPatch({
+              ersetzenText: e.target.value,
+              status: "idle",
+              error: undefined,
+            })
+          }
           onPointerDown={(e) => e.stopPropagation()}
           placeholder={"Kleid rot färben\nHandtasche gegen Rucksack tauschen"}
           className={feld}
@@ -616,14 +759,19 @@ export function StilEditor({
 }
 
 /** Was der Stil-Baustein den Shots mitgibt: ein Satz (deutsch, die Brücke übersetzt) oder nichts. */
-export function stilSatz(block: Pick<FlowBlock, "stilText" | "ersetzenText" | "off"> | undefined): string {
+export function stilSatz(
+  block: Pick<FlowBlock, "stilText" | "ersetzenText" | "off"> | undefined
+): string {
   if (!block || block.off) return ""
   const stil = (block.stilText ?? "").trim()
   const ersetzen = (block.ersetzenText ?? "")
     .split("\n")
     .map((z) => z.trim())
     .filter(Boolean)
-  return [stil ? `Bildstil: ${stil}.` : "", ersetzen.length ? `Änderungen: ${ersetzen.join("; ")}.` : ""]
+  return [
+    stil ? `Bildstil: ${stil}.` : "",
+    ersetzen.length ? `Änderungen: ${ersetzen.join("; ")}.` : "",
+  ]
     .filter(Boolean)
     .join(" ")
 }
