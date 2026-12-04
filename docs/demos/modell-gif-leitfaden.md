@@ -13,7 +13,7 @@ kommt das, was dieses Modell besonders macht. Sonst sehen drei Bildmodelle hinte
 | `krea2` | `modelle/krea2-turbo.gif` | `tafeln`, `waende` | Fotorealismus, viele Themen | 15 |
 | `zimage` | `modelle/z-image-turbo.gif` | `tafeln`, `waende` | Schrift im Bild (Startbild), viele Themen | 15 |
 | `trellis2` | `modelle/trellis-2.gif` | `modelle3d` | Foto → 3D-Modell, eigene Modelle | 15 |
-| Qwen-Image 2.1 (geplant) | – | Transparenz, Bearbeiten | erst bauen, wenn das Studio es kann und es getestet ist | – |
+| `qwen21` | `modelle/qwen-image-2-1-turbo.gif` | `transparent`, `bearbeiten3`, `tafeln`, `waende` | transparente Bilder (RGBA) und Bearbeiten | 15 |
 
 ## Ablauf (Szenen in `demo_modell.py`, Name für `--nur`)
 
@@ -29,6 +29,8 @@ kommt das, was dieses Modell besonders macht. Sonst sehen drei Bildmodelle hinte
 | 8 | `werkzeuge` | Die alte Überschrift blendet aus, „Werkzeuge mit …“ ploppt Teil für Teil neu auf, **„Werkzeuge“ grün**. X oben rechts schließt die Bilder (rechts, Mitte, links; X leuchtet beim Darüberfahren). Der linke Platz bleibt als graues Feld mit Upload-Symbol. **Kein Klick auf Upload:** Die Maus zieht das Foto von unten rechts ins Feld (`foto_ziehen`), es schrumpft beim Ablegen hinein, kurzer Ladebalken. Werkzeugname getippt („Fashion-Sheet“), Ergebnis entsteht rechts in Blöcken, Klapptafel mit SEC. Dann dasselbe mit dem zweiten Foto und Werkzeug („Charakter-Sheet“, breites Ergebnis über zwei Plätze). | ✅ FLUX |
 | 9 | `tafeln` | Für Bildmodelle ohne Bearbeiten (Krea 2, Z-Image). Karte und erstes Bild blenden aus, „Alles mit …“ ploppt auf. Links eine Liste grauer Tafeln (2 Spalten, bleibt eine allein, wird sie doppelt breit), die nacheinander ihr Thema zeigen; rechts klappt dazu das große Bild um, darunter fest die echten Sekunden. Einträge: `vielfalt.bilder` (Datei, Thema, Sekunden). | ✅ Krea, Z-Image |
 | 10 | `waende` | Überschrift „Eigene Ergebnisse mit …“ (grün: „Eigene Ergebnisse“). Bilderwand mit 30 Plätzen, die Bilder klappen **Kachel für Kachel, Zeile für Zeile von links oben** ein, dann die nächsten 30 darüber, bis alle durch sind. Liste: JSON-Datei mit Dateinamen (`modelle/<modell>-waende.json`). Danach alles ausblenden → Schleife zum Titel. | ✅ FLUX, Krea, Z-Image |
+| 12 | `transparent` | Nur Qwen-Image 2.1. „Transparent mit …“ ploppt auf, drei Sticker entstehen wie bei `staerken` auf dem **Studio-Schachbrett**. Danach wischt der Hintergrund hinter allen drei leicht versetzt von links nach rechts weiter: Lime → Foto → zurück zum Schachbrett (`transparent.gruende`). So sieht man, dass der Hintergrund wirklich fehlt und Glas halbdurchsichtig bleibt. | ✅ Qwen |
+| 13 | `bearbeiten3` | „Bearbeiten mit …“ ploppt auf, drei **Ausgangsbilder** blenden ein. Unter jedem wird der Befehl getippt, dann wird nur der geänderte Teil grob und wieder scharf (`Bearbeitung`), Klapptafel mit den echten Sekunden. Liste: `bearbeiten3.liste` (Quelle, Ergebnis, Befehl, Sekunden). | ✅ Qwen |
 | 11 | `modelle3d` | Nur TRELLIS.2. „Eigene 3D-Modelle mit …“ ploppt auf. Links Namenstafeln, die nacheinander umklappen (aktuelle mit grünem Rand). In der Mitte dreht sich das Modell und wird dabei von groben Blöcken scharf (`M3_SCHAERFE`), darunter die echte Rechenzeit und Qualität aus dem json-Eintrag. Rechts klappt das Foto, aus dem es entstand, mit Punkt-Linie zum Modell. Liste: `modelle3d.liste`. | ✅ TRELLIS |
 
 Ältere Fassungen bleiben im Skript und lassen sich mit `--nur` noch bauen, sind aber in keinem README-GIF:
@@ -56,6 +58,9 @@ Ausführliche Beschreibung in Hendriks Worten: Drehbuch in den gemeinsamen Notiz
   ganze Zeit aufsummiert (`luefter_tabelle`), sonst springen die Lüfter bei jedem Tempowechsel. Höchstens ~19° pro Bild
   (`luefter_gps`), sonst sieht man bei 5 Flügeln den Speichen-Effekt (Lüfter scheinen stillzustehen oder rückwärts zu drehen).
   Dazu eine Bewegungsspur aus 4 blassen Kopien. Das gilt auch bei 10 fps, die Grenze richtet sich nach `--fps`.
+- **Transparente Bilder** (Alpha unter 200) zeigt `laden` wie das Studio auf dem dunklen Schachbrett; für Hochkant-Kacheln
+  wird nicht beschnitten, sondern durchsichtig aufgefüllt. Das Original mit Alpha liegt in `ALPHA` (Hintergrund tauschen).
+- Zu lange Namen im Titel werden automatisch kleiner (`Titel`), damit sie ins Bild passen.
 - **Klapptafel** (`klapp_tafel`) für alle Zahlen, die hochzählen: VRAM, Sekunden. Eine ganze Zahl hat eine Kachel je Stelle.
   Eine Kommazahl hat Kacheln für Ziffern und Komma, z. B. „9,5“ = drei Kacheln. Die Anzahl der Kacheln wechselt beim Zählen nicht.
 - Verpixeln statt Fortschrittsbalken: Rauschen und Übergänge in groben Blöcken (`Ergebnis(bild).entrauscht(lauf)`;
@@ -92,6 +97,9 @@ Ausführliche Beschreibung in Hendriks Worten: Drehbuch in den gemeinsamen Notiz
      `werkzeuge8` (nur Echtes, sonst Szene weglassen) und `waende_eigen` (`waende`, `waende_titel`, `waende_gruen`).
    - **Nur Bilder** (Vorlage `zimage` oder `krea2`): `vielfalt` mit `titel`, `gruen`, `bilder` (Datei, Thema, Sekunden),
      `waende`, `waende_titel`, `waende_gruen`.
+   - **Transparent und Bearbeiten** (Vorlage `qwen21`): `transparent` (`titel`, `gruen`, `bilder`, `gruende`) und
+     `bearbeiten3` (`titel`, `gruen`, `liste`), danach wie „Nur Bilder“. Höchstens 4 Menüs; passt eine Pille nicht
+     neben GENERATE, das unveränderte Menü weglassen (Qwen: kein Format, bleibt 1:1).
    - **3D** (Vorlage `trellis2`): `foto`, `foto_zeile`, `fest`, `drehung` (id aus `output/studio/3d/`) und `modelle3d.liste`
      (id, Name, Foto). Rechenzeit kommt aus `rechenzeit` im json-Eintrag.
 2. Echte Bilder rechnen: über die Brücke, immer nur ein Auftrag, nach Hendriks Go. Zeiten und VRAM-Spitze messen und notieren.
@@ -99,7 +107,7 @@ Ausführliche Beschreibung in Hendriks Worten: Drehbuch in den gemeinsamen Notiz
 3. Szenen einzeln prüfen (Hendrik nimmt Schritt für Schritt ab): `python3 -I docs/demos/demo_modell.py <modell> ziel.gif --nur titel,download,grafik`.
 4. Ganzes GIF bauen: `python3 -I docs/demos/demo_modell.py <modell> docs/demos/modelle/<name>.gif --fps 15`
    (FLUX wurde mit 10 fps gebaut). GIF 1050 px breit, 256 Farben – mit 128 wirkten Haut und Glitzer zerstückelt.
-   Die vier fertigen GIFs sind 8,8–11,8 MB groß (Stand 04.12.2026). Für Farbtests `--bilder <ordner>` behält die Einzelbilder.
+   Die fünf fertigen GIFs sind 8,8–11,8 MB groß (Stand 04.12.2026). Für Farbtests `--bilder <ordner>` behält die Einzelbilder.
 5. README-Block (`<details>` je Modell, Deutsch und Englisch): GIF oben, dann ein kurzer Steckbrief in ganzen Sätzen
    (wer, wann, wie groß, VRAM, Download, Tempo, Lizenz, Links) und eine aufklappbare Galerie
    „Die besten Bilder mit Prompt“: Tabelle mit Bild (45 %) links, rechts fetter Titel, Prompt als ```text-Block

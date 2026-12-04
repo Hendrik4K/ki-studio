@@ -3,6 +3,7 @@
 Szenen (Name für --nur): titel → download → grafik → prompt → rechnen, danach je Modell seine Stärke:
                          FLUX 3 Klein: bearbeiten → weiter → werkzeuge → waende
                          Krea 2 / Z-Image: tafeln → waende      TRELLIS.2: modelle3d
+                         Qwen-Image 2.1: transparent → bearbeiten3 → tafeln → waende
                          (Reihenfolge steht in MODELLE[…]["szenen"], ältere Fassungen siehe Leitfaden).
 Gestaltung, Regeln und „Neues Modell hinzufügen“: docs/demos/modell-gif-leitfaden.md
 Alle Bilder sind echte Ergebnisse aus ComfyUI/output/studio, alle Zeiten echt gemessen.
@@ -254,6 +255,53 @@ MODELLE = {
         ),
         szenen=["titel", "download", "grafik", "prompt", "rechnen", "tafeln", "waende"],
     ),
+    "qwen21": dict(
+        name="Qwen-Image 2.1 Turbo", titel="QWEN-IMAGE 2.1 TURBO",
+        unterzeile="Qwen (Alibaba) · transparente Bilder und Bearbeiten · lokal auf deinem PC",
+        # KI-Modelle/Übersicht.txt: Modell 7,3 GB (int8), Qwen3-VL 8B Text-Encoder 9,4 GB, VAE 0,7 GB
+        download=[("Modell", 7.3), ("Text-Encoder", 9.4), ("VAE", 0.7)],
+        # gemessen 04.12. (19 Läufe über die Brücke, bis 2 MP): Spitze 15,0 GB auf der ganzen Karte, Desktop ~1,4 GB
+        vram=14,
+        # Startbild (Hendrik 04.12.: Qwens Stärke = durchsichtig): Schalter „Transparent“, 1:1, 2 MP, Seed 20261204,
+        # Prompt genau so gesendet (die Brücke übersetzt Qwen-Bilder nicht); 48 s vom Abschicken bis fertig (warm).
+        # qwenimage21_00131_ (erster 2-MP-Lauf, 56 s) ist pixelgleich – darauf wurde die Mütze gerechnet.
+        prompt="Ein niedlicher Cartoon-Drache als Sticker",
+        bild=("qwenimage21_00145_.png", 48, 8),
+        menues=[("Modell", ["Qwen-Image 2.1 Turbo", "FLUX 3 Klein", "Z-Image Turbo"], 0, "Modell wählen"),
+                # Format bleibt 1:1 (Studio-Standard) – ohne eigene Pille, sonst verdeckt GENERATE „Transparent“
+                ("Qualität", ["1 MP", "2 MP"], 1, "1 MP"),
+                ("Transparent", ["Normal", "Transparent"], 1, "Normal")],
+        # Schritt 6t: drei weitere Sticker (2 MP, transparent, je ein Lauf am 04.12.), danach wechselt der Hintergrund
+        transparent=dict(
+            titel="Transparent mit Qwen-Image 2.1 Turbo", gruen="Transparent",
+            bilder=[("qwenimage21_00132_.png", "Glas Limonade", 54),
+                    ("qwenimage21_00133_.png", "Pusteblume", 52),
+                    ("qwenimage21_00134_.png", "Rakete „LOKAL“", 54)],
+            gruende=[LIME, "qwenimage21_00067_.png"]),          # nach dem Schachbrett: Lime, Bergsee-Gemälde, zurück
+        # Schritt 6q: drei echte Bearbeitungen (Bild bearbeiten, KI-Modell Qwen-Image 2.1 Turbo, 1 MP, 04.12.)
+        # (Quelle, Ergebnis, Befehl, Sekunden vom Abschicken bis fertig)
+        bearbeiten3=dict(
+            titel="Bearbeiten mit Qwen-Image 2.1 Turbo", gruen="Bearbeiten",
+            liste=[("krea2_00556_.png", "bearbeiten_00073_.png", "Mach Nacht daraus", 92),
+                   ("qwenimage21_00131_.png", "bearbeiten_00074_.png", "Rote Mütze auf", 92),
+                   ("qwenimage21_00049_.png", "bearbeiten_00075_.png", "Text: MORGENROT", 90)]),
+        # Hendriks 10 Themenbilder (Auswahlseite, seine Reihenfolge); Sekunden = gleicher Prompt + Seed am 04.12.
+        vielfalt=dict(
+            titel="Alles mit Qwen-Image 2.1 Turbo", gruen="Alles",
+            bilder=[("qwenimage21_00020_.png", "Tiere", 34),
+                    ("qwenimage21_00066_.png", "Essen", 30),
+                    ("qwenimage21_00101_.png", "Produkte", 31),
+                    ("qwenimage21_00049_.png", "Schrift", 30),
+                    ("qwenimage21_00072_.png", "Nacht", 31),
+                    ("qwenimage21_00093_.png", "Porträt", 28),
+                    ("qwenimage21_00115_.png", "Architektur", 32),
+                    ("qwenimage21_00006_.png", "Poster", 32),
+                    ("qwenimage21_00108_.png", "Hände", 30),
+                    ("qwenimage21_00117_.png", "Skizze", 30)],
+            waende="modelle/qwenimage21-waende.json",
+            waende_titel="Eigene Ergebnisse mit Qwen-Image 2.1 Turbo", waende_gruen="Eigene Ergebnisse"),
+        szenen=["titel", "download", "grafik", "prompt", "rechnen", "transparent", "bearbeiten3", "tafeln", "waende"],
+    ),
 }
 KEY = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in MODELLE else "flux3"
 M = MODELLE[KEY]
@@ -273,8 +321,47 @@ def schicht(bild, alpha, zeichnen):
     bild.alpha_composite(ebene)
 
 
+SCHACH = ((38, 38, 42), (58, 58, 64))   # Studio-Schachbrett (q-checker: #26262a / #3a3a40)
+ALPHA = {}                                # (Datei, hoch) → durchsichtiges Bild in Kachelgröße (Hintergrund tauschen)
+
+
+def schachbrett(w, h, zelle=None):
+    zelle = zelle or max(8, round(max(w, h) / 24))
+    yy, xx = np.indices((h, w))
+    a = ((xx // zelle + yy // zelle) % 2).astype(bool)
+    arr = np.where(a[..., None], np.array(SCHACH[1], np.uint8), np.array(SCHACH[0], np.uint8))
+    return Image.fromarray(arr.astype(np.uint8), "RGB")
+
+
+def auf_grund(rgba, grund):
+    """durchsichtiges Bild auf Schachbrett, Farbe (r, g, b) oder Foto (Image) setzen"""
+    if isinstance(grund, Image.Image):
+        z = min(grund.width / rgba.width, grund.height / rgba.height)
+        g = grund.resize((round(grund.width / z + 0.5), round(grund.height / z + 0.5)), Image.LANCZOS)
+        x0, y0 = (g.width - rgba.width) // 2, (g.height - rgba.height) // 2
+        g = g.crop((x0, y0, x0 + rgba.width, y0 + rgba.height)).convert("RGBA")
+    elif grund == "schach":
+        g = schachbrett(*rgba.size).convert("RGBA")
+    else:
+        g = Image.new("RGBA", rgba.size, (*grund, 255))
+    g.alpha_composite(rgba)
+    return g.convert("RGB")
+
+
 def laden(datei, rand=900, hoch=False):
-    img = Image.open(os.path.join(STUDIO, datei)).convert("RGB")
+    img = Image.open(os.path.join(STUDIO, datei))
+    if img.mode in ("RGBA", "LA", "PA") and img.convert("RGBA").getextrema()[3][0] < 200:   # 248–255 = deckend
+        # wirklich durchsichtig (Qwen „transparent“): wie im Studio auf dem Schachbrett; in eine Hochkant-Kachel
+        # wird nicht beschnitten, sondern durchsichtig aufgefüllt (das Schachbrett geht einfach weiter)
+        img = img.convert("RGBA")
+        if hoch and img.width / img.height > R7_BB / R7_HOEHE:
+            neu = Image.new("RGBA", (img.width, round(img.width * R7_HOEHE / R7_BB)), (0, 0, 0, 0))
+            neu.alpha_composite(img, (0, (neu.height - img.height) // 2))
+            img = neu
+        img.thumbnail((rand, rand), Image.LANCZOS)
+        ALPHA[(datei, hoch)] = img
+        return auf_grund(img, "schach")
+    img = img.convert("RGB")
     if hoch and img.width > img.height:         # Querformat in eine Hochkant-Kachel: mittig auf 3:4 beschneiden
         b = round(img.height * 3 / 4)
         x0 = (img.width - b) // 2
@@ -354,8 +441,11 @@ LOGO_PX = 132
 class Titel:
     """fertiger Schriftzug einmal im Ganzen (Farbverlauf über alles), die Wörter sind Ausschnitte davon"""
     def __init__(self, text, unterzeile):
-        self.voll = dg.verlauf_text(text, LOGO_PX)
-        f = font(LOGO_PX)
+        px = LOGO_PX              # lange Namen (Qwen-Image 2.1 Turbo) werden kleiner, damit sie ins Bild passen
+        while font(px).getlength(text) / S > W - 160:
+            px -= 2
+        self.voll = dg.verlauf_text(text, px)
+        f = font(px)
         woerter, self.teile, x = text.split(" "), [], 0.0
         start = f.getbbox(text)[0]
         for i, w in enumerate(woerter):
@@ -415,6 +505,7 @@ def grundbild():
 
 
 NEUE_SZENEN = {"titel": (szene_titel, TITEL_DAUER)}
+VORHER = {}             # Szene → Szene direkt davor (in nur() gesetzt)
 
 
 def nur(szene, ziel):
@@ -439,6 +530,13 @@ def nur(szene, ziel):
             NEUE_SZENEN["weiter"] = (szene_weiter, w7_dauer())
         if M.get("werkzeuge8"):
             D.w8 = [Ergebnis(erg) for _, _, erg, _ in M["werkzeuge8"]]
+        if M.get("transparent"):
+            D.transparent = [Ergebnis(datei, hoch=True) for datei, _, _ in M["transparent"]["bilder"]]
+            NEUE_SZENEN["transparent"] = (szene_transparent, tr_dauer())
+        if M.get("bearbeiten3"):
+            D.bearbeiten3 = [Bearbeitung(Ergebnis(q, hoch=True), Ergebnis(e, hoch=True))
+                             for q, e, _, _ in M["bearbeiten3"]["liste"]]
+            NEUE_SZENEN["bearbeiten3"] = (szene_bearbeiten3, b3_dauer())
         if M.get("staerken"):
             D.staerken = [Ergebnis(datei, hoch=True) for datei, _, _ in M["staerken"]]
             NEUE_SZENEN["staerken"] = (szene_staerken, st_dauer())
@@ -460,6 +558,7 @@ def nur(szene, ziel):
             NEUE_SZENEN["ratter"] = (szene_ratter, rt_uebersicht_dauer())
             NEUE_SZENEN["mehr"] = (szene_mehr, mehr_dauer())
     namen = szene.split(",")
+    VORHER.update({n: v for v, n in zip([None] + namen, namen)})
     folge = [NEUE_SZENEN[x] for x in namen]
     gesamt = sum(d for _, d in folge)
     starts, t0 = {}, 0.0
@@ -1843,6 +1942,114 @@ def szene_staerken(bild, s, t, T):
         setze(bild, kachel_entsteht(D.staerken[i], text_, sek, max(0.0, u)), plaetze[i], Y_R7, 1, a_leer)
 
 
+# ---------- 6t Transparent (Qwen-Image 2.1, Hendrik 04.12.): drei Sticker entstehen auf dem Schachbrett, danach
+# wechselt der Hintergrund hinter allen dreien (grün, Foto, wieder Schachbrett) – so sieht man, dass er wirklich fehlt
+TR_HALTE = 0.7          # nach dem letzten Sticker, bevor der Hintergrund wechselt
+TR_WISCH, TR_STEHT = 0.55, 1.15
+TR_VERSATZ = 0.12       # die drei Kacheln wischen leicht nacheinander
+
+
+def tr_kopf():
+    V = M["transparent"]
+    return kopf_dauer(V["titel"], V["gruen"])
+
+
+def tr_wechsel_start():
+    return tr_kopf() + ST_START + ST_TAKT * len(M["transparent"]["bilder"]) + TR_HALTE
+
+
+def tr_dauer():
+    return tr_wechsel_start() + len(M["transparent"]["gruende"]) * (TR_WISCH + TR_STEHT) + ST_AUS
+
+
+def tr_gruende():
+    if "gruende" not in D.__dict__:
+        D.gruende = [laden(g) if isinstance(g, str) and g.endswith(".png") else g for g in M["transparent"]["gruende"]]
+    return D.gruende
+
+
+def tr_bild(i, s):
+    """Sticker i mit dem Hintergrund zum Zeitpunkt s (Wisch von links nach rechts in den nächsten Grund)"""
+    rgba = ALPHA[(M["transparent"]["bilder"][i][0], True)]
+    gruende = ["schach"] + tr_gruende()
+    r = s - tr_wechsel_start() - i * TR_VERSATZ
+    if r <= 0:
+        return D.transparent[i].roh
+    k = min(int(r // (TR_WISCH + TR_STEHT)), len(gruende) - 2)
+    u = clamp((r - k * (TR_WISCH + TR_STEHT)) / TR_WISCH)
+    alt, neu = auf_grund(rgba, gruende[k]), auf_grund(rgba, gruende[k + 1])
+    if u >= 1:
+        return neu
+    if u <= 0:
+        return alt
+    m = Image.new("L", alt.size, 0)
+    kante = ease_io(u) * (alt.width + 60) - 30
+    if kante > 0:
+        ImageDraw.Draw(m).rectangle([0, 0, kante, alt.height], fill=255)
+    return Image.composite(neu, alt, m.filter(ImageFilter.GaussianBlur(12)))
+
+
+def szene_transparent(bild, s, t, T):
+    V = M["transparent"]
+    plaetze = r7_plaetze(len(V["bilder"]))
+    dauer = tr_dauer()
+    aus = 1 - ease_in((s - (dauer - ST_AUS)) / ST_AUS)
+    ueberschrift(bild, V["titel"], aus, s, gruen=V["gruen"])
+    weg = ease_io(s / 0.5)                    # Grafikkarte und Startbild aus Schritt 5 blenden aus
+    if weg < 1:
+        sek = M["bild"][1]
+        kg = karte_grafik(t, tempo=0.3, vram_f=1.0, luefter=None)
+        setze(bild, kg, X_GPU4B - 60 * weg, CY, GPU_SK4, 1 - weg)
+        ke = karte_ergebnis(D.bild, 1, 1, sek, zeit=(sek, 1), rahmen=1)
+        setze(bild, ke, MITTE, CY, 1 - 0.1 * weg, 1 - weg)
+    b0 = tr_kopf()
+    for i, (datei, text_, sek) in enumerate(V["bilder"]):
+        a_leer = clamp((s - b0 + 0.15 - 0.1 * i) / 0.3) * aus
+        u = s - (b0 + ST_START + i * ST_TAKT)
+        if s < tr_wechsel_start():
+            k = kachel_entsteht(D.transparent[i], text_, sek, max(0.0, u))
+        else:
+            k = rahmen7(tr_bild(i, s), text_, 1, zeit=(sek, 1.0, sek))
+        setze(bild, k, plaetze[i], Y_R7, 1, a_leer)
+
+
+# ---------- 6q Bearbeiten (Qwen-Image 2.1): drei Ausgangsbilder stehen da; unter jedem wird der Befehl getippt,
+# dann wird nur der geänderte Teil grob und wieder scharf (wie bei FLUX „Weiter bearbeiten“), echte Zeiten
+B3_START = 0.55         # nach der Überschrift: Ausgangsbilder einblenden, dann der erste Befehl
+
+
+def b3_kopf():
+    V = M["bearbeiten3"]
+    return kopf_dauer(V["titel"], V["gruen"])
+
+
+def b3_dauer():
+    return b3_kopf() + B3_START + W7_TAKT * len(M["bearbeiten3"]["liste"]) + 0.6 + ST_AUS
+
+
+def szene_bearbeiten3(bild, s, t, T):
+    V = M["bearbeiten3"]
+    plaetze = r7_plaetze(len(V["liste"]))
+    dauer = b3_dauer()
+    aus = 1 - ease_in((s - (dauer - ST_AUS)) / ST_AUS)
+    ueberschrift(bild, V["titel"], aus, s, gruen=V["gruen"])
+    b0 = b3_kopf()
+    for i, (_, _, befehl, sek) in enumerate(V["liste"]):
+        a = clamp((s - b0 + 0.2 - 0.12 * i) / 0.35) * aus
+        if a <= 0:
+            continue
+        st = b0 + B3_START + i * W7_TAKT
+        tipp = clamp((s - st) / W7_TIPP) if s > st else 0
+        lauf = clamp((s - st - W7_TIPP) / W7_LAUF)
+        zeit = None
+        if s >= st + W7_TIPP:
+            pos = sek * lauf
+            wert = min(sek, int(pos))
+            zeit = (wert, 1.0 if wert >= sek else clamp((pos - wert) / 0.5), sek)
+        k = rahmen7(D.bearbeiten3[i].bild(ease_io(lauf)), befehl, tipp, zeit=zeit)
+        setze(bild, k, plaetze[i], Y_R7, 0.97 + 0.03 * ease_out(a), a)
+
+
 # ---------- 6c In die Bereiche hinein (Hendrik 03.12.): Kacheln per X wegklicken, Aufhänger links hochladen ----------
 # Ablauf je Bereich (Sekunden ab Bereichsbeginn): X rechts, Mitte, links → leerer Platz mit Upload → Aufhänger lädt
 # hoch → neue Überschrift (Stichwort grün mit Funkeln) → zwei weitere echte Bilder entstehen daneben.
@@ -2510,7 +2717,7 @@ def szene_tafeln(bild, s, t, T):
     V = M["vielfalt"]
     ueberschrift(bild, V["titel"], 1.0, s, gruen=V["gruen"])
     weg = ease_io(s / 0.5)                    # Grafikkarte und Surferin aus Schritt 5 blenden aus
-    if weg < 1:
+    if weg < 1 and VORHER.get("tafeln", "rechnen") == "rechnen":     # nur wenn die Karte direkt davor stand
         sek = M["bild"][1]
         kg = karte_grafik(t, tempo=0.3, vram_f=1.0, luefter=None)
         setze(bild, kg, X_GPU4B - 60 * weg, CY, GPU_SK4, 1 - weg)
