@@ -10,6 +10,454 @@ So können alle Studierenden unserer Hochschule die stärksten offenen KI-Modell
 
 <p align="center"><sub>Doppelklick auf das Symbol, ComfyUI fährt mit Ladebalken hoch, das Studio öffnet sich im Browser. Ein Satz rein, und kurz darauf ist das Bild da.</sub></p>
 
+### 🧠 Die lokalen KI-Modelle
+
+Diese Modelle rechnen direkt auf meinem PC (Radeon RX 7800 XT, 16 GB). Klick auf ein Modell: kurzer Film, Steckbrief und die besten Bilder. Alles echte Läufe mit echten Zeiten.
+
+<details>
+<summary><b>⚡ FLUX 3 Klein</b> · Black Forest Labs · erzeugt und bearbeitet · 8 GB VRAM</summary>
+<br>
+
+<p align="center"><img src="docs/demos/modelle/flux-3-klein.gif" width="100%" alt="FLUX 3 Klein: Download, Grafikkarte, Prompt, echtes Bild in 94 Sekunden, Bearbeiten auf den Mond, roter Panda, Papierfigur, Kegel, Fashion- und Charakter-Sheet"></p>
+
+| | |
+|---|---|
+| **Name** | FLUX 3 Klein (Black Forest Labs) |
+| **Erschienen** | Oktober 2026 |
+| **Parameter** | 5,6 Milliarden |
+| **VRAM** | 8 GB |
+| **Download** | 11,0 GB (Modell 5,8 · Text-Encoder 4,9 · VAE 0,3) |
+| **Tempo** | Ø 29 s je Bild (1 MP, 121 Bilder im Dauerlauf), 4 MP in 94 s |
+| **Kann** | Bilder erzeugen, nach Anweisung bearbeiten, Fashion- und Charakter-Sheets |
+
+**Die besten Bilder**, alle lokal mit FLUX 3 Klein erzeugt:
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/003-fox-wearing-a-knitted.jpg" alt="Fuchs im Strickschal" width="100%"><br><sub>Fuchs im Strickschal</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/026-floating-market-boat.jpg" alt="Boot auf dem schwimmenden Markt" width="100%"><br><sub>Boot auf dem schwimmenden Markt</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/027-dragon-on-a-tower.jpg" alt="Drache auf dem Turm" width="100%"><br><sub>Drache auf dem Turm</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/048-crystal-castle-on-a.jpg" alt="Kristallschloss auf Eis" width="100%"><br><sub>Kristallschloss auf Eis</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/050-hummingbird-made-of-fire.jpg" alt="Kolibri aus Feuer" width="100%"><br><sub>Kolibri aus Feuer</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/067-sea-turtle-coral-reef.jpg" alt="Meeresschildkröte am Riff" width="100%"><br><sub>Meeresschildkröte am Riff</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/074-galaxy-glass-cup.jpg" alt="Galaxie in der Glastasse" width="100%"><br><sub>Galaxie in der Glastasse</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/084-mechanical-clockwork-heart-with.jpg" alt="Herz aus Uhrwerk" width="100%"><br><sub>Herz aus Uhrwerk</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/104-paper-boat-floating-on.jpg" alt="Papierboot in der Flutstadt" width="100%"><br><sub>Papierboot in der Flutstadt</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/115-jellyfish-made-of-stained.jpg" alt="Qualle aus Buntglas" width="100%"><br><sub>Qualle aus Buntglas</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/122-viking-longship-carved-into.jpg" alt="Wikingerschiff aus Eis" width="100%"><br><sub>Wikingerschiff aus Eis</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/128-paper-boat-floating-on.jpg" alt="Papierboot in der Neonstraße" width="100%"><br><sub>Papierboot in der Neonstraße</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/141-wild-horses-northern-lights.jpg" alt="Wildpferde unterm Polarlicht" width="100%"><br><sub>Wildpferde unterm Polarlicht</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/150-lighthouse-keeper-reading-by.jpg" alt="Leuchtturmwärter liest" width="100%"><br><sub>Leuchtturmwärter liest</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/155-tiny-lighthouse-inside-a.jpg" alt="Leuchtturm in der Flasche" width="100%"><br><sub>Leuchtturm in der Flasche</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/164-frozen-waterfall-with-ice.jpg" alt="Kletterer am Eisfall" width="100%"><br><sub>Kletterer am Eisfall</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/186-giant-whale-swimming-through.jpg" alt="Wal über der Stadt" width="100%"><br><sub>Wal über der Stadt</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/199-volcano-erupting-under-the.jpg" alt="Vulkanausbruch" width="100%"><br><sub>Vulkanausbruch</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/209-sunflower-field-fog.jpg" alt="Sonnenblumen im Nebel" width="100%"><br><sub>Sonnenblumen im Nebel</sub></td>
+<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/236-snow-leopard-on-a.jpg" alt="Schneeleopard" width="100%"><br><sub>Schneeleopard</sub></td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>📸 Krea 2 Turbo</b> · Krea · Fotos, die echt aussehen · 13 GB VRAM</summary>
+<br>
+
+<p align="center"><img src="docs/demos/modelle/krea2-turbo.gif" width="100%" alt="Krea 2 Turbo: Download, Grafikkarte, Prompt, Surferin in 118 Sekunden, 14 Themen von Essen bis Sport, danach 177 eigene Ergebnisse auf der Bilderwand"></p>
+
+**Krea 2 Turbo** (Krea) erschien im Juni 2026. Auf dem technischen Bericht stehen 17 Menschen aus dem Forschungsteam von Krea. Das Modell wurde von Grund auf neu trainiert. Wie lange das Training gedauert hat, hat Krea nicht veröffentlicht. Es erzeugt Bilder bis 2 MP und ist besonders stark bei Fotorealismus (Haut, Licht, Essen) und Stilvorlagen.
+
+Es hat **12 Milliarden Parameter**. Das kann man sich vorstellen wie 12 Milliarden kleine Regler, die beim Training so lange gedreht wurden, bis das Modell weiß, wie Haut, Licht oder ein Burger aussehen. Mehr Regler heißt mehr Wissen, aber auch mehr Speicher.
+
+Damit du dieselben Bilder auf deiner Grafikkarte erzeugen kannst, brauchst du **13 GB VRAM**. Für den Download braucht dein PC **18,6 GB** freien Platz (Modell 13,1 · Text-Encoder 5,2 · VAE 0,3, in der FP8-Fassung für ComfyUI).
+
+**Tempo:** typisch 55 s je Bild (1 MP, Median aus 172 Bildern), 2 MP in 95–146 s.
+
+**Offizielle Downloads:**
+- [Krea 2 Turbo auf Hugging Face](https://huggingface.co/krea/Krea-2-Turbo) (Krea 2 Community License, vor dem Download zustimmen)
+- [Code auf GitHub](https://github.com/krea-ai/krea-2)
+- [Die drei Dateien für ComfyUI](https://docs.comfy.org/tutorials/image/krea/krea-2), die auch das Studio nutzt
+
+<details open>
+<summary><b>Die besten Bilder mit Prompt</b>, alle lokal mit Krea 2 Turbo erzeugt (Nov–Dez 2026)</summary>
+<br>
+
+<table>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/038-greenhouse-on-mars.jpg" alt="Gewächshaus auf dem Mars" width="100%"></td>
+<td width="55%">
+
+**Gewächshaus auf dem Mars**
+
+```text
+A greenhouse dome on Mars, lush tropical
+plants inside, red desert outside, an
+astronaut gardener, cinematic sci-fi
+```
+
+<sub>16:9 · 2 MP · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/037-goldfish-above-the-old-town.jpg" alt="Goldfisch über der Altstadt" width="100%"></td>
+<td width="55%">
+
+**Goldfisch über der Altstadt**
+
+```text
+Surreal photograph of a giant goldfish
+floating gracefully above a quiet European old
+town at dawn, mist, Magritte inspired, dreamy
+```
+
+<sub>16:9 · 2 MP · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/029-miniature-ramen-shop.jpg" alt="Ramen-Laden als Miniatur" width="100%"></td>
+<td width="55%">
+
+**Ramen-Laden als Miniatur**
+
+```text
+Isometric miniature diorama of a tiny
+cyberpunk ramen shop on a floating cube of
+street, glowing neon signs, steam, rain
+puddles, little customers, tilt-shift, highly
+detailed 3D render
+```
+
+<sub>1:1 · 1 MP · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/069-underwater-hotel-suite.jpg" alt="Hotelzimmer unter Wasser" width="100%"></td>
+<td width="55%">
+
+**Hotelzimmer unter Wasser**
+
+```text
+Luxury underwater hotel suite, a huge curved
+window with a humpback whale gliding past,
+rays of sunlight through the water, white
+linen bed, calm turquoise light, architectural
+interior photography
+```
+
+<sub>16:9 · 2 MP · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/284-glowing-jellyfish.jpg" alt="Leuchtende Quallen" width="100%"></td>
+<td width="55%">
+
+**Leuchtende Quallen**
+
+```text
+Bioluminescent jellyfish drifting in the deep
+sea, translucent bells glowing electric blue
+and pink with trailing tentacles, tiny
+plankton sparkling in the dark water,
+ethereal, ultra detailed.
+```
+
+<sub>3:4 · 1 MP · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/296-holographic-bodysuit.jpg" alt="Holografischer Anzug" width="100%"></td>
+<td width="55%">
+
+**Holografischer Anzug**
+
+```text
+Editorial fashion portrait of a person in a
+sculptural holographic iridescent opalescent
+bodysuit with pearlescent liquid chrome
+accessories, alien-core aesthetic, pale
+lavender studio background, soft top light.
+```
+
+<sub>3:4 · 1 MP · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/309-stag-in-a-hoodie.jpg" alt="Hirsch im Hoodie" width="100%"></td>
+<td width="55%">
+
+**Hirsch im Hoodie**
+
+```text
+A majestic stag with huge antlers wearing a
+tiny oversized hoodie and a gold chain in a
+misty forest at dawn, surreal but
+photorealistic, shallow depth of field.
+```
+
+<sub>3:4 · 1 MP · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/313-glass-mushrooms-in-a-magic-forest.jpg" alt="Glaspilze im Zauberwald" width="100%"></td>
+<td width="55%">
+
+**Glaspilze im Zauberwald**
+
+```text
+A magical forest at night with giant
+translucent glass mushrooms glowing from
+inside in blue and violet, fireflies, a small
+fox, fantasy photography, extreme detail.
+```
+
+<sub>3:4 · 1 MP · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/347-snail-with-a-house.jpg" alt="Schnecke mit Haus" width="100%"></td>
+<td width="55%">
+
+**Schnecke mit Haus**
+
+```text
+A giant snail with a house on its back in a
+mushroom forest, oil painting with thick
+brushstrokes, moonlight, highly detailed,
+beautiful composition.
+```
+
+<sub>4:3 · 1 MP · 127 s · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/364-cat-astronaut.jpg" alt="Katze als Astronautin" width="100%"></td>
+<td width="55%">
+
+**Katze als Astronautin**
+
+```text
+A cat astronaut floating near a window,
+cinematic photo, shot on 35mm film, blue hour,
+highly detailed, beautiful composition.
+```
+
+<sub>16:9 · 1 MP · 55 s · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/405-overgrown-space-station.jpg" alt="Überwucherte Raumstation" width="100%"></td>
+<td width="55%">
+
+**Überwucherte Raumstation**
+
+```text
+An abandoned space station overgrown with
+plants, claymation stop-motion still, foggy
+morning, highly detailed, beautiful
+composition.
+```
+
+<sub>1:1 · 1 MP · 55 s · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/416-mouse-in-a-walnut-boat.jpg" alt="Maus im Walnussboot" width="100%"></td>
+<td width="55%">
+
+**Maus im Walnussboot**
+
+```text
+A tiny mouse sailing a walnut shell boat
+across a puddle, oil painting with thick
+brushstrokes, warm candle light, highly
+detailed, beautiful composition.
+```
+
+<sub>4:3 · 1 MP · 56 s · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/464-caravan-of-mechanical-camels.jpg" alt="Karawane aus Maschinenkamelen" width="100%"></td>
+<td width="55%">
+
+**Karawane aus Maschinenkamelen**
+
+```text
+A desert caravan of mechanical camels, surreal
+minimalism, foggy morning, highly detailed,
+beautiful composition.
+```
+
+<sub>16:9 · 1 MP · 50 s · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/470-paper-boat-in-venice.jpg" alt="Papierboot in Venedig" width="100%"></td>
+<td width="55%">
+
+**Papierboot in Venedig**
+
+```text
+A paper boat floating on a flooded Venice
+street, double exposure art, warm candle
+light, highly detailed, beautiful composition.
+```
+
+<sub>16:9 · 1 MP · 50 s · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/508-koi-on-a-neon-street.jpg" alt="Koi in der Neonstraße" width="100%"></td>
+<td width="55%">
+
+**Koi in der Neonstraße**
+
+```text
+A koi fish swimming through a neon city
+street, oil painting with thick brushstrokes,
+bright midday sun, highly detailed, beautiful
+composition.
+```
+
+<sub>16:9 · 1 MP · 65 s · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/512-meditating-samurai-robot.jpg" alt="Meditierender Samurai-Roboter" width="100%"></td>
+<td width="55%">
+
+**Meditierender Samurai-Roboter**
+
+```text
+A samurai robot meditating in a bamboo forest,
+surreal minimalism, aurora glow, highly
+detailed, beautiful composition.
+```
+
+<sub>3:4 · 1 MP · 60 s · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/524-koala-in-the-mist.jpg" alt="Koala im Nebel" width="100%"></td>
+<td width="55%">
+
+**Koala im Nebel**
+
+```text
+Wildlife photo of a koala sitting on a mossy
+branch, misty morning, sharp fur and eye
+detail.
+```
+
+<sub>4:3 · 1 MP · 50 s · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/532-low-poly-skyline.jpg" alt="Skyline in Low Poly" width="100%"></td>
+<td width="55%">
+
+**Skyline in Low Poly**
+
+```text
+A city skyline at sunset in the style of low
+poly 3D.
+```
+
+<sub>16:9 · 1 MP · 55 s · VRAM ≈ 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/557-burger-on-the-grill.jpg" alt="Burger auf dem Grill" width="100%"></td>
+<td width="55%">
+
+**Burger auf dem Grill**
+
+```text
+A juicy cheeseburger on a flaming charcoal
+grill at night, melted cheese dripping, flames
+and sparks rising, smoke, warm orange
+firelight, close-up food photography, shallow
+depth of field, photorealistic, highly
+detailed.
+```
+
+<sub>3:4 · 2 MP · 96 s · VRAM 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/544-alpine-lake-at-sunrise.jpg" alt="Bergsee bei Sonnenaufgang" width="100%"></td>
+<td width="55%">
+
+**Bergsee bei Sonnenaufgang**
+
+```text
+A mirror-calm alpine lake at sunrise, morning
+mist drifting over the water, the first golden
+light touching the snowy peaks, perfect
+reflection, pine trees on the shore, landscape
+photography, highly detailed.
+```
+
+<sub>3:4 · 2 MP · 120 s · VRAM 11,6 GB</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/krea-2-turbo/543-dancer-in-a-factory-hall.jpg" alt="Tänzerin in der Fabrikhalle" width="100%"></td>
+<td width="55%">
+
+**Tänzerin in der Fabrikhalle**
+
+```text
+A young dancer in mid-leap inside an abandoned
+factory hall, dusty sunbeams falling through
+broken high windows, dust particles glowing in
+the light, flowing clothes, cinematic photo,
+highly detailed.
+```
+
+<sub>3:4 · 2 MP · 104 s · VRAM 12,2 GB</sub>
+
+</td>
+</tr>
+</table>
+
+</details>
+
+</details>
+
+
 <p align="center"><img src="docs/demos/bild.gif" width="100%" alt="Demo: aus einem Prompt wird eine Person, die dann Schritt für Schritt bearbeitet wird – Mond, Plüsch-Panda-Anzug, Papierfigur, Graswiese, Bowlingkegel"></p>
 
 Studierende und Lehrende wollen mit KI arbeiten. Aber unveröffentlichte Arbeiten, Fotos von Personen und Entwürfe gehören nicht auf fremde Server, und Abos für alle sind teuer. Das KI-Studio zeigt, dass es auch anders geht: **ein Rechner im Labor, eine Oberfläche im Browser, und alle Modelle rechnen vor Ort.** Text rein, Bild raus, und dann einfach weiter bearbeiten. Alles in der Demo oben ist ein echter Lauf auf meinem PC.
