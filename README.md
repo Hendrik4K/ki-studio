@@ -455,6 +455,8 @@ Es hat **12 Milliarden Parameter**. Das kann man sich vorstellen wie 12 Milliard
 
 Damit du dieselben Bilder auf deiner Grafikkarte erzeugen kannst, brauchst du **13 GB VRAM**. Für den Download braucht dein PC **18,6 GB** freien Platz (Modell 13,1 · Text-Encoder 5,2 · VAE 0,3, in der FP8-Fassung für ComfyUI).
 
+**Im KI-Studio zusätzlich: „Bild als Vorlage“.** Du ziehst ein Bild hinein, schreibst dazu, was daraus werden soll, und ein Regler bestimmt, wie viel neu gemalt wird. Der Aufbau bleibt, Licht, Jahreszeit oder Stil ändern sich. Das ist eine Funktion des Studios, nicht des Modells selbst (getestet am 04.12.2026: Café im Schnee, Regler 0,6, 64 s).
+
 **Tempo:** typisch 55 s je Bild (1 MP, Median aus 172 Bildern), 2 MP in 95–146 s.
 
 **Offizielle Downloads:**
@@ -840,6 +842,8 @@ highly detailed.
 Es hat **6 Milliarden Parameter**. Das kann man sich vorstellen wie 6 Milliarden kleine Regler, die beim Training so lange gedreht wurden, bis das Modell weiß, wie Buchstaben auf einem Holzschild oder Licht auf nassem Pflaster aussehen.
 
 Damit du dieselben Bilder auf deiner Grafikkarte erzeugen kannst, brauchst du **13 GB VRAM** (gemessen bei 33 Bildern, offiziell reicht eine Karte mit 16 GB). Für den Download braucht dein PC **20,6 GB** freien Platz (Modell 12,3 · Text-Encoder 8,0 · VAE 0,3).
+
+**Im KI-Studio zusätzlich: „Bild als Vorlage“.** Du ziehst ein Bild hinein, schreibst dazu, was daraus werden soll, und ein Regler bestimmt, wie viel neu gemalt wird. Der Aufbau bleibt, Licht, Jahreszeit oder Stil ändern sich. Das ist eine Funktion des Studios, nicht des Modells selbst (getestet am 04.12.2026: Café im Schnee, Regler 0,6, 28 s).
 
 **Tempo:** typisch 30 s je Bild (1 MP, Median aus 31 Bildern), 2 MP in 55 s.
 

@@ -455,6 +455,8 @@ It has **12 billion parameters**. Think of them as 12 billion tiny dials that we
 
 To create the same images on your own graphics card you need **13 GB of VRAM**. Your PC needs **18.6 GB** of free space for the download (model 13.1 · text encoder 5.2 · VAE 0.3, in the FP8 version for ComfyUI).
 
+**Extra in the KI-Studio: “image as template”.** You drag in an image, write what it should become, and a slider sets how much gets repainted. The layout stays, while light, season or style change. This is a feature of the studio, not of the model itself (tested on 4 Dec 2026: café in the snow, slider 0.6, 64 s).
+
 **Speed:** typically 55 s per image (1 MP, median of 172 images), 2 MP in 95–146 s.
 
 **Official downloads:**
@@ -840,6 +842,8 @@ highly detailed.
 It has **6 billion parameters**. Think of them as 6 billion tiny dials that were turned during training until the model knew what letters on a wooden sign or light on wet cobblestones look like.
 
 To create the same images on your own graphics card you need **13 GB of VRAM** (measured over 33 images; officially a 16 GB card is enough). Your PC needs **20.6 GB** of free space for the download (model 12.3 · text encoder 8.0 · VAE 0.3).
+
+**Extra in the KI-Studio: “image as template”.** You drag in an image, write what it should become, and a slider sets how much gets repainted. The layout stays, while light, season or style change. This is a feature of the studio, not of the model itself (tested on 4 Dec 2026: café in the snow, slider 0.6, 28 s).
 
 **Speed:** typically 30 s per image (1 MP, median of 31 images), 2 MP in 55 s.
 
