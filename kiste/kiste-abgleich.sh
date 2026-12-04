@@ -65,6 +65,8 @@ mkdir -p "$R/.next"
 cp -a "$STUDIO/.next/standalone/." "$R/"
 cp -a "$STUDIO/.next/static" "$R/.next/static"
 cp -a "$STUDIO/public" "$R/public"
+# Hendriks Profilbild ist privat und darum nicht im Repo – aus dem PC-Ordner dazulegen (sonst fehlt es auf kiste)
+if [ -f "$REPO/studio/public/profilbild.jpg" ]; then cp -a "$REPO/studio/public/profilbild.jpg" "$R/public/"; fi
 log "übertrage Fassung $ID …"
 ssh "$KISTE" "mkdir -p ~/ki-studio-app/releases"
 nice -n 10 rsync -a --bwlimit=60000 "$ARBEIT/release/$ID" "$KISTE:ki-studio-app/releases/"
