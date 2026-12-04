@@ -847,6 +847,95 @@ Offiziell braucht TRELLIS.2 eine Nvidia-Karte mit 24 GB. Hier läuft es auf eine
 - [TRELLIS.2 auf Hugging Face](https://huggingface.co/microsoft/TRELLIS.2-4B) (MIT-Lizenz)
 - [Code auf GitHub](https://github.com/microsoft/TRELLIS.2)
 
+<details open>
+<summary><b>Eigene 3D-Modelle</b>, alle lokal mit TRELLIS.2 erzeugt (Nov–Dez 2026)</summary>
+<br>
+
+<table>
+<tr>
+<td width="62%"><img src="docs/demos/3d/croissant.gif" alt="Croissant: links das Foto, rechts das fertige 3D-Modell" width="100%"></td>
+<td width="38%">
+
+**Croissant**
+
+<sub>Bild zu 3D · Fein · 128 s · 599 872 Flächen</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/ananas.gif" alt="Goldene Ananas: links das Foto, rechts das fertige 3D-Modell" width="100%"></td>
+<td width="38%">
+
+**Goldene Ananas**
+
+<sub>Bild zu 3D · Fein · 167 s · 599 896 Flächen</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/marmorbueste.gif" alt="Marmorbüste: links das Foto, rechts das fertige 3D-Modell" width="100%"></td>
+<td width="38%">
+
+**Marmorbüste**
+
+<sub>Bild zu 3D · Fein · 189 s · 599 596 Flächen</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/chesterfield-sessel.gif" alt="Chesterfield-Sessel: links das Foto, rechts das fertige 3D-Modell" width="100%"></td>
+<td width="38%">
+
+**Chesterfield-Sessel**
+
+<sub>Bild zu 3D · Fein · 681 s · 599 007 Flächen</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/kinderschuh.gif" alt="Kinderschuh: links das Foto, rechts das fertige 3D-Modell" width="100%"></td>
+<td width="38%">
+
+**Kinderschuh**
+
+<sub>Bild zu 3D · Fein · 261 s · 599 721 Flächen</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/kaffeetasse.gif" alt="Kaffeetasse: links das Foto, rechts das fertige 3D-Modell" width="100%"></td>
+<td width="38%">
+
+**Kaffeetasse**
+
+<sub>Bild zu 3D · Schnell · 92 s · 299 934 Flächen</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/schreibtisch.gif" alt="Schreibtisch: links das Foto, rechts das fertige 3D-Modell" width="100%"></td>
+<td width="38%">
+
+**Schreibtisch**
+
+<sub>Bild zu 3D · Fein · 271 s · 598 936 Flächen</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/tischchen.gif" alt="Tischchen: links das Foto, rechts das fertige 3D-Modell" width="100%"></td>
+<td width="38%">
+
+**Tischchen**
+
+<sub>Bild zu 3D · Fein · 196 s · 598 918 Flächen</sub>
+
+</td>
+</tr>
+</table>
+
+</details>
+
 </details>
 
 - 🧑‍💻 **Ohne Technik-Hintergrund nutzbar:** Die Oberfläche ist so gebaut, dass alle damit arbeiten können: Deutsch rein, Ergebnis raus.
@@ -967,7 +1056,7 @@ Aus einem Foto (oder einem Bild, das die KI aus Text malt) baut TRELLIS.2 das Mo
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/demos/3d/schreibtisch.gif" alt="Schreibtisch: Bild und 3D-Modell" width="100%"><br><sub><b>Schreibtisch</b> · TRELLIS.2 + Blender · Fein · 5:10 min</sub></td>
-<td width="50%" valign="top"><img src="docs/demos/3d/tischchen.gif" alt="Tischchen: Bild und 3D-Modell" width="100%"><br><sub><b>Tischchen</b> · TRELLIS.2 + Blender · Fein · 3:06 min</sub></td>
+<td width="50%" valign="top"><img src="docs/demos/3d/tischchen.gif" alt="Tischchen: Bild und 3D-Modell" width="100%"><br><sub><b>Tischchen</b> · TRELLIS.2 · Fein · 3:16 min</sub></td>
 </tr>
 </table>
 

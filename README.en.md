@@ -847,6 +847,95 @@ Officially TRELLIS.2 needs an Nvidia card with 24 GB. Here it runs on an **AMD c
 - [TRELLIS.2 on Hugging Face](https://huggingface.co/microsoft/TRELLIS.2-4B) (MIT license)
 - [Code on GitHub](https://github.com/microsoft/TRELLIS.2)
 
+<details open>
+<summary><b>Own 3D models</b>, all generated locally with TRELLIS.2 (Nov–Dec 2026)</summary>
+<br>
+
+<table>
+<tr>
+<td width="62%"><img src="docs/demos/3d/croissant.gif" alt="Croissant: photo on the left, finished 3D model on the right" width="100%"></td>
+<td width="38%">
+
+**Croissant**
+
+<sub>Image to 3D · Fine · 128 s · 599,872 faces</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/ananas.gif" alt="Golden pineapple: photo on the left, finished 3D model on the right" width="100%"></td>
+<td width="38%">
+
+**Golden pineapple**
+
+<sub>Image to 3D · Fine · 167 s · 599,896 faces</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/marmorbueste.gif" alt="Marble bust: photo on the left, finished 3D model on the right" width="100%"></td>
+<td width="38%">
+
+**Marble bust**
+
+<sub>Image to 3D · Fine · 189 s · 599,596 faces</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/chesterfield-sessel.gif" alt="Chesterfield armchair: photo on the left, finished 3D model on the right" width="100%"></td>
+<td width="38%">
+
+**Chesterfield armchair**
+
+<sub>Image to 3D · Fine · 681 s · 599,007 faces</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/kinderschuh.gif" alt="Child's shoe: photo on the left, finished 3D model on the right" width="100%"></td>
+<td width="38%">
+
+**Child's shoe**
+
+<sub>Image to 3D · Fine · 261 s · 599,721 faces</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/kaffeetasse.gif" alt="Coffee cup: photo on the left, finished 3D model on the right" width="100%"></td>
+<td width="38%">
+
+**Coffee cup**
+
+<sub>Image to 3D · Fast · 92 s · 299,934 faces</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/schreibtisch.gif" alt="Desk: photo on the left, finished 3D model on the right" width="100%"></td>
+<td width="38%">
+
+**Desk**
+
+<sub>Image to 3D · Fine · 271 s · 598,936 faces</sub>
+
+</td>
+</tr>
+<tr>
+<td width="62%"><img src="docs/demos/3d/tischchen.gif" alt="Side table: photo on the left, finished 3D model on the right" width="100%"></td>
+<td width="38%">
+
+**Side table**
+
+<sub>Image to 3D · Fine · 196 s · 598,918 faces</sub>
+
+</td>
+</tr>
+</table>
+
+</details>
+
 </details>
 
 - 🧑‍💻 **Usable without a tech background:** The interface is built so that everyone can work with it: German in, result out.
@@ -967,7 +1056,7 @@ TRELLIS.2 builds the model from a photo (or from an image the AI paints from tex
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/demos/3d/schreibtisch.gif" alt="Desk: image and 3D model" width="100%"><br><sub><b>Desk</b> · TRELLIS.2 + Blender · Fine · 5:10 min</sub></td>
-<td width="50%" valign="top"><img src="docs/demos/3d/tischchen.gif" alt="Side table: image and 3D model" width="100%"><br><sub><b>Side table</b> · TRELLIS.2 + Blender · Fine · 3:06 min</sub></td>
+<td width="50%" valign="top"><img src="docs/demos/3d/tischchen.gif" alt="Side table: image and 3D model" width="100%"><br><sub><b>Side table</b> · TRELLIS.2 · Fine · 3:16 min</sub></td>
 </tr>
 </table>
 
