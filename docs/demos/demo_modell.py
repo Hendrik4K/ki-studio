@@ -616,7 +616,8 @@ LUEFTER_TAB = None     # (Schritt, aufsummierte Winkel in Grad)
 
 
 def luefter_gps(tempo):
-    return 360 * (0.3 + 0.5 * clamp((tempo - 0.3) / 2.7))
+    schnell = min(0.8, 19.2 * FPS / 360)          # je Bild höchstens ~19° weiter (15 fps: 0,8 U/s, 10 fps: 0,53 U/s)
+    return 360 * (0.3 + (schnell - 0.3) * clamp((tempo - 0.3) / 2.7))
 
 
 def luefter_tabelle(namen, folge, starts):
