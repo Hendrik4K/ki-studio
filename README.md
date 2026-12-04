@@ -1465,37 +1465,15 @@ Fasse keine anderen Ordner an und lade nichts aus inoffiziellen Quellen.
 </details>
 
 <details>
-<summary><b>🧊 3D</b>: vom Foto zum Modell, vom Modell zur Szene</summary>
+<summary><b>🧊 3D</b>: vom Foto zum Modell, aufgeräumt mit Blender</summary>
 
-Aus einem Foto (oder einem Bild, das die KI aus Text malt) baut TRELLIS.2 das Modell. Blender sortiert danach das Netz: Aus rund 600 000 Flächen und tausenden UV-Schnipseln werden 20 000 Flächen mit wenigen, sauberen Teilen, und die Textur wird neu gebacken. Am Ende der Demo stehen fünf solcher Modelle zusammen in einem kleinen Raum, gerendert mit Blender.
+Aus einem Foto (oder einem Bild, das die KI aus Text malt) baut TRELLIS.2 das Modell. Blender sortiert danach das Netz: Aus rund 600 000 Flächen und tausenden UV-Schnipseln werden 20 000 Flächen mit wenigen, sauberen Teilen, und die Textur wird neu gebacken.
 
 - **Bild zu 3D** mit TRELLIS.2, als `.glb` für Blender, Web und AR.
 - **UV aufräumen und 360°-Drehung** rechnet Blender im Hintergrund, ohne dass man es öffnen muss.
 - **Bewegung aus Video** mit SAM 3D Body: Aus einem Clip mit einer Person wird eine Körperbewegung.
 
-<details>
-<summary><b>8 3D-Modelle ansehen</b>: links das Foto, rechts das fertige Modell (GLB, von Blender gedreht)</summary>
-
-<table>
-<tr>
-<td width="50%" valign="top"><img src="docs/demos/3d/ananas.gif" alt="Goldene Ananas: Foto und 3D-Modell" width="100%"><br><sub><b>Goldene Ananas</b> · TRELLIS.2 + Blender · Fein · 3:31 min</sub></td>
-<td width="50%" valign="top"><img src="docs/demos/3d/marmorbueste.gif" alt="Marmorbüste: Foto und 3D-Modell" width="100%"><br><sub><b>Marmorbüste</b> · TRELLIS.2 + Blender · Fein · 3:51 min</sub></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/demos/3d/croissant.gif" alt="Croissant: Foto und 3D-Modell" width="100%"><br><sub><b>Croissant</b> · TRELLIS.2 + Blender · Fein · 2:41 min</sub></td>
-<td width="50%" valign="top"><img src="docs/demos/3d/chesterfield-sessel.gif" alt="Chesterfield-Sessel: Foto und 3D-Modell" width="100%"><br><sub><b>Chesterfield-Sessel</b> · TRELLIS.2 + Blender · Fein · 12:02 min</sub></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/demos/3d/kinderschuh.gif" alt="Kinderschuh: Foto und 3D-Modell" width="100%"><br><sub><b>Kinderschuh</b> · TRELLIS.2 + Blender · Fein · 5:04 min</sub></td>
-<td width="50%" valign="top"><img src="docs/demos/3d/kaffeetasse.gif" alt="Kaffeetasse: Foto und 3D-Modell" width="100%"><br><sub><b>Kaffeetasse</b> · TRELLIS.2 · Schnell · 1:32 min</sub></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/demos/3d/schreibtisch.gif" alt="Schreibtisch: Bild und 3D-Modell" width="100%"><br><sub><b>Schreibtisch</b> · TRELLIS.2 + Blender · Fein · 5:10 min</sub></td>
-<td width="50%" valign="top"><img src="docs/demos/3d/tischchen.gif" alt="Tischchen: Bild und 3D-Modell" width="100%"><br><sub><b>Tischchen</b> · TRELLIS.2 · Fein · 3:16 min</sub></td>
-</tr>
-</table>
-
-</details>
+Alle 8 eigenen 3D-Modelle mit Foto, Qualität und Rechenzeit stehen oben bei den Modellen unter [**🧊 TRELLIS.2**](#-die-lokalen-ki-modelle) → „Eigene 3D-Modelle“.
 
 </details>
 

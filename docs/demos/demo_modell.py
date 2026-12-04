@@ -1,7 +1,9 @@
 """Modell-GIF fürs README (Bereich „Die lokalen KI-Modelle“): eine kurze Geschichte je lokalem Modell.
 
-Szenen (Name für --nur): titel → download → grafik → prompt → rechnen → bearbeiten → weiter → werkzeuge
-                         (ohne Bearbeiten, z. B. Krea 2: … → rechnen → staerken → bereiche).
+Szenen (Name für --nur): titel → download → grafik → prompt → rechnen, danach je Modell seine Stärke:
+                         FLUX 3 Klein: bearbeiten → weiter → werkzeuge → waende
+                         Krea 2 / Z-Image: tafeln → waende      TRELLIS.2: modelle3d
+                         (Reihenfolge steht in MODELLE[…]["szenen"], ältere Fassungen siehe Leitfaden).
 Gestaltung, Regeln und „Neues Modell hinzufügen“: docs/demos/modell-gif-leitfaden.md
 Alle Bilder sind echte Ergebnisse aus ComfyUI/output/studio, alle Zeiten echt gemessen.
 

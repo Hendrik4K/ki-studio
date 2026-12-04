@@ -1465,37 +1465,15 @@ Don't touch any other folders and don't download anything from unofficial source
 </details>
 
 <details>
-<summary><b>🧊 3D</b>: from a photo to a model, from models to a scene</summary>
+<summary><b>🧊 3D</b>: from a photo to a model, cleaned up with Blender</summary>
 
-TRELLIS.2 builds the model from a photo (or from an image the AI paints from text). Blender then cleans up the mesh: around 600,000 faces and thousands of UV islands become 20,000 faces with a few clean parts, and the texture is baked again. At the end of the demo, five of these models stand together in a small room, rendered with Blender.
+TRELLIS.2 builds the model from a photo (or from an image the AI paints from text). Blender then cleans up the mesh: around 600,000 faces and thousands of UV islands become 20,000 faces with a few clean parts, and the texture is baked again.
 
 - **Image to 3D** with TRELLIS.2, as `.glb` for Blender, web and AR.
 - **UV cleanup and 360° turntable** are rendered by Blender in the background, without opening it.
 - **Motion from video** with SAM 3D Body: a clip of a person becomes body motion.
 
-<details>
-<summary><b>See 8 3D models</b>: photo on the left, finished model on the right (GLB, turned by Blender)</summary>
-
-<table>
-<tr>
-<td width="50%" valign="top"><img src="docs/demos/3d/ananas.gif" alt="Golden pineapple: photo and 3D model" width="100%"><br><sub><b>Golden pineapple</b> · TRELLIS.2 + Blender · Fine · 3:31 min</sub></td>
-<td width="50%" valign="top"><img src="docs/demos/3d/marmorbueste.gif" alt="Marble bust: photo and 3D model" width="100%"><br><sub><b>Marble bust</b> · TRELLIS.2 + Blender · Fine · 3:51 min</sub></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/demos/3d/croissant.gif" alt="Croissant: photo and 3D model" width="100%"><br><sub><b>Croissant</b> · TRELLIS.2 + Blender · Fine · 2:41 min</sub></td>
-<td width="50%" valign="top"><img src="docs/demos/3d/chesterfield-sessel.gif" alt="Chesterfield armchair: photo and 3D model" width="100%"><br><sub><b>Chesterfield armchair</b> · TRELLIS.2 + Blender · Fine · 12:02 min</sub></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/demos/3d/kinderschuh.gif" alt="Child's shoe: photo and 3D model" width="100%"><br><sub><b>Child's shoe</b> · TRELLIS.2 + Blender · Fine · 5:04 min</sub></td>
-<td width="50%" valign="top"><img src="docs/demos/3d/kaffeetasse.gif" alt="Coffee cup: photo and 3D model" width="100%"><br><sub><b>Coffee cup</b> · TRELLIS.2 · Fast · 1:32 min</sub></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><img src="docs/demos/3d/schreibtisch.gif" alt="Desk: image and 3D model" width="100%"><br><sub><b>Desk</b> · TRELLIS.2 + Blender · Fine · 5:10 min</sub></td>
-<td width="50%" valign="top"><img src="docs/demos/3d/tischchen.gif" alt="Side table: image and 3D model" width="100%"><br><sub><b>Side table</b> · TRELLIS.2 · Fine · 3:16 min</sub></td>
-</tr>
-</table>
-
-</details>
+All 8 own 3D models with photo, quality and generation time are listed above with the models under [**🧊 TRELLIS.2**](#-the-local-ai-models) → “Own 3D models”.
 
 </details>
 
