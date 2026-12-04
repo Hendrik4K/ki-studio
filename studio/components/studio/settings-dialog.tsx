@@ -216,6 +216,10 @@ const SETTING_TEXT: Record<string, [label: string, hint?: string]> = {
     "Qualität",
     "Schnell: 4 Schritte, der kürzeste Weg zu einem guten Video · Fein: 8 Schritte – feinere Details, rechnet etwa doppelt so lange",
   ],
+  transparent: [
+    "Transparent",
+    "durchsichtiger Hintergrund: ein PNG mit Alphakanal, z. B. für Sticker, Logos und Freisteller (Qwen-Image 2.1)",
+  ],
   ton: [
     "Ton",
     "passender Ton zum Video (Geräusche, Stimmung) – bei Wan entsteht er danach mit MMAudio",

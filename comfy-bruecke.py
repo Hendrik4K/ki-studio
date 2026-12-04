@@ -767,35 +767,101 @@ def flux2_klein_workflow(body, model_file=None):
 
 QWEN21 = {"unet": "qwen_image_2.1_turbo_int8_convrot.safetensors", "clip": "qwen3vl_8b_int8_convrot.safetensors",
           "vae": "qwen_image_2.1_vae_bf16.safetensors"}
+# die 8 festen Schritte der Turbo-Fassung (ManualSigmas der ComfyUI-Vorlage image_qwen_image_2_1_turbo_t2i)
+QWEN21_SIGMAS = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
+# Transparente Bilder (RGBA, Hendrik 04.12.2026): empfohlener Rahmen laut Modellkarte (github.com/QwenLM/Qwen-Image-2.1,
+# „Transparent Image Generation (RGBA)“). Der VAE von Qwen-Image 2.1 hat selbst einen Alphakanal (4 Kanäle),
+# SaveImage schreibt dann ein PNG mit Alpha.
+QWEN21_RGBA = ("This is an RGBA image with transparency. {prompt}. "
+               "The image has alpha channel and the background is transparent.")
+QWEN21_VORLAGEN = 4  # wie bei FLUX 3 Klein; das Modell nähme bis zu 10
 
 
-def qwen_image21_workflow(body):
-    """Qwen-Image 2.1 Turbo (7 Mrd., int8; ComfyUI-Vorlage image_qwen_image_2_1_turbo_t2i): 8 feste Schritte
-    (ManualSigmas der Vorlage), CFG 1, Textkodierer Qwen3-VL 8B. Gut bei Schrift im Bild."""
-    require_files([("diffusion_models", QWEN21["unet"]), ("text_encoders", QWEN21["clip"]), ("vae", QWEN21["vae"])],
-                  "Qwen-Image 2.1")
-    body = with_picture_shape(body)
-    prompt, width, height, seed, save = image_basics(body, "qwenimage21")
-    return {
+def qwen21_mentions(text):
+    """@Bild1 bzw. „image 1“ → <image1>: so heißen die Bilder bei Qwen-Image 2.1 (ComfyUI-Vorlage Bearbeiten)."""
+    return re.sub(r"\bimage\s?(\d+)\b", r"<image\1>", mention_images(text), flags=re.I)
+
+
+def qwen21_resolution(body):
+    """Pixelbudget der Vorlagebilder (TextEncodeQwenImage21 „resolution“): 1 MP → 1024, 2 MP → 1440 (Vielfache von 32)."""
+    match = re.match(r"[\d.]+", str(body.get("resolution") or "1"))
+    megapixels = min(max(float(match.group()) if match else 1.0, 0.5), 4.0)
+    return int(round(1024 * megapixels ** 0.5 / 32)) * 32
+
+
+def input_has_alpha(name):
+    """Hat das hochgeladene Bild (ComfyUI/input) wirklich durchsichtige Stellen?"""
+    try:
+        from PIL import Image
+        with Image.open(os.path.join(COMFY_DIR, "input", name)) as im:
+            if im.mode not in ("RGBA", "LA", "PA") and not (im.mode == "P" and "transparency" in im.info):
+                return False
+            return im.convert("RGBA").getextrema()[3][0] < 255
+    except (OSError, ValueError):
+        return False
+
+
+def qwen21_graph(prompt, names, seed, save, resolution=1024, size=None, alpha=False):
+    """Ein Ablauf für Text zu Bild und Bearbeiten (gleiche Gewichte, 8 Schritte, CFG 1). names = hochgeladene Bilder:
+    das erste ist beim Bearbeiten das Bild, das sich ändert. size=(Breite, Höhe) gibt ein eigenes Format vor, sonst
+    das Format von Bild 1 (Latent aus TextEncodeQwenImage21, wie in der Vorlage). alpha=False schneidet den
+    Alphakanal ab: ein normales Bild bleibt ein deckendes RGB-PNG."""
+    graph = {
         "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": QWEN21["unet"], "weight_dtype": "default"}},
         "cache": {"class_type": "QwenImage21Cache", "inputs": {"model": ["unet", 0], "device": "auto", "dtype": "default"}},
         "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": QWEN21["clip"], "type": "qwen_image"}},
         "vae": {"class_type": "VAELoader", "inputs": {"vae_name": QWEN21["vae"]}},
-        "text": {"class_type": "TextEncodeQwenImage21", "inputs": {
-            "clip": ["clip", 0], "prompt": prompt, "negative_prompt": "", "resolution": 1024}},
-        "latent": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
-        "sigmas": {"class_type": "ManualSigmas", "inputs": {
-            "sigmas": "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"}},
+    }
+    images = {}
+    for i, name in enumerate(names, 1):
+        graph[f"load{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        images[f"images.image_{i}"] = [f"load{i}", 0]
+        if input_has_alpha(name):  # LoadImage trennt den Alphakanal ab – Qwen-Image 2.1 nimmt ihn mit (RGBA-Ebenen)
+            graph[f"rgba{i}"] = {"class_type": "JoinImageWithAlpha", "inputs": {
+                "image": [f"load{i}", 0], "alpha": [f"load{i}", 1]}}
+            images[f"images.image_{i}"] = [f"rgba{i}", 0]
+    graph["text"] = {"class_type": "TextEncodeQwenImage21", "inputs": {
+        "clip": ["clip", 0], "prompt": prompt, "negative_prompt": "", "resolution": resolution,
+        **({"vae": ["vae", 0], **images} if images else {})}}
+    if size or not images:
+        width, height = size or (1024, 1024)
+        graph["latent"] = {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}}
+        latent = ["latent", 0]
+    else:
+        latent = ["text", 2]
+    graph.update({
+        "sigmas": {"class_type": "ManualSigmas", "inputs": {"sigmas": QWEN21_SIGMAS}},
         "guider": {"class_type": "CFGGuider", "inputs": {"model": ["cache", 0], "positive": ["text", 0],
                                                           "negative": ["text", 1], "cfg": 1.0}},
         "sampler": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
         "noise": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
         "sample": {"class_type": "SamplerCustomAdvanced", "inputs": {
             "noise": ["noise", 0], "guider": ["guider", 0], "sampler": ["sampler", 0], "sigmas": ["sigmas", 0],
-            "latent_image": ["latent", 0]}},
+            "latent_image": latent}},
         "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
         "save": save,
-    }
+    })
+    if not alpha:
+        graph["rgb"] = {"class_type": "SplitImageWithAlpha", "inputs": {"image": ["dec", 0]}}
+        save["inputs"]["images"] = ["rgb", 0]
+    return graph
+
+
+def qwen_image21_workflow(body):
+    """Qwen-Image 2.1 Turbo (7 Mrd., int8; ComfyUI-Vorlage image_qwen_image_2_1_turbo_t2i): 8 feste Schritte
+    (ManualSigmas der Vorlage), CFG 1, Textkodierer Qwen3-VL 8B. Gut bei Schrift im Bild. Mit „transparent“ ein
+    RGBA-Bild (durchsichtiger Hintergrund), mit Vorlagebildern (@Bild1 … @Bild4 → <image1> …) wie bei FLUX 3 Klein."""
+    require_files([("diffusion_models", QWEN21["unet"]), ("text_encoders", QWEN21["clip"]), ("vae", QWEN21["vae"])],
+                  "Qwen-Image 2.1")
+    body = with_picture_shape(body)
+    prompt, width, height, seed, save = image_basics(body, "qwenimage21")
+    names = [upload_image(url, False) for url in (body.get("reference_image_urls") or []) if url][:QWEN21_VORLAGEN]
+    if names:
+        prompt = qwen21_mentions(prompt)
+    transparent = body.get("transparent") is True
+    if transparent:
+        prompt = QWEN21_RGBA.format(prompt=prompt.rstrip(" ."))
+    return qwen21_graph(prompt, names, seed, save, qwen21_resolution(body), (width, height), transparent)
 
 
 FLUX2_DEV = {"unet": "flux2_dev_fp8mixed.safetensors", "clip": "mistral_3_small_flux2_fp8.safetensors",
@@ -2485,6 +2551,18 @@ def qwen_edit_workflow(tool, text, names, body):
     return workflow
 
 
+def qwen21_edit_workflow(tool, text, names, body):
+    """Bild bearbeiten mit Qwen-Image 2.1 Turbo (ComfyUI-Vorlage image_qwen_image_2_1_turbo_image_edit): dasselbe
+    Modell wie „Bild erzeugen“, 8 Schritte, CFG 1. Bild 1 wird geändert, die weiteren sind Vorlagen (<image2> …); das
+    Ergebnis hat das Format von Bild 1. Ist Bild 1 durchsichtig (RGBA), bleibt es auch das Ergebnis."""
+    require_files([("diffusion_models", QWEN21["unet"]), ("text_encoders", QWEN21["clip"]), ("vae", QWEN21["vae"])],
+                  "Qwen-Image 2.1")
+    names = names[:QWEN21_VORLAGEN]
+    save = {"class_type": "SaveImage", "inputs": {"images": ["dec", 0], "filename_prefix": f"studio/{tool}"}}
+    return qwen21_graph(qwen21_mentions(text), names, seed_of(body), save, qwen21_resolution(body),
+                        alpha=input_has_alpha(names[0]))
+
+
 # FLUX.2 Klein versteht Englisch am besten; lockeres Deutsch mit Tippfehlern ("Lass den turm Aus Playdo
 # Knete bestehen") ändert oft gar nichts. Darum schreibt ein lokales Sprachmodell die Anweisung vorher in
 # klares Englisch um (getestet: ~1 s, beim ersten Laden ~15 s). Fehlt Ollama oder das Modell, bleibt der Text.
@@ -3090,6 +3168,8 @@ def edit_workflow(tool, body, on_labor):
     text = re.sub(r"\s{2,}", " ", template.replace("{prompt}", prompt)).strip()
     if on_labor:  # die 48-GB-Karte schafft das große Bearbeitungsmodell
         return qwen_edit_workflow(tool, text, names, body)
+    if tool == "bearbeiten" and str(body.get("modell") or "") == "qwen21":  # KI-Modell „Qwen-Image 2.1 Turbo“
+        return qwen21_edit_workflow(tool, text, names, body)
     # Lichtstufen mit „FLUX.2 Klein“ (Hendrik 21.11.2026): „veredeln“ wie bis 19.11. mit dem schnellen FLUX.2 Klein 4B
     # (fp8, 4 Schritte, alter Textkodierer, Flux2Scheduler) – sonst FLUX 3 Klein
     flux2 = tool == "veredeln" and str(body.get("modell") or "") == "flux2"
@@ -6378,10 +6458,11 @@ def show_in_file_manager(path, folder=False):
 
 
 SETTING_LABELS = {"resolution": "Auflösung (gewählt)", "aspect_ratio": "Seitenverhältnis", "factor": "Faktor",
-                  "style": "Hochskalier-Stil", "modell": "Freistell-Modell", "steps": "Schritte (gewählt)",
+                  "style": "Hochskalier-Stil", "modell": "KI-Modell", "steps": "Schritte (gewählt)",
                   "cfg": "CFG (gewählt)", "sampler": "Sampler (gewählt)", "scheduler": "Scheduler (gewählt)",
                   "shift": "Shift (gewählt)", "duration": "Dauer", "fps": "Bilder pro Sekunde",
-                  "seed": "Seed (fest gewählt)", "naehe": "Nähe zur 3D-Ansicht"}
+                  "seed": "Seed (fest gewählt)", "naehe": "Nähe zur 3D-Ansicht",
+                  "transparent": "Durchsichtiger Hintergrund (RGBA)"}
 
 
 RESULT_TIMES = os.path.join(STUDIO_DIR, "rechenzeiten.json")

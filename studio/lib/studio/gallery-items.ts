@@ -10,6 +10,19 @@ export function runTool(modelId: string): string | undefined {
   return /-tool-([^~]+)/.exec(modelId)?.[1]
 }
 
+/** A result with a see-through background, shown on a checkerboard: cut-outs, Qwen-Image 2.1 with
+    "Transparent", and Qwen-Image 2.1 edits (they keep a transparent picture's alpha). Behind opaque
+    pixels the checkerboard stays hidden. */
+export function isTransparentResult(
+  item: Pick<GalleryItem, "tool" | "modelId" | "settings">
+): boolean {
+  return (
+    item.tool === "freistellen" ||
+    item.settings?.transparent === true ||
+    (item.modelId?.endsWith("~qwen21") ?? false)
+  )
+}
+
 /** One feed tile per result URL; a running or failed run is a single placeholder tile. */
 export function runToGalleryItems(run: RunRecord): GalleryItem[] {
   const tool = runTool(run.modelId)

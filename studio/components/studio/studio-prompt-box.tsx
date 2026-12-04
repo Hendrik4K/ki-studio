@@ -115,6 +115,7 @@ import { DropGlow } from "./drop-glow"
 import { BritishFlag, GermanFlag, NoFlag } from "./language-flags"
 import { PromptBox, type PromptBoxSurface } from "./prompt-box"
 import { Ticker, tickerSpeedAt } from "./ticker"
+import { TransparentPill } from "./transparent-pill"
 import { WaveText } from "./wave-text"
 import { SettingsDialog, settingLabel } from "./settings-dialog"
 import { SeedFeld } from "./seed-feld"
@@ -2677,6 +2678,13 @@ export function StudioPromptBox({
             <SoundPill
               on={(settings.ton ?? model.settings.ton.default) !== false}
               onToggle={(on) => onSettingChange("ton", on)}
+            />
+          ) : null}
+          {/* Qwen-Image 2.1: "Transparent" makes a PNG with a see-through background */}
+          {model.settings.transparent?.type === "boolean" ? (
+            <TransparentPill
+              on={settings.transparent === true}
+              onToggle={(on) => onSettingChange("transparent", on)}
             />
           ) : null}
           {/* The settings ticked in "Alle Einstellungen" (default: aspect ratio and
