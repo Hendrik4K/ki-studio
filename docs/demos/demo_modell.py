@@ -96,7 +96,10 @@ MODELLE = {
                 ("Sprache", ["DE", "EN"], 0, "EN"),
                 ("Format", ["1:1", "4:3", "3:4", "16:9", "9:16"], 2, "1:1"),
                 ("Qualität", ["1 MP", "2 MP", "4 MP"], 2, "1 MP")],
-        szenen=["titel", "download", "grafik", "prompt", "rechnen", "bearbeiten", "weiter", "werkzeuge"],
+        # Hendrik 04.12.: am Ende wie bei Krea alle eigenen Favoriten als Bilderwand (Auswahlseite, ohne das Startbild)
+        waende_eigen=dict(waende="modelle/flux3-waende.json", waende_titel="Eigene Ergebnisse mit FLUX 3 Klein",
+                          waende_gruen="Eigene Ergebnisse"),
+        szenen=["titel", "download", "grafik", "prompt", "rechnen", "bearbeiten", "weiter", "werkzeuge", "waende"],
     ),
     "krea2": dict(
         name="Krea 2 Turbo", titel="KREA 2 TURBO",
@@ -407,6 +410,8 @@ def nur(szene, ziel):
             NEUE_SZENEN["vielfalt"] = (szene_vielfalt, vf_dauer())
             NEUE_SZENEN["wand"] = (szene_wand, wd_dauer())
             NEUE_SZENEN["tafeln"] = (szene_tafeln, tf_dauer())
+            NEUE_SZENEN["waende"] = (szene_waende, wn_dauer())
+        if M.get("waende_eigen"):
             NEUE_SZENEN["waende"] = (szene_waende, wn_dauer())
         if M.get("ratter"):
             NEUE_SZENEN["ratter"] = (szene_ratter, rt_uebersicht_dauer())
@@ -1514,11 +1519,7 @@ def szene_weiter(bild, s, t, T):
     """Das Mondbild wird klein auf Platz 1 (ohne Text und Zeit), verwandelt sich dort selbst („Kleidung tauschen“);
     rechts daneben entstehen die nächsten Bilder mit ihren Befehlen und echten Zeiten."""
     plaetze = r7_plaetze()
-    titel_ = f"Weiter bearbeiten mit {M['name']}"
-    f = font(30, "Bold")
-    n = Image.new("RGBA", (int(f.getlength(titel_)) + 4 * S, 44 * S), (0, 0, 0, 0))
-    ImageDraw.Draw(n).text((0, 0), titel_, font=f, fill=TEXT)
-    setze(bild, n, MITTE, 42 + 8 * (1 - ease_out(s / 0.4)), 1, clamp(s / 0.3))
+    ueberschrift(bild, f"Weiter bearbeiten mit {M['name']}", 1, s, gruen="bearbeiten")   # Hendrik 04.12.: grün
     # Übergang aus Schritt 6: Karte (mit Text und Zeit) blendet aus, das Bild gleitet klein auf Platz 1
     u = ease_io(s / 0.6)
     y_bild = Y_R7 - (R7_HOEHE + 92) / 2 + R7_HOEHE / 2
@@ -1645,13 +1646,10 @@ def szene_werkzeuge8(bild, s, t, T):
     (fb, ffoto, ferg, fsek), (cb, cfoto, cerg, csek) = M["werkzeuge8"]
     aus = 1 - ease_in((s - z["aus"]) / 0.5)
     # Überschrift wechselt zu „Werkzeuge mit …“, sobald hochgeladen wird
-    for text_, a in ((f"Weiter bearbeiten mit {M['name']}", 1 - clamp((s - 1.85) / 0.2)),
-                     (f"Werkzeuge mit {M['name']}", clamp((s - 2.1) / 0.2) * aus)):
-        if a > 0.01:
-            f = font(30, "Bold")
-            n = Image.new("RGBA", (int(f.getlength(text_)) + 4 * S, 44 * S), (0, 0, 0, 0))
-            ImageDraw.Draw(n).text((0, 0), text_, font=f, fill=TEXT)
-            setze(bild, n, MITTE, 42, 1, a)
+    # Hendrik 04.12.: „Werkzeuge“ grün, ploppt mittig auf, „mit FLUX 3 Klein“ kommt dazu und schiebt nach links
+    ueberschrift(bild, f"Weiter bearbeiten mit {M['name']}", 1 - clamp((s - 1.85) / 0.2), w7_dauer() + s,
+                 gruen="bearbeiten")
+    ueberschrift(bild, f"Werkzeuge mit {M['name']}", aus, s - 2.1, gruen="Werkzeuge")
     # Maus-Wegpunkte
     xpos = [(pl[i] + b / 2 - 24, oben + 24) for i in range(3)]
     upos = (pl[0], oben + h / 2 - 22)
@@ -2474,10 +2472,15 @@ WN_KOPF = 0.35            # ab hier ploppt „Eigene Ergebnisse mit …“ auf
 _WN = {}
 
 
+def wn_v():
+    """Wand-Einstellungen: bei Krea Teil von „vielfalt“ (nach den Tafeln), bei FLUX eigene (nach den Werkzeugen)"""
+    return M.get("vielfalt") or M["waende_eigen"]
+
+
 def wn_liste():
     if "l" not in _WN:
         import json
-        _WN["l"] = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), M["vielfalt"]["waende"]),
+        _WN["l"] = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), wn_v()["waende"]),
                                   encoding="utf-8"))
     return _WN["l"]
 
@@ -2487,17 +2490,19 @@ def wn_dauer():
 
 
 def szene_waende(bild, s, t, T):
-    V = M["vielfalt"]
+    V = wn_v()
     L = wn_liste()
     n_pl = WD_SP * WD_ZE
     aus = 1 - ease_in((s - (wn_dauer() - ST_AUS)) / ST_AUS)
-    if V.get("waende_titel"):                 # alte Überschrift blendet aus, die neue ploppt Teil für Teil auf
+    if "titel" not in V:                      # ohne Tafeln davor: nur die neue Überschrift
+        ueberschrift(bild, V["waende_titel"], aus, s - WN_KOPF, gruen=V.get("waende_gruen"))
+    elif V.get("waende_titel"):                 # alte Überschrift blendet aus, die neue ploppt Teil für Teil auf
         ueberschrift(bild, V["titel"], 1 - ease_in(s / 0.3), tf_dauer() + s, gruen=V["gruen"])
         ueberschrift(bild, V["waende_titel"], aus, s - WN_KOPF, gruen=V.get("waende_gruen"))
     else:
         ueberschrift(bild, V["titel"], aus, tf_dauer() + s, gruen=V["gruen"])
     a = 1 - ease_in(s / 0.35)                 # Liste und große Karte gehen
-    if a > 0:
+    if a > 0 and "titel" in V:
         bild_ziel[0] = bild
         tf_bild(tf_dauer(), a, 1 - 0.05 * (1 - a))
     breite = WD_SP * WD_B + (WD_SP - 1) * WD_LUECKE

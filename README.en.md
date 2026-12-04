@@ -16,9 +16,9 @@ I built it during my studies so that others can use it. This lets people at educ
 <summary><b>⚡ FLUX 3 Klein</b> · Black Forest Labs · generates and edits · 8 GB VRAM</summary>
 <br>
 
-<p align="center"><img src="docs/demos/modelle/flux-3-klein.gif" width="100%" alt="FLUX 3 Klein: download, graphics card, prompt, a real image in 94 seconds, edited onto the moon, red panda, paper figure, bowling pin, fashion and character sheet"></p>
+<p align="center"><img src="docs/demos/modelle/flux-3-klein.gif" width="100%" alt="FLUX 3 Klein: download, graphics card, prompt, a real image in 94 seconds, edited onto the moon, red panda, paper figure, bowling pin, fashion and character sheet, then 124 own results on the image wall"></p>
 
-**FLUX 3 Klein** (Black Forest Labs) came out in October 2026. It is built mainly for **editing**: you write an instruction like “put the subject on the moon”, and the model changes exactly that. It also paints images from text, up to 4 MP, and can combine up to 10 references into one image. In the studio it also makes fashion and character sheets.
+**FLUX 3 Klein** (Black Forest Labs) came out in October 2026. Black Forest Labs has not said how many people worked on it, and there is no technical report yet. It is built mainly for **editing**: you write an instruction like “put the subject on the moon”, and the model changes exactly that. It also paints images from text, up to 4 MP, and can combine up to 10 references into one image. In the studio it also makes fashion and character sheets.
 
 It has **5.6 billion parameters**. Think of them as 5.6 billion tiny dials that were turned during training until the model knew what a fox, a knitted scarf or moon dust look like. Fewer dials than the big models, which is why it fits on smaller graphics cards.
 
@@ -30,44 +30,416 @@ To create the same images on your own graphics card you need **8 GB of VRAM**. Y
 - [FLUX 3 Klein on Hugging Face](https://huggingface.co/black-forest-labs/flux-3-image-klein) (FLUX Kommunity License, accept before downloading)
 - [The files for ComfyUI](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy) and the [matching workflow](https://comfy.org/flux-3-image-klein)
 
-**The best images**, all generated locally with FLUX 3 Klein:
+<details open>
+<summary><b>The best images with their prompts</b>, all generated locally with FLUX 3 Klein (Nov–Dec 2026)</summary>
+<br>
 
 <table>
 <tr>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/003-fox-wearing-a-knitted.jpg" alt="Fox in a knitted scarf" width="100%"><br><sub>Fox in a knitted scarf</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/026-floating-market-boat.jpg" alt="Boat at a floating market" width="100%"><br><sub>Boat at a floating market</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/027-dragon-on-a-tower.jpg" alt="Dragon on a tower" width="100%"><br><sub>Dragon on a tower</sub></td>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/439-chrome-infinity-sculpture.jpg" alt="Chrome infinity sculpture" width="100%"></td>
+<td width="55%">
+
+**Chrome infinity sculpture**
+
+```text
+A flowing liquid chrome sculpture shaped like
+an infinity symbol floating above a reflective
+black floor, iridescent rainbow reflections,
+dramatic studio lighting, 3D render, ultra
+glossy.
+```
+
+<sub>1:1 · 1 MP</sub>
+
+</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/048-crystal-castle-on-a.jpg" alt="Crystal castle on ice" width="100%"><br><sub>Crystal castle on ice</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/050-hummingbird-made-of-fire.jpg" alt="Hummingbird made of fire" width="100%"><br><sub>Hummingbird made of fire</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/067-sea-turtle-coral-reef.jpg" alt="Sea turtle over a coral reef" width="100%"><br><sub>Sea turtle over a coral reef</sub></td>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/128-marble-bust-in-the-studio.jpg" alt="Marble bust in the studio" width="100%"></td>
+<td width="55%">
+
+**Marble bust in the studio**
+
+```text
+Studio product photograph of a classical white
+marble bust of a bearded Greek philosopher on
+a small round plinth, finely carved curls,
+slightly weathered surface with subtle grey
+veining. Three-quarter view from slightly
+above, the entire object in frame and centered
+with generous margin. Seamless warm off-white
+paper backdrop, one large soft key light from
+the upper left, a subtle natural contact
+shadow, true-to-life colors and textures,
+sharp focus throughout, shot on a 100mm lens
+at f/11, high-end catalog photography.
+```
+
+<sub>1:1 · 2 MP</sub>
+
+</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/074-galaxy-glass-cup.jpg" alt="Galaxy in a glass cup" width="100%"><br><sub>Galaxy in a glass cup</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/084-mechanical-clockwork-heart-with.jpg" alt="Clockwork heart" width="100%"><br><sub>Clockwork heart</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/104-paper-boat-floating-on.jpg" alt="Paper boat in a flooded town" width="100%"><br><sub>Paper boat in a flooded town</sub></td>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/087-double-exposure-with-a-forest.jpg" alt="Double exposure with a forest" width="100%"></td>
+<td width="55%">
+
+**Double exposure with a forest**
+
+```text
+Double exposure portrait: silhouette of a
+woman's profile filled with a misty pine
+forest and flying birds, monochrome with a
+touch of teal
+```
+
+<sub>3:4 · 2 MP</sub>
+
+</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/115-jellyfish-made-of-stained.jpg" alt="Stained-glass jellyfish" width="100%"><br><sub>Stained-glass jellyfish</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/122-viking-longship-carved-into.jpg" alt="Viking ship carved from ice" width="100%"><br><sub>Viking ship carved from ice</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/128-paper-boat-floating-on.jpg" alt="Paper boat on a neon street" width="100%"><br><sub>Paper boat on a neon street</sub></td>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/086-dew-drops-on-a-spider-web.jpg" alt="Dew drops on a spider web" width="100%"></td>
+<td width="55%">
+
+**Dew drops on a spider web**
+
+```text
+Extreme macro of dew drops on a spider web at
+sunrise, each drop reflecting the meadow,
+bokeh, nature photography
+```
+
+<sub>1:1 · 2 MP</sub>
+
+</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/141-wild-horses-northern-lights.jpg" alt="Wild horses under the northern lights" width="100%"><br><sub>Wild horses under the northern lights</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/150-lighthouse-keeper-reading-by.jpg" alt="Lighthouse keeper reading" width="100%"><br><sub>Lighthouse keeper reading</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/155-tiny-lighthouse-inside-a.jpg" alt="Lighthouse in a bottle" width="100%"><br><sub>Lighthouse in a bottle</sub></td>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/082-floating-island-with-a-lighthouse.jpg" alt="Floating island with a lighthouse" width="100%"></td>
+<td width="55%">
+
+**Floating island with a lighthouse**
+
+```text
+Low poly floating island with a lighthouse and
+a waterfall, pastel colors, soft global
+illumination, game art 3D render
+```
+
+<sub>1:1 · 2 MP</sub>
+
+</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/164-frozen-waterfall-with-ice.jpg" alt="Climbers on a frozen waterfall" width="100%"><br><sub>Climbers on a frozen waterfall</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/186-giant-whale-swimming-through.jpg" alt="Whale above the city" width="100%"><br><sub>Whale above the city</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/199-volcano-erupting-under-the.jpg" alt="Volcano eruption" width="100%"><br><sub>Volcano eruption</sub></td>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/467-neon-sign-maple-street.jpg" alt="Neon sign “MAPLE STREET”" width="100%"></td>
+<td width="55%">
+
+**Neon sign “MAPLE STREET”**
+
+```text
+A neon sign on a brick wall with the exact
+text "MAPLE STREET", glowing tubes, clean and
+readable.
+```
+
+<sub>3:4 · 1 MP</sub>
+
+</td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/209-sunflower-field-fog.jpg" alt="Sunflowers in the fog" width="100%"><br><sub>Sunflowers in the fog</sub></td>
-<td width="33%" valign="top"><img src="docs/bilder/modelle/flux-3-klein/236-snow-leopard-on-a.jpg" alt="Snow leopard" width="100%"><br><sub>Snow leopard</sub></td>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/468-highland-cow.jpg" alt="Highland cow" width="100%"></td>
+<td width="55%">
+
+**Highland cow**
+
+```text
+Wildlife photo of a highland cow looking
+straight into the camera, soft overcast light,
+sharp fur and eye detail.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/472-desert-gas-station-with-fireworks.jpg" alt="Desert gas station with fireworks" width="100%"></td>
+<td width="55%">
+
+**Desert gas station with fireworks**
+
+```text
+A desert gas station at night, fireworks
+above, cinematic photo, rich detail in the
+shadows.
+```
+
+<sub>16:9 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/473-laughing-man-with-glasses.jpg" alt="Laughing man with glasses" width="100%"></td>
+<td width="55%">
+
+**Laughing man with glasses**
+
+```text
+Close portrait of a man with glasses and grey
+stubble, soft window light, natural skin
+texture with pores, laughing, 85mm photo.
+```
+
+<sub>3:4 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/476-steaming-pho.jpg" alt="Steaming pho" width="100%"></td>
+<td width="55%">
+
+**Steaming pho**
+
+```text
+Food photo of a steaming bowl of pho, bright
+airy daylight, appetizing, sharp detail.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/483-coffee-label-the-last-orbit.jpg" alt="Coffee label “THE LAST ORBIT”" width="100%"></td>
+<td width="55%">
+
+**Coffee label “THE LAST ORBIT”**
+
+```text
+A coffee bag label with the exact text "THE
+LAST ORBIT", playful script, clean and
+readable.
+```
+
+<sub>3:4 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/500-caravan-of-mechanical-camels.jpg" alt="Caravan of mechanical camels" width="100%"></td>
+<td width="55%">
+
+**Caravan of mechanical camels**
+
+```text
+A desert caravan of mechanical camels,
+editorial fashion photography, blue hour,
+highly detailed, beautiful composition.
+```
+
+<sub>16:9 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/565-burger-from-above.jpg" alt="Burger from above" width="100%"></td>
+<td width="55%">
+
+**Burger from above**
+
+```text
+Food photo of a burger with melting cheese,
+top-down flat lay, appetizing, sharp detail.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/567-mouse-in-a-walnut-boat.jpg" alt="Mouse in a walnut boat" width="100%"></td>
+<td width="55%">
+
+**Mouse in a walnut boat**
+
+```text
+A tiny mouse sailing a walnut shell boat
+across a puddle, polaroid snapshot with flash,
+aurora glow, highly detailed, beautiful
+composition.
+```
+
+<sub>1:1 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/584-lighthouse-in-a-bottle.jpg" alt="Lighthouse in a bottle" width="100%"></td>
+<td width="55%">
+
+**Lighthouse in a bottle**
+
+```text
+A tiny lighthouse inside a glass bottle on a
+beach, low-poly game art, golden hour, highly
+detailed, beautiful composition.
+```
+
+<sub>1:1 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/572-hummingbird-made-of-fire.jpg" alt="Hummingbird made of fire" width="100%"></td>
+<td width="55%">
+
+**Hummingbird made of fire**
+
+```text
+A hummingbird made of fire and embers, low-
+poly game art, dramatic stormy light, highly
+detailed, beautiful composition.
+```
+
+<sub>9:16 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/616-smartwatch-on-water.jpg" alt="Smartwatch on water" width="100%"></td>
+<td width="55%">
+
+**Smartwatch on water**
+
+```text
+Premium product photo of a smartwatch with a
+metal band on rippled water, hard sunlight
+with sharp shadows, ultra sharp, no logo.
+```
+
+<sub>1:1 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/615-whale-above-the-city.jpg" alt="Whale above the city" width="100%"></td>
+<td width="55%">
+
+**Whale above the city**
+
+```text
+A giant whale swimming through clouds above a
+city, isometric 3D render, golden hour, highly
+detailed, beautiful composition.
+```
+
+<sub>16:9 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/680-sea-turtle-on-the-reef.jpg" alt="Sea turtle on the reef" width="100%"></td>
+<td width="55%">
+
+**Sea turtle on the reef**
+
+```text
+A sea turtle gliding over a colorful coral
+reef, photorealistic underwater photography,
+sun rays from the surface, clear turquoise
+water, schools of small silver fish, highly
+detailed, beautiful composition.
+```
+
+<sub>3:4 · 4 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/685-boat-at-the-floating-market.jpg" alt="Boat at the floating market" width="100%"></td>
+<td width="55%">
+
+**Boat at the floating market**
+
+```text
+A single wooden boat at a floating market,
+packed to the brim with tropical fruit,
+vegetables and flowers, one vendor in a straw
+hat, close view of the one boat on calm river
+water, realistic documentary travel photo,
+soft morning light, highly detailed, beautiful
+composition.
+```
+
+<sub>1:1 · 4 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/659-paper-boat-in-venice.jpg" alt="Paper boat in Venice" width="100%"></td>
+<td width="55%">
+
+**Paper boat in Venice**
+
+```text
+A paper boat floating on a flooded Venice
+street, oil painting with thick brushstrokes,
+blue hour, highly detailed, beautiful
+composition.
+```
+
+<sub>1:1 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/635-glowing-beach.jpg" alt="Glowing beach" width="100%"></td>
+<td width="55%">
+
+**Glowing beach**
+
+```text
+A bioluminescent beach with waves glowing
+blue, isometric 3D render, foggy morning,
+highly detailed, beautiful composition.
+```
+
+<sub>16:9 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/548-mountain-lake-as-an-oil-painting.jpg" alt="Mountain lake as an oil painting" width="100%"></td>
+<td width="55%">
+
+**Mountain lake as an oil painting**
+
+```text
+A mountain lake in the style of an
+impressionist oil painting.
+```
+
+<sub>16:9 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/flux-3-klein/444-exploding-sneaker.jpg" alt="Exploding sneaker" width="100%"></td>
+<td width="55%">
+
+**Exploding sneaker**
+
+```text
+A sneaker exploding into colorful powder
+clouds and paint splashes in mid-air, frozen
+motion, black background, high-speed
+photography, vibrant magenta, cyan and yellow.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
 </tr>
 </table>
+
+</details>
 
 </details>
 
