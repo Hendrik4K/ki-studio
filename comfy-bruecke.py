@@ -954,10 +954,10 @@ def wan_base(workflow, files, prompt, label, shift=8.0):
         workflow[half] = {"class_type": "ModelSamplingSD3", "inputs": {"model": model, "shift": shift}}
 
 
-def wan_sample(workflow, positive, negative, latent, steps=4):
+def wan_sample(workflow, positive, negative, latent, steps=4, seed=None):
     """Die Hälfte der Schritte mit der high-noise-Hälfte, den Rest mit der low-noise-Hälfte (Vorgabe 2 + 2);
-    Bilder in "dec"."""
-    sampler = {"noise_seed": random.randint(0, 2**48), "steps": steps, "cfg": 1.0, "sampler_name": "euler",
+    Bilder in "dec". `seed`: fester Seed aus dem Auftrag (seed_of) – bis 04.12.2026 war er hier immer Zufall."""
+    sampler = {"noise_seed": random.randint(0, 2**48) if seed is None else seed, "steps": steps, "cfg": 1.0, "sampler_name": "euler",
                "scheduler": "simple", "positive": positive, "negative": negative}
     workflow["sample_high"] = {"class_type": "KSamplerAdvanced", "inputs": {
         **sampler, "model": ["high", 0], "add_noise": "enable", "latent_image": latent,
@@ -1069,11 +1069,11 @@ def wan14b_workflow(body, on_labor=True):
                 **common, "start_image": ["start", 0], "end_image": ["end", 0]}}
         else:
             workflow["frames"] = {"class_type": "WanImageToVideo", "inputs": {**common, "start_image": ["start", 0]}}
-        wan_sample(workflow, ["frames", 0], ["frames", 1], ["frames", 2], stufe["steps"])
+        wan_sample(workflow, ["frames", 0], ["frames", 1], ["frames", 2], stufe["steps"], seed_of(body))
     else:
         workflow["latent"] = {"class_type": "EmptyHunyuanLatentVideo", "inputs": {
             "width": width, "height": height, "length": common["length"], "batch_size": 1}}
-        wan_sample(workflow, ["pos", 0], ["neg", 0], ["latent", 0], stufe["steps"])
+        wan_sample(workflow, ["pos", 0], ["neg", 0], ["latent", 0], stufe["steps"], seed_of(body))
     return wan_finish(workflow, body, prompt, common["length"], "wan14b")
 
 
@@ -1487,7 +1487,7 @@ def extend_workflow(body, on_labor=True):
     workflow["next"] = {"class_type": "WanImageToVideo", "inputs": {
         "positive": ["pos", 0], "negative": ["neg", 0], "vae": ["vae", 0], "width": ["size", 0],
         "height": ["size", 1], "length": wan_length(body), "batch_size": 1, "start_image": ["last_scaled", 0]}}
-    wan_sample(workflow, ["next", 0], ["next", 1], ["next", 2])
+    wan_sample(workflow, ["next", 0], ["next", 1], ["next", 2], seed=seed_of(body))
     # das erste neue Bild ist das alte letzte Bild – nicht doppelt
     workflow["rest"] = {"class_type": "ImageFromBatch", "inputs": {"image": ["dec", 0], "batch_index": 1, "length": 4096}}
     workflow["joined"] = {"class_type": "ImageBatch", "inputs": {"image1": ["frames_scaled", 0], "image2": ["rest", 0]}}
@@ -1567,7 +1567,7 @@ def camera_workflow(body, on_labor=True):
     workflow["frames"] = {"class_type": "WanCameraImageToVideo", "inputs": {
         "positive": ["pos", 0], "negative": ["neg", 0], "vae": ["vae", 0], "width": width, "height": height,
         "length": length, "batch_size": 1, "start_image": image, "camera_conditions": ["camera", 0]}}
-    wan_sample(workflow, ["frames", 0], ["frames", 1], ["frames", 2])
+    wan_sample(workflow, ["frames", 0], ["frames", 1], ["frames", 2], seed=seed_of(body))
     return save_video(workflow, ["dec", 0], "kamerafahrt")
 
 
@@ -1868,7 +1868,7 @@ def clothing_workflow(body, on_labor=True):
         workflow["garment_scaled"] = {"class_type": "ImageScale", "inputs": {
             "image": ["garment", 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "disabled"}}
         workflow["vace"]["inputs"]["reference_image"] = ["garment_scaled", 0]
-    wan_sample(workflow, ["vace", 0], ["vace", 1], ["vace", 2])
+    wan_sample(workflow, ["vace", 0], ["vace", 1], ["vace", 2], seed=seed_of(body))
     # ein Vorlagebild steht als zusätzliches Bild am Anfang – wieder abschneiden
     workflow["trim"] = {"class_type": "TrimVideoLatent", "inputs": {"samples": ["sample_low", 0], "trim_amount": ["vace", 3]}}
     workflow["dec"]["inputs"]["samples"] = ["trim", 0]
@@ -2477,7 +2477,7 @@ def qwen_edit_workflow(tool, text, names, body):
         "latent": {"class_type": "EmptySD3LatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
         "sample": {"class_type": "KSampler", "inputs": {
             "model": ["shift", 0], "positive": ["pos", 0], "negative": ["neg", 0], "latent_image": ["latent", 0],
-            "seed": random.randint(0, 2**48), "steps": 4, "cfg": 1.0, "sampler_name": "euler",
+            "seed": seed_of(body), "steps": 4, "cfg": 1.0, "sampler_name": "euler",
             "scheduler": "simple", "denoise": 1.0}},
         "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
         "save": {"class_type": "SaveImage", "inputs": {"images": ["dec", 0], "filename_prefix": f"{LABOR_SUBFOLDER}/{tool}"}},

@@ -1,4 +1,4 @@
-import { tuningBody, tuningSettings } from "../tuning"
+import { SEED_FELD, seedBody, tuningBody, tuningSettings } from "../tuning"
 import type { ModelEntry } from "../types"
 
 /** Wan 2.2 TI2V 5B on the local ComfyUI through ~/ki-studio/comfy-bruecke.py. */
@@ -74,6 +74,7 @@ const laborWan14b: ModelEntry = {
     duration: { type: "range", min: 1, max: 5, default: 5, step: 1 },
     // Wan 2.2 14B always makes 16 frames per second – shown, so one sees it is fixed
     fps: { type: "enum", values: ["16 (fest)"], default: "16 (fest)" },
+    seed: SEED_FELD,
   },
   order: -2,
   info: {
@@ -98,6 +99,7 @@ const laborWan14b: ModelEntry = {
       ton: plane.settings.ton,
       start_image_url: plane.media.start?.[0]?.url,
       end_image_url: plane.media.end?.[0]?.url,
+      ...seedBody(plane),
     },
   }),
 }
@@ -146,6 +148,7 @@ const laborLtx25: ModelEntry = {
     fps: { type: "enum", values: ["24", "25", "30"], default: "24" },
     kamera: LTX_KAMERA,
     ton: { type: "boolean", default: true },
+    seed: SEED_FELD,
   },
   order: -3,
   icon: "ltx",
@@ -168,6 +171,7 @@ const laborLtx25: ModelEntry = {
       kamera: plane.settings.kamera,
       start_image_url: plane.media.start?.[0]?.url,
       end_image_url: plane.media.end?.[0]?.url,
+      ...seedBody(plane),
     },
   }),
 }

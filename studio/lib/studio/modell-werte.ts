@@ -36,8 +36,8 @@ export function kiWertPatch(
   return { kiWerte: Object.keys(alle).length ? alle : undefined }
 }
 
-/** settings the blocks set themselves, never shown on a card */
-const INTERN = new Set(["modell", "verfahren"])
+/** settings the blocks set themselves, never shown on a card (the blocks keep their own seed per block) */
+const INTERN = new Set(["modell", "verfahren", "seed"])
 
 /** The fields shown: the model's settings (with `felder` in place of its own), without `ausser`. */
 export function modellFelder(

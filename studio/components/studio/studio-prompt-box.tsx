@@ -117,6 +117,7 @@ import { PromptBox, type PromptBoxSurface } from "./prompt-box"
 import { Ticker, tickerSpeedAt } from "./ticker"
 import { WaveText } from "./wave-text"
 import { SettingsDialog, settingLabel } from "./settings-dialog"
+import { SeedFeld } from "./seed-feld"
 import { StaerkenFaecher } from "./staerken-faecher"
 import { ModelIcon } from "./symbol-picker"
 import {
@@ -811,6 +812,16 @@ function DockSetting({
       />
     )
   }
+  // Seed (Hendrik 04.12.2026): angehakt in „Alle Einstellungen“ steht er hier zum Eintippen – leer = Zufall
+  if (field.type === "seed")
+    return (
+      <PromptBox.Pill render={<div role="group" aria-label={label} />}>
+        <span className="flex items-center gap-1.5">
+          {label}
+          <SeedFeld value={value} onChange={onChange} kompakt />
+        </span>
+      </PromptBox.Pill>
+    )
   return null
 }
 

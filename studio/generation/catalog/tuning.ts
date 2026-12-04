@@ -3,7 +3,7 @@ import type { GenerationPlane, SettingField } from "./types"
 /** [min, max, default, step] */
 type Range = readonly [number, number, number, number]
 
-/** Fine settings of a local diffusion model (steps, CFG, sampler, scheduler, shift).
+/** Fine settings of a local diffusion model (steps, CFG, sampler, scheduler, shift) and its seed.
     Defaults are exactly the values the bridge used to hard-wire (tuning() in
     ~/ki-studio/comfy-bruecke.py), so nothing changes until someone moves them;
     the first sampler/scheduler listed is the default. Hidden from the dock until
@@ -38,6 +38,8 @@ export function tuningSettings(tuning: {
       default: tuning.schedulers[0]!,
     }
   if (tuning.shift) settings.shift = range(tuning.shift)
+  // jedes lokale Modell kann einen festen Seed (Hendrik 04.12.2026); −1 = Zufall wie bisher
+  settings.seed = SEED_FELD
   return settings
 }
 
@@ -46,5 +48,16 @@ export function tuningBody(plane: GenerationPlane): Record<string, unknown> {
   const body: Record<string, unknown> = {}
   for (const key of ["steps", "cfg", "sampler", "scheduler", "shift"])
     if (plane.settings[key] !== undefined) body[key] = plane.settings[key]
-  return body
+  return { ...body, ...seedBody(plane) }
+}
+
+/** Seed (Hendrik 04.12.2026): feste ganze Zahl oder −1 = Zufall (`components/studio/seed-feld.tsx`) */
+export const SEED_FELD: SettingField = { type: "seed", default: -1 }
+
+/** `{ seed }` nur bei einer festen Zahl – sonst würfelt die Brücke (seed_of) */
+export function seedBody(plane: GenerationPlane): { seed?: number } {
+  const seed = plane.settings.seed
+  return typeof seed === "number" && Number.isInteger(seed) && seed >= 0
+    ? { seed }
+    : {}
 }
