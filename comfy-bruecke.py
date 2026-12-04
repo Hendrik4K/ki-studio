@@ -5850,6 +5850,83 @@ def code_status(request_id):
     return result
 
 
+# --- KI-Vergleiche auf Home (Hendrik 24.11.2026) ---------------------------------------------------------
+# Die Vergleichs- und Portfolio-Ordner unter Ergebnisse/KI-Vergleiche (Bildvergleich, Portfolio-Automatik …)
+# erscheinen auf Home: je Ordner eine Karte mit dem Übersichtsblatt, aufgeklappt alle Bilder.
+VERGLEICHE_DIR = os.path.realpath(os.path.join(RESULTS_DIR, "KI-Vergleiche"))
+VERGLEICHE_VORSCHAU_DIR = os.path.join(os.path.expanduser("~"), ".cache", "ki-studio", "vergleiche-vorschau")
+VERGLEICHE_BILDER = (".png", ".jpg", ".jpeg", ".webp")
+VERGLEICHE_VIDEOS = (".mp4", ".webm")
+VERGLEICHE_MAX_BILDER = 600  # je Ordner – mehr zeigt Home nicht an
+
+
+def vergleiche_url(art, rel):
+    from urllib.parse import quote
+    return f"http://{HOST}:{PORT}/{art}/{quote(rel)}"
+
+
+def vergleiche_liste():
+    """Ordner unter Ergebnisse/KI-Vergleiche, neueste zuerst: Name, Titelbild (ein „00 …“-Blatt, sonst das erste
+    Bild), Bilder nach Unterordner gruppiert – Adressen zum Bild und zu einer kleinen Vorschau."""
+    if not os.path.isdir(VERGLEICHE_DIR):
+        return {"ordner": []}
+    ordner = []
+    for eintrag in os.scandir(VERGLEICHE_DIR):
+        if not eintrag.is_dir() or eintrag.name.startswith("."):
+            continue
+        gruppen, anzahl, neuest = {}, 0, eintrag.stat().st_mtime
+        for wurzel, dirs, dateien in os.walk(eintrag.path):
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            for name in sorted(dateien):
+                video = name.lower().endswith(VERGLEICHE_VIDEOS)
+                if not (video or name.lower().endswith(VERGLEICHE_BILDER)) or anzahl >= VERGLEICHE_MAX_BILDER:
+                    continue
+                voll = os.path.join(wurzel, name)
+                rel = os.path.relpath(voll, VERGLEICHE_DIR)
+                gruppe = os.path.relpath(wurzel, eintrag.path)
+                gruppen.setdefault("" if gruppe == "." else gruppe, []).append(
+                    {"name": name, "art": "video" if video else "bild", "url": vergleiche_url("vergleiche", rel),
+                     "vorschau": None if video else vergleiche_url("vergleiche-vorschau", rel)})
+                neuest = max(neuest, os.path.getmtime(voll))
+                anzahl += 1
+        if not anzahl:
+            continue
+        alle = [b for g in sorted(gruppen) for b in gruppen[g]]
+        bilder = [b for b in alle if b["art"] == "bild"]
+        blaetter = [b for b in bilder if b["name"].startswith("00 ")]
+        ordner.append({"name": eintrag.name, "geaendert": int(neuest), "anzahl": anzahl,
+                       "titelbild": (blaetter or bilder)[0]["vorschau"] if bilder else None,
+                       "titelvideo": None if bilder else alle[0]["url"],
+                       "gruppen": [{"name": g, "bilder": gruppen[g]} for g in sorted(gruppen)]})
+    ordner.sort(key=lambda o: o["geaendert"], reverse=True)
+    return {"ordner": ordner}
+
+
+def vergleiche_datei(rel):
+    """Voller Pfad einer Datei unter KI-Vergleiche oder None (nichts außerhalb, nur Bilder und Videos)."""
+    full = os.path.realpath(os.path.join(VERGLEICHE_DIR, rel))
+    if not full.startswith(VERGLEICHE_DIR + os.sep) or not os.path.isfile(full):
+        return None
+    return full if full.lower().endswith(VERGLEICHE_BILDER + VERGLEICHE_VIDEOS) else None
+
+
+def vergleiche_vorschau(full):
+    """Kleine JPEG-Vorschau (längste Seite 640 px) im Cache – neu, wenn sich das Bild ändert."""
+    from PIL import Image
+    info = os.stat(full)
+    schluessel = hashlib.sha1(f"{full}|{info.st_mtime_ns}|{info.st_size}".encode()).hexdigest()
+    ziel = os.path.join(VERGLEICHE_VORSCHAU_DIR, schluessel + ".jpg")
+    if not os.path.isfile(ziel):
+        os.makedirs(VERGLEICHE_VORSCHAU_DIR, exist_ok=True)
+        with Image.open(full) as im:
+            im = im.convert("RGB")
+            im.thumbnail((640, 640), Image.LANCZOS)
+            tmp = ziel + f".{os.getpid()}.{threading.get_ident()}.tmp"
+            im.save(tmp, "JPEG", quality=82)
+        os.replace(tmp, ziel)
+    return ziel
+
+
 def file_url(item):
     parts = [p for p in (item.get("subfolder"), item.get("filename")) if p]
     return f"http://{HOST}:{PORT}/files/" + "/".join(parts)
@@ -11485,6 +11562,19 @@ MODELL_RAEUME = {
               "ort": [1.045, -0.458, 0.0], "blick": [0.199, -0.980],
               # Fensterlicht (Brennweiten-Studio): Fläche Ø 1,8 m, 300 W in der Fensteröffnung, auf den Kopf gerichtet
               "lampen": [{"ort": [1.008, 2.3, 1.9], "energie": 300, "groesse": 1.8}]},
+    # Hendriks eigener Raum (28.11.2026, statt des Salons): The Lotus Suite aus seiner DAZ-Bibliothek, Schlafzimmer.
+    # Stellplatz per Strahlen vermessen (28.11.): 0,2 m vor dem Fußende des Betts, Blick in die Halle – vorn 3,8 m frei
+    # (in jeder Höhe), hinten in 2,8 m Bett und Shoji-Wand. Das Schlafzimmer liegt in der .blend anders als im DAZ-Plan;
+    # die Datei hat weder Lampen noch Welt – drei weiche Flächenlampen machen das Licht (Haupt links vorn, Aufheller
+    # rechts, Raumlicht über dem Bett für den Hintergrund).
+    "lotus": {"titel": "The Lotus Suite – Schlafzimmer (Hendriks DAZ-Raum)",
+              "blend": os.path.join(STUDIO_DIR, "Bibliothek", "DAZ", "Blender", "LotusSuite.blend"),
+              # „… REF“ = unsichtbare Vorlage-Objekte der DAZ-Instanzen (Gebäude, Zaun, Bäume) im Ursprung – nicht mitnehmen
+              "muster": r"^(?!.* REF$)", "lichter": [], "welt": "",
+              "ort": [-0.7, -1.75, 0.03], "blick": [0.0, -1.0],
+              "lampen": [{"ort": [-2.2, -3.6, 2.3], "energie": 450, "groesse": 2.0},
+                         {"ort": [0.9, -3.4, 1.8], "energie": 140, "groesse": 1.6},
+                         {"ort": [-0.7, 0.0, 2.4], "energie": 300, "groesse": 2.0}]},
     # Bau-Skript (blender/raeume/fabrikhalle.py, Einstellungs-Studio, lizenzfrei): baut um die Figur herum, bringt
     # Softboxen und Tageslicht mit
     "halle": {"titel": "Die Fabrikhalle (Bau-Skript)", "skript": "fabrikhalle"},
@@ -13728,6 +13818,29 @@ class Handler(BaseHTTPRequestHandler):
             if ZUGANG and not CODE_SEITE.match(path) and not self.studio_cookie():
                 return self.fail(403, "Kein Zugang")
             return self.serve_file(path[len("/files/"):])
+        if path.startswith(("/vergleiche/", "/vergleiche-vorschau/")):
+            # KI-Vergleiche auf Home: wie /files nur mit Studio-Cookie
+            if ZUGANG and not self.studio_cookie():
+                return self.fail(403, "Kein Zugang")
+            vorschau = path.startswith("/vergleiche-vorschau/")
+            full = vergleiche_datei(path.split("/", 2)[2])
+            if not full:
+                return self.fail(404, "Datei nicht gefunden")
+            if vorschau and full.lower().endswith(VERGLEICHE_BILDER):
+                try:
+                    full = vergleiche_vorschau(full)
+                except Exception:  # noqa: BLE001 – kaputtes Bild: lieber das Original als gar nichts
+                    pass
+            info = os.stat(full)
+            etag = f'"{info.st_mtime_ns:x}-{info.st_size:x}"'
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                return
+            with open(full, "rb") as fh:
+                return self.send_file_range(fh, full, etag)
         if path == "/workflow/aktuell":
             if ZUGANG and not self.studio_cookie():
                 return self.fail(403, "Kein Zugang")
@@ -13739,6 +13852,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, with_locations(load_state()))
         if path == "/local/einstellungen":
             return self.send_json(200, settings_info())
+        if path == "/local/vergleiche":  # Home: die Ordner unter Ergebnisse/KI-Vergleiche
+            return self.guarded(lambda: self.send_json(200, vergleiche_liste()))
         if path == "/local/symbole":  # eigene Symbole der Bereiche und Modelle – für Seitenleiste und Kacheln
             return self.send_json(200, load_symbols())
         if path == "/local/app-symbole":

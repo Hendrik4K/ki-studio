@@ -923,8 +923,10 @@ def lichtstufe(stufe, unten, oben, vorne, rechts, oben_v, s, setzung="loop"):
     # Farben wie ein Foto: Khronos PBR Neutral zeigt Hauttöne natürlich – die Modelle bringen sonst „Standard“
     # oder „Filmic“ mit, und gleiche Lampen sähen verschieden aus
     ansicht = szene.view_settings
+    # DAZ-Figuren (Hendriks Eight u. a., 28.11.2026): ihre Haut streut stark rot unter der Oberfläche – Khronos PBR
+    # Neutral überzeichnet das zu glühend roten Gesichtern, AgX (wie in den Räumen) zeigt sie natürlich
     try:
-        ansicht.view_transform, ansicht.look = "Khronos PBR Neutral", "None"
+        ansicht.view_transform, ansicht.look = ("AgX" if daz_rig() is not None else "Khronos PBR Neutral"), "None"
     except TypeError:
         ansicht.view_transform = "AgX"
     ansicht.gamma = 1.0
