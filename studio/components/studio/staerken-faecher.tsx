@@ -5,7 +5,8 @@
     Karte weich durch das nächste Bild ersetzt, so laufen nach und nach alle Favoriten durch.
     Bei „weniger Bewegung“ im System bleibt der Fächer stehen. Daten: `lib/studio/modell-staerken.ts`.
     Liegt die Maus auf dem Fächer, zeigt die Galerie dahinter die eigenen Bilder des Modells
-    (`lib/studio/modell-vorschau.ts`). */
+    (`lib/studio/modell-vorschau.ts`). Ein Klick auf den Fächer öffnet die Beispielgalerie des Modells
+    (`lib/studio/modell-galerie.ts`, Hendrik 04.12.2026) – das Modell bleibt dabei unverändert. */
 
 import { useEffect, useRef, useState } from "react"
 
@@ -17,6 +18,7 @@ import {
   staerkenLaden,
   type StaerkenBild,
 } from "@/lib/studio/modell-staerken"
+import { galerieLaden, useGalerieOeffnen } from "@/lib/studio/modell-galerie"
 import {
   useModellVorschau,
   VORSCHAU_VERZOEGERUNG_MS,
@@ -37,7 +39,13 @@ export function StaerkenFaecher({ modelId }: { modelId: string }) {
   const still = useReducedMotion()
   const vorschauZeigen = useModellVorschau((s) => s.zeigen)
   const vorschauLoesen = useModellVorschau((s) => s.loesen)
+  const galerieOeffnen = useGalerieOeffnen((s) => s.oeffnen)
   const warten = useRef<number | undefined>(undefined)
+
+  // die Beispielbilder schon laden, solange das Menü offen ist – die Vorschau steht dann sofort
+  useEffect(() => {
+    void galerieLaden(modelId)
+  }, [modelId])
 
   // Menü zu oder anderes Modell: die Vorschau endet mit dem Fächer
   useEffect(
@@ -80,7 +88,23 @@ export function StaerkenFaecher({ modelId }: { modelId: string }) {
   return (
     <span
       aria-hidden
-      className="relative ml-3 block h-14 w-28 shrink-0 self-center"
+      title="Alle Beispielbilder ansehen"
+      className="relative ml-3 block h-14 w-28 shrink-0 cursor-pointer self-center"
+      // die Liste wählt sonst beim Loslassen das Modell: hier nur die Galerie öffnen und das Menü schließen
+      onPointerDown={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+      onPointerUp={(event) => {
+        event.stopPropagation()
+        window.clearTimeout(warten.current)
+        vorschauLoesen(modelId)
+        galerieOeffnen(modelId)
+        event.currentTarget.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+        )
+      }}
+      onClick={(event) => event.stopPropagation()}
       onPointerEnter={() => {
         window.clearTimeout(warten.current)
         warten.current = window.setTimeout(

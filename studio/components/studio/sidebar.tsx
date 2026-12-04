@@ -85,6 +85,8 @@ export type WorkSurface = "image" | "video" | "code" | "3d"
 export type StudioView =
   | { kind: "home" }
   | { kind: "all" }
+  /** Beispielbilder eines Bildmodells (Klick auf den Stärken-Fächer im Modell-Menü) */
+  | { kind: "modell-galerie"; modelId: string }
   /** Fashion-Werkstatt: small flows from photo to tailor and from webshop to try-on */
   | { kind: "fashion" }
   | { kind: "workspace"; machine: Machine; surface: WorkSurface }

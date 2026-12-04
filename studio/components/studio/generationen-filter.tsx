@@ -2,18 +2,25 @@
 
 /** „Alle Generationen“ (Home › Alle ansehen), rechts neben der Überschrift (Hendrik 03.12.2026):
     ein Schalter „Alle / Bilder / Videos“ und rechts davon die Modelle, von denen es dabei Ergebnisse
-    gibt. Ein Modell-Knopf wird grün und zeigt nur dessen Ergebnisse; immer nur eines, ein zweiter
-    Klick hebt die Wahl auf. Die Bereiche Bild und Video selbst bleiben ohne diese Knöpfe. */
+    gibt. Seit 04.12.2026 sind beide Schiebeschalter mit grüner Blase; „Alle Modelle“ hebt die Wahl auf.
+    Liegt die Maus auf einem Modell, zeigt die Galerie dessen Beispielbilder (Modell-Vorschau).
+    Die Bereiche Bild und Video selbst bleiben ohne diese Knöpfe. */
 
-import { cn } from "@/lib/utils"
+import { useEffect, useRef } from "react"
+
+import { SchiebeSchalter } from "@/components/studio/schiebe-schalter"
+import { VORSCHAU_VERZOEGERUNG_MS } from "@/lib/studio/modell-vorschau"
 
 export type GenerationenArt = "alle" | "image" | "video"
 
-const ARTEN: { id: GenerationenArt; name: string }[] = [
+const ARTEN = [
   { id: "alle", name: "Alle" },
   { id: "image", name: "Bilder" },
   { id: "video", name: "Videos" },
-]
+] as const satisfies readonly { id: GenerationenArt; name: string }[]
+
+/** steht für „kein einzelnes Modell“ im Modell-Schalter */
+const ALLE_MODELLE = "__alle__"
 
 export function GenerationenFilter({
   art,
@@ -21,6 +28,7 @@ export function GenerationenFilter({
   modelle,
   modell,
   onModell,
+  onModellZeigen,
 }: {
   art: GenerationenArt
   onArt: (art: GenerationenArt) => void
@@ -28,63 +36,47 @@ export function GenerationenFilter({
   modelle: { id: string; name: string }[]
   modell: string | null
   onModell: (id: string | null) => void
+  /** Maus auf einem Modell bzw. wieder weg */
+  onModellZeigen?: (id: string | null) => void
 }) {
+  // wie beim Stärken-Fächer: erst nach kurzem Verweilen – kein Flackern beim Vorbeifahren
+  const warten = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(warten.current), [])
+  const zeigen = (id: string | null) => {
+    window.clearTimeout(warten.current)
+    if (!id) return onModellZeigen?.(null)
+    warten.current = window.setTimeout(
+      () => onModellZeigen?.(id),
+      VORSCHAU_VERZOEGERUNG_MS
+    )
+  }
   return (
     <div className="flex min-w-0 items-center gap-3 overflow-x-auto [scrollbar-width:none]">
-      <div
-        role="radiogroup"
-        aria-label="Welche Ergebnisse"
-        className="flex shrink-0 items-center rounded-full border border-white/10 p-0.5"
-      >
-        {ARTEN.map((eintrag) => (
-          <button
-            key={eintrag.id}
-            type="button"
-            role="radio"
-            aria-checked={art === eintrag.id}
-            onClick={() => onArt(eintrag.id)}
-            className={cn(
-              "h-7 rounded-full px-3 text-xs font-medium transition-colors",
-              art === eintrag.id
-                ? "bg-white/12 text-foreground"
-                : "text-q-text-secondary hover:text-foreground"
-            )}
-          >
-            {eintrag.name}
-          </button>
-        ))}
-      </div>
+      <SchiebeSchalter
+        label="Welche Ergebnisse"
+        optionen={ARTEN}
+        wert={art}
+        onWert={onArt}
+      />
       {modelle.length > 1 ? (
-        <div
-          role="group"
-          aria-label="Nur Ergebnisse eines Modells zeigen"
-          className="flex shrink-0 items-center gap-1.5"
-        >
-          {modelle.map((eintrag) => {
-            const an = modell === eintrag.id
-            return (
-              <button
-                key={eintrag.id}
-                type="button"
-                aria-pressed={an}
-                onClick={() => onModell(an ? null : eintrag.id)}
-                title={
-                  an
-                    ? `Gerade nur ${eintrag.name} – klicken für alle Modelle`
-                    : `Nur Ergebnisse von ${eintrag.name} zeigen`
-                }
-                className={cn(
-                  "flex h-8 items-center rounded-full border px-3 text-xs font-medium whitespace-nowrap transition-colors",
-                  an
-                    ? "border-primary/60 bg-primary/10 text-primary"
-                    : "border-white/10 text-q-text-secondary hover:text-foreground"
-                )}
-              >
-                {eintrag.name}
-              </button>
-            )
-          })}
-        </div>
+        <SchiebeSchalter
+          label="Nur Ergebnisse eines Modells zeigen"
+          optionen={[
+            { id: ALLE_MODELLE, name: "Alle Modelle", title: "Ergebnisse aller Modelle" },
+            ...modelle.map((m) => ({
+              id: m.id,
+              name: m.name,
+              title: `Nur Ergebnisse von ${m.name} zeigen`,
+            })),
+          ]}
+          wert={modell ?? ALLE_MODELLE}
+          onWert={(id) => onModell(id === ALLE_MODELLE ? null : id)}
+          onZeigen={
+            onModellZeigen
+              ? (id) => zeigen(id === ALLE_MODELLE ? null : id)
+              : undefined
+          }
+        />
       ) : null}
     </div>
   )

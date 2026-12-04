@@ -81,6 +81,12 @@ import {
 import { kiBildModellName } from "@/lib/studio/ki-bild"
 import { useModellVorschau } from "@/lib/studio/modell-vorschau"
 import { nurFavoriten } from "@/lib/studio/modell-favoriten"
+import {
+  galerieAlsKacheln,
+  useGalerieBilder,
+  useGalerieOeffnen,
+} from "@/lib/studio/modell-galerie"
+import { ModellGalerie } from "@/components/studio/modell-galerie"
 import type { GalleryItem } from "@/components/studio/gallery/gallery-types"
 import {
   clearTranslationHistory,
@@ -903,6 +909,7 @@ const SEITE_KEY = "ki.studio-seite"
 const SEITEN = new Set([
   "home",
   "all",
+  "modell-galerie",
   "fashion",
   "workspace",
   "project",
@@ -919,6 +926,17 @@ export function StudioTemplate({
   headline = "Aus Ideen werden Bilder, Videos und 3D",
 }: StudioTemplateProps) {
   const [view, setView] = useState<StudioView>({ kind: "home" })
+  // Klick auf den Stärken-Fächer im Modell-Menü: die Beispielgalerie des Modells; „Schließen“ führt zurück
+  const galerieZurueck = useRef<StudioView>({ kind: "home" })
+  const galerieMal = useGalerieOeffnen((state) => state.mal)
+  useEffect(() => {
+    const modelId = useGalerieOeffnen.getState().modelId
+    if (!galerieMal || !modelId) return
+    setView((jetzt) => {
+      if (jetzt.kind !== "modell-galerie") galerieZurueck.current = jetzt
+      return { kind: "modell-galerie", modelId }
+    })
+  }, [galerieMal])
   // Hendrik 20.11.2026: a reload (F5, Strg+F5) stays on the page being looked at – kept per tab
   // (sessionStorage), so a new tab still starts at Home
   const seiteGeladen = useRef(false)
@@ -1517,22 +1535,28 @@ export function StudioTemplate({
   // Modell-Vorschau: Maus auf dem Stärken-Fächer im Modell-Menü → die eigenen Bilder dieses Modells
   const vorschauModell = useModellVorschau((state) => state.modelId)
   const vorschauMal = useModellVorschau((state) => state.mal)
+  const vorschauZeigen = useModellVorschau((state) => state.zeigen)
+  const vorschauLoesen = useModellVorschau((state) => state.loesen)
+  // die festen Beispielbilder (~/ki-studio/Modell-Vorschau, Hendrik 04.12.2026) vor dem eigenen Verlauf
+  const galerieBilder = useGalerieBilder(vorschauModell)
   const modellVorschau = useMemo(() => {
     if (!vorschauModell) return null
+    const name = kiBildModellName(MODELS.find((m) => m.id === vorschauModell))
     const alle = runs.records
       .filter((r) => r.modelId === vorschauModell && !r.werkstatt)
       .flatMap(runToGalleryItems)
       .filter((item) => item.status === "ready")
-    // nur Hendriks Favoriten (03.12.2026) – gelöschte Renders fallen so heraus
-    const items = nurFavoriten(alle)
+    // sonst nur Hendriks Favoriten aus dem Verlauf (03.12.2026) – gelöschte Renders fallen so heraus
+    const items = galerieBilder?.length
+      ? galerieAlsKacheln(vorschauModell, name, galerieBilder)
+      : nurFavoriten(alle)
     if (!items.length) return null
-    const name = kiBildModellName(MODELS.find((m) => m.id === vorschauModell))
     return {
       key: `${vorschauModell}-${vorschauMal}`,
       titel: `${name} Generierungen`,
       items,
     }
-  }, [vorschauModell, vorschauMal, runs.records])
+  }, [vorschauModell, vorschauMal, runs.records, galerieBilder])
   // Running generations light up their workspace; the others stay visible but locked meanwhile.
   // Steps of the Fashion-Werkstatt light up its own row, not "Bild".
   const ownRuns = runs.running.filter((r) => !workshop?.runIds.includes(r.id))
@@ -2087,6 +2111,13 @@ export function StudioTemplate({
             projekt={{ id: sceneProject.id, name: sceneProject.name }}
             {...threeDProjects}
           />
+        ) : view.kind === "modell-galerie" ? (
+          <ModellGalerie
+            key="modell-galerie"
+            modelId={view.modelId}
+            onModell={(modelId) => setView({ kind: "modell-galerie", modelId })}
+            onClose={() => setView(galerieZurueck.current)}
+          />
         ) : view.kind === "all" ? (
           // opened from Home's preview: the whole list unfolds
           <div className="flex min-h-0 flex-1 animate-[q-unfold_380ms_cubic-bezier(0.2,0.7,0.2,1)] flex-col motion-reduce:animate-none">
@@ -2106,8 +2137,13 @@ export function StudioTemplate({
                   modelle={alleModelle}
                   modell={alleModell}
                   onModell={setAlleModell}
+                  onModellZeigen={(id) => {
+                    if (id) vorschauZeigen(id)
+                    else if (vorschauModell) vorschauLoesen(vorschauModell)
+                  }}
                 />
               }
+              vorschau={modellVorschau}
               dock={dock}
               onClose={() => setView({ kind: "home" })}
               onDelete={(item) => runs.remove(item.runId)}
