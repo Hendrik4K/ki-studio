@@ -1123,13 +1123,17 @@ def zieh_ort(u, a, b):
 
 
 def foto_an_maus(bild, s):
+    foto_ziehen(bild, s, foto_laden(M["foto"][0]), FOTO_ZIEH, zieh_ziel())
+
+
+def foto_ziehen(bild, s, foto, fenster, ziel):
     """das Foto hängt beim Hereinziehen an der Maus, leicht gekippt; beim Ablegen schrumpft es ins Feld"""
-    z0, z1 = FOTO_ZIEH
+    z0, z1 = fenster
     if not z0 <= s <= z1 + 0.25:
         return
     u = clamp((s - z0) / (z1 - z0))
-    mx, my = zieh_ort(u, ZIEH_VON, zieh_ziel())
-    f = foto_laden(M["foto"][0]).copy()
+    mx, my = zieh_ort(u, ZIEH_VON, ziel)
+    f = foto.copy()
     f.thumbnail((170 * S, 170 * S), Image.LANCZOS)
     f = f.convert("RGBA")
     f.putalpha(runde_ecken(f, 12 * S))
@@ -1625,10 +1629,11 @@ def kachel8(inhalt, b, h, befehl="", sichtbar=1.0, zeit=None, x_hover=None):
 # ----- Schritt 8 als Animation -----
 W8 = dict(  # Zeitplan (Sekunden ab Szenenbeginn)
     x3=0.75, x2=1.35, x1=1.95,              # Klicks auf die X (rechts, Mitte, links)
-    up1=2.7, lade1=(2.75, 3.25), tipp1=(3.5, 0.5), lauf1=(4.05, 1.3),
-    xe=6.25, xf=6.85,                       # Ergebnis und Foto schließen
-    up2=7.4, lade2=(7.45, 7.9), tipp2=(8.15, 0.55), lauf2=(8.75, 1.3),
-    aus=10.8, dauer=11.4)
+    # Hendrik 04.12.: kein Klick auf „Upload“ – das Foto wird von unten rechts (von draußen) hereingezogen
+    zieh1=(2.7, 3.5), up1=3.5, lade1=(3.55, 4.05), tipp1=(4.3, 0.5), lauf1=(4.85, 1.3),
+    xe=7.05, xf=7.65,                       # Ergebnis und Foto schließen
+    zieh2=(8.4, 9.2), up2=9.2, lade2=(9.25, 9.7), tipp2=(9.95, 0.55), lauf2=(10.55, 1.3),
+    aus=12.6, dauer=13.2)
 
 
 def w8_lage():
@@ -1638,6 +1643,12 @@ def w8_lage():
     breit = 2 * b + 40
     hb = int(breit * 768 / 1344)
     return pl, b, h, oben, breit, hb
+
+
+def w8_ablage():
+    """wo das hereingezogene Foto abgelegt wird: Mitte des Upload-Felds (Platz 1)"""
+    pl, b, h, oben, *_ = w8_lage()
+    return pl[0], oben + h / 2 - 22
 
 
 def szene_werkzeuge8(bild, s, t, T):
@@ -1655,9 +1666,9 @@ def szene_werkzeuge8(bild, s, t, T):
     upos = (pl[0], oben + h / 2 - 22)
     xe_pos = (pl[1] + b / 2 - 24, oben + 24)
     pkt = [(0.1, MITTE + 200, H - 20), (z["x3"] - 0.05, *xpos[2]), (z["x2"] - 0.05, *xpos[1]), (z["x1"] - 0.05, *xpos[0]),
-           (z["up1"] - 0.05, *upos), (z["up1"] + 0.6, upos[0] + 60, oben + h + 120),
+           (z["zieh1"][0], *ZIEH_VON), (z["up1"], *upos), (z["up1"] + 0.6, upos[0] + 60, oben + h + 120),
            (z["xe"] - 0.3, upos[0] + 60, oben + h + 120), (z["xe"] - 0.05, *xe_pos), (z["xf"] - 0.05, *xpos[0]),
-           (z["up2"] - 0.05, *upos), (z["up2"] + 0.6, upos[0] + 60, oben + h + 120)]
+           (z["zieh2"][0], *ZIEH_VON), (z["up2"], *upos), (z["up2"] + 0.6, upos[0] + 60, oben + h + 120)]
     mx, my = maus_ort(pkt, s)
     def nah(p):
         return 1.0 if math.dist((mx, my), p) < 22 else 0.0
@@ -1718,6 +1729,8 @@ def szene_werkzeuge8(bild, s, t, T):
     l2, d2 = z["lauf2"]
     if s >= l2:
         ergebnis(D.w8[1], csek, (s - l2) / d2, (pl[1] + pl[2]) / 2, breit, hb, clamp((s - l2) / 0.2) * aus)
+    foto_ziehen(bild, s, laden(ffoto, 700), z["zieh1"], w8_ablage())     # Frau fürs Fashion-Sheet
+    foto_ziehen(bild, s, laden(cfoto, 700), z["zieh2"], w8_ablage())     # Katze fürs Charakter-Sheet
 
 
 NEUE_SZENEN["werkzeuge"] = (szene_werkzeuge8, W8["dauer"])
@@ -3008,9 +3021,13 @@ class MausPlan:
             z = W8
             xpos = [(pl[i] + b / 2 - 24, oben + 24) for i in range(3)]
             upos = (pl[0], oben + h / 2 - 22)
-            for t_, pos in ((z["x3"], xpos[2]), (z["x2"], xpos[1]), (z["x1"], xpos[0]), (z["up1"], upos),
-                            (z["xe"], (pl[1] + b / 2 - 24, oben + 24)), (z["xf"], xpos[0]), (z["up2"], upos)):
+            for t_, pos in ((z["x3"], xpos[2]), (z["x2"], xpos[1]), (z["x1"], xpos[0]),
+                            (z["xe"], (pl[1] + b / 2 - 24, oben + 24)), (z["xf"], xpos[0])):
                 self.klick(kz + t_, *pos)
+            for z0, z1 in (z["zieh1"], z["zieh2"]):      # Foto von unten rechts (draußen) aufs Upload-Feld ziehen
+                self.p.append((kz + z0 - 0.05, *ZIEH_VON, "punkt"))
+                self.ziehs.append((kz + z0, kz + z1, ZIEH_VON, upos))
+                self.p.append((kz + z1, *upos, "punkt")); self.klicks.append(kz + z1)
         if "bereiche" in st:
             for nr in range(len(M["bereiche"])):
                 for t_, pos in bz_klickpunkte(nr):
