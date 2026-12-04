@@ -1,18 +1,16 @@
 # <img src="docs/bilder/logo.png" height="34" alt=""> KI-Studio <a href="README.en.md"><img align="right" src="docs/bilder/flagge-gb.svg" height="22" alt="English" title="English"></a><a href="README.md"><img align="right" src="docs/bilder/flagge-de.svg" height="22" alt="Deutsch" title="Deutsch"></a><img align="right" src="docs/bilder/sprache.svg" height="22" alt="Language" title="Choose language">
 
-**Local image and video models that need nothing more than electricity and a good idea: with KI-Studio, I took them from zero to usable for everyone during my studies.**
+**Electricity and one click on Install, that's all it takes: with KI-Studio, anyone gets local image and video models. The studio takes care of the interface, so even complex systems are easy to use.**
 
-This lets every student at our university use the strongest open AI models without paying a single cent more than the electricity costs in the end. The cost per result drops to a fraction of subscription fees, because local AI doesn't need a subscription to run 24/7.
+KI-Studio is an interface for ComfyUI. It starts from an icon on the desktop, then runs on its own and keeps ComfyUI up to date automatically.
+
+I built it during my studies so that others can use it. This lets people at educational and research institutions use the strongest open AI models without paying a single cent more than the electricity costs in the end. Teachers didn't have to take any extra time to set it up. And you can learn how to create things with AI without needing a subscription. Images in particular work really well, and you can automate it, too.
 
 <p align="center"><img src="https://img.shields.io/badge/Status-Proof%20of%20Concept-d1fe17" alt="Proof of Concept"> <img src="https://img.shields.io/badge/Linux-Fedora%2044-294172" alt="Fedora 44"> <img src="https://img.shields.io/badge/GPU-AMD%20%C2%B7%20ROCm%20%C2%B7%20no%20Nvidia-ED1C24" alt="AMD ROCm, no Nvidia"> <img src="https://img.shields.io/badge/Cloud-none-555" alt="No cloud"> <img src="https://img.shields.io/badge/Models-open%20%26%20local-4f8cff" alt="Open models"></p>
 
 <p align="center"><img src="docs/bilder/studio-start.gif" width="100%" alt="From an empty desktop into KI-Studio: double-click, ComfyUI loads, a prompt becomes an image"></p>
 
-<p align="center"><sub>Double-click the icon, ComfyUI starts with a progress bar, the studio opens in the browser. Type a sentence, and shortly after the image is there.</sub></p>
-
 ### 🧠 The local AI models
-
-These models run directly on my PC (Radeon RX 7800 XT, 16 GB). Click a model: a short film, a fact sheet and its best images. All real runs with real times.
 
 <details>
 <summary><b>⚡ FLUX 3 Klein</b> · Black Forest Labs · generates and edits · 8 GB VRAM</summary>
@@ -457,17 +455,30 @@ highly detailed.
 
 </details>
 
+<details>
+<summary><b>🧊 TRELLIS.2</b> · Microsoft · turns an image into a 3D model · 9 GB VRAM</summary>
+<br>
 
-<p align="center"><img src="docs/demos/bild.gif" width="100%" alt="Demo: a prompt becomes a person who is then edited step by step – moon, plush panda suit, paper figure, meadow, bowling pin"></p>
+<p align="center"><img src="docs/demos/modelle/trellis-2.gif" width="100%" alt="TRELLIS.2: download, graphics card, a photo is dragged into the studio, the model spins and gets sharper and sharper, then 8 own 3D models with their photo"></p>
 
-Students and teachers want to work with AI. But unpublished work, photos of people and drafts don't belong on someone else's servers, and subscriptions for everyone are expensive. KI-Studio shows there is another way: **one computer in the lab, one interface in the browser, and every model runs on site.** Text in, image out, then just keep editing. Everything in the demo above is a real run on my PC.
+**TRELLIS.2** (Microsoft) came out in December 2025. The research paper lists 11 people. It turns **a single photo** into a finished 3D model with shape and colour, as `.glb` for Blender, web and AR. The studio can also do text to 3D: an image model paints the photo first.
 
-- 🏫 **Made for universities:** The interface is built so that people without a technical background can use it. German in, result out.
+It has **about 4 billion parameters**. Think of them as 4 billion tiny dials that were turned during training until the model knew what the back of an armchair looks like, even though the photo never shows it.
+
+Officially TRELLIS.2 needs an Nvidia card with 24 GB. Here it runs on an **AMD card with 16 GB** and needs a measured **9 GB of VRAM** or so. Your PC needs **about 8.5 GB** of free space for the download (model 5.3 · image encoder 1.2 · shape VAE 1.1 · texture VAE 0.9).
+
+**Speed:** Fine typically about 3 min per model (median 196 s from 7 models, 128–681 s), Fast 92 s. Cleaning up in Blender comes on top.
+
+**Official downloads:**
+- [TRELLIS.2 on Hugging Face](https://huggingface.co/microsoft/TRELLIS.2-4B) (MIT license)
+- [Code on GitHub](https://github.com/microsoft/TRELLIS.2)
+
+</details>
+
+- 🧑‍💻 **Usable without a tech background:** The interface is built so that everyone can work with it: German in, result out.
 - 🔒 **The data stays in the building:** Studio and bridge only listen on `127.0.0.1`. No account, no upload, no usage tracking.
 - 🟥 **No Nvidia card needed:** Everything runs on AMD with ROCm instead of CUDA, even tools like TRELLIS.2 that were built for Nvidia.
-- 🖥️ **Two computers, one queue:** My PC (Radeon RX 7800 XT, 16 GB) does the work itself, a lab PC (Radeon Pro W7900, 48 GB) can take over the big models.
-
-<p align="center"><img src="docs/demos/3d.gif" width="100%" alt="Demo: a photo of a bust and the text “sofa armchair” become 3D models that, together with a side table, a croissant and a desk, form a small 3D scene"></p>
+- 🖥️ **Two computers, one queue:** All jobs run one after another through a single queue. In theory a second computer can be connected, so one interface can address several computers.
 
 <p align="center"><img src="docs/demos/video.gif" width="100%" alt="Demo: from a prompt and a start image the lab PC renders short videos with sound – a cathedral turned greenhouse, a skeleton watch, a floating castle"></p>
 

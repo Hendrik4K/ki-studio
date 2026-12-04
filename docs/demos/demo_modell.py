@@ -30,6 +30,35 @@ _RUHIG = dg._raster(0)
 # Die vier lokalen Bildmodelle im Modell-Menü (Name, VRAM in GB) – aus local-images.ts
 
 MODELLE = {
+    "trellis2": dict(
+        name="TRELLIS.2", titel="TRELLIS.2",
+        unterzeile="Microsoft · macht aus einem Bild ein 3D-Modell · lokal auf deinem PC",
+        # KI-Modelle (MODELLE.md): Modell 4B int8 5,3 GB; Werkzeuge = DINOv3 1,2 + Form-VAE 1,1 + Textur-VAE 0,9 GB
+        download=[("Modell", 5.3), ("Bildmerkmale", 1.2), ("Form-VAE", 1.1), ("Textur-VAE", 0.9)],
+        vram=9,            # gemessen 04.12. (Tischchen, Fein): Spitze 10,4 GB auf der ganzen Karte minus 1,7 GB Desktop
+        # Bild zu 3D: statt Tippen wird ein Foto hochgeladen; Ergebnis = Blender-Drehung (360°-Vorschau) aus
+        # ComfyUI/output/studio/3d/<id>_drehung.mp4, Zeit = „rechenzeit“ im Eintrag <id>.json (nur TRELLIS.2)
+        prompt="",
+        foto=("flux2klein_00127_.png", "Marmorbüste"),
+        foto_zeile="ein einziges Foto reicht",
+        fest=[0],          # Modell ist schon gewählt, die Maus klickt es nicht an
+        drehung="2026-11-07_07-35-55",
+        bild=(None, 189, 0),
+        menues=[("Modell", ["TRELLIS.2", "SAM 3D Body"], 0, "TRELLIS.2"),
+                ("Art", ["Bild zu 3D", "Bewegung", "Text zu 3D"], 0, "Bild zu 3D"),
+                ("Qualität", ["Schnell", "Fein"], 1, "Schnell")],
+        # Schritt 6: alle eigenen 3D-Modelle (id, Tafel-Name, Foto, Qualität) – Zeit aus dem json-Eintrag
+        modelle3d=dict(titel="Eigene 3D-Modelle mit TRELLIS.2", gruen="3D-Modelle",
+                       liste=[("2026-11-07_07-29-10", "Croissant", "flux2klein_00120_.png"),
+                              ("2026-11-07_08-23-10", "Ananas", "flux2klein_00135_.png"),
+                              ("2026-11-07_07-35-55", "Büste", "flux2klein_00127_.png"),
+                              ("2026-11-07_07-23-25", "Sessel", "flux2klein_00125_.png"),
+                              ("2026-11-07_00-27-08", "Kinderschuh", "freigestellt_00002_.png"),
+                              ("2026-11-06_16-56-10", "Kaffeetasse", "flux2klein_00048_.png"),
+                              ("2026-11-28_08-17-55", "Schreibtisch", "gif:schreibtisch"),
+                              ("2026-12-04_02-22-34", "Tischchen", "flux2klein_00687_.png")]),
+        szenen=["titel", "download", "grafik", "prompt", "rechnen", "modelle3d"],
+    ),
     "flux3": dict(
         name="FLUX 3 Klein", titel="FLUX 3 KLEIN",
         unterzeile="Black Forest Labs · erzeugt und bearbeitet · lokal auf deinem PC",
@@ -210,7 +239,7 @@ class Ergebnis:
     """Echtes Bild, das sich aus seinen eigenen Farben aufbaut: erst ganz wenige große Blöcke,
     dann Stufe für Stufe feiner (Blöcke halbieren sich), bis das Bild scharf ist – kein buntes Rauschen (Hendrik)."""
     def __init__(self, datei, hoch=False):
-        self.roh = laden(datei, hoch=hoch)
+        self.roh = datei.copy() if isinstance(datei, Image.Image) else laden(datei, hoch=hoch)
         w, h = self.roh.size
         self.stufen = []
         n = 2                                  # Start: 2 Blöcke breit (Hochformat 2 × 3, Querformat 3 × 2)
@@ -340,7 +369,9 @@ def nur(szene, ziel):
     """die genannten Szenen (mit Komma getrennt) als GIF + MP4, mit durchgehender Maus"""
     T = Titel(M["titel"], M["unterzeile"])
     if D.bild is None:
-        D.bild = Ergebnis(M["bild"][0])
+        D.bild = Ergebnis(drehung(M["drehung"])[0] if M.get("drehung") else M["bild"][0])
+        if M.get("modelle3d"):
+            NEUE_SZENEN["modelle3d"] = (szene_modelle3d, m3_dauer())
         global KNOPF_L5
         D.bild_karte_b = int(372 * D.bild.roh.width / D.bild.roh.height) + 28
         KNOPF_L5 = MITTE + D.bild_karte_b / 2 + 44
@@ -734,6 +765,22 @@ PF_TIPP = (0.55, 1.75)
 PF_MENUE = [2.45, 3.5, 4.45, 5.4]     # Maus klickt den Knopf; Menü dauert 0,95 s
 PF_GEN = 6.35
 PF_DAUER = 7.0
+if len(M["menues"]) < len(PF_MENUE):            # z. B. TRELLIS.2 mit drei Menüs: GENERATE kommt früher
+    PF_MENUE = PF_MENUE[:len(M["menues"])]
+    PF_GEN = PF_MENUE[-1] + 0.95
+    PF_DAUER = PF_GEN + 0.65
+FOTO_ZIEH = None
+if M.get("foto"):     # Hendrik 04.12.: Maus wartet unten rechts, holt das Foto von draußen und zieht es ins Upload-Feld
+    FOTO_ZIEH = (1.3, 2.3)
+    PF_TIPP = (FOTO_ZIEH[1], 1.0)          # nach dem Ablegen: Ladebalken, dann blendet das Foto ein
+    PF_MENUE, _st = [], FOTO_ZIEH[1] + 1.05
+    for _nr in range(len(M["menues"])):
+        if _nr in M.get("fest", ()):
+            PF_MENUE.append(None)          # vorgewählt: kein Klick, kein Menü
+        else:
+            PF_MENUE.append(_st); _st += 1.0
+    PF_GEN = _st - 0.05
+    PF_DAUER = PF_GEN + 0.65
 
 
 def pf_zustand(s):
@@ -741,6 +788,8 @@ def pf_zustand(s):
     werte = [m[3] for m in M["menues"]]
     offen = None
     for nr, st in enumerate(PF_MENUE):
+        if st is None:
+            continue
         if s >= st + 0.62:
             werte[nr] = M["menues"][nr][1][M["menues"][nr][2]]
         if st <= s < st + 0.75:
@@ -828,7 +877,9 @@ def promptfeld2(text, sichtbar, werte, glanz_pillen=(0, 0, 0, 0), hover_pille=No
     while px > 18 and len(umbruch(text, font(px, "Medium"), x1 - x0 - 44)) * px * 1.4 > (y1 - y0 - 20):
         px -= 1
     f, zh = font(px, "Medium"), px * 1.4
-    if sichtbar <= 0:
+    if M.get("foto"):
+        foto_ins_feld(k, sichtbar)
+    elif sichtbar <= 0:
         d.text(((x0 + 22) * S, (y0 + 18) * S), "Beschreibe, was entstehen soll …", font=f, fill=GRAU)
     else:
         zeilen = umbruch(text[: int(len(text) * clamp(sichtbar))], f, x1 - x0 - 44)
@@ -869,6 +920,76 @@ def promptfeld2(text, sichtbar, werte, glanz_pillen=(0, 0, 0, 0), hover_pille=No
 X_GPU4B = 210
 
 
+# ---------- 3D (TRELLIS.2): Foto hochladen, Drehung aus Blender ----------
+COMFY = os.path.dirname(dg.AUSGABE.rstrip("/"))
+DREH_FPS = 24
+_3D = {}
+
+
+def foto_laden(name):
+    """Eingabefoto eines 3D-Laufs: aus output/studio oder input; fehlt es dort, linke Hälfte des alten Demo-GIFs"""
+    if name not in _3D:
+        if name.startswith("gif:"):
+            g = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "3d", name[4:] + ".gif"))
+            g.seek(0)
+            im = g.convert("RGB").crop((10, 10, 290, 290))
+        else:
+            pfad = next(p for p in (os.path.join(STUDIO, name), os.path.join(COMFY, "input", name)) if os.path.exists(p))
+            im = Image.open(pfad).convert("RGB")
+        _3D[name] = im
+    return _3D[name]
+
+
+def drehung(id_):
+    """alle Bilder der 360°-Drehung (Blender, 24 Bilder/s) als Liste"""
+    if id_ not in _3D:
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-i",
+                            os.path.join(STUDIO, "3d", f"{id_}_drehung.mp4"), os.path.join(tmp, "d%03d.png")], check=True)
+            _3D[id_] = [Image.open(os.path.join(tmp, f)).convert("RGB") for f in sorted(os.listdir(tmp))]
+    return _3D[id_]
+
+
+def lauf3d(id_):
+    import json
+    return json.load(open(os.path.join(STUDIO, "3d", f"{id_}.json"), encoding="utf-8"))
+
+
+def dreh_bild(id_, sek):
+    b = drehung(id_)
+    return b[int(sek * DREH_FPS) % len(b)]
+
+
+def foto_ins_feld(k, sichtbar):
+    """Upload im Textfeld: Symbol (grün, sobald die Maus da ist) → Ladebalken → Foto blendet ein, daneben der Name"""
+    x0, y0, x1, y1 = TA
+    b, h = x1 - x0, y1 - y0
+    d = ImageDraw.Draw(k)
+    leer = 1 - clamp((sichtbar - 0.45) / 0.25)
+    if leer > 0.01:
+        u = upload_feld(b - 8, h - 8, hover=clamp((sichtbar + 0.2) / 0.2),
+                        laden=clamp(sichtbar / 0.45) if sichtbar > 0 else None)
+        u.putalpha(u.getchannel("A").point(lambda v: int(v * leer)))
+        k.alpha_composite(u, (int((x0 + 4) * S), int((y0 + 4) * S)))
+    a = clamp((sichtbar - 0.45) / 0.35)
+    if a > 0:
+        datei, name = M["foto"]
+        fh = h - 24
+        im = foto_laden(datei).copy()
+        im.thumbnail((int(fh * 1.4 * S), int(fh * S)), Image.LANCZOS)
+        im = im.convert("RGBA")
+        im.putalpha(runde_ecken(im, 10 * S).point(lambda v: int(v * a)))
+        k.alpha_composite(im, (int((x0 + 12) * S), int((y0 + 12) * S)))
+        tx = x0 + 12 + im.width / S + 28
+        f1, f2 = font(44, "Bold"), font(22, "Medium")
+        lage = Image.new("RGBA", k.size, (0, 0, 0, 0))
+        dl = ImageDraw.Draw(lage)
+        dl.text((tx * S, (y0 + h / 2 - 44) * S), name, font=f1, fill=TEXT)
+        dl.text((tx * S, (y0 + h / 2 + 14) * S), M.get("foto_zeile", "Foto · ein Objekt, frei stehend"), font=f2, fill=GRAU)
+        lage.putalpha(lage.getchannel("A").point(lambda v: int(v * a)))
+        k.alpha_composite(lage)
+
+
 def ta_absolut():
     """Textfeld in Bildkoordinaten: links, oben, Breite, Höhe (Inhalt des Menüs)"""
     return (X_PF2 - PF2_B / 2 + TA[0] + 2, CY - PF2_H / 2 + TA[1] + 2, TA[2] - TA[0] - 4, TA[3] - TA[1] - 4)
@@ -890,6 +1011,8 @@ def pf_mauspunkte2():
     links = X_PF2 - PF2_B / 2
     py = CY - PF2_H / 2 + (PILL_Y[0] + PILL_Y[1]) / 2
     for nr, st in enumerate(PF_MENUE):
+        if st is None:
+            continue
         werte, _ = pf_zustand(st - 0.01)
         x0, x1 = pillen_lage2(werte)[nr]
         pkt.append((st - 0.05, links + (x0 + x1) / 2, py))
@@ -907,7 +1030,7 @@ def szene_prompt2(bild, s, t, T):
     sk = 1 - (1 - GPU_SK4) * rueck
     setze(bild, karte_grafik(t, vram_f=1.0), gx, CY, sk, 1)
     werte, offen = pf_zustand(s)
-    glanz = [math.sin(clamp((s - st - 0.62) / 0.6) * math.pi) for st in PF_MENUE]
+    glanz = [0.0 if st is None else math.sin(clamp((s - st - 0.62) / 0.6) * math.pi) for st in PF_MENUE]
     pkt = pf_mauspunkte2()
     mx, my = maus_ort(pkt, s)
     menue, hover_pille = None, None
@@ -929,6 +1052,41 @@ def szene_prompt2(bild, s, t, T):
     a = clamp((s - 0.3) / 0.2)
     setze(bild, kp, X_PF2, CY, ease_back((s - 0.3) / 0.4), a)
     punkte(bild, gx + GPU_B * sk / 2 + 8, X_PF2 - PF2_B / 2 - 8, CY, a, t, fluss=0.6)
+    if FOTO_ZIEH:
+        foto_an_maus(bild, s)
+
+
+ZIEH_VON = (W + 80, H + 70)            # außerhalb des Bildes, unten rechts
+
+
+def zieh_ziel():
+    l_, o_, b_, h_ = ta_absolut()
+    return l_ + b_ / 2, o_ + h_ / 2
+
+
+def zieh_ort(u, a, b):
+    """gleiche Bahn wie die Maus beim Ziehen (leichter Bogen nach oben)"""
+    q = ease_io(u)
+    return a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q - math.sin(q * math.pi) * 40
+
+
+def foto_an_maus(bild, s):
+    """das Foto hängt beim Hereinziehen an der Maus, leicht gekippt; beim Ablegen schrumpft es ins Feld"""
+    z0, z1 = FOTO_ZIEH
+    if not z0 <= s <= z1 + 0.25:
+        return
+    u = clamp((s - z0) / (z1 - z0))
+    mx, my = zieh_ort(u, ZIEH_VON, zieh_ziel())
+    f = foto_laden(M["foto"][0]).copy()
+    f.thumbnail((170 * S, 170 * S), Image.LANCZOS)
+    f = f.convert("RGBA")
+    f.putalpha(runde_ecken(f, 12 * S))
+    rand = Image.new("RGBA", (f.width + 6 * S, f.height + 6 * S), (0, 0, 0, 0))
+    ImageDraw.Draw(rand).rounded_rectangle([0, 0, rand.width - 1, rand.height - 1], radius=14 * S, fill=TEXT + (255,))
+    rand.alpha_composite(f, (3 * S, 3 * S))
+    ab = ease_in((s - z1) / 0.25)                # Ablegen
+    rand = rand.rotate(-7 * (1 - u) * (1 - ab), resample=Image.BICUBIC, expand=True)
+    setze(bild, rand, mx - 14, my - 14, 1 - 0.45 * ab, 0.95 * (1 - ab))
 
 
 NEUE_SZENEN["prompt"] = (szene_prompt2, PF_DAUER)
@@ -937,6 +1095,9 @@ NEUE_SZENEN["prompt"] = (szene_prompt2, PF_DAUER)
 # ---------- 5 Rechnen: Feld fährt ein, Karte rumpelt mit LAST, Bild kommt rechts heraus, „Fertig · 25 s“ ----------
 GEN_DAUER = 4.6
 GEN_LAUF = (0.75, 3.0)     # Bild entsteht von … bis
+if M.get("drehung"):       # 3D (Hendrik 04.12.): ruhiger, doppelt so lange; danach dreht es sich noch eine halbe Runde
+    GEN_LAUF = (0.75, 5.25)
+    GEN_DAUER = GEN_LAUF[1] + 2.0 + 0.3
 
 
 def zeit_tafel(sek, wert, p, fertig, breite):
@@ -1049,7 +1210,14 @@ def szene_rechnen2(bild, s, t, T):
         pos = sek * clamp((s - l0) / (l1 - l0))
         wert = min(sek, int(pos))
         p = 1.0 if wert >= sek else clamp((pos - wert) / 0.5)
-        ke = karte_ergebnis(D.bild, lauf, fertig, sek, zeit=(wert, p), rahmen=clamp((s - l0) / (l1 - l0)))
+        dreh = None
+        if M.get("drehung"):             # das sich schon drehende Objekt bekommt Stufe für Stufe mehr Auflösung
+            dreh = dreh_bild(M["drehung"], max(0.0, s - l0))
+            if lauf < 1:
+                e = Ergebnis(dreh)
+                e.stufen = e.stufen[2:]      # die gröbsten Stufen wären nur graue Flächen
+                dreh = e.entrauscht(lauf)
+        ke = karte_ergebnis(D.bild, lauf, fertig, sek, zeit=(wert, p), rahmen=clamp((s - l0) / (l1 - l0)), bild=dreh)
         raus = ease_out((s - 0.6) / 0.6)
         start = X_GPU4B + GPU_B * GPU_SK4 / 2
         x = start + (MITTE - start) * raus
@@ -2602,13 +2770,127 @@ def szene_themen(bild, s, t, T):
 ECKEN = {"rechts": (W - 70, H - 52), "links": (70, H - 52)}
 
 
+# ---------- 6 (3D) Eigene 3D-Modelle: links Tafeln mit den Namen, rechts klappt das drehende Modell um,
+# oben links im Bild das Foto, aus dem es entstand; darunter die echte Zeit und die Qualität ----------
+M3_TAKT, M3_KLAPP = 2.2, 0.3           # je Modell gut eine halbe Drehung
+M3_HALT = 1.4
+M3_K = 386                             # quadratische Karte
+M3_SP, M3_ZE, M3_B, M3_H, M3_L = 2, 4, 170, 52, 10
+M3_FB, M3_VERB, M3_ABST = 290, 60, 36  # Foto-Feld rechts, Verbindung dorthin, Abstand Liste → Modell
+
+
+def m3_lage():
+    """links oben der Liste, deren y, linke Kante des Modells, linke Kante des Foto-Felds"""
+    liste_b = M3_SP * M3_B + (M3_SP - 1) * M3_L
+    x = MITTE - (liste_b + M3_ABST + M3_K + M3_VERB + M3_FB) / 2
+    y = VF_TOP + (M3_K - (M3_ZE * M3_H + (M3_ZE - 1) * M3_L)) / 2
+    kx = x + liste_b + M3_ABST
+    return x, y, kx, kx + M3_K + M3_VERB
+
+
+def m3_kopf():
+    return kopf_dauer(M["modelle3d"]["titel"], M["modelle3d"]["gruen"])
+
+
+def m3_start():
+    return m3_kopf() + 0.6
+
+
+def m3_dauer():
+    return m3_start() + len(M["modelle3d"]["liste"]) * M3_TAKT + M3_HALT + ST_AUS
+
+
+def m3_inhalt(nr, sek):
+    """drehendes Modell (Karte in S-Pixeln)"""
+    return dreh_bild(M["modelle3d"]["liste"][nr][0], sek).resize((M3_K * S, M3_K * S), Image.LANCZOS)
+
+
+def m3_foto(nr):
+    """das Foto, aus dem Modell nr entstand, quadratisch für das Feld rechts"""
+    f = foto_laden(M["modelle3d"]["liste"][nr][2])
+    z = min(f.size)
+    f = f.crop(((f.width - z) // 2, (f.height - z) // 2, (f.width + z) // 2, (f.height + z) // 2))
+    return f.resize((M3_FB * S, M3_FB * S), Image.LANCZOS)
+
+
+def runde_karte(img, r):
+    kk = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    kk.paste(img, (0, 0), runde_ecken(img.convert("RGBA"), r * S))
+    return kk
+
+
+def szene_modelle3d(bild, s, t, T):
+    V = M["modelle3d"]
+    L = V["liste"]
+    dauer = m3_dauer()
+    aus = 1 - ease_in((s - (dauer - ST_AUS)) / ST_AUS)
+    ueberschrift(bild, V["titel"], aus, s, gruen=V["gruen"])
+    weg = ease_io(s / 0.5)                    # Grafikkarte und erstes Modell aus Schritt 5 blenden aus
+    if weg < 1:
+        sek = M["bild"][1]
+        kg = karte_grafik(t, tempo=0.3, vram_f=1.0, luefter=None)
+        setze(bild, kg, X_GPU4B - 60 * weg, CY, GPU_SK4, 1 - weg)
+        ke = karte_ergebnis(D.bild, 1, 1, sek, zeit=(sek, 1), rahmen=1,
+                            bild=dreh_bild(M["drehung"], GEN_DAUER - GEN_LAUF[0] + s))
+        setze(bild, ke, MITTE, CY, 1 - 0.1 * weg, 1 - weg)
+    ein = clamp((s - m3_kopf() + 0.1) / 0.35)
+    if ein <= 0:
+        return
+    a = ein * aus
+    sk = 0.96 + 0.04 * ease_out(ein)
+    r = s - m3_start()
+    k = -1 if r < 0 else min(int(r // M3_TAKT), len(L) - 1)
+    u = r - k * M3_TAKT
+    x, y, kx, fx = m3_lage()
+    for i, (_, name, _) in enumerate(L):
+        zr, c = divmod(i, M3_SP)
+        leer_s = tf_schild("", M3_B)
+        p = (u - 0.04) / M3_KLAPP if i == k else (1.0 if i < k else 0.0)
+        sch = klappe(leer_s, tf_schild(name, M3_B), p, fuge=p < 1) if p > 0 else leer_s
+        kk = Image.new("RGBA", sch.size, (0, 0, 0, 0))
+        kk.paste(sch, (0, 0), runde_ecken(sch.convert("RGBA"), 7 * S))
+        setze(bild, kk, x + c * (M3_B + M3_L) + M3_B / 2, y + zr * (M3_H + M3_L) + M3_H / 2, sk, a)
+        if i == k and p >= 1:              # aktuelle Tafel: grüner Rand
+            ring = Image.new("RGBA", sch.size, (0, 0, 0, 0))
+            ImageDraw.Draw(ring).rounded_rectangle([0, 0, ring.width - 1, ring.height - 1], radius=7 * S, outline=LIME,
+                                                   width=int(2 * S))
+            setze(bild, ring, x + c * (M3_B + M3_L) + M3_B / 2, y + zr * (M3_H + M3_L) + M3_H / 2, sk, a)
+    leer = Image.new("RGB", (M3_K * S, M3_K * S), (36, 37, 42))
+    if k < 0:
+        karte_ = leer
+    else:
+        neu = m3_inhalt(k, u)
+        karte_ = klapp_gitter(m3_inhalt(k - 1, M3_TAKT + u) if k > 0 else leer, neu, u) if u < VF_KLAPP + VF_STUFE * (VF_SP + VF_ZE) else neu
+    setze(bild, runde_karte(karte_, 16), kx + M3_K / 2, VF_TOP + M3_K / 2, sk, a)
+    # rechts: Verbindung zum Foto, aus dem das Modell entstand (klappt im selben Takt um)
+    leer_f = Image.new("RGB", (M3_FB * S, M3_FB * S), (36, 37, 42))
+    if k < 0:
+        foto_ = leer_f
+    else:
+        foto_ = klapp_gitter(m3_foto(k - 1) if k > 0 else leer_f, m3_foto(k), u) \
+            if u < VF_KLAPP + VF_STUFE * (VF_SP + VF_ZE) else m3_foto(k)
+    cy_ = VF_TOP + M3_K / 2
+    punkte(bild, kx + M3_K + 8, fx - 8, cy_, a, t, fluss=0.6, rueckwaerts=True)   # vom Foto zum Modell
+    setze(bild, runde_karte(foto_, 14), fx + M3_FB / 2, cy_, sk, a)
+    j = k if (k >= 0 and u >= M3_KLAPP * 0.5) else k - 1
+    if j >= 0:
+        lauf = lauf3d(L[j][0])
+        fz, fe = font(30, "Bold"), font(18, "Bold")
+        zahl, einheit = str(lauf["rechenzeit"]), " SEC · " + ("FEIN" if lauf["qualitaet"] == "fein" else "SCHNELL")
+        z = Image.new("RGBA", (int(fz.getlength(zahl) + fe.getlength(einheit)) + 6 * S, 40 * S), (0, 0, 0, 0))
+        d = ImageDraw.Draw(z)
+        d.text((2 * S, 2 * S), zahl, font=fz, fill=TEXT)
+        d.text((2 * S + fz.getlength(zahl), 2 * S + fz.getbbox("0")[3] - fe.getbbox("0")[3]), einheit, font=fe, fill=GRAU)
+        setze(bild, z, kx + M3_K / 2, VF_TOP + M3_K + 30, sk, a)
+
+
 class MausPlan:
     """Ereignisse in GIF-Zeit: Klicks (Ziel + Ring), Ziehen (folgt dem Ordner), Tippen (Maus aus an der Klickstelle),
     Pausen (nächste untere Ecke, kleiner). Erscheint nach dem Titel unten rechts, blendet am Ende dort aus."""
     def __init__(self, starts, gesamt):
         self.p = []          # (Zeit, x, y, Art) Art: klick / punkt / ecke
         self.tippen = []     # (von, bis): Maus unsichtbar an ihrem Platz
-        self.zieh = None
+        self.ziehs = []      # (von, bis, a, b): Maus folgt einem gezogenen Ding
         self.klicks = []
         st = starts
         ecke = ECKEN["rechts"]
@@ -2620,16 +2902,25 @@ class MausPlan:
             ox = download_lage()[0]
             a0, a1 = (ox - 265 + 20, CY - 20 + 10), (X_GPU3 + 20, CY - 40 + 10)
             self.klick(g + 0.75, *a0)
-            self.zieh = (g + 0.85, g + 1.5, a0, a1)
+            self.ziehs.append((g + 0.85, g + 1.5, a0, a1))
             self.p.append((g + 1.5, *a1, "punkt")); self.klicks.append(g + 1.5)
         if "prompt" in st:
             pz = st["prompt"]
             tx, ty = X_PF2 - PF2_B / 2 + TA[0] + 40, CY - PF2_H / 2 + TA[1] + 30
-            self.klick(pz + PF_TIPP[0] - 0.08, tx, ty)
-            self.tippen.append((pz + PF_TIPP[0], pz + PF_TIPP[0] + PF_TIPP[1] + 0.05))
+            if FOTO_ZIEH:            # wartet unten rechts, bis das Feld da ist, holt das Foto von draußen, legt es ab
+                z0, z1 = FOTO_ZIEH
+                self.p.append((pz + 0.75, *ECKEN["rechts"], "ecke"))
+                self.p.append((pz + z0 - 0.05, *ZIEH_VON, "punkt"))
+                self.ziehs.append((pz + z0, pz + z1, ZIEH_VON, zieh_ziel()))
+                self.p.append((pz + z1, *zieh_ziel(), "punkt")); self.klicks.append(pz + z1)
+            else:
+                self.klick(pz + PF_TIPP[0] - 0.08, tx, ty)
+                self.tippen.append((pz + PF_TIPP[0], pz + PF_TIPP[0] + PF_TIPP[1] + 0.05))
             links = X_PF2 - PF2_B / 2
             py = CY - PF2_H / 2 + (PILL_Y[0] + PILL_Y[1]) / 2
             for nr, stm in enumerate(PF_MENUE):
+                if stm is None:
+                    continue
                 werte, _ = pf_zustand(stm - 0.01)
                 x0, x1 = pillen_lage2(werte)[nr]
                 self.klick(pz + stm, links + (x0 + x1) / 2, py)
@@ -2679,17 +2970,17 @@ class MausPlan:
         return clamp(math.dist(a, b) / 1100 + 0.25, 0.3, 0.7)
 
     def ort(self, t):
-        if self.zieh and self.zieh[0] <= t <= self.zieh[1]:      # Ziehen: genau wie der Ordner (Bogen nach oben)
-            t0, t1, a, b = self.zieh
-            u = ease_io((t - t0) / (t1 - t0))
-            return a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u - math.sin(u * math.pi) * 40, False
+        for t0, t1, a, b in self.ziehs:      # Ziehen: genau wie das gezogene Ding (Bogen nach oben)
+            if t0 <= t <= t1:
+                return (*zieh_ort((t - t0) / (t1 - t0), a, b), False)
         vor = self.p[0]
         for i, nach in enumerate(self.p[1:]):
             if t < nach[0]:
                 d = self.dauer(vor[1:3], nach[1:3])
                 start = max(vor[0] + 0.05, nach[0] - d)
-                if self.zieh and abs(vor[0] - self.zieh[1]) < 1e-6:
-                    start = max(start, self.zieh[1] + 0.05)
+                for z in self.ziehs:
+                    if abs(vor[0] - z[1]) < 1e-6:
+                        start = max(start, z[1] + 0.05)
                 if t <= start:
                     return vor[1], vor[2], vor[3] == "ecke"
                 u = clamp((t - start) / max(0.05, nach[0] - start))
@@ -2715,7 +3006,7 @@ class MausPlan:
         # groß beim Benutzen, klein in der Pause
         naechster = min([abs(t - k) for k in self.klicks] + [9])
         aktiv = 1 - clamp((naechster - 0.6) / 0.5)
-        if self.zieh and self.zieh[0] - 0.3 <= t <= self.zieh[1] + 0.3:
+        if any(z[0] - 0.3 <= t <= z[1] + 0.3 for z in self.ziehs):
             aktiv = 1
         skala = 1.05 + 0.5 * aktiv if not ruht else 1.05
         klick = max([0] + [(t - k) / 0.3 for k in self.klicks if 0 <= t - k < 0.3])

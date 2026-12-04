@@ -1,18 +1,16 @@
 # <img src="docs/bilder/logo.png" height="34" alt=""> KI-Studio <a href="README.en.md"><img align="right" src="docs/bilder/flagge-gb.svg" height="22" alt="English" title="English"></a><a href="README.md"><img align="right" src="docs/bilder/flagge-de.svg" height="22" alt="Deutsch" title="Deutsch"></a><img align="right" src="docs/bilder/sprache.svg" height="22" alt="Sprache" title="Sprache wählen">
 
-**Lokale Bild- und Videomodelle, die nicht mehr brauchen als Strom und eine gute Idee: Mit dem KI-Studio habe ich sie während meines Studiums von null auf nutzbar für alle gebracht.**
+**Strom und ein Klick auf Installieren, mehr braucht es nicht: Mit dem KI-Studio bekommt jeder lokale Bild- und Videomodelle. Das Studio übernimmt die Oberfläche, damit auch komplexe Systeme leicht zu benutzen sind.**
 
-So können alle Studierenden unserer Hochschule die stärksten offenen KI-Modelle nutzen, ohne einen Cent mehr zu bezahlen, als am Ende der Strom kostet. Die Kosten pro Ergebnis fallen damit auf einen Bruchteil der Abogebühren, denn lokale KI braucht kein Abo, um rund um die Uhr zu laufen.
+Das KI-Studio ist eine Oberfläche für ComfyUI. Es startet mit einem Symbol auf dem Desktop, läuft dann von selbst und bringt ComfyUI automatisch mit auf den neuesten Stand.
+
+Aufgebaut habe ich es während meines Studiums, damit andere es nutzen können. So können Menschen an Bildungs- und Forschungseinrichtungen die stärksten offenen KI-Modelle nutzen, ohne einen Cent mehr zu bezahlen, als am Ende der Strom kostet. Die Lehrenden mussten sich keine extra Zeit nehmen, um es einzurichten. Und ihr könnt lernen, mit KI Dinge zu erstellen, ohne ein Abo zu brauchen. Gerade Bilder laufen richtig gut, und automatisieren lässt sich das auch.
 
 <p align="center"><img src="https://img.shields.io/badge/Status-Proof%20of%20Concept-d1fe17" alt="Proof of Concept"> <img src="https://img.shields.io/badge/Linux-Fedora%2044-294172" alt="Fedora 44"> <img src="https://img.shields.io/badge/GPU-AMD%20%C2%B7%20ROCm%20%C2%B7%20ohne%20Nvidia-ED1C24" alt="AMD ROCm, ohne Nvidia"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Keine Cloud"> <img src="https://img.shields.io/badge/Modelle-offen%20%26%20lokal-4f8cff" alt="Offene Modelle"></p>
 
 <p align="center"><img src="docs/bilder/studio-start.gif" width="100%" alt="Vom leeren Desktop ins KI-Studio: Doppelklick, ComfyUI lädt, ein Prompt wird zum Bild"></p>
 
-<p align="center"><sub>Doppelklick auf das Symbol, ComfyUI fährt mit Ladebalken hoch, das Studio öffnet sich im Browser. Ein Satz rein, und kurz darauf ist das Bild da.</sub></p>
-
 ### 🧠 Die lokalen KI-Modelle
-
-Diese Modelle rechnen direkt auf meinem PC (Radeon RX 7800 XT, 16 GB). Klick auf ein Modell: kurzer Film, Steckbrief und die besten Bilder. Alles echte Läufe mit echten Zeiten.
 
 <details>
 <summary><b>⚡ FLUX 3 Klein</b> · Black Forest Labs · erzeugt und bearbeitet · 8 GB VRAM</summary>
@@ -457,17 +455,30 @@ highly detailed.
 
 </details>
 
+<details>
+<summary><b>🧊 TRELLIS.2</b> · Microsoft · macht aus einem Bild ein 3D-Modell · 9 GB VRAM</summary>
+<br>
 
-<p align="center"><img src="docs/demos/bild.gif" width="100%" alt="Demo: aus einem Prompt wird eine Person, die dann Schritt für Schritt bearbeitet wird – Mond, Plüsch-Panda-Anzug, Papierfigur, Graswiese, Bowlingkegel"></p>
+<p align="center"><img src="docs/demos/modelle/trellis-2.gif" width="100%" alt="TRELLIS.2: Download, Grafikkarte, ein Foto wird ins Studio gezogen, das Modell dreht sich und wird immer schärfer, danach 8 eigene 3D-Modelle mit ihrem Foto"></p>
 
-Studierende und Lehrende wollen mit KI arbeiten. Aber unveröffentlichte Arbeiten, Fotos von Personen und Entwürfe gehören nicht auf fremde Server, und Abos für alle sind teuer. Das KI-Studio zeigt, dass es auch anders geht: **ein Rechner im Labor, eine Oberfläche im Browser, und alle Modelle rechnen vor Ort.** Text rein, Bild raus, und dann einfach weiter bearbeiten. Alles in der Demo oben ist ein echter Lauf auf meinem PC.
+**TRELLIS.2** (Microsoft) erschien im Dezember 2025. Auf dem Forschungsbericht stehen 11 Menschen. Es macht aus **einem einzigen Foto** ein fertiges 3D-Modell mit Form und Farbe, als `.glb` für Blender, Web und AR. Im Studio geht auch Text zu 3D: Dann malt zuerst ein Bildmodell das Foto.
 
-- 🏫 **Für Hochschulen gedacht:** Die Oberfläche ist so gebaut, dass auch Leute ohne Technik-Hintergrund damit arbeiten können: Deutsch rein, Ergebnis raus.
+Es hat **rund 4 Milliarden Parameter**. Das kann man sich vorstellen wie 4 Milliarden kleine Regler, die beim Training so lange gedreht wurden, bis das Modell weiß, wie die Rückseite eines Sessels aussieht, die man auf dem Foto gar nicht sieht.
+
+Offiziell braucht TRELLIS.2 eine Nvidia-Karte mit 24 GB. Hier läuft es auf einer **AMD-Karte mit 16 GB** und braucht gemessen **rund 9 GB VRAM**. Für den Download braucht dein PC **rund 8,5 GB** freien Platz (Modell 5,3 · Bild-Encoder 1,2 · Form-VAE 1,1 · Textur-VAE 0,9).
+
+**Tempo:** Fein typisch rund 3 min je Modell (Median 196 s aus 7 Modellen, 128–681 s), Schnell 92 s. Dazu kommt das Aufräumen in Blender.
+
+**Offizielle Downloads:**
+- [TRELLIS.2 auf Hugging Face](https://huggingface.co/microsoft/TRELLIS.2-4B) (MIT-Lizenz)
+- [Code auf GitHub](https://github.com/microsoft/TRELLIS.2)
+
+</details>
+
+- 🧑‍💻 **Ohne Technik-Hintergrund nutzbar:** Die Oberfläche ist so gebaut, dass alle damit arbeiten können: Deutsch rein, Ergebnis raus.
 - 🔒 **Die Daten bleiben im Haus:** Studio und Brücke hören nur auf `127.0.0.1`. Kein Konto, kein Upload, keine Nutzungsdaten.
 - 🟥 **Keine Nvidia-Karte nötig:** Alles läuft auf AMD mit ROCm statt CUDA, auch Werkzeuge wie TRELLIS.2, die eigentlich für Nvidia gebaut sind.
-- 🖥️ **Zwei Rechner, eine Warteschlange:** Mein PC (Radeon RX 7800 XT, 16 GB) rechnet selbst, große Modelle kann ein Labor-PC (Radeon Pro W7900, 48 GB) übernehmen.
-
-<p align="center"><img src="docs/demos/3d.gif" width="100%" alt="Demo: aus dem Foto einer Büste und aus dem Text „Sofasessel“ werden 3D-Modelle, die zusammen mit Tischchen, Croissant und Schreibtisch eine kleine 3D-Szene ergeben"></p>
+- 🖥️ **Zwei Rechner, eine Warteschlange:** Alle Aufträge laufen nacheinander über eine Warteschlange. Theoretisch lässt sich ein Zweitrechner anschließen, so spricht eine Oberfläche mehrere Rechner an.
 
 <p align="center"><img src="docs/demos/video.gif" width="100%" alt="Demo: aus einem Prompt und einem Startbild rechnet der Labor-PC kurze Videos mit Ton – eine Kathedrale als Gewächshaus, eine Skelettuhr, eine schwebende Burg"></p>
 

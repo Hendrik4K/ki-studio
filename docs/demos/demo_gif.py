@@ -443,14 +443,17 @@ def setze(frame, karte_img, cx, cy, skala, alpha):
     frame.alpha_composite(k, (int(cx * S - k.width / 2), int(cy * S - k.height / 2)))
 
 
-def punkte(frame, x0, x1, y, alpha, t, fluss=1.0):
-    """gepunktete Verbindung zwischen zwei Karten; fluss > 0: ein Lime-Leuchten wandert gleichmäßig hindurch"""
+def punkte(frame, x0, x1, y, alpha, t, fluss=1.0, rueckwaerts=False):
+    """gepunktete Verbindung zwischen zwei Karten; fluss > 0: ein Lime-Leuchten wandert gleichmäßig hindurch
+    (rueckwaerts: von rechts nach links)"""
     if alpha <= 0.01 or x1 - x0 < 8:
         return
     d = ImageDraw.Draw(frame)
     n = max(2, int((x1 - x0) / 7) + 1)
     abstand = (x1 - x0) / (n - 1)
     kopf = x0 - 14 + ((t * 0.9) % 1.0) * (x1 - x0 + 28)
+    if rueckwaerts:
+        kopf = x0 + x1 - kopf
     for i in range(n):
         x = x0 + i * abstand
         nah = max(0.0, 1 - abs(x - kopf) / 16) * fluss
