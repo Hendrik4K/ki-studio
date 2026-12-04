@@ -18,15 +18,17 @@ Aufgebaut habe ich es während meines Studiums, damit andere es nutzen können. 
 
 <p align="center"><img src="docs/demos/modelle/flux-3-klein.gif" width="100%" alt="FLUX 3 Klein: Download, Grafikkarte, Prompt, echtes Bild in 94 Sekunden, Bearbeiten auf den Mond, roter Panda, Papierfigur, Kegel, Fashion- und Charakter-Sheet"></p>
 
-| | |
-|---|---|
-| **Name** | FLUX 3 Klein (Black Forest Labs) |
-| **Erschienen** | Oktober 2026 |
-| **Parameter** | 5,6 Milliarden |
-| **VRAM** | 8 GB |
-| **Download** | 11,0 GB (Modell 5,8 · Text-Encoder 4,9 · VAE 0,3) |
-| **Tempo** | Ø 29 s je Bild (1 MP, 121 Bilder im Dauerlauf), 4 MP in 94 s |
-| **Kann** | Bilder erzeugen, nach Anweisung bearbeiten, Fashion- und Charakter-Sheets |
+**FLUX 3 Klein** (Black Forest Labs) erschien im Oktober 2026. Es ist vor allem zum **Bearbeiten** gebaut: Man schreibt eine Anweisung wie „setz das Motiv auf den Mond“, und das Modell ändert genau das. Es malt auch Bilder aus Text, bis 4 MP, und kann bis zu 10 Vorlagen zu einem Bild verbinden. Im Studio entstehen damit auch Fashion- und Charakter-Sheets.
+
+Es hat **5,6 Milliarden Parameter**. Das kann man sich vorstellen wie 5,6 Milliarden kleine Regler, die beim Training so lange gedreht wurden, bis das Modell weiß, wie ein Fuchs, ein Strickschal oder Mondstaub aussehen. Weniger Regler als bei den großen Modellen, darum passt es auf kleinere Grafikkarten.
+
+Damit du dieselben Bilder auf deiner Grafikkarte erzeugen kannst, brauchst du **8 GB VRAM**. Für den Download braucht dein PC **11,0 GB** freien Platz (Modell 5,8 · Text-Encoder 4,9 · VAE 0,3).
+
+**Tempo:** im Schnitt 29 s je Bild (1 MP, 121 Bilder im Dauerlauf), 4 MP in 94 s.
+
+**Offizielle Downloads:**
+- [FLUX 3 Klein auf Hugging Face](https://huggingface.co/black-forest-labs/flux-3-image-klein) (FLUX Kommunity License, vor dem Download zustimmen)
+- [Die Dateien für ComfyUI](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy) und der [passende Workflow](https://comfy.org/flux-3-image-klein)
 
 **Die besten Bilder**, alle lokal mit FLUX 3 Klein erzeugt:
 

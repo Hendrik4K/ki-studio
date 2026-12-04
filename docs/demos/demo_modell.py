@@ -275,11 +275,15 @@ def grafikkarte(d, x, y, t, tempo, farbe=None):
         cx, cy, r = x + 58 + j * 94, y + h / 2, 29
         d.ellipse([(cx - r) * S, (cy - r) * S, (cx + r) * S, (cy + r) * S], fill=(30, 32, 36), outline=GRAU,
                   width=int(1.6 * S))
-        w0 = t * tempo * 360 + j * 40
-        for k in range(5):
-            w = math.radians(w0 + k * 72)
-            d.line([cx * S, cy * S, (cx + math.cos(w) * (r - 5)) * S, (cy + math.sin(w) * (r - 5)) * S],
-                   fill=farbe or mix(GRAU, LIME, clamp(tempo / 3)), width=int(5 * S))
+        w0 = luefter_winkel(t, tempo) + j * 40
+        col = farbe or mix(GRAU, LIME, clamp(tempo / 3))
+        weg = luefter_gps(tempo) / FPS                 # so weit drehen sich die Flügel bis zum nächsten Bild
+        for spur in (0.75, 0.5, 0.25, 0.0):            # Bewegungsunschärfe: blasse Spur hinter jedem Flügel
+            c_ = mix((30, 32, 36), col, 1 - spur * 0.85) if spur else col
+            for k in range(5):
+                w = math.radians(w0 - spur * weg + k * 72)
+                d.line([cx * S, cy * S, (cx + math.cos(w) * (r - 5)) * S, (cy + math.sin(w) * (r - 5)) * S],
+                       fill=c_, width=int(5 * S))
         d.ellipse([(cx - 6) * S, (cy - 6) * S, (cx + 6) * S, (cy + 6) * S], fill=(60, 64, 70))
 
 
@@ -412,6 +416,7 @@ def nur(szene, ziel):
     for name, (_, d) in zip(namen, folge):
         starts[name] = t0; t0 += d
     maus = MausPlan(starts, gesamt)
+    luefter_tabelle(namen, folge, starts)
     n = int(FPS * (gesamt + 0.4))
     behalten = sys.argv[sys.argv.index("--bilder") + 1] if "--bilder" in sys.argv else None   # Einzelbilder behalten (Farbtests)
     with tempfile.TemporaryDirectory() as tmp:
@@ -603,6 +608,38 @@ def vram_tafel(f):
     return klapp_tafel(text(n), text(n + 1), p) if p > 0 else klapp_tafel(text(n), text(n), 1)
 
 
+# Lüfter (Hendrik 04.12.: standen still oder sprangen): Winkel = aufsummierte Drehzahl über die ganze GIF-Zeit,
+# nicht Zeit × aktuelle Drehzahl. Sichtbar höchstens ~0,8 Umdrehungen/s, sonst dreht ein Flügel je Bild fast
+# genau 72° weiter und das Rad scheint zu stehen (Wagenrad-Effekt). Schneller wirkt es über die Unschärfe-Spur.
+LUEFTER_TEMPO = {}     # Szene -> tempo(s); andere Szenen: Leerlauf 0,3
+LUEFTER_TAB = None     # (Schritt, aufsummierte Winkel in Grad)
+
+
+def luefter_gps(tempo):
+    return 360 * (0.3 + 0.5 * clamp((tempo - 0.3) / 2.7))
+
+
+def luefter_tabelle(namen, folge, starts):
+    global LUEFTER_TAB
+    dt = 1 / (FPS * 8)
+    ende = sum(d for _, d in folge) + 1.0
+    winkel, w, u = [], 0.0, 0.0
+    while u < ende:
+        winkel.append(w)
+        name = next((n for n, (_, d) in zip(namen, folge) if starts[n] <= u < starts[n] + d), None)
+        tempo = LUEFTER_TEMPO[name](u - starts[name]) if name in LUEFTER_TEMPO else 0.3
+        w += luefter_gps(tempo) * dt
+        u += dt
+    LUEFTER_TAB = (dt, winkel)
+
+
+def luefter_winkel(t, tempo):
+    if LUEFTER_TAB is None:
+        return t * luefter_gps(tempo)
+    dt, winkel = LUEFTER_TAB
+    return winkel[min(len(winkel) - 1, int(round(t / dt)))]
+
+
 def gpu_bild(t, tempo, skala=1.5, farbe=None):
     k = Image.new("RGBA", (232 * S, 104 * S), (0, 0, 0, 0))
     grafikkarte(ImageDraw.Draw(k), 10, 6, t, tempo, farbe)
@@ -708,6 +745,13 @@ def maus_gross(bild, x, y, klick=0.0, alpha=1.0, skala=1.5):
 X_GPU3 = MITTE + 265
 
 
+def grafik_glanz(s):
+    return ease_out((s - 1.5 - 0.1) / 0.25) * (1 - ease_in((s - 3.1) / 0.5))
+
+
+LUEFTER_TEMPO["grafik"] = lambda s: 0.3 + 2.7 * grafik_glanz(s)
+
+
 def szene_grafik(bild, s, t, T):
     """Karte bleibt an ihrem Platz: Ordner drauf → leuchtet, Lüfter grün und schnell, VRAM zählt, Leiste läuft voll"""
     ox, tx, *_ = download_lage()
@@ -727,7 +771,7 @@ def szene_grafik(bild, s, t, T):
                     voll=1.0)
     # Karte: leuchtet ab dem Ablegen und so lange die Leiste vollläuft, dann klingt es ab
     laden_f = ease_io((s - 1.75) / 1.35)
-    glanz = ease_out((s - ablegen - 0.1) / 0.25) * (1 - ease_in((s - 3.1) / 0.5))
+    glanz = grafik_glanz(s)
     if s > 0.15:
         leuchten(bild, gx, CY, GPU_B, GPU_H, glanz)
         k = karte_grafik(t, tempo=0.3 + 2.7 * glanz, glanz=glanz, vram_f=laden_f)
@@ -1183,6 +1227,17 @@ def luefter_farbe(s, l0, l1, t=0.0):
     return mix(LIME, GRAU, ease_io((s - l1) / 0.8))
 
 
+def rechnen_tempo(s):
+    """Lüfter beim Rechnen: hochdrehen, unter Last schnell, nach dem Bild sanft auslaufen (ohne Sprung)"""
+    l1 = GEN_LAUF[1]
+    hoch = ease_io((s - 0.25) / 0.4)
+    runter = ease_io((s - l1) / 1.1)
+    return 0.3 + 2.7 * hoch * (1 - runter)
+
+
+LUEFTER_TEMPO["rechnen"] = rechnen_tempo
+
+
 def szene_rechnen2(bild, s, t, T):
     datei, sek, _ = M["bild"]
     ein = ease_in(s / 0.45)                 # Prompt-Feld fährt zur Karte hin ein
@@ -1196,12 +1251,12 @@ def szene_rechnen2(bild, s, t, T):
     rumpeln = clamp((s - 0.25) / 0.25) * (1 - clamp((s - l1) / 0.3))
     last_a = clamp((s - 0.25) / 0.25) * (1 - clamp((s - l1 - 0.1) / 0.35))
     farbe = luefter_farbe(s, l0, l1, t)
+    tempo = rechnen_tempo(s)
     glanz_farbe = LIME
     glanz = 0.0          # Karte selbst leuchtet beim Rechnen nicht – nur Lüfter und Glut-Balken (Hendrik)
     gx = X_GPU4B + math.sin(t * 47) * 2.6 * rumpeln
     gy = CY + math.cos(t * 39) * 1.8 * rumpeln
-    kg = karte_grafik(t, tempo=0.3 + 2.7 * rumpeln + 1.0 * (farbe is not None and s > l1) * (1 - clamp((s - l1) / 0.8)),
-                      glanz=glanz, vram_f=1.0, last=rumpeln, last_a=last_a, luefter=farbe, glanz_farbe=glanz_farbe)
+    kg = karte_grafik(t, tempo=tempo, glanz=glanz, vram_f=1.0, last=rumpeln, last_a=last_a, luefter=farbe, glanz_farbe=glanz_farbe)
     if rumpeln > 0.05:
         kg = kg.rotate(math.sin(t * 53) * 0.7 * rumpeln, resample=Image.BICUBIC)
     setze(bild, kg, gx, gy, GPU_SK4, 1)
@@ -2774,6 +2829,7 @@ ECKEN = {"rechts": (W - 70, H - 52), "links": (70, H - 52)}
 # oben links im Bild das Foto, aus dem es entstand; darunter die echte Zeit und die Qualität ----------
 M3_TAKT, M3_KLAPP = 2.2, 0.3           # je Modell gut eine halbe Drehung
 M3_HALT = 1.4
+M3_SCHAERFE = 1.3                      # so lange wird jedes Modell beim Drehen schärfer
 M3_K = 386                             # quadratische Karte
 M3_SP, M3_ZE, M3_B, M3_H, M3_L = 2, 4, 170, 52, 10
 M3_FB, M3_VERB, M3_ABST = 290, 60, 36  # Foto-Feld rechts, Verbindung dorthin, Abstand Liste → Modell
@@ -2859,8 +2915,11 @@ def szene_modelle3d(bild, s, t, T):
     if k < 0:
         karte_ = leer
     else:
-        neu = m3_inhalt(k, u)
-        karte_ = klapp_gitter(m3_inhalt(k - 1, M3_TAKT + u) if k > 0 else leer, neu, u) if u < VF_KLAPP + VF_STUFE * (VF_SP + VF_ZE) else neu
+        karte_ = m3_inhalt(k, u)
+        lauf = clamp(u / M3_SCHAERFE)          # Hendrik 04.12.: wie beim Rechnen, drehend von grob zu scharf
+        if lauf < 1:
+            e = Ergebnis(karte_); e.stufen = e.stufen[2:]
+            karte_ = e.entrauscht(lauf)
     setze(bild, runde_karte(karte_, 16), kx + M3_K / 2, VF_TOP + M3_K / 2, sk, a)
     # rechts: Verbindung zum Foto, aus dem das Modell entstand (klappt im selben Takt um)
     leer_f = Image.new("RGB", (M3_FB * S, M3_FB * S), (36, 37, 42))

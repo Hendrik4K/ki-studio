@@ -18,15 +18,17 @@ I built it during my studies so that others can use it. This lets people at educ
 
 <p align="center"><img src="docs/demos/modelle/flux-3-klein.gif" width="100%" alt="FLUX 3 Klein: download, graphics card, prompt, a real image in 94 seconds, edited onto the moon, red panda, paper figure, bowling pin, fashion and character sheet"></p>
 
-| | |
-|---|---|
-| **Name** | FLUX 3 Klein (Black Forest Labs) |
-| **Released** | October 2026 |
-| **Parameters** | 5.6 billion |
-| **VRAM** | 8 GB |
-| **Download** | 11.0 GB (model 5.8 · text encoder 4.9 · VAE 0.3) |
-| **Speed** | avg. 29 s per image (1 MP, 121 images in the long run), 4 MP in 94 s |
-| **Can do** | generate images, edit by instruction, fashion and character sheets |
+**FLUX 3 Klein** (Black Forest Labs) came out in October 2026. It is built mainly for **editing**: you write an instruction like “put the subject on the moon”, and the model changes exactly that. It also paints images from text, up to 4 MP, and can combine up to 10 references into one image. In the studio it also makes fashion and character sheets.
+
+It has **5.6 billion parameters**. Think of them as 5.6 billion tiny dials that were turned during training until the model knew what a fox, a knitted scarf or moon dust look like. Fewer dials than the big models, which is why it fits on smaller graphics cards.
+
+To create the same images on your own graphics card you need **8 GB of VRAM**. Your PC needs **11.0 GB** of free space for the download (model 5.8 · text encoder 4.9 · VAE 0.3).
+
+**Speed:** 29 s per image on average (1 MP, 121 images in a long run), 4 MP in 94 s.
+
+**Official downloads:**
+- [FLUX 3 Klein on Hugging Face](https://huggingface.co/black-forest-labs/flux-3-image-klein) (FLUX Kommunity License, accept before downloading)
+- [The files for ComfyUI](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy) and the [matching workflow](https://comfy.org/flux-3-image-klein)
 
 **The best images**, all generated locally with FLUX 3 Klein:
 
