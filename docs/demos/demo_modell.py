@@ -211,6 +211,47 @@ MODELLE = {
                   "krea2_00289_.png", "krea2_00436_.png", "krea2_00419_.png", "krea2_00501_.png", "krea2_00358_.png"],
         ),
     ),
+    "zimage": dict(
+        name="Z-Image Turbo", titel="Z-IMAGE TURBO",
+        unterzeile="Tongyi-MAI (Alibaba) · Fotos und Schrift im Bild · lokal auf deinem PC",
+        # KI-Modelle/Übersicht.txt: Modell 12,3 GB, Qwen3 4B Text-Encoder (für Z-Image) 8,0 GB, Z-Image VAE 0,3 GB
+        download=[("Modell", 12.3), ("Text-Encoder", 8.0), ("VAE", 0.3)],
+        # gemessen 04.12. (33 Läufe über die Brücke): Spitze 11,1–14,5 GB auf der ganzen Karte, Desktop ~1,3 GB
+        vram=13,
+        # Startbild (Hendrik 04.12.: Schrift im Bild, Z-Images Stärke): 3:4, 2 MP, 8 Schritte, Seed 20261204,
+        # gesendet wurde die englische Fassung (_uebersetzen: false); 55 s vom Abschicken bis fertig (Modell warm)
+        prompt="Gemütliches Eckcafé an einer regennassen Straße zur blauen Stunde, über der Tür ein handbemaltes "
+               "Holzschild mit dem Text „KLEINE PAUSE“, warmes Licht aus den Fenstern, Spiegelungen auf dem Pflaster",
+        bild=("zimage_00288_.png", 55, 8),
+        menues=[("Modell", ["Z-Image Turbo", "FLUX 3 Klein", "Krea 2 Turbo"], 0, "Modell wählen"),
+                ("Sprache", ["DE", "EN"], 0, "EN"),
+                ("Format", ["1:1", "4:3", "3:4", "16:9", "9:16"], 2, "1:1"),
+                ("Qualität", ["1 MP", "2 MP"], 1, "1 MP")],
+        # Hendriks 14 Themenbilder (Auswahlseite, seine Reihenfolge); Sekunden = gleicher Prompt + Seed am 04.12.
+        # noch einmal über die Brücke gerechnet (Abschicken bis fertig, Modell warm)
+        vielfalt=dict(
+            titel="Alles mit Z-Image Turbo", gruen="Alles",
+            bilder=[
+                    ("zimage_00228_.png", "Tiere", 60),
+                    ("zimage_00067_.png", "Essen", 56),
+                    ("zimage_00200_.png", "Produkte", 30),
+                    ("zimage_00223_.png", "Stadt", 56),
+                    ("zimage_00161_.png", "Fahrzeuge", 30),
+                    ("zimage_00249_.png", "Natur", 24),
+                    ("zimage_00243_.png", "Mode", 24),
+                    ("zimage_00167_.png", "Architektur", 26),
+                    ("zimage_00203_.png", "Porträt", 24),
+                    ("zimage_00130_.png", "Schrift", 26),
+                    ("zimage_00247_.png", "Weltraum", 26),
+                    ("zimage_00086_.png", "Alter", 29),
+                    ("zimage_00071_.png", "Makro", 28),
+                    ("zimage_00070_.png", "Sport", 34)],
+            waende="modelle/zimage-waende.json",
+            waende_titel="Eigene Ergebnisse mit Z-Image Turbo", waende_gruen="Eigene Ergebnisse",
+            wand=["zimage_00108_.png", "zimage_00155_.png", "zimage_00207_.png", "zimage_00058_.png", "zimage_00157_.png", "zimage_00109_.png", "zimage_00255_.png", "zimage_00140_.png", "zimage_00065_.png", "zimage_00098_.png", "zimage_00153_.png", "zimage_00074_.png", "zimage_00129_.png", "zimage_00107_.png", "zimage_00253_.png", "zimage_00133_.png", "zimage_00199_.png", "zimage_00219_.png", "zimage_00231_.png", "zimage_00092_.png", "zimage_00208_.png", "zimage_00043_.png", "zimage_00111_.png", "zimage_00251_.png", "zimage_00176_.png", "zimage_00189_.png", "zimage_00193_.png", "zimage_00100_.png", "zimage_00188_.png", "zimage_00075_.png"],
+        ),
+        szenen=["titel", "download", "grafik", "prompt", "rechnen", "tafeln", "waende"],
+    ),
 }
 KEY = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in MODELLE else "flux3"
 M = MODELLE[KEY]

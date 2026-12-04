@@ -830,6 +830,437 @@ highly detailed.
 </details>
 
 <details>
+<summary><b>🔤 Z-Image Turbo</b> · Tongyi-MAI (Alibaba) · Fotos und Schrift im Bild · 13 GB VRAM</summary>
+<br>
+
+<p align="center"><img src="docs/demos/modelle/z-image-turbo.gif" width="100%" alt="Z-Image Turbo: Download, Grafikkarte, Prompt, Café mit dem Schild „KLEINE PAUSE“ in 55 Sekunden, 14 Themen von Tieren bis Sport, danach 93 eigene Ergebnisse auf der Bilderwand"></p>
+
+**Z-Image Turbo** (Tongyi-MAI, ein Forschungsteam von Alibaba) erschien im November 2025. Auf dem technischen Bericht stehen 23 Menschen aus dem Z-Image-Team. Das ganze Training hat laut Bericht rund 314 000 Grafikkarten-Stunden gekostet, etwa 630 000 Dollar. Die Turbo-Fassung ist auf Tempo getrimmt: Sie ist in 8 Schritten fertig statt in 28 bis 50. Besonders stark ist sie bei Fotorealismus und bei **Schrift im Bild**.
+
+Es hat **6 Milliarden Parameter**. Das kann man sich vorstellen wie 6 Milliarden kleine Regler, die beim Training so lange gedreht wurden, bis das Modell weiß, wie Buchstaben auf einem Holzschild oder Licht auf nassem Pflaster aussehen.
+
+Damit du dieselben Bilder auf deiner Grafikkarte erzeugen kannst, brauchst du **13 GB VRAM** (gemessen bei 33 Bildern, offiziell reicht eine Karte mit 16 GB). Für den Download braucht dein PC **20,6 GB** freien Platz (Modell 12,3 · Text-Encoder 8,0 · VAE 0,3).
+
+**Tempo:** typisch 30 s je Bild (1 MP, Median aus 31 Bildern), 2 MP in 55 s.
+
+**Offizielle Downloads:**
+- [Z-Image Turbo auf Hugging Face](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) (Apache-2.0-Lizenz, frei nutzbar, auch kommerziell)
+- [Code auf GitHub](https://github.com/Tongyi-MAI/Z-Image)
+- [Technischer Bericht](https://arxiv.org/abs/2511.22699)
+
+<details open>
+<summary><b>Die besten Bilder mit Prompt</b>, alle lokal mit Z-Image Turbo erzeugt (Nov–Dez 2026)</summary>
+<br>
+
+<table>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/075-boxer-in-the-gym.jpg" alt="Boxerin im Studio" width="100%"></td>
+<td width="55%">
+
+**Boxerin im Studio**
+
+```text
+Portrait of a female boxer in a dim gym, sweat
+on her skin, wrapped fists raised, dramatic
+rim light and dust in the air, intense look at
+camera, gritty documentary photo.
+```
+
+<sub>3:4 · 1 MP · 55 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/071-soap-bubble-macro.jpg" alt="Seifenblase im Makro" width="100%"></td>
+<td width="55%">
+
+**Seifenblase im Makro**
+
+```text
+Extreme macro of a soap bubble with swirling
+rainbow colors, a tiny reflection of a window
+in it, water droplets, soft dark background,
+sharp film-like detail.
+```
+
+<sub>1:1 · 1 MP · 28 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/103-desert-gas-station-with-fireworks.jpg" alt="Tankstelle in der Wüste mit Feuerwerk" width="100%"></td>
+<td width="55%">
+
+**Tankstelle in der Wüste mit Feuerwerk**
+
+```text
+A desert gas station at night, fireworks
+above, cinematic photo, rich detail in the
+shadows.
+```
+
+<sub>16:9 · 1 MP · 32 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/092-sneakers-made-of-moss-and-flowers.jpg" alt="Sneaker aus Moos und Blumen" width="100%"></td>
+<td width="55%">
+
+**Sneaker aus Moos und Blumen**
+
+```text
+A pair of sneakers made of moss and flowers,
+children's book watercolor illustration, blue
+hour, highly detailed, beautiful composition.
+```
+
+<sub>4:3 · 1 MP · 30 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/153-street-food-in-bangkok.jpg" alt="Garküche in Bangkok" width="100%"></td>
+<td width="55%">
+
+**Garküche in Bangkok**
+
+```text
+A street food cook in Bangkok flipping noodles
+in a flaming wok, double exposure art,
+dramatic stormy light, highly detailed,
+beautiful composition.
+```
+
+<sub>4:3 · 1 MP · 30 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/154-tortoise-carrying-a-garden.jpg" alt="Schildkröte mit Garten" width="100%"></td>
+<td width="55%">
+
+**Schildkröte mit Garten**
+
+```text
+A giant tortoise carrying a tiny garden on its
+shell, surreal minimalism, golden hour, highly
+detailed, beautiful composition.
+```
+
+<sub>3:4 · 1 MP · 48 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/184-whale-above-the-city.jpg" alt="Wal über der Stadt" width="100%"></td>
+<td width="55%">
+
+**Wal über der Stadt**
+
+```text
+A giant whale swimming through clouds above a
+city, vaporwave retro poster, blue hour,
+highly detailed, beautiful composition.
+```
+
+<sub>1:1 · 1 MP · 48 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/243-stained-glass-jellyfish.jpg" alt="Qualle aus Buntglas" width="100%"></td>
+<td width="55%">
+
+**Qualle aus Buntglas**
+
+```text
+A jellyfish made of stained glass in a
+cathedral, editorial fashion photography, soft
+overcast light, highly detailed, beautiful
+composition.
+```
+
+<sub>3:4 · 1 MP · 24 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/240-koala-in-the-mist.jpg" alt="Koala im Nebel" width="100%"></td>
+<td width="55%">
+
+**Koala im Nebel**
+
+```text
+Wildlife photo of a koala sitting on a mossy
+branch, misty morning, sharp fur and eye
+detail.
+```
+
+<sub>4:3 · 1 MP · 30 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/141-cat-as-an-oil-painting.jpg" alt="Katze als Ölgemälde" width="100%"></td>
+<td width="55%">
+
+**Katze als Ölgemälde**
+
+```text
+A cat on a windowsill in the style of an
+impressionist oil painting.
+```
+
+<sub>16:9 · 1 MP · 42 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/097-market-on-boats.jpg" alt="Markt auf Booten" width="100%"></td>
+<td width="55%">
+
+**Markt auf Booten**
+
+```text
+A market on boats in a floating city, pencil
+and ink sketch with color wash, neon night,
+highly detailed, beautiful composition.
+```
+
+<sub>1:1 · 1 MP · 28 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/078-tonkotsu-ramen.jpg" alt="Tonkotsu-Ramen" width="100%"></td>
+<td width="55%">
+
+**Tonkotsu-Ramen**
+
+```text
+Macro shot of a steaming bowl of tonkotsu
+ramen with a soft egg, chashu, scallions and
+chili oil, steam backlit, shallow depth of
+field, mouthwatering food photography.
+```
+
+<sub>1:1 · 1 MP · 28 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/072-creator-gear-flat-lay.jpg" alt="Kamera-Ausrüstung von oben" width="100%"></td>
+<td width="55%">
+
+**Kamera-Ausrüstung von oben**
+
+```text
+Top-down flat lay of content creator gear
+neatly arranged on a dark walnut desk: a
+mirrorless camera without logo, two lenses, a
+small shotgun microphone, memory cards, a
+light meter, a notebook with sketches of
+camera angles, a coffee cup, soft window
+light. No text, no letters, no logos, no brand
+names.
+```
+
+<sub>4:5 · 1 MP · 32 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/067-omakase-sushi.jpg" alt="Omakase-Sushi" width="100%"></td>
+<td width="55%">
+
+**Omakase-Sushi**
+
+```text
+Top-down photo of a Japanese omakase sushi
+plate on a dark slate: nigiri with tuna,
+salmon, sea urchin and wagyu, gold leaf, shiso
+leaves, wasabi, pickled ginger, chopsticks,
+moody light, sharp food photography.
+```
+
+<sub>4:3 · 1 MP · 56 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/068-capybara-in-an-onsen.jpg" alt="Capybara im Onsen" width="100%"></td>
+<td width="55%">
+
+**Capybara im Onsen**
+
+```text
+A relaxed capybara in a steaming outdoor onsen
+in snowy Japan with a yuzu fruit on its head,
+snow falling, wooden bucket, soft misty light,
+funny wildlife photo, sharp fur detail.
+```
+
+<sub>4:3 · 1 MP · 50 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/070-friends-running-into-the-sea.jpg" alt="Freunde rennen ins Meer" width="100%"></td>
+<td width="55%">
+
+**Freunde rennen ins Meer**
+
+```text
+Imperfect 35mm film photo of friends running
+into the sea at sunset, motion blur, halation
+glow around the highlights, heavy grain, light
+leak on the left edge, nostalgic summer,
+candid snapshot.
+```
+
+<sub>4:3 · 1 MP · 34 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/047-ramen-shop-diorama.jpg" alt="Ramen-Laden als Diorama" width="100%"></td>
+<td width="55%">
+
+**Ramen-Laden als Diorama**
+
+```text
+Isometric miniature diorama of a tiny
+cyberpunk ramen shop on a floating cube of
+street, glowing neon signs, steam, rain
+puddles, little customers, tilt-shift, highly
+detailed 3D render
+```
+
+<sub>1:1 · 1 MP · 30 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/109-steam-train-at-a-waterfall.jpg" alt="Dampfzug am Wasserfall" width="100%"></td>
+<td width="55%">
+
+**Dampfzug am Wasserfall**
+
+```text
+A steam train crossing a bridge over a
+waterfall, vaporwave retro poster, golden
+hour, highly detailed, beautiful composition.
+```
+
+<sub>3:4 · 1 MP · 28 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/128-slicing-herbs.jpg" alt="Kräuter schneiden" width="100%"></td>
+<td width="55%">
+
+**Kräuter schneiden**
+
+```text
+Close-up of a chef's hands slicing herbs on a
+wooden board, natural light, sharp detail on
+every finger, photo.
+```
+
+<sub>3:4 · 1 MP · 26 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/129-chess-cat-vs-owl.jpg" alt="Schach: Katze gegen Eule" width="100%"></td>
+<td width="55%">
+
+**Schach: Katze gegen Eule**
+
+```text
+A chess game between a cat and an owl, double
+exposure art, bright midday sun, highly
+detailed, beautiful composition.
+```
+
+<sub>1:1 · 1 MP · 26 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/130-poster-soup-of-the-day.jpg" alt="Plakat „SOUP OF THE DAY“" width="100%"></td>
+<td width="55%">
+
+**Plakat „SOUP OF THE DAY“**
+
+```text
+A concert poster with the exact text "SOUP OF
+THE DAY", glowing tubes, clean and readable.
+```
+
+<sub>3:4 · 1 MP · 26 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/161-maglev-train-over-a-salt-flat.jpg" alt="Magnetbahn über dem Salzsee" width="100%"></td>
+<td width="55%">
+
+**Magnetbahn über dem Salzsee**
+
+```text
+A futuristic maglev train crossing a salt
+flat, dark fantasy matte painting, foggy
+morning, highly detailed, beautiful
+composition.
+```
+
+<sub>4:3 · 1 MP · 30 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/147-grandma-s-cyberpunk-food-stall.jpg" alt="Oma am Cyberpunk-Imbiss" width="100%"></td>
+<td width="55%">
+
+**Oma am Cyberpunk-Imbiss**
+
+```text
+A cyberpunk street food stall run by a
+grandmother, pencil and ink sketch with color
+wash, neon night, highly detailed, beautiful
+composition.
+```
+
+<sub>4:3 · 1 MP · 26 s</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/z-image-turbo/200-water-bottle-on-water.jpg" alt="Trinkflasche auf Wasser" width="100%"></td>
+<td width="55%">
+
+**Trinkflasche auf Wasser**
+
+```text
+Premium product photo of a stainless steel
+water bottle on rippled water, colored gel
+lights, ultra sharp, no logo.
+```
+
+<sub>1:1 · 1 MP · 30 s</sub>
+
+</td>
+</tr>
+</table>
+
+</details>
+
+</details>
+
+<details>
 <summary><b>🧊 TRELLIS.2</b> · Microsoft · macht aus einem Bild ein 3D-Modell · 9 GB VRAM</summary>
 <br>
 
