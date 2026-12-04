@@ -133,7 +133,9 @@ MODELLE = {
                   dict(titel="Fotorealistische Haut & Porträt", gruen="Haut & Porträt", anker=0, anker_text="Fensterlicht",
                        mehr=[("krea2_00560_.png", "Regen", 97), ("krea2_00555_.png", "Festival", 121),
                              ("krea2_00540_.png", "Alter", 119)])],
-        szenen=["titel", "download", "grafik", "prompt", "rechnen", "staerken", "bereiche"],
+        # Hendrik 04.12.: die README-Fassung („Alles mit …“ als Tafeln, dann die Wände mit allen eigenen Bildern).
+        # Die Fotorealismus-Fassung bleibt im Skript: --nur titel,download,grafik,prompt,rechnen,staerken,bereiche
+        szenen=["titel", "download", "grafik", "prompt", "rechnen", "tafeln", "waende"],
         # Fassung „Rattern“ (Hendrik 03.12. abends, --nur …,ratter,mehr): statt je einem Bild rattern viele echte
         # Krea-Bilder aus Hendriks README-Auswahl durch, 3 Bilder/s, die Uhr zählt bis zum Durchschnitt (Ø) hoch.
         # (Datei, echte Sekunden): Benchmark-Läufe vom 30.11./1.12. (1 MP, Dauerlauf-Liste) + die 2-MP-Bilder vom 3.12.
