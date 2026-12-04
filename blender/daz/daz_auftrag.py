@@ -107,7 +107,11 @@ def stand(datei, **werte):
     os.replace(datei + ".neu", datei)
 
 
-THREADS = "8"
+# 30.11.2026: nach dem Rechner – kiste (64 Threads) rechnet mit 16 statt 8 bzw. 4 (Vorlagenbild 32 s → 16 s, gleiches
+# Bild); kleinere Rechner bleiben bei 8 bzw. 4 wie bisher
+_GROSS = (os.cpu_count() or 8) >= 64
+THREADS = "16" if _GROSS else "8"
+THREADS_VORLAGE = "16" if _GROSS else "4"
 
 
 def blender(argumente, protokoll, fortschritt=None):
@@ -334,7 +338,7 @@ def main():
         global THREADS
         vorlage = a.get("art") == "vorlage"
         if vorlage:
-            THREADS = "4"
+            THREADS = THREADS_VORLAGE
         figur = figur_datei(a, stand_datei, protokoll)
         vorschau = a.get("art") == "vorschau"
         if vorlage:  # ganze Figur im Fotostudio, ohne Raum und Kamera; HD: die Datei der Vorlage ist die HD-Figur

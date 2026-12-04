@@ -52,6 +52,9 @@ import daz_feinregler  # noqa: E402  (Kleiderschrank K4)
 import daz_farbzonen  # noqa: E402  (Material-Zonen: Schriftzug, Stitches – 26.11.2026)
 
 SETTINGS, API, MORPHING = importer()
+if os.environ.get("KI_DAZ_SCHNELL", "1") != "0":  # 30.11.2026: Haare 146 s → wenige s, gleiches Ergebnis
+    import daz_schnell
+    daz_schnell.einschalten()
 GS, LS = SETTINGS.GS, SETTINGS.LS
 
 # Importer-Fehler (morphing.py, CustomMorphLoader.findPropGroup): getattr(self.obj, "DazFacs") statt
@@ -425,7 +428,11 @@ def main():
     # Aufruf verschiebt die Gelenke doppelt (Eight: Finger 6 cm neben dem Netz, Streifen beim Biegen).
 
     # Haar: dForce-Linien → Blender-Haarkurven, am Kopf befestigt
-    for haar in [o for o in bpy.data.objects if o.type == "MESH" and not o.data.polygons and o.data.edges]:
+    straehnen = [o for o in bpy.data.objects if o.type == "MESH" and not o.data.polygons and o.data.edges]
+    if straehnen:
+        import daz_schnell
+        log("Haar-Bausteine geladen:", daz_schnell.haar_bausteine())
+    for haar in straehnen:
         kappe = next((o for o in bpy.data.objects if o.type == "MESH" and o.parent == rig and o.data.polygons
                       and ("Cap" in o.name or "Scalp" in o.name)), body)
         aktiv(haar, [kappe])

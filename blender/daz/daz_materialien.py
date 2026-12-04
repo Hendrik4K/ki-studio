@@ -15,23 +15,34 @@ _ordner = {}
 
 
 def datei_finden(url, wurzel=INHALT):
-    """DAZ-Pfad (/Runtime/Textures/…) ohne Rücksicht auf Groß-/Kleinschreibung in der Bibliothek finden."""
+    """DAZ-Pfad (/Runtime/Textures/…) ohne Rücksicht auf Groß-/Kleinschreibung in der Bibliothek finden.
+
+    30.11.2026 (kiste): gleiche Ordner in zwei Schreibweisen („Runtime/Textures/Daz“ und „…/DAZ“ aus verschiedenen
+    Paketen) – erst die genaue Schreibweise, dann die anderen, wie pfad_in_bibliothek. Vorher merkte sich die Suche je
+    Schreibweise nur einen Ordner, und die Texturen im anderen (Genesis-9-Augen, Brauen, Wimpern …) „fehlten“."""
     if not url:
         return None
-    pfad = wurzel
-    for teil in [t for t in unquote(url).replace("\\", "/").split("/") if t]:
+    teile = [t for t in unquote(url).replace("\\", "/").split("/") if t]
+
+    def suchen(pfad, i):
+        if i == len(teile):
+            return pfad if os.path.isfile(pfad) else None
         eintraege = _ordner.get(pfad)
         if eintraege is None:
             try:
-                eintraege = {e.lower(): e for e in os.listdir(pfad)}
+                eintraege = {}
+                for e in os.listdir(pfad):
+                    eintraege.setdefault(e.lower(), []).append(e)
             except OSError:
-                return None
+                eintraege = {}
             _ordner[pfad] = eintraege
-        echt = eintraege.get(teil.lower())
-        if echt is None:
-            return None
-        pfad = os.path.join(pfad, echt)
-    return pfad if os.path.isfile(pfad) else None
+        for echt in sorted(eintraege.get(teile[i].lower(), []), key=lambda e: e != teile[i]):
+            treffer = suchen(os.path.join(pfad, echt), i + 1)
+            if treffer:
+                return treffer
+        return None
+
+    return suchen(wurzel, 0)
 
 
 def _schichten(wert, bibliothek):
