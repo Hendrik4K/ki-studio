@@ -367,6 +367,34 @@ def leere_reparieren(objekte, presets, ersatz=None, log=print):
     return gebaut
 
 
+def stoppel_matt(objekte=None, log=print):
+    """Mavick-Haar mit rasierter Seite (Ty, Eight – Bizzy): Die kurzen Stoppel-Karten (Material „Hair4“) stehen schräg
+    zum Licht, der Importer setzt Specular 2,0 – sie spiegeln das Studiolicht und die Seite wird weiß (Befund 30.11.2026,
+    CPU-Testrender). Nur diese Karten: Specular 0, Rauheit 1 → helle Kopfhaut mit dunklem Stoppelrand. Nur an Objekten
+    mit „Mavick“ im Namen und nur am Material „Hair4“; alle anderen Haare bleiben, wie sie sind. Gibt die Zahl der
+    geänderten Materialien zurück (zweimal ausführen schadet nicht)."""
+    geaendert = 0
+    gesehen = set()
+    for ob in (objekte if objekte is not None else bpy.data.objects):
+        if ob.type != "MESH" or "mavick" not in ob.name.lower():
+            continue
+        for mat in ob.data.materials:
+            if not mat or mat.name in gesehen or not mat.use_nodes or grundname(mat.name) != "Hair4":
+                continue
+            gesehen.add(mat.name)
+            bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if not bsdf:
+                continue
+            for name, wert in (("Specular IOR Level", 0.0), ("Roughness", 1.0)):
+                for l in list(bsdf.inputs[name].links):
+                    mat.node_tree.links.remove(l)
+                bsdf.inputs[name].default_value = wert
+            geaendert += 1
+    if geaendert:
+        log("Mavick-Stoppeln (Hair4) matt:", geaendert, "Material(ien)")
+    return geaendert
+
+
 def haar_material(farbe="blond"):
     """Physikalisches Haarmaterial (Principled Hair, Melanin-Modell) für Blender-Haarkurven."""
     werte = {
