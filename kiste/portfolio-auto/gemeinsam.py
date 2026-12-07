@@ -106,6 +106,49 @@ def fremd_vram_gb():
     return round(sum(gb for _, konto, gb in gpu_prozesse() if konto == FREMDES_KONTO), 1)
 
 
+# Absprache mit KI_User (29.11.2026: Karte bis 0 Uhr für Hendrik): sein pausierter Prozess darf mit kleinem Kontext
+# (< 1 GB) auf der Karte bleiben; nimmt er wieder Speicher, greift die Notbremse wie immer.
+FREMD_PAUSE_ERLAUBT = os.environ.get("PA_FREMD_PAUSE") == "1"
+
+
+def fremd_auf_karte():
+    """Hat KI_User überhaupt einen Prozess mit GPU-Kontext? Sein Programm gibt zwischen Schritten kurz fast allen
+    Grafikspeicher frei (28.11. 16:01 und 16:07 → zwei Zusammenstöße) – frei ist die Karte erst, wenn er ganz weg ist."""
+    if FREMD_PAUSE_ERLAUBT:
+        return fremd_vram_gb() >= 1
+    return any(konto == FREMDES_KONTO for _, konto, _gb in gpu_prozesse())
+
+
+# 24-h-Rhythmus (Hendrik 04.12.2026): Die W7900 gehört jeden zweiten Tag 24 h Hendrik, Wechsel um 10:00 Uhr.
+# Erster Hendrik-Tag: 03.12.2026 10:00 → 04.12. 10:00; dann 05.12., 07.12. … (Kalendertage, sommerzeitfest).
+# An Hendriks Tag blockiert ein ruhender KI_User-Prozess (< 1 GB, rechnet nicht) nicht mehr.
+# An KI_Users Tag startet gar kein GPU-Auftrag, auch wenn die Karte frei aussieht.
+import datetime as _dt  # noqa: E402
+RHYTHMUS_START = _dt.date(2026, 12, 3)
+WECHSEL_STUNDE = 10
+WECHSEL_PUFFER_MIN = int(os.environ.get("PA_WECHSEL_PUFFER_MIN", "15"))  # so kurz vor dem Wechsel nichts Neues starten
+
+
+def hendriks_tag(jetzt=None):
+    """(True/False, Minuten bis zum nächsten Wechsel)."""
+    jetzt = jetzt or _dt.datetime.now()
+    bezug = jetzt - _dt.timedelta(hours=WECHSEL_STUNDE)  # 10:00 zählt als Tagesbeginn
+    n = (bezug.date() - RHYTHMUS_START).days
+    naechster = _dt.datetime.combine(bezug.date() + _dt.timedelta(days=1), _dt.time(WECHSEL_STUNDE))
+    rest_min = int((naechster - jetzt).total_seconds() // 60)
+    return (n >= 0 and n % 2 == 0), rest_min
+
+
+def tag_grund(jetzt=None):
+    """None, wenn jetzt ein GPU-Auftrag starten darf, sonst der Grund."""
+    meins, rest = hendriks_tag(jetzt)
+    if not meins:
+        return f"nicht Hendriks Tag (KI_User hat die Karte, Wechsel in {rest // 60} h {rest % 60} min)"
+    if rest < WECHSEL_PUFFER_MIN:
+        return f"Hendriks Tag endet in {rest} min – nichts Neues mehr starten"
+    return None
+
+
 def cpu_sekunden(konto):
     """Summe der CPU-Zeit (Sekunden) aller Prozesse eines Kontos, je PID – zum Vergleich über eine Minute."""
     r = subprocess.run(["ps", "-u", konto, "-o", "pid=,times="], capture_output=True, text=True)
@@ -235,10 +278,14 @@ def notbremse(logdatei, abbruch_weg=None):
     log(logdatei, "Notbremse: eigenes ComfyUI neu gestartet (gab den Grafikspeicher nicht frei)")
 
 
-def karte_allein(logdatei, rest_gb=3.0, warte_s=120):
+def karte_allein(logdatei, rest_gb=4.5, warte_s=120):  # 29.11.: Anzeige + Leerlauf ~3,2 GB
     """Nur EIN Programm auf der Karte (28.11.2026): beide Abstürze von kiste (27.11. 13:42, 28.11. 02:40) kamen, als
     zwei Prozesse gleichzeitig Grafikspeicher hielten (fremder Prozess + MiniMax; ComfyUI mit FLUX + Blender).
     Vor Blender, 3D und MiniMax gibt ComfyUI deshalb alles ab, und es geht erst weiter, wenn die Karte fast leer ist."""
+    tg = tag_grund()
+    if tg:
+        log(logdatei, f"{tg} – Auftrag übersprungen")
+        return False
     comfy_leeren()
     ende = time.time() + warte_s
     while time.time() < ende:
@@ -250,8 +297,15 @@ def karte_allein(logdatei, rest_gb=3.0, warte_s=120):
     return False
 
 
-def sicher(bedarf_gb, warte_max_s, logdatei):
-    """Vor jedem Auftrag: keine fremde Last, KI_User rechnet nicht, genug freier VRAM (Bedarf + 8 GB Puffer),
+PUFFER_GB = float(os.environ.get("PA_PUFFER_GB", "4"))  # 29.11.: Hendrik „Puffer kleiner, 4 GB“ (vorher 8)
+
+
+def eigener_vram_gb():
+    return round(sum(gb for _, konto, gb in gpu_prozesse() if konto == os.environ.get("USER", "hendrik4k")), 1)
+
+
+def sicher(bedarf_gb, warte_max_s, logdatei, eigenes_zaehlt_frei=False):
+    """Vor jedem Auftrag: Hendriks Tag (24-h-Rhythmus), keine fremde Last, KI_User rechnet nicht, genug freier VRAM (Bedarf + PUFFER_GB),
     Hotspot < 90 °C, RAM frei, eigene Warteschlangen leer. (True, Werte) oder nach warte_max_s (False, Grund)."""
     ende, grund = time.time() + warte_max_s, ""
     while True:
@@ -267,8 +321,15 @@ def sicher(bedarf_gb, warte_max_s, logdatei):
             g_.append(f"GPU {gpu_last()}%")
         if ki_cpu >= 2:
             g_.append(f"KI_User rechnet ({ki_cpu} s CPU in 20 s)")
-        if gesamt - benutzt < bedarf_gb + 8:
-            g_.append(f"VRAM frei {gesamt - benutzt:.1f} GB < {bedarf_gb + 8} GB")
+        tg = tag_grund()
+        if tg:
+            g_.append(tg)
+        elif fremd_vram_gb() >= 1:  # an Hendriks Tag stört nur ein KI_User-Prozess, der Speicher hält
+            g_.append(f"KI_User hält {fremd_vram_gb()} GB auf der Karte")
+        if eigenes_zaehlt_frei:  # gleiches Modell wie eben: was unser ComfyUI hält, wird wiederverwendet
+            benutzt -= eigener_vram_gb()
+        if gesamt - benutzt < bedarf_gb + PUFFER_GB:
+            g_.append(f"VRAM frei {gesamt - benutzt:.1f} GB < {bedarf_gb + PUFFER_GB} GB")
         if t.get("junction", 0) >= 90 or t.get("mem", 0) >= 92:
             g_.append(f"zu warm {t}")
         if ram_frei_gb() < 20:

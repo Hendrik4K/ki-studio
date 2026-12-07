@@ -41,9 +41,16 @@ def urls(antwort):
     return re.findall(r"https?://[^\s\"']+\.(?:png|jpg|jpeg|webp|mp4|webm|glb)", json.dumps(antwort))
 
 
+_LETZTE_ROUTE = [None]
+# 29.11.: Folgt ein Auftrag mit demselben Modell (z. B. drei LTX-Clips), bleibt es in ComfyUI geladen – kein Leeren und
+# Neuladen dazwischen. Gilt nur für ComfyUI-Routen (labor/…, local/flux…), nicht für Blender/3D (eigene Prozesse).
+HALTEN = os.environ.get("PA_MODELLE_HALTEN", "1") == "1"
+
+
 def auftrag(name, route, body, bedarf_gb, allein=False, max_s=3600, status="/requests/{rid}/status"):
-    ok, info = g.sicher(bedarf_gb, 3 * 3600, LOG)
-    if ok and allein and not g.karte_allein(LOG):
+    gleich = HALTEN and route == _LETZTE_ROUTE[0] and route.startswith(("labor/", "local/flux", "local/tool/"))
+    ok, info = g.sicher(bedarf_gb, 3 * 3600, LOG, eigenes_zaehlt_frei=gleich)
+    if ok and allein and not gleich and not g.karte_allein(LOG):
         ok, info = False, "Karte nicht leer"
     if not ok:
         g.log(LOG, f"{name}: übersprungen – {info}")
@@ -52,7 +59,7 @@ def auftrag(name, route, body, bedarf_gb, allein=False, max_s=3600, status="/req
     m.start()
     t0 = time.time()
     a = g.rufe("POST", "/" + route, body)
-    rid = a.get("request_id") or a.get("id")
+    rid = a.get("request_id") or a.get("id") or (a.get("ids") or [None])[0]  # Musik: {"ids": [...]}
     s = a
     while rid and time.time() - t0 < max_s:
         time.sleep(5)
@@ -66,6 +73,7 @@ def auftrag(name, route, body, bedarf_gb, allein=False, max_s=3600, status="/req
             s = {**s, "status": f"abgebrochen ({grund})"}
             break
     m.halt = True
+    _LETZTE_ROUTE[0] = route
     erg = {"name": name, "route": route, "status": s.get("status"), "sekunden": round(time.time() - t0),
            **m.werte(), "urls": urls(s), "fehler": s.get("fehler") or s.get("error") or s.get("detail")
            or (None if rid else a)}
@@ -120,6 +128,8 @@ def main():
             ziel = os.path.join(quelle, f"auswahl_{nr}.png")
             shutil.copy2(datei, ziel)
             url = f"{g.BRUECKE}/files/studio/benchmark/auswahl_{nr}.png"
+            if (alle.get(f"seedvr2_{nr}_{os.path.basename(datei)[:20]}") or {}).get("status") == "completed":
+                continue  # beim Weitermachen nach einer Pause nicht noch einmal rechnen
             merken(auftrag(f"seedvr2_{nr}_{os.path.basename(datei)[:20]}", "local/tool/hochskalieren",
                            {"source_image_url": url, "style": "SeedVR2", "factor": "2x"}, 16, allein=True))
     # Blatt: je Motiv Klein 1 MP | Klein 2 MP | FLUX.2 dev 2 MP | MiniMax H3

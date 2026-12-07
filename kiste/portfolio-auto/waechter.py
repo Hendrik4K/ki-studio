@@ -87,6 +87,9 @@ def gruende(m):
     bis = gesperrt_bis()
     if bis:
         g_.append(f"gesperrt bis {bis} (NICHT_VOR)")
+    tg = g.tag_grund()  # 24-h-Rhythmus (04.12.2026)
+    if tg:
+        g_.append(tg)
     if m["busy"] >= GRENZE_LAST:
         g_.append(f"GPU {m['busy']}%")
     if m["ki_cpu"] >= GRENZE_KI_CPU:
