@@ -634,7 +634,7 @@ def krea2_workflow(body, model_file=None):
     body = with_picture_shape(body)
     prompt, width, height, seed, save = image_basics(body, "krea2")
     tune = tuning(body, 8, 1.0, "euler")
-    return from_picture({
+    graph = {
         "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}},
         "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen3vl_4b_fp8_scaled.safetensors", "type": "krea2"}},
         "vae": {"class_type": "VAELoader", "inputs": {"vae_name": "qwen_image_vae.safetensors"}},
@@ -647,7 +647,38 @@ def krea2_workflow(body, model_file=None):
             "scheduler": tune["scheduler"], "denoise": 1.0}},
         "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
         "save": save,
-    }, body, width, height)
+    }
+    return from_picture(krea2_stil(graph, body, width, height), body, width, height)
+
+
+KREA2_STIL_LORA = "krea2_style_reference.safetensors"
+
+
+def krea2_stil(graph, body, width, height):
+    """Stil-Vorlagen für Krea 2 (03.12.2026, offizielle ComfyUI-Vorlage „Krea-2 Int8: Image Style Reference“):
+    bis zu drei Bilder, deren Farben, Oberflächen und Stimmung ins neue Bild wandern. Das Stil-LoRA von Ostris
+    (Comfy-Org/Krea-2, loras/) bringt Krea bei, die Bilder als Vorlage zu lesen; sie gehen über den
+    Qwen3-VL-Textkodierer und als Referenz-Latents (Zeitschritt 0) hinein. `style_strength` ist die Stärke des
+    LoRA (0,3 … 1,5, Standard 1). Ohne Vorlagen bleibt der Ablauf, wie er war."""
+    urls = [u for u in (body.get("reference_image_urls") or []) if u][:3]
+    if not urls:
+        return graph
+    require_files([("loras", KREA2_STIL_LORA)], "Krea-2-Stilvorlage")
+    images = {}
+    for i, url in enumerate(urls, 1):
+        graph[f"stil_bild{i}"] = {"class_type": "LoadImage", "inputs": {"image": upload_image(url, False)}}
+        images[f"image{i}"] = [f"stil_bild{i}", 0]
+    graph["stil_lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+        "model": ["unet", 0], "lora_name": KREA2_STIL_LORA,
+        "strength_model": clamp_number(body.get("style_strength"), 0.3, 1.5, 1.0)}}
+    graph["stil_shift"] = {"class_type": "ModelSamplingFlux", "inputs": {
+        "model": ["stil_lora", 0], "max_shift": 1.15, "base_shift": 0.5, "width": width, "height": height}}
+    graph["stil_text"] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {
+        "clip": ["clip", 0], "prompt": graph["pos"]["inputs"]["text"], "vae": ["vae", 0], **images}}
+    graph["pos"] = {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {
+        "conditioning": ["stil_text", 0], "reference_latents_method": "index_timestep_zero"}}
+    graph["sample"]["inputs"]["model"] = ["stil_shift", 0]
+    return graph
 
 
 def qwen_image_workflow(body, on_labor=False):
@@ -736,35 +767,101 @@ def flux2_klein_workflow(body, model_file=None):
 
 QWEN21 = {"unet": "qwen_image_2.1_turbo_int8_convrot.safetensors", "clip": "qwen3vl_8b_int8_convrot.safetensors",
           "vae": "qwen_image_2.1_vae_bf16.safetensors"}
+# die 8 festen Schritte der Turbo-Fassung (ManualSigmas der ComfyUI-Vorlage image_qwen_image_2_1_turbo_t2i)
+QWEN21_SIGMAS = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"
+# Transparente Bilder (RGBA, Hendrik 04.12.2026): empfohlener Rahmen laut Modellkarte (github.com/QwenLM/Qwen-Image-2.1,
+# „Transparent Image Generation (RGBA)“). Der VAE von Qwen-Image 2.1 hat selbst einen Alphakanal (4 Kanäle),
+# SaveImage schreibt dann ein PNG mit Alpha.
+QWEN21_RGBA = ("This is an RGBA image with transparency. {prompt}. "
+               "The image has alpha channel and the background is transparent.")
+QWEN21_VORLAGEN = 4  # wie bei FLUX 3 Klein; das Modell nähme bis zu 10
 
 
-def qwen_image21_workflow(body):
-    """Qwen-Image 2.1 Turbo (7 Mrd., int8; ComfyUI-Vorlage image_qwen_image_2_1_turbo_t2i): 8 feste Schritte
-    (ManualSigmas der Vorlage), CFG 1, Textkodierer Qwen3-VL 8B. Gut bei Schrift im Bild."""
-    require_files([("diffusion_models", QWEN21["unet"]), ("text_encoders", QWEN21["clip"]), ("vae", QWEN21["vae"])],
-                  "Qwen-Image 2.1")
-    body = with_picture_shape(body)
-    prompt, width, height, seed, save = image_basics(body, "qwenimage21")
-    return {
+def qwen21_mentions(text):
+    """@Bild1 bzw. „image 1“ → <image1>: so heißen die Bilder bei Qwen-Image 2.1 (ComfyUI-Vorlage Bearbeiten)."""
+    return re.sub(r"\bimage\s?(\d+)\b", r"<image\1>", mention_images(text), flags=re.I)
+
+
+def qwen21_resolution(body):
+    """Pixelbudget der Vorlagebilder (TextEncodeQwenImage21 „resolution“): 1 MP → 1024, 2 MP → 1440 (Vielfache von 32)."""
+    match = re.match(r"[\d.]+", str(body.get("resolution") or "1"))
+    megapixels = min(max(float(match.group()) if match else 1.0, 0.5), 4.0)
+    return int(round(1024 * megapixels ** 0.5 / 32)) * 32
+
+
+def input_has_alpha(name):
+    """Hat das hochgeladene Bild (ComfyUI/input) wirklich durchsichtige Stellen?"""
+    try:
+        from PIL import Image
+        with Image.open(os.path.join(COMFY_DIR, "input", name)) as im:
+            if im.mode not in ("RGBA", "LA", "PA") and not (im.mode == "P" and "transparency" in im.info):
+                return False
+            return im.convert("RGBA").getextrema()[3][0] < 255
+    except (OSError, ValueError):
+        return False
+
+
+def qwen21_graph(prompt, names, seed, save, resolution=1024, size=None, alpha=False):
+    """Ein Ablauf für Text zu Bild und Bearbeiten (gleiche Gewichte, 8 Schritte, CFG 1). names = hochgeladene Bilder:
+    das erste ist beim Bearbeiten das Bild, das sich ändert. size=(Breite, Höhe) gibt ein eigenes Format vor, sonst
+    das Format von Bild 1 (Latent aus TextEncodeQwenImage21, wie in der Vorlage). alpha=False schneidet den
+    Alphakanal ab: ein normales Bild bleibt ein deckendes RGB-PNG."""
+    graph = {
         "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": QWEN21["unet"], "weight_dtype": "default"}},
         "cache": {"class_type": "QwenImage21Cache", "inputs": {"model": ["unet", 0], "device": "auto", "dtype": "default"}},
         "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": QWEN21["clip"], "type": "qwen_image"}},
         "vae": {"class_type": "VAELoader", "inputs": {"vae_name": QWEN21["vae"]}},
-        "text": {"class_type": "TextEncodeQwenImage21", "inputs": {
-            "clip": ["clip", 0], "prompt": prompt, "negative_prompt": "", "resolution": 1024}},
-        "latent": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
-        "sigmas": {"class_type": "ManualSigmas", "inputs": {
-            "sigmas": "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0"}},
+    }
+    images = {}
+    for i, name in enumerate(names, 1):
+        graph[f"load{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        images[f"images.image_{i}"] = [f"load{i}", 0]
+        if input_has_alpha(name):  # LoadImage trennt den Alphakanal ab – Qwen-Image 2.1 nimmt ihn mit (RGBA-Ebenen)
+            graph[f"rgba{i}"] = {"class_type": "JoinImageWithAlpha", "inputs": {
+                "image": [f"load{i}", 0], "alpha": [f"load{i}", 1]}}
+            images[f"images.image_{i}"] = [f"rgba{i}", 0]
+    graph["text"] = {"class_type": "TextEncodeQwenImage21", "inputs": {
+        "clip": ["clip", 0], "prompt": prompt, "negative_prompt": "", "resolution": resolution,
+        **({"vae": ["vae", 0], **images} if images else {})}}
+    if size or not images:
+        width, height = size or (1024, 1024)
+        graph["latent"] = {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}}
+        latent = ["latent", 0]
+    else:
+        latent = ["text", 2]
+    graph.update({
+        "sigmas": {"class_type": "ManualSigmas", "inputs": {"sigmas": QWEN21_SIGMAS}},
         "guider": {"class_type": "CFGGuider", "inputs": {"model": ["cache", 0], "positive": ["text", 0],
                                                           "negative": ["text", 1], "cfg": 1.0}},
         "sampler": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
         "noise": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
         "sample": {"class_type": "SamplerCustomAdvanced", "inputs": {
             "noise": ["noise", 0], "guider": ["guider", 0], "sampler": ["sampler", 0], "sigmas": ["sigmas", 0],
-            "latent_image": ["latent", 0]}},
+            "latent_image": latent}},
         "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
         "save": save,
-    }
+    })
+    if not alpha:
+        graph["rgb"] = {"class_type": "SplitImageWithAlpha", "inputs": {"image": ["dec", 0]}}
+        save["inputs"]["images"] = ["rgb", 0]
+    return graph
+
+
+def qwen_image21_workflow(body):
+    """Qwen-Image 2.1 Turbo (7 Mrd., int8; ComfyUI-Vorlage image_qwen_image_2_1_turbo_t2i): 8 feste Schritte
+    (ManualSigmas der Vorlage), CFG 1, Textkodierer Qwen3-VL 8B. Gut bei Schrift im Bild. Mit „transparent“ ein
+    RGBA-Bild (durchsichtiger Hintergrund), mit Vorlagebildern (@Bild1 … @Bild4 → <image1> …) wie bei FLUX 3 Klein."""
+    require_files([("diffusion_models", QWEN21["unet"]), ("text_encoders", QWEN21["clip"]), ("vae", QWEN21["vae"])],
+                  "Qwen-Image 2.1")
+    body = with_picture_shape(body)
+    prompt, width, height, seed, save = image_basics(body, "qwenimage21")
+    names = [upload_image(url, False) for url in (body.get("reference_image_urls") or []) if url][:QWEN21_VORLAGEN]
+    if names:
+        prompt = qwen21_mentions(prompt)
+    transparent = body.get("transparent") is True
+    if transparent:
+        prompt = QWEN21_RGBA.format(prompt=prompt.rstrip(" ."))
+    return qwen21_graph(prompt, names, seed, save, qwen21_resolution(body), (width, height), transparent)
 
 
 FLUX2_DEV = {"unet": "flux2_dev_fp8mixed.safetensors", "clip": "mistral_3_small_flux2_fp8.safetensors",
@@ -923,10 +1020,10 @@ def wan_base(workflow, files, prompt, label, shift=8.0):
         workflow[half] = {"class_type": "ModelSamplingSD3", "inputs": {"model": model, "shift": shift}}
 
 
-def wan_sample(workflow, positive, negative, latent, steps=4):
+def wan_sample(workflow, positive, negative, latent, steps=4, seed=None):
     """Die Hälfte der Schritte mit der high-noise-Hälfte, den Rest mit der low-noise-Hälfte (Vorgabe 2 + 2);
-    Bilder in "dec"."""
-    sampler = {"noise_seed": random.randint(0, 2**48), "steps": steps, "cfg": 1.0, "sampler_name": "euler",
+    Bilder in "dec". `seed`: fester Seed aus dem Auftrag (seed_of) – bis 04.12.2026 war er hier immer Zufall."""
+    sampler = {"noise_seed": random.randint(0, 2**48) if seed is None else seed, "steps": steps, "cfg": 1.0, "sampler_name": "euler",
                "scheduler": "simple", "positive": positive, "negative": negative}
     workflow["sample_high"] = {"class_type": "KSamplerAdvanced", "inputs": {
         **sampler, "model": ["high", 0], "add_noise": "enable", "latent_image": latent,
@@ -1038,11 +1135,11 @@ def wan14b_workflow(body, on_labor=True):
                 **common, "start_image": ["start", 0], "end_image": ["end", 0]}}
         else:
             workflow["frames"] = {"class_type": "WanImageToVideo", "inputs": {**common, "start_image": ["start", 0]}}
-        wan_sample(workflow, ["frames", 0], ["frames", 1], ["frames", 2], stufe["steps"])
+        wan_sample(workflow, ["frames", 0], ["frames", 1], ["frames", 2], stufe["steps"], seed_of(body))
     else:
         workflow["latent"] = {"class_type": "EmptyHunyuanLatentVideo", "inputs": {
             "width": width, "height": height, "length": common["length"], "batch_size": 1}}
-        wan_sample(workflow, ["pos", 0], ["neg", 0], ["latent", 0], stufe["steps"])
+        wan_sample(workflow, ["pos", 0], ["neg", 0], ["latent", 0], stufe["steps"], seed_of(body))
     return wan_finish(workflow, body, prompt, common["length"], "wan14b")
 
 
@@ -1456,7 +1553,7 @@ def extend_workflow(body, on_labor=True):
     workflow["next"] = {"class_type": "WanImageToVideo", "inputs": {
         "positive": ["pos", 0], "negative": ["neg", 0], "vae": ["vae", 0], "width": ["size", 0],
         "height": ["size", 1], "length": wan_length(body), "batch_size": 1, "start_image": ["last_scaled", 0]}}
-    wan_sample(workflow, ["next", 0], ["next", 1], ["next", 2])
+    wan_sample(workflow, ["next", 0], ["next", 1], ["next", 2], seed=seed_of(body))
     # das erste neue Bild ist das alte letzte Bild – nicht doppelt
     workflow["rest"] = {"class_type": "ImageFromBatch", "inputs": {"image": ["dec", 0], "batch_index": 1, "length": 4096}}
     workflow["joined"] = {"class_type": "ImageBatch", "inputs": {"image1": ["frames_scaled", 0], "image2": ["rest", 0]}}
@@ -1536,7 +1633,7 @@ def camera_workflow(body, on_labor=True):
     workflow["frames"] = {"class_type": "WanCameraImageToVideo", "inputs": {
         "positive": ["pos", 0], "negative": ["neg", 0], "vae": ["vae", 0], "width": width, "height": height,
         "length": length, "batch_size": 1, "start_image": image, "camera_conditions": ["camera", 0]}}
-    wan_sample(workflow, ["frames", 0], ["frames", 1], ["frames", 2])
+    wan_sample(workflow, ["frames", 0], ["frames", 1], ["frames", 2], seed=seed_of(body))
     return save_video(workflow, ["dec", 0], "kamerafahrt")
 
 
@@ -1837,7 +1934,7 @@ def clothing_workflow(body, on_labor=True):
         workflow["garment_scaled"] = {"class_type": "ImageScale", "inputs": {
             "image": ["garment", 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "disabled"}}
         workflow["vace"]["inputs"]["reference_image"] = ["garment_scaled", 0]
-    wan_sample(workflow, ["vace", 0], ["vace", 1], ["vace", 2])
+    wan_sample(workflow, ["vace", 0], ["vace", 1], ["vace", 2], seed=seed_of(body))
     # ein Vorlagebild steht als zusätzliches Bild am Anfang – wieder abschneiden
     workflow["trim"] = {"class_type": "TrimVideoLatent", "inputs": {"samples": ["sample_low", 0], "trim_amount": ["vace", 3]}}
     workflow["dec"]["inputs"]["samples"] = ["trim", 0]
@@ -2446,12 +2543,24 @@ def qwen_edit_workflow(tool, text, names, body):
         "latent": {"class_type": "EmptySD3LatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
         "sample": {"class_type": "KSampler", "inputs": {
             "model": ["shift", 0], "positive": ["pos", 0], "negative": ["neg", 0], "latent_image": ["latent", 0],
-            "seed": random.randint(0, 2**48), "steps": 4, "cfg": 1.0, "sampler_name": "euler",
+            "seed": seed_of(body), "steps": 4, "cfg": 1.0, "sampler_name": "euler",
             "scheduler": "simple", "denoise": 1.0}},
         "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
         "save": {"class_type": "SaveImage", "inputs": {"images": ["dec", 0], "filename_prefix": f"{LABOR_SUBFOLDER}/{tool}"}},
     })
     return workflow
+
+
+def qwen21_edit_workflow(tool, text, names, body):
+    """Bild bearbeiten mit Qwen-Image 2.1 Turbo (ComfyUI-Vorlage image_qwen_image_2_1_turbo_image_edit): dasselbe
+    Modell wie „Bild erzeugen“, 8 Schritte, CFG 1. Bild 1 wird geändert, die weiteren sind Vorlagen (<image2> …); das
+    Ergebnis hat das Format von Bild 1. Ist Bild 1 durchsichtig (RGBA), bleibt es auch das Ergebnis."""
+    require_files([("diffusion_models", QWEN21["unet"]), ("text_encoders", QWEN21["clip"]), ("vae", QWEN21["vae"])],
+                  "Qwen-Image 2.1")
+    names = names[:QWEN21_VORLAGEN]
+    save = {"class_type": "SaveImage", "inputs": {"images": ["dec", 0], "filename_prefix": f"studio/{tool}"}}
+    return qwen21_graph(qwen21_mentions(text), names, seed_of(body), save, qwen21_resolution(body),
+                        alpha=input_has_alpha(names[0]))
 
 
 # FLUX.2 Klein versteht Englisch am besten; lockeres Deutsch mit Tippfehlern ("Lass den turm Aus Playdo
@@ -3059,6 +3168,8 @@ def edit_workflow(tool, body, on_labor):
     text = re.sub(r"\s{2,}", " ", template.replace("{prompt}", prompt)).strip()
     if on_labor:  # die 48-GB-Karte schafft das große Bearbeitungsmodell
         return qwen_edit_workflow(tool, text, names, body)
+    if tool == "bearbeiten" and str(body.get("modell") or "") == "qwen21":  # KI-Modell „Qwen-Image 2.1 Turbo“
+        return qwen21_edit_workflow(tool, text, names, body)
     # Lichtstufen mit „FLUX.2 Klein“ (Hendrik 21.11.2026): „veredeln“ wie bis 19.11. mit dem schnellen FLUX.2 Klein 4B
     # (fp8, 4 Schritte, alter Textkodierer, Flux2Scheduler) – sonst FLUX 3 Klein
     flux2 = tool == "veredeln" and str(body.get("modell") or "") == "flux2"
@@ -3872,6 +3983,54 @@ def licht_uebertragen(data):
         Image.fromarray((neu * 255).round().astype(np.uint8)).save(target + ".teil.png")
         os.replace(target + ".teil.png", target)
     return {"url": f"http://{HOST}:{PORT}/files/studio/lichtstufen/{name}", "modus": modus}
+
+
+def tiefenschaerfe(data):
+    """Shooting „Kamera & Schärfe“ (Hendrik 02.12.2026): FLUX übernimmt den Raum gestochen scharf von seiner Vorlage,
+    auch bei f/1.4 (Probelauf 02.12.). Darum die Unschärfe danach, wie ein Objektiv: die freigestellte Person bleibt
+    scharf, der Hintergrund verschwimmt so stark, wie Brennweite, Blende und Abstand es ergeben („staerke“: Durchmesser
+    des Unschärfekreises als Anteil der Bildbreite, vom Studio aus der Skizze gerechnet). Der Hintergrund wird ohne die
+    Person geglättet (normierte Faltung), damit kein Lichthof der Person um sie herum entsteht. Prozessor, unter 1 s."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    bild, maske = (url_to_path(data.get(k)) if isinstance(data.get(k), str) else None for k in ("bild", "maske"))
+    if not bild or not maske:
+        raise ValueError("Es fehlt das Foto oder die freigestellte Person.")
+    try:
+        staerke = min(0.06, max(0.0, float(data.get("staerke") or 0)))
+    except (TypeError, ValueError):
+        staerke = 0.0
+    if staerke < 0.003:
+        return {"url": data.get("bild")}
+    name = "schaerfe_" + uuid.uuid5(uuid.NAMESPACE_URL, f"{bild}\n{maske}\n{staerke:.4f}").hex[:12] + ".png"
+    ordner = os.path.join(OUTPUT_DIR, "studio", "schaerfe")
+    target = os.path.join(ordner, name)
+    if not os.path.exists(target):
+        with Image.open(bild) as b:
+            foto = b.convert("RGB")
+        with Image.open(maske) as m:
+            alpha = m.convert("RGBA").getchannel("A").resize(foto.size, Image.LANCZOS)
+        # weicher Rand wie bei einem echten Objektiv – nicht ausgeschnitten wirken
+        alpha = alpha.filter(ImageFilter.GaussianBlur(max(1.0, foto.width / 800)))
+        a = np.asarray(alpha, dtype=np.float64)[..., None] / 255.0
+        f = np.asarray(foto, dtype=np.float64)
+
+        def box(x, r):  # Mittelwert über (2r+1)² Punkte, über Summentabellen, je Kanal
+            c = np.cumsum(np.cumsum(np.pad(x, ((r + 1, r), (r + 1, r), (0, 0)), mode="edge"), 0), 1)
+            n = 2 * r + 1
+            return (c[n:, n:] - c[:-n, n:] - c[n:, :-n] + c[:-n, :-n]) / (n * n)
+
+        r = max(1, round(staerke * foto.width / 2 / 1.7))
+        hinten = 1.0 - a
+        oben, unten = f * hinten, hinten
+        for _ in range(3):  # dreimal ein Kasten ≈ weiche, runde Unschärfe
+            oben, unten = box(oben, r), box(unten, r)
+        weich = np.where(unten > 1e-3, oben / np.maximum(unten, 1e-3), f)
+        neu = a * f + (1.0 - a) * weich
+        os.makedirs(ordner, exist_ok=True)
+        Image.fromarray(np.clip(neu, 0, 255).round().astype(np.uint8)).save(target + ".teil.png")
+        os.replace(target + ".teil.png", target)
+    return {"url": f"http://{HOST}:{PORT}/files/studio/schaerfe/{name}"}
 
 
 # Deckung von KI-Foto und Render (Runde 6, 26.11.2026): Kantenbilder beider Bilder (klein, 192 Pixel hoch,
@@ -6299,10 +6458,11 @@ def show_in_file_manager(path, folder=False):
 
 
 SETTING_LABELS = {"resolution": "Auflösung (gewählt)", "aspect_ratio": "Seitenverhältnis", "factor": "Faktor",
-                  "style": "Hochskalier-Stil", "modell": "Freistell-Modell", "steps": "Schritte (gewählt)",
+                  "style": "Hochskalier-Stil", "modell": "KI-Modell", "steps": "Schritte (gewählt)",
                   "cfg": "CFG (gewählt)", "sampler": "Sampler (gewählt)", "scheduler": "Scheduler (gewählt)",
                   "shift": "Shift (gewählt)", "duration": "Dauer", "fps": "Bilder pro Sekunde",
-                  "seed": "Seed (fest gewählt)", "naehe": "Nähe zur 3D-Ansicht"}
+                  "seed": "Seed (fest gewählt)", "naehe": "Nähe zur 3D-Ansicht",
+                  "transparent": "Durchsichtiger Hintergrund (RGBA)"}
 
 
 RESULT_TIMES = os.path.join(STUDIO_DIR, "rechenzeiten.json")
@@ -14014,6 +14174,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, charakter_blatt_ablegen(self.read_body())))
         if path == "/local/licht-uebertragen":
             return self.guarded(lambda: self.send_json(200, licht_uebertragen(self.read_body())))
+        if path == "/local/tiefenschaerfe":  # Shooting: Hintergrund unscharf, Person scharf
+            return self.guarded(lambda: self.send_json(200, tiefenschaerfe(self.read_body())))
         if path == "/local/ansichten":
             return self.guarded(lambda: self.text_job(describe_views))
         if path == "/local/charakter-details":  # Character Sheet Pro: Gemma nennt die Details der Figur

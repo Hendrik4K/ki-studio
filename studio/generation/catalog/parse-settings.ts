@@ -22,6 +22,11 @@ export function parseSettings(
       out[key] = picked
       continue
     }
+    if (field.type === "seed") {
+      const seed = typeof value === "number" ? value : field.default
+      out[key] = Number.isInteger(seed) && seed >= 0 && seed < 2 ** 48 ? seed : -1
+      continue
+    }
     out[key] = typeof value === "boolean" ? value : field.default
   }
   return out

@@ -75,6 +75,19 @@ import {
   type WorkSurface,
 } from "@/components/studio/sidebar"
 import { UserGenerations } from "@/components/studio/user-generations"
+import {
+  GenerationenFilter,
+  type GenerationenArt,
+} from "@/components/studio/generationen-filter"
+import { kiBildModellName } from "@/lib/studio/ki-bild"
+import { useModellVorschau } from "@/lib/studio/modell-vorschau"
+import { nurFavoriten } from "@/lib/studio/modell-favoriten"
+import {
+  galerieAlsKacheln,
+  useGalerieBilder,
+  useGalerieOeffnen,
+} from "@/lib/studio/modell-galerie"
+import { ModellGalerie } from "@/components/studio/modell-galerie"
 import type { GalleryItem } from "@/components/studio/gallery/gallery-types"
 import {
   clearTranslationHistory,
@@ -701,6 +714,8 @@ function FeedState({
   onlyMade,
   locked,
   onClose,
+  vorschau,
+  filter,
 }: {
   items: GalleryItem[]
   previewItems: GalleryItem[]
@@ -720,6 +735,10 @@ function FeedState({
   onlyMade?: Parameters<typeof UserGenerations>[0]["onlyMade"]
   /** shown instead of `title` above the feed */
   heading?: ReactNode
+  /** Modell-Vorschau aus dem Modell-Menü (lib/studio/modell-vorschau.ts) */
+  vorschau?: Parameters<typeof UserGenerations>[0]["vorschau"]
+  /** neben der Überschrift: „Alle / Bilder / Videos“ und die Modelle (Alle Generationen) */
+  filter?: ReactNode
   pick?: Parameters<typeof UserGenerations>[0]["pick"]
   overlay?: ReactNode
   dock: DockProps
@@ -776,6 +795,8 @@ function FeedState({
           scope={scope}
           toTop={toTop}
           onlyMade={onlyMade}
+          vorschau={vorschau}
+          filter={filter}
           emptyState={{
             images,
             title:
@@ -892,6 +913,7 @@ const SEITE_KEY = "ki.studio-seite"
 const SEITEN = new Set([
   "home",
   "all",
+  "modell-galerie",
   "fashion",
   "workspace",
   "project",
@@ -908,6 +930,17 @@ export function StudioTemplate({
   headline = "Aus Ideen werden Bilder, Videos und 3D",
 }: StudioTemplateProps) {
   const [view, setView] = useState<StudioView>({ kind: "home" })
+  // Klick auf den Stärken-Fächer im Modell-Menü: die Beispielgalerie des Modells; „Schließen“ führt zurück
+  const galerieZurueck = useRef<StudioView>({ kind: "home" })
+  const galerieMal = useGalerieOeffnen((state) => state.mal)
+  useEffect(() => {
+    const modelId = useGalerieOeffnen.getState().modelId
+    if (!galerieMal || !modelId) return
+    setView((jetzt) => {
+      if (jetzt.kind !== "modell-galerie") galerieZurueck.current = jetzt
+      return { kind: "modell-galerie", modelId }
+    })
+  }, [galerieMal])
   // Hendrik 20.11.2026: a reload (F5, Strg+F5) stays on the page being looked at – kept per tab
   // (sessionStorage), so a new tab still starts at Home
   const seiteGeladen = useRef(false)
@@ -1183,6 +1216,28 @@ export function StudioTemplate({
     view.kind === "project"
       ? (byProject.get(view.projectId) ?? [])
       : galleryItems
+  // „Alle Generationen“: Alle / Bilder / Videos und rechts davon ein einzelnes Modell (Hendrik 03.12.2026)
+  const [alleArt, setAlleArt] = useState<GenerationenArt>("alle")
+  const [alleModell, setAlleModell] = useState<string | null>(null)
+  const alleModelle = useMemo(() => {
+    const benutzt = new Set(
+      galleryItems
+        .filter((i) => alleArt === "alle" || i.kind === alleArt)
+        .map((i) => i.modelId)
+    )
+    return MODELS.filter((m) => !m.tool && benutzt.has(m.id))
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((m) => ({ id: m.id, name: kiBildModellName(m) }))
+  }, [galleryItems, alleArt])
+  const alleItems = useMemo(
+    () =>
+      galleryItems.filter(
+        (i) =>
+          (alleArt === "alle" || i.kind === alleArt) &&
+          (!alleModell || i.modelId === alleModell)
+      ),
+    [galleryItems, alleArt, alleModell]
+  )
 
   const generating = runs.running.length > 0
   // Pictures, videos and code on this PC join the bridge's waiting list, one after another on
@@ -1481,6 +1536,31 @@ export function StudioTemplate({
         : [],
     [runs.records, workspace, activeTool, onlyMade, codeKind]
   )
+  // Modell-Vorschau: Maus auf dem Stärken-Fächer im Modell-Menü → die eigenen Bilder dieses Modells
+  const vorschauModell = useModellVorschau((state) => state.modelId)
+  const vorschauMal = useModellVorschau((state) => state.mal)
+  const vorschauZeigen = useModellVorschau((state) => state.zeigen)
+  const vorschauLoesen = useModellVorschau((state) => state.loesen)
+  // die festen Beispielbilder (~/ki-studio/Modell-Vorschau, Hendrik 04.12.2026) vor dem eigenen Verlauf
+  const galerieBilder = useGalerieBilder(vorschauModell)
+  const modellVorschau = useMemo(() => {
+    if (!vorschauModell) return null
+    const name = kiBildModellName(MODELS.find((m) => m.id === vorschauModell))
+    const alle = runs.records
+      .filter((r) => r.modelId === vorschauModell && !r.werkstatt)
+      .flatMap(runToGalleryItems)
+      .filter((item) => item.status === "ready")
+    // sonst nur Hendriks Favoriten aus dem Verlauf (03.12.2026) – gelöschte Renders fallen so heraus
+    const items = galerieBilder?.length
+      ? galerieAlsKacheln(vorschauModell, name, galerieBilder)
+      : nurFavoriten(alle)
+    if (!items.length) return null
+    return {
+      key: `${vorschauModell}-${vorschauMal}`,
+      titel: `${name} Generierungen`,
+      items,
+    }
+  }, [vorschauModell, vorschauMal, runs.records, galerieBilder])
   // Running generations light up their workspace; the others stay visible but locked meanwhile.
   // Steps of the Fashion-Werkstatt light up its own row, not "Bild".
   const ownRuns = runs.running.filter((r) => !workshop?.runIds.includes(r.id))
@@ -1807,6 +1887,7 @@ export function StudioTemplate({
               <FeedState
                 items={workspaceItems}
                 previewItems={galleryItems}
+                vorschau={modellVorschau}
                 scope={promptCategory(model)}
                 toTop={feedToTop}
                 onlyMade={
@@ -2034,14 +2115,39 @@ export function StudioTemplate({
             projekt={{ id: sceneProject.id, name: sceneProject.name }}
             {...threeDProjects}
           />
+        ) : view.kind === "modell-galerie" ? (
+          <ModellGalerie
+            key="modell-galerie"
+            modelId={view.modelId}
+            onModell={(modelId) => setView({ kind: "modell-galerie", modelId })}
+            onClose={() => setView(galerieZurueck.current)}
+          />
         ) : view.kind === "all" ? (
           // opened from Home's preview: the whole list unfolds
           <div className="flex min-h-0 flex-1 animate-[q-unfold_380ms_cubic-bezier(0.2,0.7,0.2,1)] flex-col motion-reduce:animate-none">
             <FeedState
-              items={visibleItems}
+              items={alleItems}
               previewItems={galleryItems}
               scope="all"
               title="Alle Generationen"
+              filter={
+                <GenerationenFilter
+                  art={alleArt}
+                  onArt={(art) => {
+                    setAlleArt(art)
+                    // das gewählte Modell hat in der neuen Art vielleicht nichts – dann wieder alle
+                    setAlleModell(null)
+                  }}
+                  modelle={alleModelle}
+                  modell={alleModell}
+                  onModell={setAlleModell}
+                  onModellZeigen={(id) => {
+                    if (id) vorschauZeigen(id)
+                    else if (vorschauModell) vorschauLoesen(vorschauModell)
+                  }}
+                />
+              }
+              vorschau={modellVorschau}
               dock={dock}
               onClose={() => setView({ kind: "home" })}
               onDelete={(item) => runs.remove(item.runId)}

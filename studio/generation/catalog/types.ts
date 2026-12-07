@@ -28,6 +28,8 @@ export type SettingField =
     }
   | { type: "range"; min: number; max: number; default: number; step?: number }
   | { type: "boolean"; default: boolean }
+  /** Seed (Hendrik 04.12.2026): eine feste ganze Zahl oder −1 = Zufall – `components/studio/seed-feld.tsx` */
+  | { type: "seed"; default: number }
 
 export type PlatformPaths = {
   text?: string

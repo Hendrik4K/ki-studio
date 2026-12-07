@@ -321,6 +321,18 @@ import {
 } from "./kamera-weg-block"
 import { BlendeEditor, BlendeInfo } from "./blenden-leiste"
 import { KameraBogenEditor } from "./kamera-bogen-block"
+import {
+  kameraFuerShot,
+  KameraSkizzeEditor,
+  StilEditor,
+  stilSatz,
+} from "./kamera-skizze-block"
+import {
+  hintergrundStaerke,
+  kameraPrompt,
+  shootingSchluessel,
+  starkUnscharf,
+} from "@/lib/studio/kamera-skizze"
 import { useDropTarget } from "./tool-stage"
 import {
   ProjectResult,
@@ -376,6 +388,8 @@ const ICONS: Record<BlockKind, LucideIcon> = {
   chfelder: LayoutGrid,
   chblatt: IdCard,
   kibild: ImagePlus,
+  kameraskizze: Rotate3d,
+  stil: Palette,
 }
 
 /** how far the mouse wheel zooms the canvas out and in */
@@ -440,6 +454,9 @@ const BILDMENUE_MIN = 720
 const BILDMENUE_MAX = 2200
 /** Shots (Runde 3): the model switch in the header, „Modell“ with its switch, the poses' grid */
 const SHOTS_WIDTH = 520
+/** Shooting: the 3D sketch of „Kamera & Schärfe“ and the words of „Stil & Ersetzen“ */
+const KAMERASKIZZE_WIDTH = 1264
+const STIL_WIDTH = 344
 /** `flow`: a Raum or Sammelordner with the picture menu (AI Studio) is wide – its own width there is
     `wBild` (`w` stays the width of „Eigene Bilder“) */
 const blockWidth = (b: FlowBlock | { kind: BlockKind; w?: number }, flow?: Flow) =>
@@ -449,7 +466,15 @@ const blockWidth = (b: FlowBlock | { kind: BlockKind; w?: number }, flow?: Flow)
   b.w ??
   GOLD_WIDTH[b.kind] ??
   CHARAKTER_WIDTH[b.kind] ??
-  (b.kind === "kibild" ? KIBILD_WIDTH : b.kind === "shots" ? SHOTS_WIDTH : undefined) ??
+  (b.kind === "kibild"
+    ? KIBILD_WIDTH
+    : b.kind === "shots"
+      ? SHOTS_WIDTH
+      : b.kind === "kameraskizze"
+        ? KAMERASKIZZE_WIDTH
+        : b.kind === "stil"
+          ? STIL_WIDTH
+          : undefined) ??
   (holdsMany(b.kind)
     ? WIDE
     : b.kind === "objektivwechsel"
@@ -483,6 +508,9 @@ const EINSTELL_TYPEN: ReadonlySet<string> = new Set([
   "szene",
   // the Personen-Blender-Modell: a Blender module, its line orange too (Professor 20.11.2026)
   "modell",
+  // Shooting: the camera of each shot and the look
+  "aufnahme",
+  "stil",
 ])
 
 /** centre of port row i, from the block's top edge (1px border + header + 2px gap) */
@@ -955,7 +983,8 @@ async function workshopCall(
     | "vorschlag"
     | "licht"
     | "charakter-blatt"
-    | "charakter-details",
+    | "charakter-details"
+    | "schaerfe",
   body: Record<string, unknown>
 ): Promise<unknown> {
   const response = await fetch("/api/werkstatt", {
@@ -2274,8 +2303,19 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     // photos made with another one are not carried on
     const handWerte = shotsKiWerte(block)
     const cfg = typeof handWerte.cfg === "number" ? handWerte.cfg : shotsKiCfg(block)
+    // Shooting: the camera of each shot and the look – a change in them means new photos
+    const kameraBlock = sources.kamera && !sources.kamera.off ? sources.kamera : undefined
+    const kameraVon = (i: number) =>
+      kameraBlock ? kameraPrompt(kameraFuerShot(kameraBlock, i)) : undefined
+    const stil = stilSatz(sources.stil)
+    const shootingKey =
+      kameraBlock || stil
+        ? `-sh-${shootingSchluessel(kameraBlock?.kameraStaende, stil)}`
+        : ""
     const kiKey =
-      (krea ? `shots-ki-krea-${krea}` : "shots-ki") + (cfg !== 1 ? `-cfg-${cfg}` : "")
+      (krea ? `shots-ki-krea-${krea}` : "shots-ki") +
+      (cfg !== 1 ? `-cfg-${cfg}` : "") +
+      shootingKey
     // photos of a Blender run (or of another model) do not go on here
     if (block.result?.kiKey !== kiKey) made = []
     const room = sources.raum
@@ -2384,11 +2424,30 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             item(r === poseRef ? puppets[r.url] : r.url)
           ),
         },
-        shotKiPrompt(text, plan, { farbe, spiegeln: pose?.spiegeln }),
+        shotKiPrompt(text, plan, {
+          farbe,
+          spiegeln: pose?.spiegeln,
+          kamera: kameraVon(i),
+          stil,
+          unscharf: kameraBlock ? starkUnscharf(kameraFuerShot(kameraBlock, i)) : false,
+        }),
         true,
         settings,
         seed
       )
+      // Shooting: FLUX copies the room sharp – the depth of field comes afterwards, like a lens: the
+      // person cut out (Hintergrund entfernen) stays sharp, the bridge blurs the room behind her
+      const staerke = kameraBlock ? hintergrundStaerke(kameraFuerShot(kameraBlock, i)) : 0
+      let scharf = gemalt
+      if (staerke >= 0.003) {
+        if (stop.current) throw new Error("Angehalten")
+        patchBlock(active, block.id, { progress: `${step} · Schärfentiefe` })
+        const maske = await tool(block.id, "freistellen", gemalt, [], "", false)
+        const fertig = (await workshopCall("schaerfe", { bild: gemalt, maske, staerke })) as {
+          url?: string
+        } | null
+        if (fertig?.url) scharf = fertig.url
+      }
       if (krea && stop.current) throw new Error("Angehalten")
       if (krea)
         patchBlock(active, block.id, {
@@ -2399,13 +2458,13 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           ? await generate(
               block.id,
               "local-krea-2",
-              { source: [{ id: gemalt, url: gemalt, role: "source", kind: "image" }] },
+              { source: [{ id: scharf, url: scharf, role: "source", kind: "image" }] },
               `${KREA_BASE} Krass inszenierter, fotorealistischer Mode-Shot mit echtem Licht, echter Haut, echten Haaren und echtem Stoff. ${text}.`,
               true,
               { strength: krea },
               seed
             )
-          : gemalt
+          : scharf
       )
       // shown while it works – and kept when it is stopped, "Fortsetzen" goes on from here
       patchBlock(active, block.id, {
@@ -4099,7 +4158,10 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           block.kind === "kamerawandert" ||
           block.kind === "objektivwechsel" ||
           block.kind === "blende" ||
-          block.kind === "kamerabogen"
+          block.kind === "kamerabogen" ||
+          // Shooting: the camera sketch and the look are always set
+          block.kind === "kameraskizze" ||
+          block.kind === "stil"
         ) {
           patch({ status: block.off ? "off" : "done", error: undefined })
           return
@@ -6788,6 +6850,10 @@ function BlockCard({
                     ? "Blende"
                   : spec.output === "szene"
                     ? "Szene"
+                  : spec.output === "aufnahme"
+                    ? "Kamera"
+                  : spec.output === "stil"
+                    ? "Stil"
                   : spec.output === "bilder"
                 ? "Bilder"
                 : "Bild"}
@@ -6892,6 +6958,10 @@ function BlockCard({
             disabled={running}
             onPatch={onPatch}
           />
+        ) : isInput && block.kind === "kameraskizze" ? (
+          <KameraSkizzeEditor block={block} disabled={running} onPatch={onPatch} />
+        ) : isInput && block.kind === "stil" ? (
+          <StilEditor block={block} disabled={running} onPatch={onPatch} />
         ) : isInput && block.kind === "lichter" ? (
           <LichterKacheln
             setup={block.lichter}

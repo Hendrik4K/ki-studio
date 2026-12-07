@@ -16,8 +16,15 @@ Schnittmuster und Stoffsimulation, `kleidung3d/`, `chatgarment/*.py`), die Berei
 die Blender-Abläufe (`blender/`), die Werkzeuge und Skripte sowie die Umgestaltung der Oberfläche unter
 `studio/`.
 
-© 2026 Hendrik Göpel (Hendrik4K). Alle Rechte vorbehalten. Wer Teile prüft, nutzt, weitergibt oder darauf
-aufbaut, nennt das KI-Studio und Hendrik Göpel (Hendrik4K) als Urheber.
+## Lizenz
+
+© 2026 Hendrik Göpel (Hendrik4K). Das KI-Studio ist freie Software unter der **GNU Affero General Public
+License, Version 3** (AGPL-3.0, Text in [`LICENSE`](LICENSE)). Du darfst es nutzen, untersuchen, verändern
+und weitergeben. Veränderte Fassungen, auch als Webdienst, müssen ebenfalls unter der AGPL-3.0 mit ihrem
+Quellcode bereitstehen. Wer darauf aufbaut, nennt das KI-Studio und Hendrik Göpel (Hendrik4K) als Urheber.
+
+Die AGPL-3.0 gilt für die eigenen Teile des KI-Studios. Sie gilt **nicht** für die Fremdbestandteile unten,
+insbesondere nicht für die übernommenen Teile der Higgsfield-Vorlage unter `studio/`.
 
 ## Fremdbestandteile – mit Dank an ihre Entwickler
 
@@ -25,7 +32,7 @@ Das KI-Studio verbindet Werkzeuge anderer zu einem Ganzen. Deren Leistung bleibt
 
 | Bestandteil | Wofür | Hinweis |
 |---|---|---|
-| Studio-Vorlage von Higgsfield | Ausgangspunkt der Oberfläche unter `studio/` | Bedingungen der Vorlage beachten |
+| Studio-Vorlage von Higgsfield ([higgsfield-ai/app-templates](https://github.com/higgsfield-ai/app-templates)) | Ausgangspunkt der Oberfläche unter `studio/`, vor allem Design-Token `studio/styles/quanta/`, Grundbausteine, Modell-Symbole | Von Higgsfield öffentlich als Vorlage zum Einbauen veröffentlicht, aber ohne Lizenzangabe. Die Rechte an diesen Teilen bleiben bei Higgsfield, sie stehen nicht unter der AGPL-3.0. |
 | ComfyUI | Bild-, Video- und 3D-Modelle ausführen | eigene Lizenz (GPL) |
 | GarmentCode / GarmentCodeData | Schnittteile, Nähte und Stoffsimulation | Forschungsprojekt, eigene Lizenz |
 | ChatGarment | Schnittmuster aus einem Foto | Forschungsprojekt, eigene Lizenz |

@@ -2,7 +2,7 @@
 "use client"
 
 import { useRef, useState } from "react"
-import type { FormEvent } from "react"
+import type { ComponentProps, FormEvent } from "react"
 import {
   Aperture,
   ArrowDownUp,
@@ -139,22 +139,27 @@ async function squareIcon(file: File): Promise<string> {
 /** The grey "+" under the entries, in the shape of a row; it lights up white under the mouse. */
 export function AddEntryButton({
   collapsed,
-  onClick,
+  label = "Neuen Ablauf anlegen",
+  title = "Neuen Ablauf anlegen – Name und Symbol wählen",
+  className,
+  ...rest
 }: {
   collapsed: boolean
-  onClick: () => void
-}) {
+  label?: string
+} & Omit<ComponentProps<"button">, "children">) {
+  // „rest“: onClick – or what a dialog trigger hands over (Projekte › Plus opens „Neues Projekt“)
   return (
     <button
       type="button"
-      onClick={onClick}
-      aria-label="Neuen Ablauf anlegen"
-      title="Neuen Ablauf anlegen – Name und Symbol wählen"
+      {...rest}
+      aria-label={label}
+      title={title}
       className={cn(
         "group/add flex h-9 items-center justify-center rounded-lg border border-dashed border-white/15 text-white/30 transition-[color,border-color,box-shadow,background-color] duration-200",
         "hover:border-white/80 hover:bg-white/[0.04] hover:text-white hover:shadow-[0_0_14px_0_rgba(255,255,255,0.28)]",
         "focus-visible:border-white/80 focus-visible:text-white focus-visible:outline-none",
-        collapsed ? "mx-auto w-9" : "w-full"
+        collapsed ? "mx-auto w-9" : "w-full",
+        className
       )}
     >
       <Plus className="size-4" />

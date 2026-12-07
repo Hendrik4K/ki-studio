@@ -93,6 +93,33 @@ function localImageModel(
   }
 }
 
+/** "Transparent" (Qwen-Image 2.1, Hendrik 04.12.2026): the bridge wraps the prompt in the model card's RGBA
+    frame and keeps the alpha channel – a PNG with a see-through background. The dock shows it as its own pill. */
+function withTransparency(model: ModelEntry): ModelEntry {
+  const toPlatform = model.toPlatform
+  return {
+    ...model,
+    settings: {
+      ...model.settings,
+      transparent: { type: "boolean", default: false },
+    },
+    ...(toPlatform
+      ? {
+          toPlatform: (plane) => {
+            const request = toPlatform(plane)
+            return {
+              ...request,
+              body: {
+                ...request.body,
+                transparent: plane.settings.transparent === true,
+              },
+            }
+          },
+        }
+      : {}),
+  }
+}
+
 /** An AI model a tool can run on. */
 type Engine = {
   key: string
@@ -108,6 +135,8 @@ type Engine = {
   unavailable?: string
   /** settings that differ on this model (replace the tool's own of the same name) */
   settings?: ModelEntry["settings"]
+  /** all settings of this model instead of the tool's (a model with fixed steps has no step slider) */
+  ownSettings?: ModelEntry["settings"]
 }
 
 const BIREFNET: Engine = {
@@ -172,6 +201,22 @@ const REALESRGAN: Engine = {
   strengths:
     "Für echte Fotos: natürlicher Look, glättet Rauschen und Kompressionsspuren.",
   body: { style: "Foto" },
+}
+/** Qwen-Image 2.1 Turbo edits with the same weights it generates with (comfy-bruecke.py qwen21_edit_workflow):
+    8 fixed steps and CFG 1 – only the resolution (the pixel budget of the pictures) and the seed. */
+const QWEN21_EDIT: Engine = {
+  key: "qwen21",
+  name: "Qwen-Image 2.1 Turbo",
+  vramGb: 10,
+  params: "7 Mrd.",
+  released: "Nov. 2026",
+  strengths:
+    "Dasselbe Modell wie bei „Bild erzeugen“: bearbeitet genau nach Anweisung, hält Personen und Produkte erkennbar und kann Schrift im Bild ändern; bis zu drei Bilder als Vorlage. Ein durchsichtiges PNG bleibt durchsichtig. Nur Forschung und Ausprobieren (Qwen Research License).",
+  body: { modell: "qwen21" },
+  ownSettings: {
+    resolution: { type: "enum", values: ["1 MP", "2 MP"], default: "1 MP" },
+    ...tuningSettings({}),
+  },
 }
 /** Edits need the big model's file and memory: listed on this PC, but not selectable. */
 const QWEN_EDIT_HERE: Engine = {
@@ -417,7 +462,8 @@ const TOOLS: ToolSpec[] = [
     roles: { source: 1, reference: 3 },
     requiredRoles: ["source"],
     requirePrompt: true,
-    engines: EDIT_ENGINES,
+    // Qwen-Image 2.1 Turbo als zweites Modell (Hendrik 04.12.2026)
+    engines: [FLUX_EDIT, QWEN21_EDIT, QWEN_EDIT_HERE],
     laborEngine: QWEN_EDIT,
     settings: EDIT_SETTINGS,
   },
@@ -451,7 +497,7 @@ function toolModel(
     roles: spec.roles,
     requiredRoles: spec.requiredRoles,
     requirePrompt: spec.requirePrompt,
-    settings: { ...spec.settings, ...engine.settings },
+    settings: engine.ownSettings ?? { ...spec.settings, ...engine.settings },
     order,
     ...(spec.hidden ? { hidden: true } : {}),
     info: {
@@ -595,20 +641,25 @@ const models = [
     },
     true
   ),
-  localImageModel(
-    "local-qwen-image-2.1",
-    "Qwen-Image 2.1 Turbo (lokal)",
-    "local/qwen-image-2.1",
-    -5,
-    {
-      runsOn: "local",
-      vramGb: 10,
-      released: "Nov. 2026",
-      params: "7 Mrd.",
-      strengths:
-        "Neues Bildmodell von Alibaba: bis 2K, sehr gut bei Schrift im Bild und genauen Anweisungen; 8 feste Schritte.",
-    },
-    ["1 MP", "2 MP"]
+  withTransparency(
+    localImageModel(
+      "local-qwen-image-2.1",
+      "Qwen-Image 2.1 Turbo (lokal)",
+      "local/qwen-image-2.1",
+      -5,
+      {
+        runsOn: "local",
+        vramGb: 10,
+        released: "Nov. 2026",
+        params: "7 Mrd.",
+        strengths:
+          "Neues Bildmodell von Alibaba: bis 2K, sehr gut bei Schrift im Bild und genauen Anweisungen; 8 feste Schritte. Kann Bilder mit durchsichtigem Hintergrund (PNG) und nimmt bis zu vier Referenzbilder (@Bild1 … @Bild4). Nur Forschung und Ausprobieren (Qwen Research License).",
+      },
+      ["1 MP", "2 MP"],
+      {},
+      false,
+      4
+    )
   ),
   // Qwen-Image 2512 (20 GB) is too large for the 16 GB RX 7800 XT: offloading it crashed the GPU
   // on 2026-10-30. It runs on the lab PC instead (see above).

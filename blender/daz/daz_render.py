@@ -234,8 +234,16 @@ if OPT.get("hocker", "0") == "1" and sitzhoehe > 0.3:
         for poly in t.data.polygons:
             poly.use_smooth = True
 
-if not RAUM:  # Hohlkehle (nahtloser Studiohintergrund)
-    prof = [(-6.0 + i * 0.5, 0.0) for i in range(13)]
+# HDRI als sichtbarer Hintergrund statt Hohlkehle (Testchat 28.11.2026, nur mit hdri_hintergrund=1 – das Studio
+# schickt es nicht von selbst): die Figur steht auf einem unsichtbaren Schattenfänger, hinter ihr das Panorama
+HDRI_HINTERGRUND = not RAUM and OPT.get("hdri_hintergrund") == "1" and os.path.isfile(OPT.get("hdri", ""))
+if HDRI_HINTERGRUND:
+    bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, 0))
+    boden = bpy.context.object
+    boden.name = "Schattenfänger"
+    boden.is_shadow_catcher = True
+elif not RAUM:  # Hohlkehle (nahtloser Studiohintergrund)
+    prof =[(-6.0 + i * 0.5, 0.0) for i in range(13)]
     prof += [(1.6 * math.sin(math.radians(90 * i / 16)), 1.6 * (1 - math.cos(math.radians(90 * i / 16))))
              for i in range(1, 17)]
     prof += [(1.6, 1.6 + i * 0.6) for i in range(1, 8)]

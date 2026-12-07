@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
+import { SeedFeld, seedText } from "@/components/studio/seed-feld"
 import { CODE_SETTING_FOR } from "@/generation/catalog/models/local-code"
 import type { ModelEntry, SettingField } from "@/generation/catalog/types"
 import {
@@ -181,6 +182,10 @@ export function SettingsList({
 
 /** German name and a one-line explanation of the settings our models use. */
 const SETTING_TEXT: Record<string, [label: string, hint?: string]> = {
+  seed: [
+    "Seed",
+    "Startwert des Zufalls: gleiche Zahl, gleicher Prompt und gleiche Einstellungen ergeben das gleiche Bild – leer = jedes Mal neu",
+  ],
   aspectRatio: [
     "Seitenverhältnis",
     "Form des Bildes: quer, hoch oder quadratisch",
@@ -210,6 +215,10 @@ const SETTING_TEXT: Record<string, [label: string, hint?: string]> = {
   qualitaet: [
     "Qualität",
     "Schnell: 4 Schritte, der kürzeste Weg zu einem guten Video · Fein: 8 Schritte – feinere Details, rechnet etwa doppelt so lange",
+  ],
+  transparent: [
+    "Transparent",
+    "durchsichtiger Hintergrund: ein PNG mit Alphakanal, z. B. für Sticker, Logos und Freisteller (Qwen-Image 2.1)",
   ],
   ton: [
     "Ton",
@@ -285,9 +294,11 @@ function ShownRow({
   const current =
     field.type === "boolean"
       ? undefined
-      : typeof value === "string" || typeof value === "number"
-        ? value
-        : field.default
+      : field.type === "seed"
+        ? seedText(value)
+        : typeof value === "string" || typeof value === "number"
+          ? value
+          : field.default
   return (
     <div className="flex min-h-11 items-center justify-between gap-4 px-1 text-q-body-sm-medium">
       <SettingName name={name} />
@@ -393,6 +404,8 @@ function SettingTile({
         </span>
       </div>
     )
+  } else if (field.type === "seed") {
+    control = <SeedFeld value={value} onChange={onChange} />
   } else {
     control = (
       <SettingRow name={name} field={field} value={value} onChange={onChange} />
@@ -410,7 +423,10 @@ function SettingTile({
           ) : null}
           {!open ? (
             <span className="text-q-caption-sm-regular text-q-text-secondary/70">
-              Standard: {String(field.default).replace(".", ",")}
+              Standard:{" "}
+              {field.type === "seed"
+                ? "Zufall"
+                : String(field.default).replace(".", ",")}
             </span>
           ) : null}
         </span>
@@ -491,6 +507,13 @@ function SettingRow({
       </div>
     )
   }
+  if (field.type === "seed")
+    return (
+      <div className="flex min-h-11 items-center justify-between gap-4 px-1 text-q-body-sm-medium">
+        <SettingName name={name} />
+        <SeedFeld value={value} onChange={onChange} className="w-48" />
+      </div>
+    )
   const current = typeof value === "boolean" ? value : field.default
   return (
     <div className="flex min-h-11 items-center justify-between gap-4 px-1 text-q-body-sm-medium">

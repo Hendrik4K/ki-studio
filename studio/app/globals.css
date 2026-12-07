@@ -95,6 +95,24 @@
     background-color: var(--card);
     content-visibility: auto;
   }
+  /* Modell-Vorschau: graue Decke über einer Kachel, kommt und geht als Welle (justified-gallery.tsx) */
+  .vorschau-welle {
+    position: absolute;
+    z-index: 3;
+    pointer-events: none;
+    border-radius: var(--radius);
+    background-color: oklch(0.42 0 0);
+    animation: vorschau-welle ease-out both; /* Dauer und Verzögerung je Kachel aus dem Code */
+  }
+}
+
+@keyframes vorschau-welle {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes studio-pulse {

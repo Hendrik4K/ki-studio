@@ -65,6 +65,8 @@ mkdir -p "$R/.next"
 cp -a "$STUDIO/.next/standalone/." "$R/"
 cp -a "$STUDIO/.next/static" "$R/.next/static"
 cp -a "$STUDIO/public" "$R/public"
+# Hendriks Profilbild ist privat und darum nicht im Repo – aus dem PC-Ordner dazulegen (sonst fehlt es auf kiste)
+if [ -f "$REPO/studio/public/profilbild.jpg" ]; then cp -a "$REPO/studio/public/profilbild.jpg" "$R/public/"; fi
 log "übertrage Fassung $ID …"
 ssh "$KISTE" "mkdir -p ~/ki-studio-app/releases"
 nice -n 10 rsync -a --bwlimit=60000 "$ARBEIT/release/$ID" "$KISTE:ki-studio-app/releases/"
@@ -88,7 +90,9 @@ python3 -m py_compile "$Q/comfy-bruecke.py"
 grep -q 'KI_KISTE = STANDORT == "ki-kiste"' "$Q/comfy-bruecke.py" \
     || { log "Die Brücke in der Quelle kennt das Profil ki-kiste nicht – nichts umgeschaltet"; exit 1; }
 scp -q "$Q/comfy-bruecke.py" "$KISTE:ki-studio/comfy-bruecke.py"
-rsync -a "$Q/app-symbole" "$Q/blender" "$Q/ordner-symbole.py" "$KISTE:ki-studio/"
+# augen.json/aussehen.json tragen auf kiste die Pfade des Kontos hendrik4k – nicht mit den PC-Pfaden überschreiben
+rsync -a --exclude daz/augen.json --exclude daz/aussehen.json --exclude __pycache__ \
+    "$Q/app-symbole" "$Q/blender" "$Q/ordner-symbole.py" "$KISTE:ki-studio/"
 if [ -f "$Q/modelltraining/training.py" ]; then
     # Skripte des Modelltrainings (und musubi-tuner/hf, falls dabei); venv/ und modelle/ werden auf kiste einmal
     # eingerichtet (siehe LIESMICH.md) und hier nie angefasst

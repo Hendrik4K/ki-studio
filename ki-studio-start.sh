@@ -1,6 +1,7 @@
 #!/bin/sh
-# Startet das KI-Studio: Brücke und Studio im Hintergrund, ComfyUI mit Ladebalken und Symbol
+# Startet das KI-Studio: Brücke, Ollama und Studio im Hintergrund, ComfyUI mit Ladebalken und Symbol
 # im Infobereich. Sobald ComfyUI bereit ist, öffnet sich das Studio im Browser.
+# Mit --autostart (Anmeldung, ~/.config/autostart/comfyui.desktop): alles still starten, kein Browser.
 DIR="$HOME/ki-studio"
 RUN="${XDG_RUNTIME_DIR:-/tmp}"
 laeuft() { ss -ltn "sport = :$1" | grep -q LISTEN; }
@@ -19,4 +20,4 @@ i=0
 while ! laeuft 3000 && [ $i -lt 30 ]; do sleep 0.5; i=$((i + 1)); done
 
 export COMFYUI_OPEN_URL=http://127.0.0.1:3000
-exec python3 -I "$DIR/comfyui-tray.py"
+exec python3 -I "$DIR/comfyui-tray.py" "$@"

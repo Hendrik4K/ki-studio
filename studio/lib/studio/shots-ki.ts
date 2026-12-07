@@ -392,7 +392,16 @@ export function shotsKiCfg(block: Pick<FlowBlock, "treue">): number {
 export function shotKiPrompt(
   text: string,
   plan: ShotPlan,
-  opts: { farbe: string; spiegeln?: boolean }
+  opts: {
+    farbe: string
+    spiegeln?: boolean
+    /** Shooting: the camera sentence of „Kamera & Schärfe“ – it sets framing, angle and sharpness */
+    kamera?: string
+    /** Shooting: the look and the replacements of „Stil & Ersetzen“ */
+    stil?: string
+    /** Shooting: open aperture, focus on the person – the room must blur instead of being copied sharp */
+    unscharf?: boolean
+  }
 ): string {
   const nr = (ref: ShotRef) => `@Bild${plan.refs.indexOf(ref) + 1}`
   const von = (was: ShotRef["was"]) => plan.refs.find((r) => r.was === was)
@@ -433,8 +442,11 @@ export function shotKiPrompt(
   const detail = abstand === "detail"
   return [
     "Ein echtes, fotorealistisches Modefoto.",
+    // Shooting (Probelauf 02.12.2026): the look at the end was hardly seen – now right at the start
+    opts.stil ?? "",
     `Der Shot: ${worte}.`,
-    SHOT_AUSSCHNITT[abstand],
+    // Shooting: the camera of the sketch wins over the framing guessed from the words
+    opts.kamera ? `Kamera und Objektiv: ${opts.kamera}.` : SHOT_AUSSCHNITT[abstand],
     plan.refs.length && abstand !== "ganz"
       ? "Die Referenzbilder zeigen nur, wer und was im Bild ist – ihren Bildausschnitt nicht übernehmen."
       : "",
@@ -465,7 +477,10 @@ export function shotKiPrompt(
       ? `Sie trägt genau die Kleidung von ${nr(kleidung)}: derselbe Schnitt, derselbe Stoff, dieselben Farben und Details.`
       : "",
     raum
-      ? `Der Ort sieht genau so aus wie auf ${nr(raum)}, die Person steht natürlich darin, mit passendem Licht und Schatten.`
+      ? opts.unscharf
+        ? // Probelauf 02.12.2026: at f/1.4 FLUX copied the room pin-sharp from its picture
+          `Der Ort ist derselbe wie auf ${nr(raum)}, aber durch die weit offene Blende stark unscharf: der ganze Hintergrund verschwimmt zu weichem Bokeh, nur die Person ist scharf. Die Person steht natürlich darin, mit passendem Licht und Schatten.`
+        : `Der Ort sieht genau so aus wie auf ${nr(raum)}, die Person steht natürlich darin, mit passendem Licht und Schatten.`
       : plan.weg.some((r) => r.was === "raum") || szene
         ? ""
         : `Einfarbiger, nahtloser Studiohintergrund in der Farbe ${opts.farbe}, weiches Studiolicht.`,

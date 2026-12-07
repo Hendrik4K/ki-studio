@@ -10,6 +10,8 @@ Gibt es eine neue stabile ComfyUI-Version, bekommt das Symbol einen gelben Kreis
 Ist das KI-Studio 15 Minuten lang nicht geöffnet und rechnet nichts, wird ComfyUI beendet (Symbol grau);
 sobald die Studio-Seite wieder offen ist, startet es von selbst neu.
 Auch nach „ComfyUI beenden“ startet es wieder, sobald eine Studio-Seite offen ist (die Brücke ruft es auf).
+Stürzt ComfyUI im laufenden Betrieb ab (z. B. Grafikkarte hängt), startet der Wächter es still neu,
+höchstens zweimal in 30 Minuten; danach bleibt es aus und das Symbol meldet sich.
 
 --autostart: still starten (kein Ladefenster, kein Browser) – für die Anmeldung
 """
@@ -66,6 +68,10 @@ BRIDGE_IDLE = "http://127.0.0.1:8189/local/leerlauf"
 SLEEP_AFTER_S = int(os.environ.get("KI_STUDIO_RUHE_MINUTEN", "15")) * 60   # Variable nur zum Testen
 IDLE_CHECK_MS = 30_000     # solange ComfyUI läuft
 WAKE_CHECK_MS = 5_000      # solange es schläft: schnell wieder da, wenn die Seite aufgeht
+# Wächter: unerwarteter Absturz -> still neu starten, aber nicht endlos (sonst Absturzschleife bei Grafikkarten-Fehler)
+WATCH_MS = 10_000
+AUTO_RESTART_MAX = 2
+AUTO_RESTART_WINDOW_S = 30 * 60
 
 # Erkennungszeichen in der ComfyUI-Ausgabe -> (Fortschritt in %, Anzeige-Text)
 STAGES = [
@@ -239,6 +245,10 @@ class ComfyTray:
         self.check_timer.start()
         self.idle_timer = QTimer(interval=IDLE_CHECK_MS, timeout=self.check_idle)
         self.idle_timer.start()
+        self.auto_restarts = []   # Zeitpunkte der automatischen Neustarts
+        self.down_count = 0       # wie oft hintereinander ein übernommenes ComfyUI nicht antwortete
+        self.watch_timer = QTimer(interval=WATCH_MS, timeout=self.waechter)
+        self.watch_timer.start()
 
     # --- ComfyUI-Prozess -------------------------------------------------
     def laeuft_schon(self):
@@ -331,6 +341,36 @@ class ComfyTray:
             self.tray.setToolTip("ComfyUI ist abgestürzt – Rechtsklick: Neu starten")
             self.splash.error("Details stehen in der Ausgabe.")
             self.splash.show()
+
+    def waechter(self):
+        """Unerwartet beendetes ComfyUI erkennen und still neu starten (höchstens AUTO_RESTART_MAX-mal je Zeitfenster)."""
+        if not self.ready or self.sleeping or self.updating or self.timer.isActive():
+            self.down_count = 0
+            return
+        if self.proc is not None:
+            tot = self.proc.poll() is not None and not self.laeuft_schon()
+        else:
+            # übernommenes ComfyUI kennen wir nur über die Adresse: erst nach 3 Fehlversuchen (30 s) als tot werten
+            self.down_count = 0 if self.laeuft_schon() else self.down_count + 1
+            tot = self.down_count >= 3
+        if not tot:
+            return
+        self.down_count = 0
+        self.proc = None
+        jetzt = time.monotonic()
+        self.auto_restarts = [t for t in self.auto_restarts if jetzt - t < AUTO_RESTART_WINDOW_S]
+        if len(self.auto_restarts) >= AUTO_RESTART_MAX:
+            self.ready = False
+            self.tray.setToolTip("ComfyUI ist mehrmals abgestürzt – Rechtsklick: Neu starten")
+            self.tray.showMessage("ComfyUI", "ComfyUI ist mehrmals kurz hintereinander abgestürzt und bleibt "
+                                  "jetzt aus. Rechtsklick auf das Symbol: „ComfyUI neu starten“.",
+                                  QSystemTrayIcon.MessageIcon.Warning, 15_000)
+            return
+        self.auto_restarts.append(jetzt)
+        self.tray.showMessage("ComfyUI", "ComfyUI war abgestürzt und startet gerade neu.",
+                              QSystemTrayIcon.MessageIcon.Information, 8_000)
+        self.quiet = True   # kein Ladefenster, kein neuer Browser-Tab
+        self.start()
 
     def show_state(self):
         """Symbol und Hinweistext: gelber Kreis mit „!“, wenn ein Update bereitliegt; grau, solange es schläft."""

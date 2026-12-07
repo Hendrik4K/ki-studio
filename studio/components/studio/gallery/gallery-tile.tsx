@@ -43,6 +43,7 @@ import { VideoBadge } from "../video-badge"
 import type { TileRect } from "./justified-engine"
 import type { GalleryItem, LoadTier } from "./gallery-types"
 import { isLocalFile } from "@/lib/studio/helfer"
+import { isTransparentResult } from "@/lib/studio/gallery-items"
 
 /** The model whose picture a tile's watermark shows: the one that made it – for a tool's result the
     AI model it ran on ("3D-Ansicht veredeln · FLUX.2 Klein 4B"). */
@@ -93,7 +94,7 @@ export function detailOf(item: GalleryItem): GenerationDetail {
     createdAt: item.createdAt,
     settings: item.settings,
     location: item.location,
-    transparent: item.tool === "freistellen",
+    transparent: isTransparentResult(item),
   }
 }
 
@@ -230,8 +231,8 @@ function Placeholder() {
 function StillMedia({ item, tier }: { item: GalleryItem; tier: LoadTier }) {
   return (
     <>
-      {/* cut-outs are transparent: show it with the checkerboard */}
-      {item.tool === "freistellen" ? (
+      {/* cut-outs and RGBA pictures are transparent: show them with the checkerboard */}
+      {isTransparentResult(item) ? (
         <span className="absolute inset-0 q-checker" aria-hidden="true" />
       ) : (
         <Placeholder />

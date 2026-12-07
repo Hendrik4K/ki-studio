@@ -140,6 +140,9 @@ export type ActionTexts = {
   nameLabel?: string
   /** the delete item and its button – "Löschen" unless said otherwise ("Endgültig löschen") */
   deleteLabel?: string
+  /** "Ablegen" / "Wieder einblenden" unless said otherwise (Abläufe: "Archivieren" / "Freigeben") */
+  hideLabel?: string
+  showLabel?: string
 }
 
 const PROJECT_TEXTS: ActionTexts = {
@@ -149,6 +152,9 @@ const PROJECT_TEXTS: ActionTexts = {
     "Das Projekt verschwindet aus der Liste. Alles, was darin erzeugt wurde, bleibt erhalten – unter Bild, Video, Code und „Alle Generationen“, auch die Dateien auf der Festplatte.",
   deleteText:
     "Das Projekt und alles darin werden gelöscht: Websites, Spiele, Code, Bilder und Videos. Die Dateien auf der Festplatte wandern in den Papierkorb.",
+  // wie bei den Workflows (Hendrik 03.12.2026)
+  hideLabel: "Archivieren",
+  showLabel: "Freigeben",
 }
 
 /** Hover ⋯ menu on a sidebar row: Umbenennen, Anheften, Ablegen, Auflösen, Löschen – in this
@@ -210,7 +216,9 @@ export function ProjectActions({
           {onHide ? (
             <DropdownMenuItem onClick={() => onHide(!hidden)}>
               {hidden ? <ArchiveRestore /> : <Archive />}
-              {hidden ? "Wieder einblenden" : "Ablegen"}
+              {hidden
+                ? (texts.showLabel ?? "Wieder einblenden")
+                : (texts.hideLabel ?? "Ablegen")}
             </DropdownMenuItem>
           ) : null}
           {onDissolve ? (

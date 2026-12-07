@@ -55,6 +55,15 @@ export async function POST(request: Request): Promise<NextResponse> {
         // Kamerapositionen s2/s3 (Runde 6): checked like always, but at most the light's broad course
         ...(body.hoechstensWeich === true ? { hoechstens_weich: true } : {}),
       })
+    } else if (aktion === "schaerfe") {
+      // Shooting: the room behind the person blurs like a lens would
+      if (typeof body.bild !== "string" || typeof body.maske !== "string")
+        return failure(400, "Es fehlen das Foto oder die freigestellte Person.")
+      answer = await client.depthOfField({
+        bild: body.bild,
+        maske: body.maske,
+        staerke: typeof body.staerke === "number" ? body.staerke : 0,
+      })
     } else if (aktion === "ansichten") {
       const urls = Array.isArray(body.urls)
         ? body.urls.filter((url): url is string => typeof url === "string")

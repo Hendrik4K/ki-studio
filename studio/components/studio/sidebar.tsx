@@ -11,11 +11,11 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import type { ReactNode } from "react"
 import {
   Archive,
+  ArchiveRestore,
   BrainCircuit,
   Box,
   ChevronRight,
   ChevronsRight,
-  Pin,
   Clapperboard,
   AudioLines,
   Languages,
@@ -25,7 +25,6 @@ import {
   ImageIcon,
   Loader2,
   PanelLeftClose,
-  Plus,
   Settings,
   X,
 } from "lucide-react"
@@ -48,6 +47,7 @@ import {
   type WorkshopEntry,
 } from "@/lib/studio/fashion-flow"
 import { useKleiderschrankLauf } from "@/lib/studio/kleiderschrank-lauf"
+import { useSeitenleisteKlappen } from "@/generation/stores/seitenleiste-klappen"
 import { areaGlyph, useStudioSymbols } from "@/lib/studio/studio-symbole"
 import { shortName, useSystem, vramLabel } from "@/lib/studio/use-system"
 import {
@@ -85,6 +85,8 @@ export type WorkSurface = "image" | "video" | "code" | "3d"
 export type StudioView =
   | { kind: "home" }
   | { kind: "all" }
+  /** Beispielbilder eines Bildmodells (Klick auf den Stärken-Fächer im Modell-Menü) */
+  | { kind: "modell-galerie"; modelId: string }
   /** Fashion-Werkstatt: small flows from photo to tailor and from webshop to try-on */
   | { kind: "fashion" }
   | { kind: "workspace"; machine: Machine; surface: WorkSurface }
@@ -149,9 +151,9 @@ export interface StudioSidebarProps {
   onCreateProject: (name: string) => void | Promise<void>
   onRenameProject: (projectId: string, name: string) => void | Promise<void>
   onDeleteProject: (projectId: string) => void | Promise<void>
-  /** "Anheften": on top of the list, with a red pin */
+  /** "Anheften": on top of the list, and it stays when „Projekte“ is folded in */
   onPinProject?: (projectId: string, pinned: boolean) => void
-  /** "Ablegen": out of the list into "Abgelegt" – nothing is deleted */
+  /** "Archivieren": below the others, with the archive box – nothing is deleted */
   onHideProject?: (projectId: string, hidden: boolean) => void
   /** "Auflösen": the project leaves the list for good, its generations stay */
   onDissolveProject?: (projectId: string) => void
@@ -192,8 +194,10 @@ const ENTRY_TEXTS = {
     "Der Ablauf verschwindet aus der Seitenleiste. Was er gemacht hat, bleibt – unter „Alle Projekte“ in Fashion Max Planck und unter Ergebnisse auf der Festplatte.",
   deleteText:
     "Der Ablauf und seine fertigen Projekte (Mappen, Fotoserien, ZIPs) werden gelöscht – die Dateien wandern in den Papierkorb. Bilder in der Galerie bleiben. Nur den Ablauf entfernen und die Projekte behalten: „Auflösen“.",
-  // only offered under "Abgelegt": "Löschen" on a shown workflow puts it there first
+  // only offered for an archived workflow – „Archivieren“ puts it there first
   deleteLabel: "Endgültig löschen",
+  hideLabel: "Archivieren",
+  showLabel: "Freigeben",
 }
 
 const noSubscription = () => () => {}
@@ -259,6 +263,143 @@ function ZahlSymbol({ anzahl }: { anzahl: number }) {
     >
       {anzahl > 9 ? "9+" : anzahl}
     </span>
+  )
+}
+
+/** Folding in and out smoothly (Hendrik 03.12.2026): the row's height runs from 0 to its own and back,
+    it fades with it. While moving and while shut its content is clipped; standing open it is not (a
+    lifted row of the drag order casts its shadow beyond). `animiert` stays off until the page woke up,
+    so a remembered state stands there at once instead of unfolding on every load. */
+const KLAPP_MS = 300
+
+function Klappe({
+  offen,
+  animiert,
+  children,
+}: {
+  offen: boolean
+  animiert: boolean
+  children: ReactNode
+}) {
+  const [war, setWar] = useState(offen)
+  const [frei, setFrei] = useState(offen)
+  if (war !== offen) {
+    setWar(offen)
+    setFrei(false)
+  }
+  useEffect(() => {
+    if (!offen || frei) return
+    const uhr = setTimeout(() => setFrei(true), animiert ? KLAPP_MS + 40 : 0)
+    return () => clearTimeout(uhr)
+  }, [offen, frei, animiert])
+  return (
+    <div
+      inert={!offen}
+      className={cn(
+        // one column no wider than the sidebar: long names end in „…“ instead of running out
+        "grid grid-cols-[minmax(0,1fr)]",
+        animiert &&
+          "transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+        offen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+      )}
+    >
+      <div className={cn("min-h-0 min-w-0", !frei && "overflow-hidden")}>
+        <div className="pb-0.5">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+/** The title of a foldable area („Workflows“, „Projekte“) with the grey arrow on the right; folded
+    sidebar: a thin line that does the same. */
+function KlappKopf({
+  titel,
+  offen,
+  collapsed,
+  onToggle,
+  zuText,
+  aufText,
+}: {
+  titel: string
+  offen: boolean
+  collapsed: boolean
+  onToggle: () => void
+  zuText: string
+  aufText: string
+}) {
+  if (collapsed)
+    return (
+      <button
+        type="button"
+        aria-expanded={offen}
+        aria-label={`${titel} ${offen ? "einklappen" : "ausklappen"}`}
+        title={`${titel} ${offen ? "einklappen" : "ausklappen"}`}
+        onClick={onToggle}
+        className="mx-auto mb-1 flex h-3 w-8 items-center justify-center rounded focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <span aria-hidden className="h-px w-6 bg-white/10" />
+      </button>
+    )
+  return (
+    <button
+      type="button"
+      aria-expanded={offen}
+      onClick={onToggle}
+      title={offen ? zuText : aufText}
+      className="group/kopf flex items-center justify-between rounded-md px-1.5 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      {titel}
+      <ChevronRight
+        aria-hidden
+        className={cn(
+          "size-4 text-white/35 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/kopf:text-white/70",
+          offen && "rotate-90"
+        )}
+      />
+    </button>
+  )
+}
+
+/** An archived workflow's symbol (Hendrik 03.12.2026): grey archive box; under the mouse a green
+    „Freigeben“ that brings it back into the list. Folded sidebar: only the box. */
+function FreigebenSymbol({
+  collapsed,
+  title,
+  onFreigeben,
+}: {
+  collapsed: boolean
+  title: string
+  onFreigeben?: () => void
+}) {
+  const kasten = (
+    <span className="flex size-6 items-center justify-center rounded-md border border-white/10 bg-white/5 text-muted-foreground">
+      <Archive className="size-3.5" />
+    </span>
+  )
+  if (collapsed || !onFreigeben) return kasten
+  return (
+    <button
+      type="button"
+      data-zieh-nicht
+      aria-label={`${title} freigeben`}
+      title="Freigeben – wieder in die Liste"
+      onClick={(event) => {
+        event.stopPropagation()
+        onFreigeben()
+      }}
+      className="group/frei pointer-events-auto relative z-[2] block rounded-md focus-visible:outline-none"
+    >
+      {kasten}
+      <span
+        aria-hidden
+        className="absolute top-0 left-0 hidden h-6 overflow-hidden rounded-md bg-sidebar group-hover/frei:block group-focus-visible/frei:block"
+      >
+        <span className="flex h-full items-center gap-1 bg-primary/15 pr-2 pl-1.5 text-xs font-semibold whitespace-nowrap text-primary ring-1 ring-primary/50 ring-inset">
+          <ArchiveRestore className="size-3.5" />
+          Freigeben
+        </span>
+      </span>
+    </button>
   )
 }
 
@@ -631,7 +772,20 @@ export function StudioSidebar({
     }
   }, [])
   const [adding, setAdding] = useState(false)
-  const [entryShelfOpen, setEntryShelfOpen] = useState(false)
+  // „Workflows“ ausgeklappt (Hendrik 03.12.2026) – erst nach dem Aufwachen gelesen, wie die Abläufe
+  const offenGespeichert = useSeitenleisteKlappen((state) => state.offen)
+  const setWorkflowsOffen = useSeitenleisteKlappen((state) => state.setOffen)
+  const workflowsOffen = awake && offenGespeichert
+  const projekteGespeichert = useSeitenleisteKlappen((state) => state.projekteOffen)
+  const setProjekteOffen = useSeitenleisteKlappen((state) => state.setProjekteOffen)
+  const projekteOffen = awake && projekteGespeichert
+  // the folding moves only after the page woke up – the remembered state stands there at once
+  const [bereit, setBereit] = useState(false)
+  useEffect(() => {
+    if (!awake) return
+    const bild = requestAnimationFrame(() => setBereit(true))
+    return () => cancelAnimationFrame(bild)
+  }, [awake])
   // the areas' own glyphs (Speichereinstellungen › Symbol ändern)
   const glyphs = useStudioSymbols((state) => state.bereiche)
   const inWorkshop = view.kind === "fashion"
@@ -639,11 +793,21 @@ export function StudioSidebar({
     useFashionFlows.getState().setActive(id)
     onViewChange({ kind: "fashion" })
   }
-  const shownEntries = [
+  // the workflow open or running right now never vanishes from the list, even folded in
+  const laufend = workshopBusy ? (laufFlow ?? flowActive) : undefined
+  const bleibt = (e: WorkshopEntry) =>
+    (inWorkshop && e.id === flowActive) || e.id === laufend || ablaufReihe.includes(e.id)
+  // all of them in their order – pinned first, the archived ones below; folded in, only the pinned
+  // ones stay open, the others fold away (Klappe)
+  const entrySichtbar = (e: WorkshopEntry) =>
+    workflowsOffen || (!e.hidden && !!e.pinned) || bleibt(e)
+  const ordnung = [
     ...entries.filter((e) => !e.hidden && e.pinned),
     ...entries.filter((e) => !e.hidden && !e.pinned),
+    ...entries.filter((e) => e.hidden),
   ]
-  const shelvedEntries = entries.filter((e) => e.hidden)
+  // the drag order knows only the rows one sees
+  const shownEntries = ordnung.filter((e) => !e.hidden && entrySichtbar(e))
   // Runde 5c W4: hold a workflow, drag it, let go – the new order is kept with the workflows
   // (their list's order is the order, saved like every change of them)
   const reihe = useZiehReihe(
@@ -656,9 +820,6 @@ export function StudioSidebar({
         return { entries: [...vorne, ...s.entries.filter((e) => !neu.includes(e.id))] }
       })
   )
-  const entryShelfShown =
-    entryShelfOpen ||
-    (inWorkshop && shelvedEntries.some((e) => e.id === flowActive))
   // the row of a workflow: lit while open, with the run's ring and bar while it computes
   const flowRow = (
     id: string,
@@ -719,31 +880,27 @@ export function StudioSidebar({
       />
     )
   }
-  const pinMark = (
-    <span
-      aria-hidden
-      className="absolute -top-1.5 -right-1.5 flex size-3.5 items-center justify-center rounded-full bg-red-500 text-white shadow ring-2 ring-sidebar"
-    >
-      <Pin className="size-2" fill="currentColor" />
-    </span>
-  )
   const entryRow = (entry: WorkshopEntry) => {
     const patch = (change: Partial<WorkshopEntry>) =>
       useFashionFlows.getState().patchEntry(entry.id, change)
     return (
-      <div key={entry.id} {...(entry.hidden ? {} : reihe.griff(entry.id))}
-        className={cn("select-none", entry.hidden && "opacity-55",
+      <div key={entry.id} {...(entry.hidden || !entrySichtbar(entry) ? {} : reihe.griff(entry.id))}
+        className={cn("select-none",
           "data-[gezogen]:cursor-grabbing data-[gezogen]:rounded-lg data-[gezogen]:bg-sidebar data-[gezogen]:shadow-[0_10px_30px_-8px_rgba(0,0,0,0.8)] data-[gezogen]:ring-1 data-[gezogen]:ring-white/15")}>
         {flowRow(
           entry.id,
           entry.title,
-          <span className="relative block">
-            <EntryIcon
-              icon={entry.icon}
-              className={cn(entry.hidden && "grayscale")}
+          // archived: the archive symbol in place of its own; under the mouse a green „Freigeben“
+          // brings it back (Hendrik 03.12.2026) – pinned ones carry no red mark any more
+          entry.hidden ? (
+            <FreigebenSymbol
+              collapsed={collapsed}
+              title={entry.title}
+              onFreigeben={() => patch({ hidden: false })}
             />
-            {entry.pinned ? pinMark : null}
-          </span>,
+          ) : (
+            <EntryIcon icon={entry.icon} />
+          ),
           <ProjectActions
             projectName={entry.title}
             pinned={entry.pinned}
@@ -756,14 +913,9 @@ export function StudioSidebar({
                 ? undefined
                 : (hidden) => patch({ hidden, pinned: false })
             }
-            // "Löschen" puts a workflow under "Abgelegt", like into a bin (Hendrik, 19.11.2026) – only
-            // from there it leaves for good: "Auflösen" keeps its projects, "Endgültig löschen" not
+            // „Archivieren“ is the bin (Hendrik 19.11. / 03.12.2026) – only from the archive a
+            // workflow leaves for good: "Auflösen" keeps its projects, "Endgültig löschen" not.
             // „Blender-Modelle“ stays: the Vorlagen of every Blender-Modell block live there
-            onTrash={
-              entry.hidden || entry.id === BLENDER_MODELLE_ID
-                ? undefined
-                : () => patch({ hidden: true, pinned: false })
-            }
             onDissolve={
               entry.hidden
                 ? () => useFashionFlows.getState().removeEntry(entry.id)
@@ -787,35 +939,18 @@ export function StudioSidebar({
   // is no "Fashion-Werkstatt" row above them any more
   const workshop = (
     <>
-      {shownEntries.map(entryRow)}
-      {/* what lies under "Abgelegt" right above it, like a folder's content (19.11.2026) */}
-      {entryShelfShown ? shelvedEntries.map(entryRow) : null}
-      {shelvedEntries.length > 0 && !collapsed ? (
-        <button
-          type="button"
-          aria-expanded={entryShelfShown}
-          onClick={() => setEntryShelfOpen((open) => !open)}
-          title={
-            entryShelfShown
-              ? "Abgelegte Abläufe wieder einklappen"
-              : "Abgelegte und gelöschte Abläufe zeigen – wie ein Papierkorb: „Wieder einblenden“ holt einen zurück, erst „Endgültig löschen“ nimmt ihn ganz weg"
-          }
-          className="flex h-8 items-center gap-2 rounded-lg px-1.5 text-xs text-muted-foreground hover:bg-white/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          <ChevronRight
-            className={cn(
-              "size-3.5 transition-transform",
-              entryShelfShown && "rotate-90"
-            )}
-          />
-          <Archive className="size-3.5" />
-          Abgelegt
-          <span className="ml-auto tabular-nums">{shelvedEntries.length}</span>
-        </button>
-      ) : null}
-      <div className="pt-0.5">
-        <AddEntryButton collapsed={collapsed} onClick={() => setAdding(true)} />
-      </div>
+      {/* the archived ones under the others, with their names as one knows them */}
+      {ordnung.map((entry) => (
+        <Klappe key={entry.id} offen={entrySichtbar(entry)} animiert={bereit}>
+          {entryRow(entry)}
+        </Klappe>
+      ))}
+      {/* new workflows only while unfolded (Hendrik 03.12.2026) */}
+      <Klappe offen={workflowsOffen} animiert={bereit}>
+        <div className="pt-0.5">
+          <AddEntryButton collapsed={collapsed} onClick={() => setAdding(true)} />
+        </div>
+      </Klappe>
       <AddEntryDialog
         open={adding}
         onOpenChange={setAdding}
@@ -826,17 +961,17 @@ export function StudioSidebar({
       />
     </>
   )
-  // pinned first, then the rest in their order; shelved ones only when "Abgelegt" is open
-  // (or the one being looked at, so it never vanishes from under the open project)
-  const [shelfOpen, setShelfOpen] = useState(false)
-  const shownProjects = [
+  // Projekte like the workflows (Hendrik 03.12.2026): pinned first, then the rest, the archived ones
+  // below; folded in only the pinned ones (and the one being looked at, so it never vanishes)
+  const projektSichtbar = (p: MyProjectsProject) =>
+    projekteOffen ||
+    (!p.hidden && !!p.pinned) ||
+    (view.kind === "project" && view.projectId === p.id)
+  const projektOrdnung = [
     ...projects.filter((p) => !p.hidden && p.pinned),
     ...projects.filter((p) => !p.hidden && !p.pinned),
+    ...projects.filter((p) => p.hidden),
   ]
-  const shelved = projects.filter((p) => p.hidden)
-  const shelfShown =
-    shelfOpen ||
-    (view.kind === "project" && shelved.some((p) => p.id === view.projectId))
   return (
     <aside
       className={cn(
@@ -1062,47 +1197,33 @@ export function StudioSidebar({
         {/* below the PC (Hendrik 19.11.2026: the PC stays the same size, workflows keep growing) –
             Hendrik's workflows (Fashion-Werkstatt, the professor's studios …) as their own area,
             announced like "Dieser PC" below – collapsed, a thin line keeps them apart from Home */}
-        <div className="flex flex-col gap-0.5">
-          {!collapsed ? (
-            <span className="px-1.5 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Workflows
-            </span>
-          ) : (
-            <span aria-hidden className="mx-auto mb-1 h-px w-6 bg-white/10" />
-          )}
+        <div className="flex flex-col">
+          {/* the grey arrow on the right folds the workflows in and out (Hendrik 03.12.2026) */}
+          <KlappKopf
+            titel="Workflows"
+            offen={workflowsOffen}
+            collapsed={collapsed}
+            onToggle={() => setWorkflowsOffen(!workflowsOffen)}
+            zuText="Einklappen – nur die angehefteten Abläufe bleiben stehen"
+            aufText="Ausklappen – alle Abläufe, auch die archivierten, und das Plus für neue"
+          />
           {workshop}
         </div>
 
-        <div className="flex flex-col gap-0.5">
-          <div
-            className={cn(
-              "flex items-center justify-between px-1.5 pb-1",
-              collapsed && "justify-center px-0"
-            )}
-          >
-            {!collapsed ? (
-              <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                Projekte
-              </span>
-            ) : null}
-            <ProjectCreateModal
-              onCreate={onCreateProject}
-              trigger={
-                <button
-                  type="button"
-                  aria-label="Neues Projekt"
-                  className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                >
-                  <Plus className="size-4" />
-                </button>
-              }
-            />
-          </div>
-          {[...shownProjects, ...(shelfShown ? shelved : [])].map((project) => (
-            <div
+        <div className="flex flex-col">
+          <KlappKopf
+            titel="Projekte"
+            offen={projekteOffen}
+            collapsed={collapsed}
+            onToggle={() => setProjekteOffen(!projekteOffen)}
+            zuText="Einklappen – nur die angehefteten Projekte bleiben stehen"
+            aufText="Ausklappen – alle Projekte, auch die archivierten, und das Plus für neue"
+          />
+          {projektOrdnung.map((project) => (
+            <Klappe
               key={project.id}
-              // shelved: still there and openable, but grey
-              className={cn(project.hidden && "opacity-55")}
+              offen={projektSichtbar(project)}
+              animiert={bereit}
             >
               <Row
                 collapsed={collapsed}
@@ -1115,16 +1236,22 @@ export function StudioSidebar({
                 ariaLabel={
                   project.name +
                   (project.pinned ? " (angeheftet)" : "") +
-                  (project.hidden ? " (abgelegt)" : "")
+                  (project.hidden ? " (archiviert)" : "")
                 }
                 start={
-                  <span className="relative block">
-                    <span
-                      className={cn(
-                        "flex size-6 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-white/5 text-[11px] font-semibold text-muted-foreground",
-                        project.hidden && "grayscale"
-                      )}
-                    >
+                  // archived: the archive box with the green „Freigeben“; no red pin any more
+                  project.hidden ? (
+                    <FreigebenSymbol
+                      collapsed={collapsed}
+                      title={project.name}
+                      onFreigeben={
+                        onHideProject
+                          ? () => onHideProject(project.id, false)
+                          : undefined
+                      }
+                    />
+                  ) : (
+                    <span className="flex size-6 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-white/5 text-[11px] font-semibold text-muted-foreground">
                       {project.cover ? (
                         <img
                           src={project.cover}
@@ -1135,16 +1262,7 @@ export function StudioSidebar({
                         project.name.slice(0, 1).toUpperCase()
                       )}
                     </span>
-                    {project.pinned ? (
-                      // the red pin stuck into the corner of its picture
-                      <span
-                        aria-hidden
-                        className="absolute -top-1.5 -right-1.5 flex size-3.5 items-center justify-center rounded-full bg-red-500 text-white shadow ring-2 ring-sidebar"
-                      >
-                        <Pin className="size-2" fill="currentColor" />
-                      </span>
-                    ) : null}
-                  </span>
+                  )
                 }
                 title={project.name}
                 meta={project.generationCount.toLocaleString("de-DE")}
@@ -1173,36 +1291,27 @@ export function StudioSidebar({
                   />
                 }
               />
-            </div>
+            </Klappe>
           ))}
-          {shelved.length > 0 && !collapsed ? (
-            <button
-              type="button"
-              aria-expanded={shelfShown}
-              onClick={() => setShelfOpen((open) => !open)}
-              title={
-                shelfShown
-                  ? "Abgelegte Projekte wieder einklappen"
-                  : "Abgelegte Projekte zeigen – nichts davon ist gelöscht"
-              }
-              className="mt-0.5 flex h-8 items-center gap-2 rounded-lg px-1.5 text-xs text-muted-foreground hover:bg-white/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <ChevronRight
-                className={cn(
-                  "size-3.5 transition-transform",
-                  shelfShown && "rotate-90"
-                )}
+          <Klappe offen={projekteOffen} animiert={bereit}>
+            {projects.length === 0 && !collapsed ? (
+              <p className="px-1.5 py-1 text-xs text-muted-foreground">
+                Noch keine Projekte.
+              </p>
+            ) : null}
+            <div className="pt-0.5">
+              <ProjectCreateModal
+                onCreate={onCreateProject}
+                trigger={
+                  <AddEntryButton
+                    collapsed={collapsed}
+                    label="Neues Projekt"
+                    title="Neues Projekt anlegen"
+                  />
+                }
               />
-              <Archive className="size-3.5" />
-              Abgelegt
-              <span className="ml-auto tabular-nums">{shelved.length}</span>
-            </button>
-          ) : null}
-          {projects.length === 0 && !collapsed ? (
-            <p className="px-1.5 py-1 text-xs text-muted-foreground">
-              Noch keine Projekte.
-            </p>
-          ) : null}
+            </div>
+          </Klappe>
         </div>
       </nav>
 

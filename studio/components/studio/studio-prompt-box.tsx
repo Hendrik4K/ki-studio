@@ -115,8 +115,11 @@ import { DropGlow } from "./drop-glow"
 import { BritishFlag, GermanFlag, NoFlag } from "./language-flags"
 import { PromptBox, type PromptBoxSurface } from "./prompt-box"
 import { Ticker, tickerSpeedAt } from "./ticker"
+import { TransparentPill } from "./transparent-pill"
 import { WaveText } from "./wave-text"
 import { SettingsDialog, settingLabel } from "./settings-dialog"
+import { SeedFeld } from "./seed-feld"
+import { StaerkenFaecher } from "./staerken-faecher"
 import { ModelIcon } from "./symbol-picker"
 import {
   WorkflowButton,
@@ -456,6 +459,8 @@ export function PillSelect({
     description?: string
     /** a further line under the description, e.g. what the model can be set to (Vocals) */
     extra?: ReactNode
+    /** right of the text, e.g. the Stärken-Fächer with example pictures of an image model */
+    aside?: ReactNode
     icon?: ReactNode
   }[]
   onValueChange: (value: string) => void
@@ -640,6 +645,7 @@ export function PillSelect({
                 <OptionLabel option={option} />
               </SelectItemText>
             )}
+            {option.aside}
           </SelectItem>
         ))}
       </SelectContent>
@@ -807,6 +813,16 @@ function DockSetting({
       />
     )
   }
+  // Seed (Hendrik 04.12.2026): angehakt in „Alle Einstellungen“ steht er hier zum Eintippen – leer = Zufall
+  if (field.type === "seed")
+    return (
+      <PromptBox.Pill render={<div role="group" aria-label={label} />}>
+        <span className="flex items-center gap-1.5">
+          {label}
+          <SeedFeld value={value} onChange={onChange} kompakt />
+        </span>
+      </PromptBox.Pill>
+    )
   return null
 }
 
@@ -2620,6 +2636,8 @@ export function StudioPromptBox({
             // for a moment, then the new name slides in – this is another AI model now
             switchKey={model.id}
             switchGroup="model"
+            // as wide as needed: the Stärken-Fächer sits right of the text instead of squeezing it
+            popupClassName="w-max max-w-[calc(100vw-2rem)]"
             header={
               model.info?.runsOn === "local" ? (
                 <ModelsFolderRow surface={model.surface} />
@@ -2639,6 +2657,7 @@ export function StudioPromptBox({
                   : entry.label,
                 description: entry.info?.unavailable ?? modelDescription(entry),
                 extra: <CapabilityBubbles model={entry} />,
+                aside: <StaerkenFaecher modelId={entry.id} />,
                 disabled: Boolean(entry.info?.unavailable),
                 hoverText: entry.info?.strengths ?? entry.tool?.hint,
                 icon: (
@@ -2659,6 +2678,13 @@ export function StudioPromptBox({
             <SoundPill
               on={(settings.ton ?? model.settings.ton.default) !== false}
               onToggle={(on) => onSettingChange("ton", on)}
+            />
+          ) : null}
+          {/* Qwen-Image 2.1: "Transparent" makes a PNG with a see-through background */}
+          {model.settings.transparent?.type === "boolean" ? (
+            <TransparentPill
+              on={settings.transparent === true}
+              onToggle={(on) => onSettingChange("transparent", on)}
             />
           ) : null}
           {/* The settings ticked in "Alle Einstellungen" (default: aspect ratio and

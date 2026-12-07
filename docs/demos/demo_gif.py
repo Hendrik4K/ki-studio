@@ -2,10 +2,14 @@
 
 Ablauf (Schleife): Titel → je Beispiel: Prompt ploppt mittig auf → Computer ploppt auf und wackelt (Prompt rückt
 nach links) → Bild entsteht aus Rauschen → fertiges Bild → alles fliegt raus → nächstes Beispiel … → Titel.
-Aufruf:  python3 -I docs/demos/demo_gif.py docs/demos/bild.gif
-Probe-Einzelbilder:  python3 -I docs/demos/demo_gif.py x --probe 3.0 7.5
+Beim Bereich 3D wird statt des Prompts ein Foto eingeworfen; das Modell entsteht als Punkte → Klötzchen (Voxel)
+→ mit Textur und dreht sich dabei (Bilder aus dem echten Dreh-Video des Laufs).
+Aufruf:  python3 -I docs/demos/demo_gif.py bild docs/demos/bild.gif      (oder: 3d docs/demos/3d.gif)
+Galerie-Kacheln 3D:  python3 -I docs/demos/demo_gif.py 3d-galerie docs/demos/3d
+Probe-Einzelbilder:  python3 -I docs/demos/demo_gif.py 3d x --probe 3.0 7.5
 Gezeichnet wird in doppelter Größe (glatte Kanten); ffmpeg macht daraus GIF (eine Farbtafel) und MP4."""
-import math, os, subprocess, sys, tempfile
+import json, math, os, subprocess, sys, tempfile
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H, S = 1260, 540, 2           # 21:9
@@ -18,21 +22,42 @@ AUSGABE = os.path.expanduser("~/ki-studio/ComfyUI/output/")
 BG, KARTE, RAND = (19, 20, 22), (28, 30, 33), (52, 56, 62)
 TEXT, GRAU, LIME = (255, 255, 255), (130, 130, 130), (209, 254, 23)
 PINK, ORANGE = (255, 92, 176), (255, 138, 42)
+BLENDER = (232, 125, 13)          # Blenders Orange, wie im Studio (BLENDER_ORANGE in licht-stufen-block.tsx)
 
-BEREICH = "BILD"
-UNTERZEILE = "Text rein – Bild raus. Lokal auf deinem PC."
-# echte Läufe aus dem Studio (Datei, Modell, Schritte, Rechner, Prompt kurz auf Deutsch)
-BEISPIELE = [
-    ("studio/krea2_00041_.png", "Krea 2 Turbo", 12, "lokal · RX 7800 XT",
-     "Kinoszene: winzige Ramen-Bar in Tokio bei Nacht, alter Koch, Dampf, Regen am Fenster, Neonschild „RAMEN“"),
-    ("studio/labor/590e5dcf_zimage_00002_.png", "Z-Image-Turbo", 8, "lokal · Labor-PC",
-     "Ein Eichhörnchen als Wissenschaftler im Labor, mit Schutzbrille, warmes Licht, sehr detailliert"),
-    ("studio/flux2klein_00085_.png", "FLUX.2 Klein", 6, "lokal · RX 7800 XT",
-     "Highspeed-Foodfoto: ein reifer Pfirsich klatscht ins Wasser, Tropfen eingefroren, tiefes Petrol"),
-]
-
-# Zeitplan je Beispiel (Sekunden ab Beispielbeginn)
-B_PC, B_BILD, B_FERTIG, B_RAUS, B_DAUER = 1.5, 2.8, 4.5, 5.9, 6.5
+# echte Läufe aus dem Studio, je Bereich: Titel, Unterzeile, Zeitplan und Beispiele
+BEREICHE = {
+    "bild": dict(
+        titel="BILD", unterzeile="Text rein – Bild raus. Lokal auf deinem PC.",
+        # Zeitplan je Beispiel (Sekunden ab Beispielbeginn): Computer, Ergebnis, fertig, raus, Ende
+        zeiten=(1.5, 2.8, 4.5, 5.9, 6.5),
+        # (Datei, Modell, Schritte, Rechner, Prompt kurz auf Deutsch)
+        beispiele=[
+            ("studio/krea2_00041_.png", "Krea 2 Turbo", 12, "lokal · RX 7800 XT",
+             "Kinoszene: winzige Ramen-Bar in Tokio bei Nacht, alter Koch, Dampf, Regen am Fenster, Neonschild „RAMEN“"),
+            ("studio/labor/590e5dcf_zimage_00002_.png", "Z-Image-Turbo", 8, "lokal · Labor-PC",
+             "Ein Eichhörnchen als Wissenschaftler im Labor, mit Schutzbrille, warmes Licht, sehr detailliert"),
+            ("studio/flux2klein_00085_.png", "FLUX.2 Klein", 6, "lokal · RX 7800 XT",
+             "Highspeed-Foodfoto: ein reifer Pfirsich klatscht ins Wasser, Tropfen eingefroren, tiefes Petrol"),
+        ]),
+    "3d": dict(
+        titel="3D", unterzeile="Foto rein – 3D-Modell raus. Lokal auf deinem PC.",
+        zeiten=(1.3, 4.2, 6.3, 8.6, 9.2),
+        blender=2.6,
+        fps=12,               # das Drehen und die UV-Karte kosten viel GIF-Größe, 12 Bilder/s reichen          # dazwischen ploppt Blender auf (orange) und sortiert das Netz
+        # (Foto aus ComfyUI/input, Lauf in output/studio/3d, Name, Rechner) – Rechenzeit steht im Lauf
+        beispiele=[
+            ("flux2klein_00135_.png", "2026-11-07_08-23-10", "Goldene Ananas", "lokal · RX 7800 XT"),
+            ("flux2klein_00127_.png", "2026-11-07_07-35-55", "Marmorbüste", "lokal · RX 7800 XT"),
+            ("flux2klein_00125_.png", "2026-11-07_07-23-25", "Chesterfield-Sessel", "lokal · RX 7800 XT"),
+        ]),
+}
+NAME = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in BEREICHE else "bild"
+_B = BEREICHE[NAME]
+BEREICH, UNTERZEILE, BEISPIELE = _B["titel"], _B["unterzeile"], _B["beispiele"]
+B_PC, B_BILD, B_FERTIG, B_RAUS, B_DAUER = _B["zeiten"]
+B_BLENDER = _B.get("blender")
+FPS = _B.get("fps", FPS)
+STARTS = [0.0, B_PC] + ([B_BLENDER] if B_BLENDER else []) + [B_BILD]   # wann welche Karte aufploppt
 TITEL = 1.9
 DAUER = TITEL + B_DAUER * len(BEISPIELE)
 N = int(FPS * DAUER)
@@ -73,23 +98,49 @@ def mix(a, b, t):
 
 # ---------- Hintergrund: Punktraster, nach oben rechts dichter und heller ----------
 RASTER = 22
+BG_TEILER = 4
 
 
-_HINTERGRUND = None
+_RASTER_CACHE = {}
 
 
-def hintergrund(t):
-    """steht still – ein wanderndes Raster würde jedes GIF-Bild komplett ändern (13 MB statt ~5 MB)."""
-    global _HINTERGRUND
-    if _HINTERGRUND is None:
-        _HINTERGRUND = _raster()
-    return _HINTERGRUND.copy()
+def _funkeln(ix, iy):
+    """feste Zufallswerte je Punkt: funkelt er überhaupt, Takt, Phase"""
+    h = (ix * 73856093) ^ (iy * 19349663)
+    h = (h ^ (h >> 13)) * 1274126177 & 0xFFFFFFFF
+    return (h % 1000) / 1000, 2.6 + (h >> 10) % 400 / 100, (h >> 20) % 1000 / 1000
 
 
-def _raster():
+def hintergrund(t, fps=15):
+    """Punktraster, das gleichmäßig nach oben rechts zieht – je Bild genau ein Pixel, so ruckelt nichts –
+    nach oben rechts heller; einzelne Punkte funkeln zufällig kurz auf wie Sterne."""
+    v = int(t * fps) // BG_TEILER   # alle BG_TEILER Bilder einen Pixel weiter: ruhige Drift, kleines GIF
+    rest = v % RASTER
+    if rest not in _RASTER_CACHE:
+        _RASTER_CACHE[rest] = _raster(rest)
+    img = _RASTER_CACHE[rest].copy()
+    d = ImageDraw.Draw(img)
+    for iy in range((-2 * RASTER + v) // RASTER, (H + 2 * RASTER + v) // RASTER + 1):
+        for ix in range((-2 * RASTER - v) // RASTER, (W + 2 * RASTER - v) // RASTER + 1):
+            anteil, takt, phase = _funkeln(ix, iy)
+            if anteil > 0.045:          # nur einzelne Punkte funkeln
+                continue
+            q = math.sin(2 * math.pi * (round(t * fps / 2) * 2 / fps / takt + phase))   # Funkeln im 2-Bilder-Takt
+            if q < 0.75:
+                continue
+            q = ((q - 0.75) / 0.25) ** 2
+            x, y = ix * RASTER + v, iy * RASTER - v
+            k = clamp((x / W) * 0.6 + (1 - y / H) * 0.4)
+            grund = mix(BG, (70, 74, 82), 0.25 + 0.75 * k ** 1.4)
+            for r, ziel, staerke in ((4.5, (52, 58, 46), 0.5), (2.6, (110, 122, 84), 0.55), (1.5 + 0.5 * k, (214, 232, 170), 0.9)):
+                rr = r * (0.6 + 0.4 * q)
+                d.ellipse([(x - rr) * S, (y - rr) * S, (x + rr) * S, (y + rr) * S], fill=mix(grund, ziel, staerke * q))
+    return img
+
+
+def _raster(versatz):
     img = Image.new("RGB", (W * S, H * S), BG)
     d = ImageDraw.Draw(img)
-    versatz = 0
     for gy in range(-2, H // RASTER + 3):
         for gx in range(-2, W // RASTER + 3):
             x, y = gx * RASTER + versatz, gy * RASTER - versatz
@@ -115,11 +166,11 @@ def verlauf_text(text, px):
     return farbe.crop((l, o, r, u))
 
 
-def karte(breite, hoehe, glanz=0.0):
+def karte(breite, hoehe, glanz=0.0, rand=RAND, akzent=LIME):
     b, h = int(breite * S), int(hoehe * S)
     k = Image.new("RGBA", (b, h), (0, 0, 0, 0))
     ImageDraw.Draw(k).rounded_rectangle([0, 0, b - 1, h - 1], radius=18 * S, fill=KARTE + (255,),
-                                        outline=mix(RAND, LIME, glanz) + (255,), width=int((1.5 + 1.5 * glanz) * S))
+                                        outline=mix(rand, akzent, glanz) + (255,), width=int((1.5 + 1.5 * glanz) * S))
     return k
 
 
@@ -216,7 +267,171 @@ def karte_bild(bild, schritte, fortschritt, fertig, wachsen):
     return k
 
 
-BILDER = [Bild(b[0]) for b in BEISPIELE]
+# ---------- Bereich 3D: Foto rein, sich drehendes Modell raus ----------
+EINGABE = os.path.expanduser("~/ki-studio/ComfyUI/input/")
+DREH = 400          # Kantenlänge der Drehbilder im Speicher
+
+
+class Modell:
+    """Ein echter TRELLIS.2-Lauf: Eingabefoto, Angaben aus der Lauf-Datei und das Dreh-Video als Einzelbilder."""
+    def __init__(self, foto, lauf):
+        self.pfad = next((pf for pf in (os.path.join(EINGABE, foto), os.path.join(AUSGABE, "studio", foto))
+                          if os.path.exists(pf)), os.path.join(EINGABE, foto))   # hochgeladen oder im Studio erzeugt
+        self.foto = Image.open(self.pfad).convert("RGB")
+        self.foto.thumbnail((600, 600), Image.LANCZOS)
+        ordner = os.path.join(AUSGABE, "studio/3d")
+        angaben = json.load(open(os.path.join(ordner, lauf + ".json")))
+        self.sekunden, self.flaechen = angaben["rechenzeit"], angaben["flaechen"]
+        uv = angaben.get("uv") or {}   # Blenders „UV aufräumen“: Netz verkleinern, Teile sortieren, Textur backen
+        if uv:
+            self.uv_bilder = [Image.open(os.path.join(ordner, angaben["dateien"][k])).convert("RGB").resize((DREH, DREH), Image.LANCZOS)
+                              for k in ("uv_vorher", "uv_nachher")]
+            self.teile = (uv["vorher"]["inseln"], uv["nachher"]["inseln"])
+            self.flaechen_neu, self.sekunden = uv["nachher"]["flaechen"], self.sekunden + uv["sekunden"]
+        video = os.path.join(ordner, angaben["dateien"]["drehung"])
+        w, h = map(int, subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                        "stream=width,height", "-of", "csv=p=0", video],
+                                       check=True, capture_output=True, text=True).stdout.split(","))
+        roh = subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                             check=True, capture_output=True).stdout
+        bilder = np.frombuffer(roh, np.uint8).reshape(-1, h, w, 3)
+        self.grund = tuple(int(v) for v in bilder[0, 3, 3])
+        # enger zuschneiden: Rahmen um alles, was sich in irgendeinem Bild vom Hintergrund abhebt, + etwas Luft
+        jemals = (np.abs(bilder.astype(np.int16) - self.grund).sum(-1) > 30).any(0)
+        ys, xs = np.nonzero(jemals)
+        seite = min(w, h, int(max(ys.max() - ys.min(), xs.max() - xs.min()) * 1.18))
+        x0 = int(clamp((xs.min() + xs.max() - seite) / 2, 0, w - seite))
+        y0 = int(clamp((ys.min() + ys.max() - seite) / 2, 0, h - seite))
+        self.bilder = np.stack([np.asarray(Image.fromarray(b[y0:y0 + seite, x0:x0 + seite]).resize((DREH, DREH), Image.LANCZOS))
+                                for b in bilder])
+        self.zufall = np.random.default_rng(len(lauf)).random((DREH // 8, DREH // 8))
+
+    def bild(self, t):   # 24 Bilder je Sekunde wie im Video
+        return self.bilder[int(t * 24) % len(self.bilder)]
+
+    def aufbau(self, t, f, groesse):
+        """f 0…0.4 Punkte erscheinen, 0.4…0.75 Klötzchen werden feiner, 0.75…1 volle Textur."""
+        fr = self.bild(t)
+        if f < 0.4:
+            img = Image.new("RGB", (groesse, groesse), self.grund)
+            d = ImageDraw.Draw(img)
+            maske = np.abs(fr.astype(int) - self.grund).sum(-1) > 30
+            q, k, r = ease_out(f / 0.4), groesse / DREH, groesse / 140
+            for gy in range(DREH // 8):
+                for gx in range(DREH // 8):
+                    y, x = gy * 8 + 4, gx * 8 + 4
+                    if maske[y, x] and self.zufall[gy, gx] < q:
+                        d.ellipse([x * k - r, y * k - r, x * k + r, y * k + r], fill=tuple(int(v) for v in fr[y, x]))
+            return img
+        voll = Image.fromarray(fr)
+        b = int(round(20 - 16 * ease_io((f - 0.4) / 0.35)))      # Klötzchengröße 20 → 4
+        klein = voll.resize((DREH // b, DREH // b), Image.BOX)
+        img = klein.resize((groesse, groesse), Image.NEAREST)
+        d = ImageDraw.Draw(img, "RGBA")
+        schritt = groesse / (DREH // b)
+        for i in range(1, DREH // b):   # Fugen zwischen den Klötzchen
+            d.line([(i * schritt, 0), (i * schritt, groesse)], fill=self.grund + (110,), width=max(1, S))
+            d.line([(0, i * schritt), (groesse, i * schritt)], fill=self.grund + (110,), width=max(1, S))
+        if f > 0.75:
+            img = Image.blend(img, voll.resize((groesse, groesse), Image.LANCZOS), ease_io((f - 0.75) / 0.25))
+        return img
+
+
+def runde_ecken(img, radius):
+    m = Image.new("L", img.size, 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, img.width - 1, img.height - 1], radius=radius, fill=255)
+    return m
+
+
+def karte_foto(modell, name):
+    k = karte(236, 292)
+    d = ImageDraw.Draw(k)
+    d.text((22 * S, 18 * S), "FOTO", font=font(13, "Bold"), fill=LIME)
+    f = modell.foto.resize((206 * S, 206 * S), Image.LANCZOS)
+    k.paste(f, (15 * S, 46 * S), runde_ecken(f, 12 * S))
+    d.text((22 * S, 260 * S), name, font=font(17, "Medium"), fill=TEXT)
+    return k
+
+
+def karte_modell(modell, t, fortschritt, fertig, wachsen):
+    bb = int(236 + 62 * wachsen)
+    k = karte(bb + 30, bb + 72, glanz=fertig)
+    inhalt = modell.aufbau(t, clamp(fortschritt), bb * S)
+    k.paste(inhalt, (15 * S, 15 * S), runde_ecken(inhalt, 12 * S))
+    d = ImageDraw.Draw(k)
+    y = (bb + 30) * S
+    if fertig > 0:
+        d.text((15 * S, y), "Fertig", font=font(18, "Bold"), fill=mix(TEXT, LIME, fertig))
+        m, s = divmod(modell.sekunden, 60)
+        d.text((15 * S + font(18).getlength("Fertig  "), y + 3 * S),
+               f"GLB · UV · {round(getattr(modell, 'flaechen_neu', modell.flaechen) / 1000)}k Flächen · {m}:{s:02d} min", font=font(13, "Regular"), fill=GRAU)
+    else:
+        stufe = "Punkte setzen" if fortschritt < 0.4 else "Form aus Voxeln" if fortschritt < 0.75 else "Textur backen"
+        d.text((15 * S, y), stufe, font=font(16, "Bold"), fill=TEXT)
+        d.rounded_rectangle([15 * S, y + 26 * S, (15 + bb) * S, y + 31 * S], radius=3 * S, fill=(42, 45, 50))
+        d.rounded_rectangle([15 * S, y + 26 * S, 15 * S + int(bb * S * clamp(fortschritt)), y + 31 * S],
+                            radius=3 * S, fill=LIME)
+    return k
+
+
+def tausender(n):
+    return f"{n:,}".replace(",", " ")
+
+
+def karte_blender(modell, f, arbeitet):
+    """Blender sortiert das Netz: eine Linie fährt über die UV-Karte, dahinter liegen die aufgeräumten Teile."""
+    k = karte(252, 300, glanz=0.9 if arbeitet else 0.45, rand=mix(RAND, BLENDER, 0.35), akzent=BLENDER)
+    d = ImageDraw.Draw(k)
+    d.text((22 * S, 18 * S), "BLENDER", font=font(13, "Bold"), fill=BLENDER)
+    seite, f = 222, clamp(f)
+    x = int(seite * S * ease_io(f))
+    vorher, nachher = (b.resize((seite * S, seite * S), Image.LANCZOS) for b in modell.uv_bilder)
+    uv = vorher.copy()
+    if x > 0:
+        uv.paste(nachher.crop((0, 0, x, seite * S)), (0, 0))
+    if 0 < f < 1:
+        ImageDraw.Draw(uv).rectangle([x - 2 * S, 0, x + S, seite * S], fill=BLENDER)
+    k.paste(uv, (15 * S, 44 * S), runde_ecken(uv, 10 * S))
+    q = ease_io(f)
+    teile = int(modell.teile[0] + (modell.teile[1] - modell.teile[0]) * q)
+    flaechen = int(modell.flaechen + (modell.flaechen_neu - modell.flaechen) * q)
+    d.text((22 * S, 274 * S), "Mesh sortiert" if f >= 1 else "Mesh sortieren", font=font(16, "Bold"),
+           fill=mix(TEXT, BLENDER, 0.25))
+    d.text((22 * S + font(16).getlength("Mesh sortieren  "), 277 * S), f"{tausender(teile)} Teile · {round(flaechen / 1000)}k",
+           font=font(12, "Regular"), fill=GRAU)
+    return k
+
+
+if NAME == "3d":
+    MODELLE = [Modell(b[0], b[1]) for b in BEISPIELE]
+else:
+    BILDER = [Bild(b[0]) for b in BEISPIELE]
+
+
+def karten_von(nr, t):
+    """die Karten eines Beispiels zum Zeitpunkt t: Eingabe, Computer, Ergebnis"""
+    lauf = (t - B_BILD - 0.2) / (B_FERTIG - B_BILD - 0.2)
+    fertig = ease_out((t - B_FERTIG) / 0.4)
+    wachsen = ease_back((t - B_FERTIG) / 0.5) if t >= B_FERTIG else 0
+    arbeitet = B_PC + 0.3 < t < B_FERTIG
+    if NAME == "3d":
+        foto, _, name, geraet = BEISPIELE[nr]
+        karten = [(0, karte_foto(MODELLE[nr], name))]
+        if t >= B_PC:
+            karten.append((1, karte_computer("TRELLIS.2", geraet, t - B_PC, B_PC + 0.3 < t < B_BLENDER)))
+        if t >= B_BLENDER:
+            karten.append((2, karte_blender(MODELLE[nr], (t - B_BLENDER - 0.35) / (B_BILD - B_BLENDER - 0.5),
+                                             B_BLENDER + 0.3 < t < B_FERTIG)))
+        if t >= B_BILD:
+            karten.append((3, karte_modell(MODELLE[nr], t - B_BILD, lauf, fertig, wachsen)))
+        return karten
+    datei, modell, schritte, geraet, prompt = BEISPIELE[nr]
+    karten = [(0, karte_prompt(prompt, (t - 0.25) / 1.1))]
+    if t >= B_PC:
+        karten.append((1, karte_computer(modell, geraet, t - B_PC, arbeitet)))
+    if t >= B_BILD:
+        karten.append((2, karte_bild(BILDER[nr], schritte, lauf, fertig, wachsen)))
+    return karten
 
 
 def setze(frame, karte_img, cx, cy, skala, alpha):
@@ -228,13 +443,23 @@ def setze(frame, karte_img, cx, cy, skala, alpha):
     frame.alpha_composite(k, (int(cx * S - k.width / 2), int(cy * S - k.height / 2)))
 
 
-def punkte(frame, x0, x1, y, alpha, t):
+def punkte(frame, x0, x1, y, alpha, t, fluss=1.0, rueckwaerts=False):
+    """gepunktete Verbindung zwischen zwei Karten; fluss > 0: ein Lime-Leuchten wandert gleichmäßig hindurch
+    (rueckwaerts: von rechts nach links)"""
     if alpha <= 0.01 or x1 - x0 < 8:
         return
     d = ImageDraw.Draw(frame)
-    for i in range(4):   # wandernde Punkte zwischen den Karten
-        x = x0 + (x1 - x0) * (((i / 4) + t * 0.8) % 1)
-        d.ellipse([(x - 2.6) * S, (y - 2.6) * S, (x + 2.6) * S, (y + 2.6) * S], fill=LIME + (int(255 * alpha),))
+    n = max(2, int((x1 - x0) / 7) + 1)
+    abstand = (x1 - x0) / (n - 1)
+    kopf = x0 - 14 + ((t * 0.9) % 1.0) * (x1 - x0 + 28)
+    if rueckwaerts:
+        kopf = x0 + x1 - kopf
+    for i in range(n):
+        x = x0 + i * abstand
+        nah = max(0.0, 1 - abs(x - kopf) / 16) * fluss
+        farbe = mix((70, 74, 82), LIME, 0.25 + 0.4 * fluss + 0.35 * nah)
+        r = 1.7 + 0.8 * nah
+        d.ellipse([(x - r) * S, (y - r) * S, (x + r) * S, (y + r) * S], fill=farbe + (int(255 * alpha),))
 
 
 def titel(bild, t_lokal, sichtbar):
@@ -248,14 +473,8 @@ def titel(bild, t_lokal, sichtbar):
 
 
 def beispiel(bild, nr, t, cy):
-    datei, modell, schritte, geraet, prompt = BEISPIELE[nr]
-    starts = [0.0, B_PC, B_BILD]
-    karten = [(0, karte_prompt(prompt, (t - 0.25) / 1.1))]
-    if t >= B_PC:
-        karten.append((1, karte_computer(modell, geraet, t - B_PC, B_PC + 0.3 < t < B_FERTIG)))
-    if t >= B_BILD:
-        karten.append((2, karte_bild(BILDER[nr], schritte, (t - B_BILD - 0.2) / 1.5,
-                                     ease_out((t - B_FERTIG) / 0.4), ease_back((t - B_FERTIG) / 0.5) if t >= B_FERTIG else 0)))
+    starts = STARTS
+    karten = karten_von(nr, t)
     raus = ease_in((t - B_RAUS) / (B_DAUER - B_RAUS))       # am Ende fliegt alles nach links raus
     # von der neuesten (Mitte) nach links: jede ältere Karte kleiner, blasser, mit Lücke daneben
     x_rechts, plaetze = None, []
@@ -280,8 +499,49 @@ def beispiel(bild, nr, t, cy):
         punkte(bild, x0 + b0 / 2 + 8, x1 - b1 / 2 - 8, cy, min(a0, a1), t)
 
 
+# ---------- 3D-Galerie fürs README: je Modell eine Kachel „Foto → drehendes Modell“ ----------
+GALERIE_3D = [   # (Foto, Lauf, Dateiname)
+    ("flux2klein_00135_.png", "2026-11-07_08-23-10", "ananas"),
+    ("flux2klein_00127_.png", "2026-11-07_07-35-55", "marmorbueste"),
+    ("flux2klein_00120_.png", "2026-11-07_07-29-10", "croissant"),
+    ("flux2klein_00125_.png", "2026-11-07_07-23-25", "chesterfield-sessel"),
+    ("freigestellt_00002_.png", "2026-11-07_00-27-08", "kinderschuh"),
+    ("flux2klein_00048_.png", "2026-11-06_16-56-10", "kaffeetasse"),
+    ("flux2klein_00425_.png", "2026-11-28_08-17-55", "schreibtisch"),   # für die 3D-Szene im Demo (28.11.)
+    ("flux2klein_00426_.png", "2026-11-28_08-21-11", "tischchen"),
+]
+
+
+def galerie_3d(ordner, seite=300):
+    os.makedirs(ordner, exist_ok=True)
+    for foto, lauf, name in GALERIE_3D:
+        m = Modell(foto, lauf)
+        roh = Image.open(m.pfad).convert("RGBA")
+        hell = Image.new("RGBA", roh.size, (238, 235, 229, 255)); hell.alpha_composite(roh)   # freigestellte Fotos
+        q = min(hell.size)                                                                       # mittig quadratisch
+        f = hell.crop(((hell.width - q) // 2, (hell.height - q) // 2, (hell.width + q) // 2, (hell.height + q) // 2))
+        f = f.convert("RGB").resize((seite, seite), Image.LANCZOS)
+        luecke = 44
+        with tempfile.TemporaryDirectory() as tmp:
+            for i in range(len(m.bilder)):
+                k = Image.new("RGB", (seite * 2 + luecke, seite), BG)
+                k.paste(f, (0, 0), runde_ecken(f, 14))
+                d = Image.fromarray(m.bilder[i]).resize((seite, seite), Image.LANCZOS)
+                k.paste(d, (seite + luecke, 0), runde_ecken(d, 14))
+                z = ImageDraw.Draw(k)
+                for j in range(3):   # drei Punkte als Pfeil
+                    x = seite + 12 + j * 9
+                    z.ellipse([x - 2.5, seite / 2 - 2.5, x + 2.5, seite / 2 + 2.5], fill=LIME)
+                k.save(os.path.join(tmp, f"f{i:04d}.png"))
+            ziel = os.path.join(ordner, name + ".gif")
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24", "-i", os.path.join(tmp, "f%04d.png"),
+                            "-vf", "fps=12,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];"
+                            "[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle", "-loop", "0", ziel], check=True)
+        print(ziel, os.path.getsize(ziel) // 1024, "KB")
+
+
 def frame(t):
-    bild = hintergrund(t).convert("RGBA")
+    bild = hintergrund(t, FPS).convert("RGBA")
     d = ImageDraw.Draw(bild)
     d.ellipse([28 * S, 28 * S, 38 * S, 38 * S], fill=LIME)
     d.text((48 * S, 23 * S), "KI-STUDIO", font=font(15, "Bold"), fill=TEXT)
@@ -298,22 +558,25 @@ def frame(t):
 
 
 def main():
-    ziel = sys.argv[1] if len(sys.argv) > 1 else "bild.gif"
+    ziel = sys.argv[2] if len(sys.argv) > 2 else NAME + ".gif"
     with tempfile.TemporaryDirectory() as tmp:
         for i in range(N):
             frame(i / FPS).save(os.path.join(tmp, f"f{i:04d}.png"))
         muster = os.path.join(tmp, "f%04d.png")
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", muster, "-vf",
-                        "split[a][b];[a]palettegen=max_colors=224:stats_mode=full[p];[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle",
+                        "split[a][b];[a]palettegen=max_colors=224:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle",
                         "-loop", "0", ziel], check=True)
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", muster, "-c:v", "libx264",
                         "-pix_fmt", "yuv420p", "-crf", "18", os.path.splitext(ziel)[0] + ".mp4"], check=True)
-    print(ziel, os.path.getsize(ziel) // 1024, "KB,", N, "Bilder,", DAUER, "s")
+    print(ziel, os.path.getsize(ziel) // 1024, "KB,", N, "Bilder,", round(DAUER, 1), "s")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 2 and sys.argv[2] == "--probe":
-        for t in map(float, sys.argv[3:]):
+    if len(sys.argv) > 1 and sys.argv[1] == "3d-galerie":   # python3 -I demo_gif.py 3d-galerie docs/demos/3d
+        galerie_3d(sys.argv[2] if len(sys.argv) > 2 else "3d")
+        sys.exit()
+    if len(sys.argv) > 3 and sys.argv[3] == "--probe":
+        for t in map(float, sys.argv[4:]):
             frame(t).save(f"probe-{t:04.1f}.png")
     else:
         main()
