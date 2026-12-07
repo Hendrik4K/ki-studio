@@ -160,10 +160,17 @@ async function bibliothek(neu: boolean) {
   return daten
 }
 
+/** aussehen.json and augen.json carry absolute paths of the PC that rendered the pictures (/home/hendrik/ki-studio/…);
+ * on another account (kiste: hendrik4k) the same file lies under this account's ki-studio (30.11.2026). */
+function vorOrt(datei: string): string {
+  const treffer = /^\/home\/[^/]+\/ki-studio\/(.+)$/.exec(datei)
+  return treffer ? path.join(KI, treffer[1]) : datei
+}
+
 function bildAdresse(eintrag: Record<string, unknown>) {
   if (typeof eintrag !== "object" || !eintrag) return
   if (typeof eintrag.bild === "string")
-    eintrag.bild = `/api/goldener-workflow?bild=${encodeURIComponent(eintrag.bild)}`
+    eintrag.bild = `/api/goldener-workflow?bild=${encodeURIComponent(vorOrt(eintrag.bild))}`
   for (const feld of ["varianten", "zimmer"])
     if (Array.isArray(eintrag[feld]))
       for (const v of eintrag[feld] as Record<string, unknown>[]) bildAdresse(v)
@@ -191,7 +198,7 @@ export async function GET(request: Request): Promise<Response> {
   const frage = new URL(request.url).searchParams
   const bild = frage.get("bild")
   if (bild) {
-    const datei = await erlaubt(bild)
+    const datei = await erlaubt(vorOrt(bild))
     if (!datei) return failure(404, "Bild nicht gefunden.")
     const daten = await fs.readFile(datei)
     return new Response(new Uint8Array(daten), {
