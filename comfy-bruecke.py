@@ -790,13 +790,13 @@ def qwen21_resolution(body):
 
 
 def input_has_alpha(name):
-    """Hat das hochgeladene Bild (ComfyUI/input) wirklich durchsichtige Stellen?"""
+    """Hat das hochgeladene Bild (ComfyUI/input) wirklich durchsichtige Stellen? Alpha 250–255 zählt als deckend (altes deckendes RGBA-PNG)."""
     try:
         from PIL import Image
         with Image.open(os.path.join(COMFY_DIR, "input", name)) as im:
             if im.mode not in ("RGBA", "LA", "PA") and not (im.mode == "P" and "transparency" in im.info):
                 return False
-            return im.convert("RGBA").getextrema()[3][0] < 255
+            return im.convert("RGBA").getextrema()[3][0] < 250
     except (OSError, ValueError):
         return False
 
