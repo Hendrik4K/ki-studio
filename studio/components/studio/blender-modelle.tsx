@@ -41,6 +41,7 @@ import {
 import type { ModelCheck } from "@/lib/studio/fashion-flow"
 import { KLEIDERSCHRANK_NAME, useFashionFlows } from "@/lib/studio/fashion-flow"
 import { useKleiderschrankLauf } from "@/lib/studio/kleiderschrank-lauf"
+import { useStyleFavoriten } from "@/lib/studio/style-favoriten"
 import {
   auswahlSchluessel,
   personAusgeblendet,
@@ -92,6 +93,7 @@ import {
 } from "./maus-kamera"
 import type { MausKamera } from "./maus-kamera"
 import { Fsk18, useFsk18Fest } from "./fsk18"
+import { StyleStern } from "./style-stern"
 // Hendrik 26.11.2026: the „NO FAB!“ penguin is no longer shown (no-fab.tsx removed 28.11.2026) – her pairs keep her dressed
 import {
   PosenWahl,
@@ -554,6 +556,8 @@ export function BlenderModelle() {
 
   const gewaehlt = personen.find((p) => p.id === person) ?? personen[0]
   const ihre = vorlagen.filter((v) => v.person === gewaehlt?.id)
+  const styleFavoriten = useStyleFavoriten((s) => s.liste)
+  const styleFavoritUmschalten = useStyleFavoriten((s) => s.umschalten)
 
   const istDaz = !!gewaehlt?.id.startsWith(DAZ)
   // the chosen person: read by Blender (its pieces and poses) – once per person; a DAZ figure is
@@ -1478,6 +1482,14 @@ export function BlenderModelle() {
                             <span className="truncate">{v.name}</span>
                           </span>
                         </button>
+                        {/* Hendrik 09.12.2026: the star top left marks the Style – it stands in front in the blocks */}
+                        {fragt ? null : (
+                          <StyleStern
+                            an={styleFavoriten.includes(v.id)}
+                            name={v.name}
+                            onKlick={() => styleFavoritUmschalten(v.id)}
+                          />
+                        )}
                         {speichertHier ? (
                           <SpeicherRing job={speichertHier} />
                         ) : null}

@@ -48,6 +48,7 @@ import type { BlenderVorlage } from "@/lib/studio/blender-vorlagen"
 import { useEigenePosen } from "@/lib/studio/posen-namen"
 import { usePersonenWahl } from "@/lib/studio/personen-wahl"
 import { nachFavoriten, usePosenFavoriten } from "@/lib/studio/posen-favoriten"
+import { useStyleFavoriten } from "@/lib/studio/style-favoriten"
 import { cn } from "@/lib/utils"
 import {
   ArchivKnopf,
@@ -56,6 +57,7 @@ import {
   useRutschen,
 } from "./blender-modelle-daz"
 import { Fsk18 } from "./fsk18"
+import { ModellRaster } from "./modell-raster"
 import { PoseName } from "./pose-name"
 
 /** A new model: nothing left out yet. */
@@ -2014,9 +2016,28 @@ export function BlenderModelInput({
   // Punkt 9 (Hendrik 22.11.2026, Runde 4): people hidden in this flow's block – they wait in its archive
   const personenAus = block.personenAus ?? []
   const [archivOffen, setArchivOffen] = useState(false)
-  const sichtbarePersonen = personen.filter((p) => !personenAus.includes(p))
+  // Hendrik 09.12.2026: Styles marked with the star in „Modelle Kleiderschrank“ stand in front – their
+  // person among the first 4 tiles, the newest marked first
+  const styleFavoriten = useStyleFavoriten((s) => s.liste)
+  const favoritPlatz = (person: string) => {
+    const i = styleFavoriten.findIndex((id) =>
+      vorlagen.some((v) => v.id === id && v.person === person)
+    )
+    return i < 0 ? Number.POSITIVE_INFINITY : i
+  }
+  const sichtbarePersonen = personen
+    .filter((p) => !personenAus.includes(p))
+    .map((p, i) => ({ p, i, platz: favoritPlatz(p) }))
+    .sort((a, b) =>
+      a.platz === b.platz ? a.i - b.i : a.platz < b.platz ? -1 : 1
+    )
+    .map(({ p }) => p)
   const vorlagenVon = (person: string) =>
-    vorlagen.filter((v) => v.person === person)
+    nachFavoriten(
+      vorlagen.filter((v) => v.person === person),
+      (v) => v.id,
+      styleFavoriten
+    )
   const standardVon = (person: string) =>
     vorlagenVon(person).find((v) => v.standard) ?? vorlagenVon(person)[0]
   const personBild = (person: string) =>
@@ -2033,6 +2054,8 @@ export function BlenderModelInput({
     const eigene = vorlagenVon(person)
     const zuletzt = eigene.find((v) => v.id === gemerkt?.[person])
     if (zuletzt) return zuletzt
+    // a marked Style (the list puts it first) before the standard
+    if (eigene[0] && styleFavoriten.includes(eigene[0].id)) return eigene[0]
     const standard = standardVon(person)
     if (standard?.vorschau) return standard
     const mitBild = eigene
@@ -2089,8 +2112,9 @@ export function BlenderModelInput({
             onMarkiere={setMarkiert}
           />
         ) : sichtbarePersonen.length ? (
-          // big tiles like the Vorlagen row (Hendrik 19.11.2026) – as many per line as the block is wide
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
+          // big tiles like the Vorlagen row (Hendrik 19.11.2026) – Hendrik 09.12.2026: 2 × 2 visible, the
+          // others roll in with the wheel (ModellRaster)
+          <ModellRaster>
             {sichtbarePersonen.map((person) => {
               const an = person === gewaehltePerson
               const standard = kachelVorlage(person)
@@ -2172,7 +2196,7 @@ export function BlenderModelInput({
                 </div>
               )
             })}
-          </div>
+          </ModellRaster>
         ) : personen.length ? (
           <span className="text-q-caption-sm-regular text-q-text-tertiary">
             Alle Personen sind in diesem Ablauf ausgeblendet – im Archiv
