@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent, type SyntheticEvent } from "react"
 import { cn } from "cn"
-import { Cloud, KeyRound, Loader2, Plus } from "lucide-react"
+import { Check, Cloud, KeyRound, Loader2, Plus } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -55,10 +55,13 @@ async function schluesselAendern(
  */
 export function VivixMenuZeile({
   vivix,
+  aktiv = false,
   onVivix,
   onHinzufuegen,
 }: {
   vivix: VivixGuthaben | null
+  /** Vivix-Cloud ist gerade gewählt: Haken wie bei „Dieser PC“ */
+  aktiv?: boolean
   onVivix: () => void
   onHinzufuegen: () => void
 }) {
@@ -154,6 +157,7 @@ export function VivixMenuZeile({
             ) : null}
           </span>
         )}
+        {aktiv ? <Check className="size-4 text-primary" /> : null}
       </DropdownMenuItem>
       {fehler ? (
         <p className="max-w-72 px-2 py-1 text-xs text-red-300">{fehler}</p>

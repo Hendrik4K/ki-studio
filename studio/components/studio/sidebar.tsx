@@ -1199,6 +1199,8 @@ export function StudioSidebar({
             ? () => onViewChange({ kind: "workspace", machine: "vivix", surface: "video" })
             : undefined
         }
+        vivixAktiv={view.kind === "workspace" && view.machine === "vivix"}
+        onPc={() => onViewChange({ kind: "home" })}
         symbolSrc={appSymbolSrc(symbolVersion)}
         verbindung={link}
         onOpenStorage={() => {

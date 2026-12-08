@@ -73,6 +73,8 @@ export function PcWechsler({
   verbindung,
   onOpenStorage,
   onVivix,
+  vivixAktiv = false,
+  onPc,
   action,
 }: {
   collapsed: boolean
@@ -81,11 +83,15 @@ export function PcWechsler({
   onOpenStorage: () => void
   /** Vivix-Cloud (Hendrik 08.12.2026): öffnet Vivix → Video; fehlt auf kiste */
   onVivix?: () => void
+  /** Vivix-Cloud ist gerade gewählt: unten steht „Vivix-Cloud“ und grün „API“ statt „Dieser PC“ und „lokal“ */
+  vivixAktiv?: boolean
+  /** zurück zu den Bereichen dieses PCs (wenn Vivix-Cloud gewählt ist) */
+  onPc?: () => void
   action?: ReactNode
 }) {
   const rolle = useRolle()
   const vivix = useVivixGuthaben(Boolean(onVivix))
-  const name = AUF_KISTE ? "KI-Kiste" : "Dieser PC"
+  const name = AUF_KISTE ? "KI-Kiste" : vivixAktiv ? "Vivix-Cloud" : "Dieser PC"
   // Über SSH verbunden (Hendriks PC oder Video01 über den Tunnel): statt „lokal“ steht dort „SSH“
   const anzeige: Verbindung =
     AUF_KISTE && rolle === "fern" && verbindung.text === "lokal"
@@ -94,7 +100,14 @@ export function PcWechsler({
           text: "SSH",
           detail: "Per SSH mit KI-Kiste verbunden – alles rechnet auf KI-Kiste.",
         }
-      : verbindung
+      : vivixAktiv
+        ? {
+            ...verbindung,
+            text: "API",
+            tone: "text-primary",
+            detail: "Vivix-Cloud über die API – rechnet bei Vivix und kostet Vivix-Guthaben.",
+          }
+        : verbindung
   const [offen, setOffen] = useState(false)
   const [sanft, setSanft] = useState(false)
   const [kiste, setKiste] = useState<KisteStatus | null>(letzterStand)
@@ -239,9 +252,7 @@ export function PcWechsler({
   )
 
   const gpuBereich = kurveZeigen ? (
-    <>
-      <DropdownMenuSeparator />
-      <div className="group/gpu px-2 pt-0.5 pb-1">
+    <div className="group/gpu px-2 pt-0.5 pb-1">
         {/* Zusatzinfos: klappen über der Überschrift nach oben auf */}
         <div
           className={cn(
@@ -311,8 +322,7 @@ export function PcWechsler({
                 : "Noch keine Messwerte – der Verlauf füllt sich alle 30 Sekunden."}
           </p>
         )}
-      </div>
-    </>
+    </div>
   ) : null
 
   const menue = (
@@ -327,11 +337,30 @@ export function PcWechsler({
       onPointerEnter={halten}
       onPointerLeave={weg}
     >
+      {/* Hendrik 08.12.2026: oben die Grafikkarte von kiste, unten (nah am Fuß) die Auswahl des Studios */}
+      {gpuBereich}
+      {AUF_KISTE && rolle === "fern" ? (
+        <div className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
+          <Eye className="size-4" />
+          Zuschauerfenster auf kiste: {zuschauer ? (ZUSCHAUER_TEXT[zuschauer] ?? zuschauer) : "…"}
+        </div>
+      ) : null}
+      {AUF_KISTE && rolle === "vor-ort" ? (
+        <p className="max-w-72 px-2 py-1 text-xs text-muted-foreground">
+          Hier am Bildschirm von kiste. Die Fernansicht öffnet Hendrik im Studio auf seinem PC.
+        </p>
+      ) : null}
+      {collapsed ? (
+        <DropdownMenuItem onClick={onOpenStorage}>
+          <HardDrive /> Speichereinstellungen
+        </DropdownMenuItem>
+      ) : null}
+      {kurveZeigen || collapsed || AUF_KISTE ? <DropdownMenuSeparator /> : null}
       <div className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">Studio auf</div>
       {AUF_KISTE && rolle !== "fern" ? null : (
-        <DropdownMenuItem onClick={AUF_KISTE ? zumPc : undefined}>
+        <DropdownMenuItem onClick={AUF_KISTE ? zumPc : vivixAktiv ? onPc : undefined}>
           <Monitor /> Dieser PC
-          {!AUF_KISTE ? <Check className="ml-auto size-4 text-primary" /> : null}
+          {!AUF_KISTE && !vivixAktiv ? <Check className="ml-auto size-4 text-primary" /> : null}
         </DropdownMenuItem>
       )}
       <DropdownMenuItem
@@ -356,6 +385,7 @@ export function PcWechsler({
       {onVivix ? (
         <VivixMenuZeile
           vivix={vivix}
+          aktiv={vivixAktiv}
           onVivix={onVivix}
           onHinzufuegen={() => {
             setOffen(false)
@@ -364,29 +394,6 @@ export function PcWechsler({
         />
       ) : null}
       {fehler ? <p className="max-w-72 px-2 py-1 text-xs text-red-300">{fehler}</p> : null}
-      {gpuBereich}
-      {AUF_KISTE && rolle === "fern" ? (
-        <>
-          <DropdownMenuSeparator />
-          <div className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
-            <Eye className="size-4" />
-            Zuschauerfenster auf kiste: {zuschauer ? (ZUSCHAUER_TEXT[zuschauer] ?? zuschauer) : "…"}
-          </div>
-        </>
-      ) : null}
-      {AUF_KISTE && rolle === "vor-ort" ? (
-        <p className="max-w-72 px-2 py-1 text-xs text-muted-foreground">
-          Hier am Bildschirm von kiste. Die Fernansicht öffnet Hendrik im Studio auf seinem PC.
-        </p>
-      ) : null}
-      {collapsed ? (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={onOpenStorage}>
-            <HardDrive /> Speichereinstellungen
-          </DropdownMenuItem>
-        </>
-      ) : null}
     </DropdownMenuContent>
   )
 
