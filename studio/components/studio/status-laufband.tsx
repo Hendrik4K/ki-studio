@@ -1,9 +1,9 @@
 "use client"
 
 /**
- * Die Statuszeile unten im Live-Bild (Hendrik 08.12.2026): vorne die ungefähre Restzeit („ca. 20 s – …“), solange
- * Blender rendert in Blender-Orange, sonst lila. Passt der Text nicht in eine Zeile, läuft er langsam von rechts nach
- * links durchs Bild; passt er, steht er still in der Mitte.
+ * Die Statuszeile unten im Live-Bild (Hendrik 08.12.2026): vorne die ungefähre Restzeit („ca. 20 s – …“), immer in
+ * Blender-Orange (Hendrik 09.12.2026: kein Lila mehr, auch beim Öffnen und Bauen der Figur). Passt der Text nicht in
+ * eine Zeile, läuft er langsam von rechts nach links durchs Bild; passt er, steht er still in der Mitte.
  *
  * Die Restzeit: sobald Blender Samples meldet („… 7 von 16“), aus der Zeit je Sample; davor aus der Schätzung
  * `dauer` (ms ab `seit`). Ohne beides steht keine Zeit davor.
@@ -14,7 +14,6 @@ import { useEffect, useRef, useState } from "react"
 import { EINSTELL_ORANGE } from "./punkte-leiste"
 import { cn } from "@/lib/utils"
 
-const LILA = "#d8b4fe"
 /** so schnell läuft der Text (Pixel je Sekunde) – langsam genug zum Mitlesen */
 const TEMPO = 40
 
@@ -23,11 +22,6 @@ export function ungefaehr(ms: number): string {
   if (ms <= 0) return "gleich"
   const s = Math.max(1, Math.ceil(ms / 1000))
   return s < 90 ? `ca. ${s} s` : `ca. ${Math.round(s / 60)} min`
-}
-
-/** Rendert Blender gerade (dann orange)? */
-export function blenderRendert(text: string): boolean {
-  return /rendert|zeichnet|Sample|\d+ von \d+/i.test(text)
 }
 
 /** Wie lange es ungefähr noch dauert (ms), alle Sekunde neu – null: keine Ahnung. */
@@ -148,7 +142,7 @@ export function StatusLaufband({
         className
       )}
       style={{
-        color: blenderRendert(text) ? EINSTELL_ORANGE : LILA,
+        color: EINSTELL_ORANGE,
         textShadow: "0 1px 3px rgba(0,0,0,0.95)",
       }}
     >

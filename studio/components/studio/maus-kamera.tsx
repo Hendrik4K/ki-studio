@@ -41,6 +41,9 @@ export type MausArt = "hoehe" | "neigung" | "orbit" | "fahrt"
 export const MAUS_TITEL =
   "Linke Maustaste ziehen: waagerecht um die Figur drehen, senkrecht Kamera hoch/runter · Rechte Maustaste: senkrecht neigen, waagerecht drehen · Umschalt + links: frei drehen · Alt oder Strg + links: hin- und wegfahren · Mausrad: Kamera vor und zurück (auch durch die Figur)"
 
+/** so lange nach der letzten Raste gilt das Rad noch als „bewegt“ (erst danach bekommt Blender die Kamera) */
+const ROLL_PAUSE_MS = 600
+
 /** Welche Art ein Druck auf die Maus beginnt. */
 export function mausArt(e: {
   button: number
@@ -63,7 +66,7 @@ export const gleicheKamera = (a: MausKamera, b: MausKamera) =>
 
 /**
  * Die Maus an einem Bild: gibt die Zeiger-Griffe (aufs Bild legen), `ref` (für das Rad, das sonst die Seite rollt)
- * und `zieht` (gerade gedrückt – z. B. Speed zeigen, bis losgelassen ist).
+ * und `zieht` (gerade gedrückt oder das Rad rollt noch – z. B. Speed zeigen, bis losgelassen ist).
  *
  * `ziehen(start, art, dx, dy, hoehe)` rechnet aus dem Stand beim Drücken die neue Kamera, `zoomen(k, deltaY)` das
  * Rad. Ohne eigene Rechnung gelten die des Shot-Planers – so lässt sich auch eine andere Kamera (Blender Studio)
@@ -95,6 +98,14 @@ export function useMausSteuerung<K>({
   // hat sich der letzte Druck bewegt? (dann ist das Loslassen kein Klick aufs Bild)
   const gezogen = useRef(false)
   const [el, setEl] = useState<HTMLElement | null>(null)
+  // Hendrik 09.12.2026: solange das Rad rollt, gilt es wie Ziehen (Speed zeigt sofort, Blender wartet) – sonst
+  // bestellte jede Raste ein eigenes Blender-Bild, und Blender fing immer wieder von vorne an
+  const [rollt, setRollt] = useState(false)
+  const rollEnde = useRef(0)
+  useEffect(() => () => window.clearTimeout(rollEnde.current), [])
+  // die zuletzt gesetzte Kamera: schnelle Rasten vor dem nächsten Zeichnen bauen aufeinander auf, statt verloren
+  // zu gehen
+  const zuletzt = useRef<{ von: K | null; k: K } | null>(null)
   // das Rad sieht immer die neueste Kamera (ohne den Zuhörer neu anzulegen)
   const rad = useRef<(e: WheelEvent) => void>(() => {})
   useEffect(() => {
@@ -102,7 +113,13 @@ export function useMausSteuerung<K>({
       if (!kamera || aus) return
       e.preventDefault()
       e.stopPropagation()
-      onKamera(zoomen(kamera, e.deltaY))
+      const basis = zuletzt.current?.von === kamera ? zuletzt.current.k : kamera
+      const neu = zoomen(basis, e.deltaY)
+      zuletzt.current = { von: kamera, k: neu }
+      onKamera(neu)
+      setRollt(true)
+      window.clearTimeout(rollEnde.current)
+      rollEnde.current = window.setTimeout(() => setRollt(false), ROLL_PAUSE_MS)
     }
   })
   useEffect(() => {
@@ -118,7 +135,7 @@ export function useMausSteuerung<K>({
   }
   return {
     ref: setEl,
-    zieht,
+    zieht: zieht || rollt,
     griffe: {
       onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(),
       onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {

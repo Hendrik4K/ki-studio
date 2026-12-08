@@ -42,6 +42,7 @@ import {
 } from "./maus-kamera"
 import type { MausKamera } from "./maus-kamera"
 import { SpeedVorschau } from "./speed-vorschau"
+import { LadeKreis } from "./lade-kreis"
 import { StatusLaufband } from "./status-laufband"
 import { shotVersatz, type FigurInfo } from "@/lib/studio/shot-planer"
 import { warte } from "@/lib/studio/helfer"
@@ -1143,53 +1144,6 @@ export function useNahbild({
 const nieAendern = () => () => {}
 
 /**
- * The loading circle in the middle of the close-up (Hendrik 08.12.2026): it fills with Blender's samples
- * („… 7 von 16“); before them it turns.
- */
-function LadeKreis({ text }: { text?: string | null }) {
-  const m = /(\d+) von (\d+)/.exec(text ?? "")
-  const anteil = m ? Number(m[1]) / Math.max(1, Number(m[2])) : null
-  const R = 16
-  const U = 2 * Math.PI * R
-  return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute inset-0 flex items-center justify-center"
-    >
-      <svg
-        viewBox="0 0 44 44"
-        className={cn(
-          "size-12 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]",
-          anteil === null ? "animate-spin" : "-rotate-90"
-        )}
-      >
-        <circle cx="22" cy="22" r={R + 4} fill="rgba(0,0,0,0.45)" />
-        <circle
-          cx="22"
-          cy="22"
-          r={R}
-          fill="none"
-          stroke="rgba(255,255,255,0.22)"
-          strokeWidth="4"
-        />
-        <circle
-          cx="22"
-          cy="22"
-          r={R}
-          fill="none"
-          stroke="#e87d0d"
-          strokeWidth="4"
-          strokeLinecap="round"
-          strokeDasharray={U}
-          strokeDashoffset={U * (1 - (anteil ?? 0.25))}
-          className="transition-[stroke-dashoffset] duration-300"
-        />
-      </svg>
-    </div>
-  )
-}
-
-/**
  * The close-up in place of the Vorlage's picture: „Schnell | Normal | Fein“ top left, „Zurücksetzen“ top right once
  * the view is turned; under the mouse a dial at the bottom turns the camera round the piece (dragging the picture
  * sideways does the same).
@@ -1229,6 +1183,9 @@ export function NahBild({
 }) {
   const webgl = useSyncExternalStore(nieAendern, webglMoeglich, () => false)
   const modusZeit = (NAH_MODI.find((m) => m.id === modus) ?? NAH_MODI[0]).sekunden
+  // so lange dauert ein Nahbild ungefähr (öffnet Blender die Figur erst, gut 15 s mehr) – für Restzeit und Ladekreis
+  const nahDauer =
+    ((stand.text && /öffnet/.test(stand.text) ? 15 : 0) + modusZeit) * 1000
   // the camera of the Blender picture shown: Speed is drawn while the camera differs from it, the mouse is down
   // or Blender has no picture yet (then Speed is better than an empty area)
   const kKey = kamera ? JSON.stringify(kamera) : ""
@@ -1358,10 +1315,16 @@ export function NahBild({
         </span>
       ) : null}
 
-      {/* Hendrik 08.12.2026: while something loads, the circle in the middle and bottom middle in lila what is
-          happening – gone when it is done */}
-      {stand.laeuft || nebenbei ? (
-        <LadeKreis text={stand.laeuft ? stand.text : nebenbei?.text} />
+      {/* Hendrik 08.12.2026: while something loads, the circle in the middle and at the bottom what is happening –
+          both orange, the circle fills by the expected time (09.12.2026), gone when it is done */}
+      {stand.laeuft ? (
+        <LadeKreis text={stand.text} seit={stand.seit} dauer={nahDauer} />
+      ) : nebenbei ? (
+        <LadeKreis
+          text={nebenbei.text}
+          seit={nebenbei.seit}
+          dauer={nebenbei.dauer}
+        />
       ) : null}
 
       {/* bottom: the status; for a piece its name and under the mouse the dial */}
@@ -1380,9 +1343,7 @@ export function NahBild({
           <StatusLaufband
             text={stand.text}
             seit={stand.seit}
-            dauer={
-              ((/öffnet/.test(stand.text) ? 15 : 0) + modusZeit) * 1000
-            }
+            dauer={nahDauer}
           />
         ) : null}
         {nebenbei ? (

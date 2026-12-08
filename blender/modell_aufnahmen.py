@@ -1910,7 +1910,9 @@ def live_sitzung(auftrag):
                 if wahl and wahl.get("art") == "shot":
                     # Shot-Planer (08.12.2026): freie Kamera wie eine Aufnahme – winkel, neigung, rahmen, brennweite,
                     # ziel (Hand/Fuß); Rahmen über die ganze Figur, nicht den Kopf-Ausschnitt
-                    shot = {k: wahl[k] for k in ("winkel", "neigung", "rahmen", "brennweite", "ziel") if k in wahl}
+                    # fahrt: Mausrad (Hendrik 09.12.2026) – fehlte hier, das Live-Bild sprang auf die Kamera ohne Zoom zurück
+                    shot = {k: wahl[k] for k in ("winkel", "neigung", "rahmen", "brennweite", "ziel", "fahrt")
+                            if k in wahl}
                     kamera, hinweis = kamera_setzen(shot, unten, oben, vorne, seiten), None
                     if shot.get("ziel") and ziel_punkt(str(shot["ziel"])) is None:
                         hinweis = "Diese Figur hat keinen passenden Knochen – der Rahmen sitzt auf der Körpermitte."
