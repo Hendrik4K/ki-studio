@@ -73,11 +73,11 @@ export const STANDARD_SHOTS: PlanShot[] = [
   shot("vorne", "Vorne", "9:16", 0, 0, [0, 1], 50, { x: 0.02, y: 0.04, w: 0.15, h: 0.92 }),
   shot("seite", "Seite", "9:16", 90, 0, [0, 1], 50, { x: 0.18, y: 0.04, w: 0.15, h: 0.92 }),
   shot("hinten", "Hinten", "9:16", 180, 0, [0, 1], 50, { x: 0.34, y: 0.04, w: 0.15, h: 0.92 }),
-  shot("gesicht", "Gesicht vorne", "1:1", 0, 0, GESICHT, 85, { x: 0.51, y: 0.04, w: 0.23, h: 0.46 }),
-  shot("gesicht35", "Gesicht 35°", "1:1", 35, 0, GESICHT, 85, { x: 0.75, y: 0.04, w: 0.23, h: 0.46 }),
-  shot("kette", "Kette", "3:4", 0, 0, [0.71, 0.83], 100, { x: 0.51, y: 0.52, w: 0.18, h: 0.44 }),
-  shot("hand", "Hand", "3:2", 40, 10, [0, 0.14], 85, { x: 0.7, y: 0.52, w: 0.28, h: 0.21 }, "hand_rechts"),
-  shot("schuhe", "Schuhe", "3:2", 25, 20, [0, 0.16], 70, { x: 0.7, y: 0.75, w: 0.28, h: 0.21 }, "fuesse"),
+  shot("gesicht", "Gesicht vorne", "1:1", 0, 0, GESICHT, 85, { x: 0.51, y: 0.03, w: 0.21, h: 0.43 }),
+  shot("gesicht35", "Gesicht 35°", "1:1", 35, 0, GESICHT, 85, { x: 0.51, y: 0.51, w: 0.21, h: 0.43 }),
+  shot("kette", "Kette", "3:4", 0, 0, [0.71, 0.83], 100, { x: 0.73, y: 0.03, w: 0.25, h: 0.4 }),
+  shot("hand", "Hand", "16:9", 40, 10, [0, 0.14], 85, { x: 0.73, y: 0.48, w: 0.25, h: 0.2 }, "hand_rechts"),
+  shot("schuhe", "Schuhe", "16:9", 25, 20, [0, 0.16], 70, { x: 0.73, y: 0.73, w: 0.25, h: 0.2 }, "fuesse"),
 ]
 
 function shot(

@@ -3124,11 +3124,12 @@ def shot_blatt_prompt(art, name, figur):
     return " ".join(t for t in (vorspann, f"Zur Figur: {figur}" if figur else "", SHOT_BLATT_REST) if t)
 
 
-def shot_blatt_zeichnen(felder, titel):
+def shot_blatt_zeichnen(felder, titel, beschriftung=True):
     """Das Blatt (PIL-Bild, 3840×2160) aus fertigen Feldern [{name, art, pfad, platz: {x, y, w, h}}] – Anteile des
     Blatts. Freigestellte (RGBA) auf die Alpha-Kante beschnitten und eingepasst: ganze Figuren unten bündig und alle
     im selben Maßstab (dem kleinsten), Gesichter mittig, beide mit weichem Schatten. Details als Kachel mit hellem
-    Rand. Unter jedem Platz sein Name (ist dort kein Platz: im Feld), rechts unten der Titel."""
+    Rand. Unter jedem Platz mittig sein Name (ist dort kein Platz: unten im Feld), rechts unten der Titel.
+    beschriftung=False: ohne jeden Text – die Fassung für die KI (Text auf Vorlagen wird gern mit abgemalt)."""
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
     breite, hoehe = SHOT_BLATT_GROESSE
     blatt = Image.new("RGB", SHOT_BLATT_GROESSE, SHOT_BLATT_FARBE)
@@ -3185,22 +3186,23 @@ def shot_blatt_zeichnen(felder, titel):
     zeichnen = ImageDraw.Draw(blatt)
     # was schon auf dem Blatt steht (Kacheln mit ihrem Rand) – ein Name darunter darf nichts davon überdecken
     belegt = [(x0 - 4, y0 - 4, x1 + 4, y1 + 4) for _, (x0, y0, x1, y1) in gesetzt]
-    for nummer, (feld, (x0, y0, x1, y1)) in enumerate(gesetzt):
+    for nummer, (feld, (x0, y0, x1, y1)) in enumerate(gesetzt if beschriftung else []):
         name = str(feld.get("name") or "").strip()
         if not name:
             continue
         l, o, r, u = zeichnen.textbbox((0, 0), name, font=schrift)
-        lx, ly = x0 + 6, y1 + 10
+        lx, ly = (x0 + x1 - (r - l)) // 2 - l, y1 + 10
         unten = (lx, ly + o, lx + r - l, ly + u)
         passt = unten[3] <= hoehe - 6 and not any(
             i != nummer and unten[0] < p[2] and unten[2] > p[0] and unten[1] < p[3] and unten[3] > p[1]
             for i, p in enumerate(belegt))
-        if not passt:  # kein Platz darunter: unten links im Feld, auf einem Streifen der Blattfarbe
+        if not passt:  # kein Platz darunter: unten mittig im Feld, auf einem Streifen der Blattfarbe
             ly = y1 - (u - o) - 16 - o
             zeichnen.rounded_rectangle((lx - 8, ly + o - 6, lx + r - l + 8, ly + u + 6), radius=6, fill=SHOT_BLATT_FARBE)
         zeichnen.text((lx, ly), name, fill=SHOT_BLATT_TEXT_FARBE, font=schrift)
-    zeichnen.text((breite - 60, hoehe - 30), f"{titel} · Charakter-Sheet", fill=(90, 90, 88), font=schrift,
-                  anchor="rs")
+    if beschriftung:
+        zeichnen.text((breite - 60, hoehe - 30), f"{titel} · Charakter-Sheet", fill=(90, 90, 88), font=schrift,
+                      anchor="rs")
     return blatt
 
 
@@ -3285,8 +3287,11 @@ def run_shot_blatt(job, shots, figur, titel):
         state["schritt"] = "setzt das Blatt zusammen …"
         felder = [{"name": s["name"], "art": s["art"], "platz": s["platz"],
                    "pfad": s["frei"] if s["art"] in SHOT_BLATT_FREI else s["ki"]} for s in shots]
-        ergebnis = shot_blatt_ablegen(shot_blatt_zeichnen(felder, titel), felder, protokoll, figur, titel)
-        state.update(status="completed", schritt="fertig", url=ergebnis["url"], projekt=ergebnis["projekt"],
+        ergebnis = shot_blatt_ablegen(shot_blatt_zeichnen(felder, titel),
+                                      shot_blatt_zeichnen(felder, titel, beschriftung=False),
+                                      felder, protokoll, figur, titel)
+        state.update(status="completed", schritt="fertig", url=ergebnis["url"], url_ohne_text=ergebnis["url_ohne_text"],
+                     projekt=ergebnis["projekt"],
                      ablage=ergebnis["ablage"],
                      felder=[{"id": s["id"], "ki": pattern_link(s["ki"]),
                               "frei": pattern_link(s["frei"]) if s["frei"] else None} for s in shots])
@@ -3295,13 +3300,16 @@ def run_shot_blatt(job, shots, figur, titel):
         print(f"[bruecke] Shot-Blatt {job['id']} gescheitert: {err}", flush=True)
 
 
-def shot_blatt_ablegen(blatt, felder, protokoll, figur, titel):
-    """Wie charakter_blatt_ablegen: Blatt nach output/studio, Projekt (Blatt, Felder, Protokoll) unter
+def shot_blatt_ablegen(blatt, blatt_ohne_text, felder, protokoll, figur, titel):
+    """Wie charakter_blatt_ablegen: Blatt (beschriftet zum Ansehen, ohne Text für die KI) nach output/studio,
+    Projekt (beide Blätter, Felder, Protokoll) unter
     Ergebnisse/Workflows/Charakter-Sheet und ein Eintrag im Verlauf (Reiter „Charakter-Sheet“)."""
     stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
     os.makedirs(os.path.join(OUTPUT_DIR, "studio"), exist_ok=True)
     ziel = os.path.join(OUTPUT_DIR, "studio", f"shot-blatt_{stamp}.png")
     blatt.save(ziel)
+    ziel_ohne_text = os.path.join(OUTPUT_DIR, "studio", f"shot-blatt_{stamp}_ohne-text.png")
+    blatt_ohne_text.save(ziel_ohne_text)
     zeilen = [f"Charakter-Sheet „{titel}“ (Shot-Planer) – {time.strftime('%d.%m.%Y %H:%M')}", "",
               f"Figur: {figur or '–'}",
               f"Je Platz: 3D-Ansicht veredeln (s2 fotorealistisch, Seed {SHOT_BLATT_SEED}, 1 MP, {KLEIN['name']}); "
@@ -3313,7 +3321,8 @@ def shot_blatt_ablegen(blatt, felder, protokoll, figur, titel):
     datei = os.path.join(OUTPUT_DIR, "studio", f"shot-blatt_{stamp}.txt")
     with open(datei, "w") as fh:
         fh.write("\n".join(zeilen) + "\n")
-    files = [(ziel, f"{titel} – Charakter-Sheet.png")]
+    files = [(ziel, f"{titel} – Charakter-Sheet.png"),
+             (ziel_ohne_text, f"{titel} – Charakter-Sheet ohne Text (für KI).png")]
     for nummer, feld in enumerate(felder, 1):
         name = safe_name(feld["name"], 40) or f"Platz {nummer}"
         files.append((feld["pfad"], f"Felder/{nummer:02d} {name}.png"))
@@ -3327,7 +3336,8 @@ def shot_blatt_ablegen(blatt, felder, protokoll, figur, titel):
         "werkstatt": {"titel": "Charakter-Sheet", "icon": "idcard"}, "status": "completed",
         "urls": [pattern_link(ziel)], "createdAt": int(time.time() * 1000),
         "aspect": SHOT_BLATT_GROESSE[0] / SHOT_BLATT_GROESSE[1], "measured": True}]})
-    return {"url": pattern_link(ziel), "projekt": project.get("id"), "ablage": project_place(project)}
+    return {"url": pattern_link(ziel), "url_ohne_text": pattern_link(ziel_ohne_text), "projekt": project.get("id"),
+            "ablage": project_place(project)}
 
 
 # Lichtstudio Runde 6 (Hendrik 26.11.2026): Blender ist das Fotostudio, die KI das Fotomodell. Der Realismusregler
