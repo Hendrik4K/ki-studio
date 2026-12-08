@@ -65,7 +65,10 @@ function useGleiten(wert: number, onZiel: (w: number) => void) {
     [wert]
   )
   // wohin er gerade gleitet (nach dem Loslassen gleitet er dorthin weiter)
-  const wohin = useCallback(() => (lauf.current === undefined ? wert : ziel.current), [wert])
+  const wohin = useCallback(
+    () => (lauf.current === undefined ? wert : ziel.current),
+    [wert]
+  )
   return { anzeige: anzeige ?? wert, hin, wohin }
 }
 
@@ -82,6 +85,7 @@ export function WeicherRegler({
   senkrecht = false,
   marken,
   className,
+  dick = false,
 }: {
   name: string
   wert: number
@@ -97,6 +101,8 @@ export function WeicherRegler({
   /** Beschriftungen entlang der Leiste (Wert → Text) */
   marken?: { wert: number; text: string }[]
   className?: string
+  /** dickere Leiste und größerer Knopf (Shot-Planer, Hendrik 08.12.2026) */
+  dick?: boolean
 }) {
   const runden = (w: number) =>
     grenze(Math.round((w - min) / schritt) * schritt + min, min, max)
@@ -158,7 +164,10 @@ export function WeicherRegler({
 
   const knopf = (
     <span
-      className="pointer-events-none absolute size-5 rounded-full shadow-[0_0_0_3px_rgba(0,0,0,0.35)]"
+      className={cn(
+        "pointer-events-none absolute rounded-full shadow-[0_0_0_3px_rgba(0,0,0,0.35)]",
+        dick ? "size-6" : "size-5"
+      )}
       style={
         senkrecht
           ? {
@@ -261,7 +270,13 @@ export function WeicherRegler({
               {text}
             </span>
           </span>
-          <div ref={leiste} className="relative h-2 rounded-full bg-white/10">
+          <div
+            ref={leiste}
+            className={cn(
+              "relative rounded-full bg-white/10",
+              dick ? "h-3.5" : "h-2"
+            )}
+          >
             {fuellung}
             {knopf}
           </div>

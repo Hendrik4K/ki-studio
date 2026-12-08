@@ -50,10 +50,7 @@ import {
 import type { BlenderVorlage } from "@/lib/studio/blender-vorlagen"
 import { useEigenePosen } from "@/lib/studio/posen-namen"
 import { usePersonenWahl } from "@/lib/studio/personen-wahl"
-import {
-  nachFavoriten,
-  usePosenFavoriten,
-} from "@/lib/studio/posen-favoriten"
+import { nachFavoriten, usePosenFavoriten } from "@/lib/studio/posen-favoriten"
 import { cn } from "@/lib/utils"
 import {
   ArchivKnopf,
@@ -205,9 +202,7 @@ export function mimikWirkung(
   const teile = mimikTeile(posen, wert)
   const gruppe = (id?: string) => posen.find((p) => p.pfad === id)?.gruppe
   if (teile.augen || teile.mund)
-    return [gruppe(teile.augen), gruppe(teile.mund)]
-      .filter(Boolean)
-      .join(" + ")
+    return [gruppe(teile.augen), gruppe(teile.mund)].filter(Boolean).join(" + ")
   const g = gruppe(teile.ganz)
   return g && mimikArt(g) === "Gekauftes Bundle" ? `${g} Set` : undefined
 }
@@ -229,7 +224,9 @@ function GruppenSchieber({
   return (
     <div
       className="relative grid rounded-xl border border-white/10 bg-[#161616] p-0.5 shadow-lg"
-      style={{ gridTemplateColumns: `repeat(${gruppen.length}, minmax(0, 1fr))` }}
+      style={{
+        gridTemplateColumns: `repeat(${gruppen.length}, minmax(0, 1fr))`,
+      }}
     >
       <span
         aria-hidden
@@ -357,7 +354,9 @@ export function MimikWahl({
     : undefined
   const art = mimikArt(gruppe)
   const gruppen = [
-    ...new Set(posen.filter((p) => mimikArt(p.gruppe) === art).map((p) => p.gruppe)),
+    ...new Set(
+      posen.filter((p) => mimikArt(p.gruppe) === art).map((p) => p.gruppe)
+    ),
   ]
   const schieber =
     gruppen.length > 1 ? (
@@ -452,7 +451,7 @@ export function MimikWahl({
               <img
                 src={unten}
                 alt=""
-                className="absolute inset-0 size-full object-cover [mask-image:linear-gradient(to_bottom,transparent_44%,#000_56%)]"
+                className="absolute inset-0 size-full [mask-image:linear-gradient(to_bottom,transparent_44%,#000_56%)] object-cover"
               />
             ) : null
           }}
@@ -1059,7 +1058,10 @@ function FavoritStern({
   name: string
   onKlick: () => void
 }) {
-  const klick = (e: { stopPropagation: () => void; preventDefault: () => void }) => {
+  const klick = (e: {
+    stopPropagation: () => void
+    preventDefault: () => void
+  }) => {
     e.stopPropagation()
     e.preventDefault()
     onKlick()
@@ -1070,7 +1072,11 @@ function FavoritStern({
       tabIndex={0}
       aria-pressed={an}
       aria-label={an ? `${name}: Favorit entfernen` : `${name} als Favorit`}
-      title={an ? "Favorit – Klick: wieder an die normale Stelle" : "Als Favorit nach vorn"}
+      title={
+        an
+          ? "Favorit – Klick: wieder an die normale Stelle"
+          : "Als Favorit nach vorn"
+      }
       onClick={klick}
       onPointerMove={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
@@ -1589,13 +1595,13 @@ function VorlagenLeiste({
           >
             {bild ? (
               <Fsk18 an={dazFsk18(v.daz) || zeigtHaut(v)} klein>
-                  {/* eslint-disable-next-line @next/next/no-img-element -- the Vorlage's own picture */}
-                  <img
-                    src={bild}
-                    alt=""
-                    draggable={false}
-                    className="aspect-[4/5] w-full bg-black/30 object-cover"
-                  />
+                {/* eslint-disable-next-line @next/next/no-img-element -- the Vorlage's own picture */}
+                <img
+                  src={bild}
+                  alt=""
+                  draggable={false}
+                  className="aspect-[4/5] w-full bg-black/30 object-cover"
+                />
               </Fsk18>
             ) : (
               <span className="aspect-[4/5] w-full bg-black/30" />
@@ -1640,17 +1646,24 @@ export function BlenderModelInput({
   const choice = block.modell
   const check = choice?.pruefung
   const [busy, setBusy] = useState<string | null>(null)
+  const ladeNr = useRef(0)
   const [problem, setProblem] = useState<string | null>(null)
   const wurzel = useRef<HTMLDivElement>(null)
   // the people of the Blender library (Desktop link „Blender“) – read again whenever the list is opened, so a
   // model just put there shows up
   const [sammlung, setSammlung] = useState<Sammlung | null>(null)
+  // die Liste kam nicht: meist ein Tab von vor dem letzten Neubau (alte Server-Action-IDs) – dann ein
+  // Hinweis mit „Neu laden“ statt ewigem Laden (Hendrik 08.12.2026)
+  const [sammlungFehlt, setSammlungFehlt] = useState(false)
   const sammlungLesen = (oeffnen = false) =>
     listBlenderModels(oeffnen)
       .then((answer) => {
-        if (isSammlung(answer)) setSammlung(answer)
+        if (isSammlung(answer)) {
+          setSammlung(answer)
+          setSammlungFehlt(false)
+        } else setSammlungFehlt(true)
       })
-      .catch(() => undefined)
+      .catch(() => setSammlungFehlt(true))
   useEffect(() => {
     void sammlungLesen()
   }, [])
@@ -1816,8 +1829,10 @@ export function BlenderModelInput({
   async function load(pfad: string, blend?: string, basis?: ModelChoice) {
     setProblem(null)
     setBusy("Blender schaut in die Datei …")
+    const nr = ++ladeNr.current
     try {
       const answer = await checkBlenderModel({ pfad, blend })
+      if (nr !== ladeNr.current) return // abgebrochen
       const said = fehlerOf(answer)
       if (said || !isCheck(answer)) {
         setProblem(said ?? "Die Datei ließ sich nicht prüfen.")
@@ -1855,10 +1870,16 @@ export function BlenderModelInput({
         error: undefined,
       })
     } catch {
-      setProblem("Keine Verbindung zur Brücke – läuft das Studio?")
+      if (nr === ladeNr.current)
+        setProblem("Keine Verbindung zur Brücke – läuft das Studio?")
     } finally {
-      setBusy(null)
+      if (nr === ladeNr.current) setBusy(null)
     }
+  }
+  /** das Warten auf Blender abbrechen: das Ergebnis wird verworfen, der Baustein bleibt wie er war */
+  function abbrechen() {
+    ladeNr.current++
+    setBusy(null)
   }
 
   /** a Vorlage taken over: what it says, read by Blender – another person starts with its own pose */
@@ -2034,208 +2055,246 @@ export function BlenderModelInput({
   )
   const gewaehltePerson =
     aktuell?.person ?? (legacy ? personVon(legacy) : undefined)
-  const sammlungZeile = sammlung ? (
-    // the people as tiles with their preview – one click takes the Style the tile shows (V7);
-    // "Vorlage wählen" shows the person's Vorlagen in a row instead
-    <div className="flex flex-col gap-1">
-      {/* Runde 5b V8: „Archiv“ top left, level with the „Bild“ label; opened, it shows under the pictures */}
-      {!waehlen && archivPersonen.length ? (
-        <ArchivKnopf
-          offen={archivOffen}
-          zahl={archivPersonen.length}
-          onOffen={setArchivOffen}
-          className="relative z-10 -mt-[31px] h-8 self-start"
-        />
-      ) : null}
-      {waehlen && gewaehltePerson ? (
-        // on the line of the „Bild“ output (Hendrik 19.11.2026): „Modelle Kleiderschrank“ with this person
-        <button
-          type="button"
-          onClick={() => anpassen(gewaehltePerson)}
-          title="In „Modelle Kleiderschrank“ öffnen: Kleidung, Farben, Haare, Pose – ein roter Pfeil führt hierher zurück"
-          className="relative z-10 -mt-[31px] flex h-8 w-40 items-center gap-2 self-start rounded-md border border-[#e87d0d]/50 bg-black/40 px-2.5 text-[12px] font-medium text-[#f0a050] transition-colors hover:border-[#e87d0d] hover:bg-[#e87d0d]/15 hover:text-white"
-        >
-          <FolderOpen className="size-4.5 shrink-0" />
-          Ordner öffnen
-        </button>
-      ) : null}
-      {waehlen && gewaehltePerson ? (
-        <VorlagenLeiste
-          vorlagen={vorlagenVon(gewaehltePerson)}
-          markiert={markiert}
-          aktuell={aktuell?.id}
-          bildVon={vorlageBild}
-          onMarkiere={setMarkiert}
-        />
-      ) : sichtbarePersonen.length ? (
-        // big tiles like the Vorlagen row (Hendrik 19.11.2026) – as many per line as the block is wide
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
-          {sichtbarePersonen.map((person) => {
-            const an = person === gewaehltePerson
-            const standard = kachelVorlage(person)
-            const bild = standard?.vorschau ?? personBild(person)
-            const ohne = sammlung.modelle.find((m) => personVon(m) === person)
-            return (
-              <div key={person} className="group/person relative min-w-0">
-                <button
-                  type="button"
-                  aria-pressed={an}
-                  disabled={disabled || !!busy || !standard}
-                  onClick={() =>
-                    !an && standard && void vorlageNehmen(standard)
-                  }
-                  title={`${standard?.personName ?? person} – Vorlage „${standard?.name ?? ""}“`}
-                  className={cn(
-                    "flex w-full min-w-0 flex-col overflow-hidden rounded-lg border text-left transition-colors disabled:opacity-60",
-                    an
-                      ? "border-[#e87d0d] bg-[#e87d0d]/15"
-                      : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
-                  )}
-                >
-                  {bild ? (
-                    <Fsk18
-                      an={
-                        !!standard?.vorschau &&
-                        (dazFsk18(standard.daz) || zeigtHaut(standard))
-                      }
-                      klein
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element -- the bridge's own preview */}
-                      <img
-                        src={bild}
-                        alt=""
-                        className="aspect-[4/5] w-full bg-black/30 object-cover"
-                      />
-                    </Fsk18>
-                  ) : (
-                    <span className="flex aspect-[4/5] w-full flex-col items-center justify-center gap-1 bg-black/30 px-1 text-center text-[10px] text-q-text-tertiary">
-                      {ohne && !ohneBild.includes(ohne.blend) ? (
-                        <>
-                          <Loader2 className="size-3.5 animate-spin text-[#e87d0d]" />
-                          Vorschau entsteht
-                        </>
-                      ) : (
-                        "keine Vorschau"
-                      )}
-                    </span>
-                  )}
-                  <span
+  // Hendrik 08.12.2026: „Umgebung im Bild“ und das Laden stehen über den Personen – `mitte` kommt dorthin
+  const sammlungMit = (mitte: ReactNode) =>
+    sammlung ? (
+      // the people as tiles with their preview – one click takes the Style the tile shows (V7);
+      // "Vorlage wählen" shows the person's Vorlagen in a row instead
+      <div className="flex flex-col gap-1">
+        {/* Runde 5b V8: „Archiv“ top left, level with the „Bild“ label; opened, it shows under the pictures */}
+        {!waehlen && archivPersonen.length ? (
+          <ArchivKnopf
+            offen={archivOffen}
+            zahl={archivPersonen.length}
+            onOffen={setArchivOffen}
+            className="relative z-10 -mt-[31px] h-8 self-start"
+          />
+        ) : null}
+        {waehlen && gewaehltePerson ? (
+          // on the line of the „Bild“ output (Hendrik 19.11.2026): „Modelle Kleiderschrank“ with this person
+          <button
+            type="button"
+            onClick={() => anpassen(gewaehltePerson)}
+            title="In „Modelle Kleiderschrank“ öffnen: Kleidung, Farben, Haare, Pose – ein roter Pfeil führt hierher zurück"
+            className="relative z-10 -mt-[31px] flex h-8 w-40 items-center gap-2 self-start rounded-md border border-[#e87d0d]/50 bg-black/40 px-2.5 text-[12px] font-medium text-[#f0a050] transition-colors hover:border-[#e87d0d] hover:bg-[#e87d0d]/15 hover:text-white"
+          >
+            <FolderOpen className="size-4.5 shrink-0" />
+            Ordner öffnen
+          </button>
+        ) : null}
+        {mitte}
+        {waehlen && gewaehltePerson ? (
+          <VorlagenLeiste
+            vorlagen={vorlagenVon(gewaehltePerson)}
+            markiert={markiert}
+            aktuell={aktuell?.id}
+            bildVon={vorlageBild}
+            onMarkiere={setMarkiert}
+          />
+        ) : sichtbarePersonen.length ? (
+          // big tiles like the Vorlagen row (Hendrik 19.11.2026) – as many per line as the block is wide
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
+            {sichtbarePersonen.map((person) => {
+              const an = person === gewaehltePerson
+              const standard = kachelVorlage(person)
+              const bild = standard?.vorschau ?? personBild(person)
+              const ohne = sammlung.modelle.find((m) => personVon(m) === person)
+              return (
+                <div key={person} className="group/person relative min-w-0">
+                  <button
+                    type="button"
+                    aria-pressed={an}
+                    disabled={disabled || !!busy || !standard}
+                    onClick={() =>
+                      !an && standard && void vorlageNehmen(standard)
+                    }
+                    title={`${standard?.personName ?? person} – Vorlage „${standard?.name ?? ""}“`}
                     className={cn(
-                      "truncate px-1.5 py-1 text-[12px] leading-tight",
-                      an ? "text-foreground" : "text-q-text-secondary"
+                      "flex w-full min-w-0 flex-col overflow-hidden rounded-lg border text-left transition-colors disabled:opacity-60",
+                      an
+                        ? "border-[#e87d0d] bg-[#e87d0d]/15"
+                        : "border-white/10 bg-black/20 hover:border-[#e87d0d]/60"
                     )}
                   >
-                    {standard?.personName ?? person}
-                  </span>
-                </button>
-                {/* Punkt 9: like a piece of clothing – a bar slides up from the bottom edge, „Ausblenden“
-                    puts the person into this flow's archive (the chosen one stays) */}
-                {!an && !disabled ? (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-9 overflow-hidden rounded-b-lg">
-                    <div className="flex size-full translate-y-full bg-[#161616] transition-transform duration-300 ease-out group-focus-within/person:translate-y-0 group-hover/person:translate-y-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onPatch({ personenAus: [...personenAus, person] })
+                    {bild ? (
+                      <Fsk18
+                        an={
+                          !!standard?.vorschau &&
+                          (dazFsk18(standard.daz) || zeigtHaut(standard))
                         }
-                        title={`„${standard?.personName ?? person}“ in diesem Ablauf ausblenden – das Archiv über „Vorlage wählen“ holt sie zurück`}
-                        aria-label="Ausblenden"
-                        className="pointer-events-auto flex flex-1 items-center justify-center gap-1.5 text-[11px] text-white transition-colors hover:bg-red-600 hover:text-black"
+                        klein
                       >
-                        <EyeOff className="size-4.5" />
-                        Ausblenden
-                      </button>
+                        {/* eslint-disable-next-line @next/next/no-img-element -- the bridge's own preview */}
+                        <img
+                          src={bild}
+                          alt=""
+                          className="aspect-[4/5] w-full bg-black/30 object-cover"
+                        />
+                      </Fsk18>
+                    ) : (
+                      <span className="flex aspect-[4/5] w-full flex-col items-center justify-center gap-1 bg-black/30 px-1 text-center text-[10px] text-q-text-tertiary">
+                        {ohne && !ohneBild.includes(ohne.blend) ? (
+                          <>
+                            <Loader2 className="size-3.5 animate-spin text-[#e87d0d]" />
+                            Vorschau entsteht
+                          </>
+                        ) : (
+                          "keine Vorschau"
+                        )}
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        "truncate px-1.5 py-1 text-[12px] leading-tight",
+                        an ? "text-foreground" : "text-q-text-secondary"
+                      )}
+                    >
+                      {standard?.personName ?? person}
+                    </span>
+                  </button>
+                  {/* Punkt 9: like a piece of clothing – a bar slides up from the bottom edge, „Ausblenden“
+                    puts the person into this flow's archive (the chosen one stays) */}
+                  {!an && !disabled ? (
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-9 overflow-hidden rounded-b-lg">
+                      <div className="flex size-full translate-y-full bg-[#161616] transition-transform duration-300 ease-out group-focus-within/person:translate-y-0 group-hover/person:translate-y-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPatch({ personenAus: [...personenAus, person] })
+                          }
+                          title={`„${standard?.personName ?? person}“ in diesem Ablauf ausblenden – das Archiv über „Vorlage wählen“ holt sie zurück`}
+                          aria-label="Ausblenden"
+                          className="pointer-events-auto flex flex-1 items-center justify-center gap-1.5 text-[11px] text-white transition-colors hover:bg-red-600 hover:text-black"
+                        >
+                          <EyeOff className="size-4.5" />
+                          Ausblenden
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ) : null}
-              </div>
-            )
-          })}
-        </div>
-      ) : personen.length ? (
-        <span className="text-q-caption-sm-regular text-q-text-tertiary">
-          Alle Personen sind in diesem Ablauf ausgeblendet – im Archiv
-          zurückholen.
-        </span>
-      ) : (
-        <span className="text-q-caption-sm-regular text-q-text-tertiary">
-          {vorlagenGeladen
-            ? "Noch keine Person mit Vorlage – in „Modelle Kleiderschrank“ anlegen oder Modelle in den Ordner legen."
-            : "Vorlagen werden gelesen …"}
-        </span>
-      )}
-      {/* Punkt 9: over „Vorlage wählen“ the archive of the people hidden in this flow – only while there are some */}
-      {!waehlen && archivPersonen.length ? (
-        <ArchivZeile
-          ohneKopf
-          offen={archivOffen}
-          eintraege={archivPersonen}
-          onZurueck={(id) =>
-            onPatch({ personenAus: personenAus.filter((p) => p !== id) })
-          }
-          onAlle={() => onPatch({ personenAus: [] })}
-        />
-      ) : null}
-      {gewaehltePerson ? (
-        <button
-          type="button"
-          disabled={disabled || !!busy}
-          onClick={() => {
-            if (!waehlen) {
-              setMarkiert(aktuell?.id ?? null)
-              setWaehlen(true)
-              return
+                  ) : null}
+                </div>
+              )
+            })}
+          </div>
+        ) : personen.length ? (
+          <span className="text-q-caption-sm-regular text-q-text-tertiary">
+            Alle Personen sind in diesem Ablauf ausgeblendet – im Archiv
+            zurückholen.
+          </span>
+        ) : (
+          <span className="text-q-caption-sm-regular text-q-text-tertiary">
+            {vorlagenGeladen
+              ? "Noch keine Person mit Vorlage – in „Modelle Kleiderschrank“ anlegen oder Modelle in den Ordner legen."
+              : "Vorlagen werden gelesen …"}
+          </span>
+        )}
+        {/* Punkt 9: over „Vorlage wählen“ the archive of the people hidden in this flow – only while there are some */}
+        {!waehlen && archivPersonen.length ? (
+          <ArchivZeile
+            ohneKopf
+            offen={archivOffen}
+            eintraege={archivPersonen}
+            onZurueck={(id) =>
+              onPatch({ personenAus: personenAus.filter((p) => p !== id) })
             }
-            const v = vorlagen.find((x) => x.id === markiert)
-            setWaehlen(false)
-            if (v && v.id !== aktuell?.id) void vorlageNehmen(v)
-          }}
-          title={
-            anders
-              ? "Die markierte Vorlage in diesen Baustein übernehmen"
+            onAlle={() => onPatch({ personenAus: [] })}
+          />
+        ) : null}
+        {gewaehltePerson ? (
+          <button
+            type="button"
+            disabled={disabled || !!busy}
+            onClick={() => {
+              if (!waehlen) {
+                setMarkiert(aktuell?.id ?? null)
+                setWaehlen(true)
+                return
+              }
+              const v = vorlagen.find((x) => x.id === markiert)
+              setWaehlen(false)
+              if (v && v.id !== aktuell?.id) void vorlageNehmen(v)
+            }}
+            title={
+              anders
+                ? "Die markierte Vorlage in diesen Baustein übernehmen"
+                : waehlen
+                  ? "Die Vorlagen wieder schließen – es bleibt, wie es ist"
+                  : "Die Vorlagen dieser Person zeigen – angezogen und mit Pose aus „Modelle Kleiderschrank“"
+            }
+            className={cn(
+              "flex items-center justify-center gap-2 rounded-md border px-2 py-1.5 text-[12px] transition-colors disabled:opacity-50",
+              anders
+                ? "border-primary bg-primary font-semibold text-black hover:brightness-110"
+                : "border-white/10 bg-black/30 text-foreground hover:border-[#e87d0d]/60"
+            )}
+          >
+            {anders ? (
+              <Check className="size-4" strokeWidth={3} />
+            ) : waehlen ? (
+              <X className="size-4" />
+            ) : (
+              <SlidersHorizontal className="size-4" />
+            )}
+            {/* Hendrik 19.11.2026: nothing else marked – „Vorlagen schließen“; another one – green „übernehmen“ */}
+            {anders
+              ? "Vorlage übernehmen"
               : waehlen
-                ? "Die Vorlagen wieder schließen – es bleibt, wie es ist"
-                : "Die Vorlagen dieser Person zeigen – angezogen und mit Pose aus „Modelle Kleiderschrank“"
-          }
-          className={cn(
-            "flex items-center justify-center gap-2 rounded-md border px-2 py-1.5 text-[12px] transition-colors disabled:opacity-50",
-            anders
-              ? "border-primary bg-primary font-semibold text-black hover:brightness-110"
-              : "border-white/10 bg-black/30 text-foreground hover:border-[#e87d0d]/60"
-          )}
-        >
-          {anders ? (
-            <Check className="size-4" strokeWidth={3} />
-          ) : waehlen ? (
-            <X className="size-4" />
-          ) : (
-            <SlidersHorizontal className="size-4" />
-          )}
-          {/* Hendrik 19.11.2026: nothing else marked – „Vorlagen schließen“; another one – green „übernehmen“ */}
-          {anders
-            ? "Vorlage übernehmen"
-            : waehlen
-              ? "Vorlagen schließen"
-              : "Vorlage wählen"}
-        </button>
-      ) : null}
-    </div>
-  ) : null
+                ? "Vorlagen schließen"
+                : "Vorlage wählen"}
+          </button>
+        ) : null}
+      </div>
+    ) : null
 
   // what the block is doing (reading a Vorlage's model) – a folder of its own comes in through the
   // „+“ on the „Modelle Kleiderschrank“ page (Hendrik 19.11.2026), not here
   const busyZeile = busy ? (
+    // der Ladekreis: darüberfahren zeigt ein X, ein Klick bricht das Warten ab (Hendrik 08.12.2026)
     <span className="flex items-center gap-2 text-q-caption-sm-regular text-q-text-secondary">
-      <Loader2 className="size-4 animate-spin text-[#e87d0d]" />
+      <button
+        type="button"
+        onClick={abbrechen}
+        title="Laden abbrechen"
+        aria-label="Laden abbrechen"
+        className="group/laden relative flex size-5 shrink-0 items-center justify-center rounded-full hover:bg-red-500/15"
+      >
+        <Loader2 className="size-4 animate-spin text-[#e87d0d] transition-opacity group-hover/laden:opacity-0" />
+        <X className="absolute size-3.5 text-red-400 opacity-0 transition-opacity group-hover/laden:opacity-100" />
+      </button>
       {busy}
     </span>
   ) : null
+  const neuLadenZeile =
+    !sammlung && sammlungFehlt ? (
+      <span className="flex items-center gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2 py-1.5 text-q-caption-sm-regular text-amber-100">
+        <span className="min-w-0 flex-1">
+          Die Personen ließen sich nicht laden – meist wurde das Studio neu
+          gebaut. Bitte die Seite neu laden.
+        </span>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="flex shrink-0 items-center gap-1 rounded-md border border-white/15 px-2 py-1 text-[12px] text-foreground hover:bg-white/10"
+        >
+          <RefreshCw className="size-3.5" />
+          Neu laden
+        </button>
+      </span>
+    ) : null
+  const oben = (inhalt: ReactNode) =>
+    sammlung ? (
+      sammlungMit(inhalt)
+    ) : (
+      <>
+        {neuLadenZeile}
+        {inhalt}
+      </>
+    )
 
   if (!choice || !check)
     return (
       <div className="flex flex-col gap-2">
-        {sammlungZeile}
-        {busyZeile}
+        {oben(busyZeile)}
         {problem ? (
           <p className="text-q-caption-sm-regular text-red-400">{problem}</p>
         ) : null}
@@ -2289,8 +2348,45 @@ export function BlenderModelInput({
 
   return (
     <div ref={wurzel} className="flex flex-col gap-2.5">
-      {sammlungZeile}
-      {busyZeile}
+      {oben(
+        <>
+          {parts.length ? (
+            <div className="flex flex-col gap-1">
+              {parts.map((group) => {
+                const an = !aus.has(group.rolle)
+                return (
+                  <Zeile
+                    key={group.rolle}
+                    anker={
+                      group.rolle === offen[0]?.rolle ? "imbild" : undefined
+                    }
+                    label={`${ROLE_LABEL[group.rolle]} im Bild`}
+                    an={an}
+                    disabled={disabled}
+                    title={
+                      an
+                        ? `${ROLE_LABEL[group.rolle]} ausschalten – nichts davon kommt ins Bild`
+                        : `${ROLE_LABEL[group.rolle]} einschalten – links daneben auswählen, was ins Bild kommt`
+                    }
+                    onChange={(next) =>
+                      set({
+                        aus: next
+                          ? [...aus].filter((r) => r !== group.rolle)
+                          : [...aus, group.rolle],
+                        // the first group on: "Im Bild" appears – at its own place again
+                        ...(next && !offen.length
+                          ? knotenFrisch("imbild")
+                          : {}),
+                      })
+                    }
+                  />
+                )
+              })}
+            </div>
+          ) : null}
+          {busyZeile}
+        </>
+      )}
       {check.fehlt.length ? (
         <span
           className="text-q-caption-sm-regular text-red-400"
@@ -2306,74 +2402,48 @@ export function BlenderModelInput({
 
       {parts.length || check.rig ? (
         <div className="flex flex-col gap-1">
-          {parts.map((group) => {
-            const an = !aus.has(group.rolle)
-            return (
-              <Zeile
-                key={group.rolle}
-                anker={group.rolle === offen[0]?.rolle ? "imbild" : undefined}
-                label={`${ROLE_LABEL[group.rolle]} im Bild`}
-                an={an}
-                disabled={disabled}
-                title={
-                  an
-                    ? `${ROLE_LABEL[group.rolle]} ausschalten – nichts davon kommt ins Bild`
-                    : `${ROLE_LABEL[group.rolle]} einschalten – links daneben auswählen, was ins Bild kommt`
-                }
-                onChange={(next) =>
-                  set({
-                    aus: next
-                      ? [...aus].filter((r) => r !== group.rolle)
-                      : [...aus, group.rolle],
-                    // the first group on: "Im Bild" appears – at its own place again
-                    ...(next && !offen.length ? knotenFrisch("imbild") : {}),
-                  })
-                }
-              />
-            )
-          })}
           {ohnePoseMimik ? (
             <span className="px-0.5 text-[10px] leading-tight text-q-text-tertiary">
               Pose und Gesichtsausdruck stellst du im Baustein „Shots“ ein.
             </span>
           ) : null}
           {ohnePoseMimik ? null : (
-          <Zeile
-            anker="pose"
-            icon={PersonStanding}
-            label="Pose"
-            info={
-              // a DAZ figure: the chosen pose small under the word, like the face (Professor 20.11.2026)
-              check.daz
-                ? poseAn
-                  ? posenName(posen, choice.dazPose)
-                  : "Grundhaltung"
-                : check.arme_locker
-                  ? choice.pose
-                    ? "Arme locker"
-                    : "wie im Modell"
-                  : "keine im Modell"
-            }
-            an={poseAn}
-            disabled={disabled || !(check.arme_locker || check.daz)}
-            title={
-              check.daz || check.arme_locker
-                ? "Pose einschalten – links daneben auswählen"
-                : "In diesem Modell sind keine Posen gespeichert, und sein Rig lässt sich nicht von hier aus bewegen."
-            }
-            onChange={(next) =>
-              // set here, the pose belongs to this scene: the Vorlage's pose no longer replaces it
-              set({
-                poseEigen: !!choice.vorlage,
-                ...(!next
-                  ? { pose: undefined, dazPose: undefined }
-                  : check.daz
-                    ? { dazPose: aktuell?.dazPose ?? standardPose(posen) }
-                    : { pose: "locker" }),
-                ...(next ? knotenFrisch("pose") : {}),
-              })
-            }
-          />
+            <Zeile
+              anker="pose"
+              icon={PersonStanding}
+              label="Pose"
+              info={
+                // a DAZ figure: the chosen pose small under the word, like the face (Professor 20.11.2026)
+                check.daz
+                  ? poseAn
+                    ? posenName(posen, choice.dazPose)
+                    : "Grundhaltung"
+                  : check.arme_locker
+                    ? choice.pose
+                      ? "Arme locker"
+                      : "wie im Modell"
+                    : "keine im Modell"
+              }
+              an={poseAn}
+              disabled={disabled || !(check.arme_locker || check.daz)}
+              title={
+                check.daz || check.arme_locker
+                  ? "Pose einschalten – links daneben auswählen"
+                  : "In diesem Modell sind keine Posen gespeichert, und sein Rig lässt sich nicht von hier aus bewegen."
+              }
+              onChange={(next) =>
+                // set here, the pose belongs to this scene: the Vorlage's pose no longer replaces it
+                set({
+                  poseEigen: !!choice.vorlage,
+                  ...(!next
+                    ? { pose: undefined, dazPose: undefined }
+                    : check.daz
+                      ? { dazPose: aktuell?.dazPose ?? standardPose(posen) }
+                      : { pose: "locker" }),
+                  ...(next ? knotenFrisch("pose") : {}),
+                })
+              }
+            />
           )}
           {check.daz && !ohnePoseMimik ? (
             <Zeile

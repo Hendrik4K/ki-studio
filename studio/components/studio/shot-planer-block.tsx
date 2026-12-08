@@ -655,7 +655,6 @@ export function ShotPlanerBlock({
         <section className={FELD} aria-label="Ausschnitt und Kamera">
           <div className="grid grid-cols-[minmax(0,1fr)_16rem] gap-3">
             <div className="flex min-w-0 flex-col gap-2">
-              <span className={TITEL}>Ausschnitt</span>
               <div className="flex h-[36rem] items-center justify-center">
                 <div
                   className="relative flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-md border border-white/10 bg-[#3a3936]"
@@ -727,8 +726,13 @@ export function ShotPlanerBlock({
               </button>
             </div>
             <div className="flex min-w-0 flex-col justify-center gap-2 pb-24">
-              <span className={TITEL}>
-                Kamera{aktiv ? ` · Platz ${aktivIndex + 1}` : ""}
+              <span className="text-[18px] font-bold text-foreground">
+                Kamera
+                {aktiv ? (
+                  <span className="ml-2 text-[#f0a050]">
+                    Platz {aktivIndex + 1}
+                  </span>
+                ) : null}
               </span>
               {geaendert ? (
                 <span className="text-[11px] text-amber-200/90">
@@ -739,6 +743,7 @@ export function ShotPlanerBlock({
                 <>
                   <div className="flex flex-col gap-1">
                     <WeicherRegler
+                      dick
                       name="Drehung"
                       wert={k.winkel}
                       text={`${Math.round(k.winkel)}°`}
@@ -749,6 +754,7 @@ export function ShotPlanerBlock({
                       onChange={(winkel) => aendern({ winkel })}
                     />
                     <WeicherRegler
+                      dick
                       name="Höhe"
                       wert={k.neigung}
                       text={`${Math.round(k.neigung)}°${k.neigung > 0 ? " von oben" : k.neigung < 0 ? " von unten" : ""}`}
@@ -759,6 +765,7 @@ export function ShotPlanerBlock({
                       onChange={(neigung) => aendern({ neigung })}
                     />
                     <WeicherRegler
+                      dick
                       name="Ausschnitt Mitte"
                       wert={rahmenMitte(k.rahmen).mitte}
                       text={`${Math.round(rahmenMitte(k.rahmen).mitte * 100)} % der Höhe`}
@@ -776,6 +783,7 @@ export function ShotPlanerBlock({
                       }
                     />
                     <WeicherRegler
+                      dick
                       name="Ausschnitt Größe"
                       wert={rahmenMitte(k.rahmen).groesse}
                       text={`${Math.round(rahmenMitte(k.rahmen).groesse * 100)} % der Figur`}
@@ -793,6 +801,7 @@ export function ShotPlanerBlock({
                       }
                     />
                     <WeicherRegler
+                      dick
                       name="Brennweite"
                       wert={k.brennweite}
                       text={`${Math.round(k.brennweite)} mm`}
