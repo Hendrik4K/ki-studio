@@ -1493,6 +1493,9 @@ export type FlowBlock = {
       nicht gesetzt: die acht Standard-Plätze; und der gewählte Platz (seine id) */
   planShots?: PlanShot[]
   planAktiv?: string
+  /** Shot-Planer „Blatt fertigstellen“: die Figur in Worten (geht in jeden Prompt) und das zuletzt fertige Blatt (URL) */
+  planFigur?: string
+  planBlatt?: string
   /** Nahaufnahmen: a field rolled anew with the dice keeps its own random value */
   feldSeeds?: Record<string, number>
   /** Nahaufnahmen (Runde 5b V6): own words per field – they go with the field's text to the AI */

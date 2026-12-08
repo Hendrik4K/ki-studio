@@ -6,6 +6,8 @@
  * Ein Platz („Shot“) hat seine Kamera (Drehung, Höhe, Ausschnitt, Brennweite, Ziel), sein Format und
  * seine Lage auf dem Blatt (Anteile 0 … 1 der Blattbreite und -höhe). „Pose speichern“ legt das
  * Clay-Bild der Live-Vorschau als `vorschau` ab, „Shots rendern“ das fertige Blender-Bild als `render`.
+ * „Blatt fertigstellen“ (08.12.2026) veredelt jedes Render in der Brücke (`ki`), stellt ganze Figur und Gesicht frei
+ * (`frei`) und setzt das fertige Blatt zusammen (comfy-bruecke.py, shot_blatt_zeichnen).
  */
 
 /** Wohin die Kamera schaut: nicht gesetzt = die Figur (der Ausschnitt sagt, welcher Teil). */
@@ -34,6 +36,12 @@ export type PlanShot = {
   render?: string
   /** wofür das Render gilt (renderKey) – ändert sich die Kamera, gilt es nicht mehr */
   renderFuer?: string
+  /** „Blatt fertigstellen“: das veredelte Bild (KI) … */
+  ki?: string
+  /** … und bei ganzer Figur und Gesicht freigestellt (PNG mit Alpha) */
+  frei?: string
+  /** wofür `ki`/`frei` gelten (kiKey: Render, Figur, Art) – ändert sich etwas davon, rechnet die Brücke neu */
+  kiFuer?: string
 }
 
 export const WINKEL = { min: 0, max: 360 } as const
@@ -204,9 +212,19 @@ export function neuerShot(shots: PlanShot[], vorbild?: PlanShot): PlanShot {
 export function shotLeeren(shots: PlanShot[], id: string): PlanShot[] {
   const s = shots.find((x) => x.id === id)
   if (!s) return shots
-  if (s.vorschau || s.render)
+  if (s.vorschau || s.render || s.ki || s.frei)
     return shots.map((x) =>
-      x.id === id ? { ...x, vorschau: undefined, render: undefined, renderFuer: undefined } : x
+      x.id === id
+        ? {
+            ...x,
+            vorschau: undefined,
+            render: undefined,
+            renderFuer: undefined,
+            ki: undefined,
+            frei: undefined,
+            kiFuer: undefined,
+          }
+        : x
     )
   return shots.filter((x) => x.id !== id)
 }
@@ -232,13 +250,57 @@ export function shotAendern(
       delete neu.render
       delete neu.renderFuer
     }
+    // ein neues (oder kein) Render: die KI-Bilder gehörten zum alten
+    if (neu.render !== x.render && !("ki" in patch)) {
+      delete neu.ki
+      delete neu.frei
+      delete neu.kiFuer
+    }
     return neu
   })
 }
 
-/** Das Bild, das ein Platz auf dem Blatt zeigt: das Render vor dem Clay-Bild. */
+/** Das Bild, das ein Platz auf dem Blatt zeigt: freigestellt vor KI vor Render vor Clay-Bild. */
 export function shotBild(s: PlanShot): string | undefined {
-  return s.render ?? s.vorschau
+  return s.frei ?? s.ki ?? s.render ?? s.vorschau
+}
+
+/* ------------------------------------------------------------------ Blatt fertigstellen */
+
+/** Was ein Platz fürs fertige Blatt ist – davon hängen Prompt und Freistellen in der Brücke ab. */
+export type ShotArt = "ganz" | "gesicht" | "hand" | "fuesse" | "detail"
+
+/** Hände und Füße nach Ziel; ein Ausschnitt über (fast) die ganze Figur ist „ganz“, oben am Kopf „gesicht“. */
+export function shotArt(s: Pick<PlanShot, "ziel" | "rahmen">): ShotArt {
+  if (s.ziel === "hand_links" || s.ziel === "hand_rechts") return "hand"
+  if (s.ziel === "fuesse") return "fuesse"
+  if (s.rahmen[1] - s.rahmen[0] >= 0.9) return "ganz"
+  if (s.rahmen[0] >= 0.8) return "gesicht"
+  return "detail"
+}
+
+/** Wofür die KI-Bilder eines Platzes gelten: sein Render, die Figur und (bei Details) sein Name im Prompt. */
+export function kiKey(s: PlanShot, figur: string): string {
+  const art = shotArt(s)
+  return JSON.stringify([s.render ?? "", figur.trim(), art, art === "detail" ? s.name : ""])
+}
+
+/** Die Plätze für POST /local/shot-blatt: nur gerenderte; die alten KI-Bilder nur, wenn sie noch gelten. */
+export function blattShots(shots: PlanShot[], figur: string) {
+  return shots
+    .filter((s) => s.render)
+    .map((s) => {
+      const gilt = !!s.ki && s.kiFuer === kiKey(s, figur)
+      return {
+        id: s.id,
+        name: s.name,
+        art: shotArt(s),
+        bild: s.render as string,
+        platz: { ...s.platz },
+        ...(gilt ? { ki: s.ki } : {}),
+        ...(gilt && s.frei ? { frei: s.frei } : {}),
+      }
+    })
 }
 
 /** Kurz in Worten, für die Liste: „0° · 50 mm · ganze Figur“. */

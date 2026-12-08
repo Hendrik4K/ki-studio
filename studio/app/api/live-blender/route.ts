@@ -16,7 +16,11 @@ import { desktopErlaubt } from "@/lib/studio/zugang-anfrage"
  * Shot-Planer „Speed“ (08.12.2026): `art: "glb"` holt die Figur als GLB für three.js (die Brücke
  * exportiert sie einmal auf der CPU und antwortet bis dahin `{ status: "laeuft" }`).
  *
- * POST { art: "start" | "bild" | "status" | "ende" | "pruefen" | "glb", id?, body? }
+ * Shot-Planer „Blatt fertigstellen“ (08.12.2026): `art: "blatt"` reiht den Auftrag in die Warteschlange der Brücke
+ * (veredeln, freistellen, Blatt), `"blatt-status"` liest seinen Stand, `"blatt-abbrechen"` bricht ihn ab.
+ *
+ * POST { art: "start" | "bild" | "status" | "ende" | "pruefen" | "glb" | "blatt" | "blatt-status"
+ *        | "blatt-abbrechen", id?, body? }
  */
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -76,6 +80,12 @@ export async function POST(request: Request) {
           : await client.modelCheck(objekt(daten.body))
       )
     }
+    if (art === "blatt")
+      return antwort(await client.shotSheet(objekt(daten.body)))
+    if (art === "blatt-status")
+      return antwort(await client.shotSheetStatus(idVon(daten.id)))
+    if (art === "blatt-abbrechen")
+      return antwort(await client.cancelShotSheet(idVon(daten.id)))
     if (art === "bild")
       return antwort(await client.liveBild(idVon(daten.id), objekt(daten.body)))
     if (art === "status")

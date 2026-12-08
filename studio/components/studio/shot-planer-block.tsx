@@ -11,17 +11,21 @@
  * „Speed“ (08.12.2026): die Figur einmal als GLB, im Browser mit three.js gezeichnet (speed-vorschau.tsx) – die
  * Kamera folgt jedem Regler sofort, das Blender-Bild (Clay oder Licht) kommt kurz nach dem Loslassen.
  *
- * TODO (später, nicht jetzt): KI-Verfeinerung der Renders und Ausgabe des fertigen Blatts als Bild.
+ * „Blatt fertigstellen“ (08.12.2026): rendert, was noch fehlt, dann veredelt die Brücke jeden Platz (KI), stellt
+ * ganze Figur und Gesicht frei und setzt das fertige 16:9-Blatt zusammen – ein Auftrag in ihrer Warteschlange
+ * (POST /local/shot-blatt über die Route /api/live-blender). Ein zweiter Klick rechnet nur geänderte Plätze neu.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent } from "react"
 import {
   CornerDownLeft,
+  ExternalLink,
   Loader2,
   Pencil,
   Plus,
   Save,
+  Sparkles,
   Square,
   Trash2,
   X,
@@ -33,11 +37,14 @@ import {
   startBlenderModel,
 } from "@/generation/actions"
 import {
+  cancelShotBlatt,
   endLiveBlender,
   loadFigurGlb,
   loadLiveBlender,
+  loadShotBlatt,
   orderLiveBlender,
   startLiveBlender,
+  startShotBlatt,
 } from "@/generation/live-blender-client"
 import { uploadMedia } from "@/generation/upload"
 import {
@@ -58,7 +65,9 @@ import {
   STANDARD_SHOTS,
   WINKEL,
   ZIELE,
+  blattShots,
   figurInfoLesen,
+  kiKey,
   neuerShot,
   pixelGroesse,
   platzGroesse,
@@ -519,21 +528,20 @@ export function ShotPlanerBlock({
     (s) => s.vorschau && s.renderFuer !== renderKey(s, modellKey)
   )
   const renderLaeuft = !!rendern && !rendern.fehler && rendern.text !== ""
-  const shotsRendern = async () => {
-    if (!sitzung || renderLaeuft) return
+  /** der Baustein, wie er jetzt gespeichert ist (lange Läufe: nicht der Stand beim Klick) */
+  const blockJetzt = (fid = flowId) =>
+    useFashionFlows.getState().flows[fid]?.blocks.find((b) => b.id === block.id)
+  /** true, wenn alle offenen Plätze fertig gerendert sind (nicht abgebrochen, kein Fehler) */
+  const shotsRendern = async (): Promise<boolean> => {
+    if (!sitzung || renderLaeuft) return false
     const fid = flowId
-    const blockJetzt = () =>
-      useFashionFlows
-        .getState()
-        .flows[fid]?.blocks.find((b) => b.id === block.id)
     renderStop.current = false
-    // TODO (später): danach die KI-Verfeinerung je Shot und das fertige Blatt als Bild
     const liste = zuRendern
     try {
       for (const [i, s] of liste.entries()) {
         if (renderStop.current) break
         const nr =
-          shotsVon(blockJetzt() ?? block).findIndex((x) => x.id === s.id) + 1
+          shotsVon(blockJetzt(fid) ?? block).findIndex((x) => x.id === s.id) + 1
         setRendern({
           text: `Platz ${nr} (${i + 1} von ${liste.length}): wartet auf Blender`,
         })
@@ -578,7 +586,7 @@ export function ShotPlanerBlock({
         }
         renderJob.current = null
         if (!url) break
-        const jetzt = blockJetzt()
+        const jetzt = blockJetzt(fid)
         if (!jetzt) break
         useFashionFlows.getState().patchBlock(fid, block.id, {
           planShots: shotAendern(shotsVon(jetzt), s.id, {
@@ -588,15 +596,106 @@ export function ShotPlanerBlock({
         })
       }
       setRendern(null)
+      return !renderStop.current
     } catch (caught) {
       renderJob.current = null
-      setRendern({ text: meldung(caught), fehler: true })
+      setRendern({ text: `Rendern ging nicht: ${meldung(caught)}`, fehler: true })
+      return false
     }
   }
+
+  /* ------------------------------------------------ Blatt fertigstellen (KI je Platz und das fertige Blatt) */
+  const blattJob = useRef<string | null>(null)
+  const figurText = block.planFigur ?? ""
+  const blattTitel =
+    (sitzung?.blend.split("/").pop() ?? "").replace(/\.blend$/i, "").trim() ||
+    "Charakter-Sheet"
+  const blattFertigstellen = async () => {
+    if (renderLaeuft) return
+    const fid = flowId
+    const figur = figurText.trim()
+    // erst rendern, was noch fehlt (dieselbe Logik wie „Shots rendern“)
+    if (zuRendern.length && sitzung && !(await shotsRendern())) return
+    const liste = blattShots(shotsVon(blockJetzt(fid) ?? block), figur)
+    if (!liste.length) {
+      setRendern({
+        text: "Blatt ging nicht: Es ist noch kein Platz gerendert – erst eine Pose speichern.",
+        fehler: true,
+      })
+      return
+    }
+    renderStop.current = false
+    setRendern({ text: "Blatt: wird eingereiht …" })
+    try {
+      const start = (await startShotBlatt({
+        shots: liste,
+        figur,
+        titel: blattTitel,
+      })) as { request_id?: string; fehler?: string }
+      if (!start?.request_id)
+        throw new Error(start?.fehler ?? "Die Brücke hat den Auftrag nicht angenommen.")
+      blattJob.current = start.request_id
+      if (renderStop.current) void cancelShotBlatt(start.request_id)
+      for (;;) {
+        await warte(2000)
+        const st = (await loadShotBlatt(start.request_id)) as {
+          status?: string
+          position?: number
+          schritt?: string
+          url?: string
+          felder?: { id: string; ki: string; frei?: string | null }[]
+          error?: { detail?: string }
+          fehler?: string
+        }
+        if (st.fehler) throw new Error(st.fehler)
+        if (st.status === "canceled") {
+          setRendern(null)
+          return
+        }
+        if (st.status === "failed")
+          throw new Error(st.error?.detail ?? "Die Brücke hat kein Blatt geliefert.")
+        if (st.status === "completed" && st.url) {
+          const jetzt = blockJetzt(fid)
+          if (jetzt) {
+            // die KI-Bilder je Platz – nur, wenn sein Render noch dasselbe ist wie beim Abschicken
+            let neu = shotsVon(jetzt)
+            for (const f of st.felder ?? []) {
+              const s = neu.find((x) => x.id === f.id)
+              const gesendet = liste.find((x) => x.id === f.id)
+              if (!s || !gesendet || s.render !== gesendet.bild) continue
+              neu = shotAendern(neu, s.id, {
+                ki: f.ki,
+                frei: f.frei ?? undefined,
+                kiFuer: kiKey(s, figur),
+              })
+            }
+            useFashionFlows
+              .getState()
+              .patchBlock(fid, block.id, { planShots: neu, planBlatt: st.url })
+          }
+          setRendern(null)
+          return
+        }
+        setRendern({
+          text:
+            st.status === "queued"
+              ? `Blatt: wartet in der Warteschlange${st.position ? ` (Platz ${st.position})` : ""}`
+              : `Blatt – ${st.schritt ?? "rechnet …"}`,
+        })
+      }
+    } catch (caught) {
+      setRendern({ text: `Blatt ging nicht: ${meldung(caught)}`, fehler: true })
+    } finally {
+      blattJob.current = null
+    }
+  }
+
   const renderAbbrechen = () => {
     renderStop.current = true
     if (renderJob.current)
       void cancelBlenderModel(renderJob.current).catch(() => undefined)
+    if (blattJob.current)
+      void cancelShotBlatt(blattJob.current).catch(() => undefined)
   }
 
   /* ------------------------------------------------ das Blatt: verschieben und größer ziehen */
@@ -1082,9 +1181,7 @@ export function ShotPlanerBlock({
                 )}
                 title={rendern.text}
               >
-                {rendern.fehler
-                  ? `Rendern ging nicht: ${rendern.text}`
-                  : rendern.text}
+                {rendern.text}
               </span>
             ) : fertigRender ? (
               <span className="text-[11.5px] text-q-text-secondary">
@@ -1117,7 +1214,44 @@ export function ShotPlanerBlock({
                 Shots rendern
               </button>
             )}
+            {renderLaeuft ? null : (
+              <button
+                type="button"
+                disabled={
+                  disabled ||
+                  (!shots.some((s) => s.render) && !(sitzung && zuRendern.length))
+                }
+                onClick={() => void blattFertigstellen()}
+                className={cn(
+                  KNOPF,
+                  "border-primary bg-primary text-primary-foreground hover:bg-primary/85"
+                )}
+                title={
+                  !shots.some((s) => s.render) && !(sitzung && zuRendern.length)
+                    ? "Zuerst Posen speichern und eine Figur wählen"
+                    : "Rendert, was fehlt, veredelt jeden Platz mit KI, stellt Figuren und Gesichter frei und setzt das fertige Blatt zusammen (je Platz etwa 50 s)"
+                }
+              >
+                <Sparkles className="size-3.5" />
+                Blatt fertigstellen
+              </button>
+            )}
           </div>
+          <label className="flex items-center gap-2">
+            <span className="shrink-0 text-[12.5px] font-medium text-zinc-300">
+              Figur
+            </span>
+            <input
+              type="text"
+              value={figurText}
+              disabled={disabled}
+              onChange={(e) => onPatch({ planFigur: e.target.value })}
+              onKeyDown={(e) => e.stopPropagation()}
+              placeholder="z. B. Frau Mitte dreißig, gestreifter Hosenanzug, ovale Brille …"
+              title="Geht bei „Blatt fertigstellen“ in den Text jedes Platzes"
+              className="min-w-0 flex-1 rounded-lg border border-white/12 bg-black/20 px-2.5 py-1.5 text-[12.5px] text-foreground outline-none placeholder:text-zinc-500 focus:border-white/30"
+            />
+          </label>
           <div
             ref={blatt}
             className="relative aspect-video w-full overflow-hidden rounded-md shadow-[0_6px_24px_rgba(0,0,0,0.45)]"
@@ -1214,6 +1348,32 @@ export function ShotPlanerBlock({
             Plätze ziehen zum Verschieben · gelbe Ecke rechts unten ziehen zum
             Vergrößern · Mülleimer leert den Platz
           </p>
+          {block.planBlatt ? (
+            <div className="flex items-center gap-3 rounded-lg border border-white/10 bg-black/20 p-2">
+              <div className="aspect-video h-20 shrink-0 overflow-hidden rounded-md">
+                <Fsk18Ergebnis klein>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- das fertige Blatt der Brücke */}
+                  <img
+                    src={block.planBlatt}
+                    alt="Fertiges Blatt"
+                    className="size-full object-cover"
+                  />
+                </Fsk18Ergebnis>
+              </div>
+              <span className="flex-1 text-[13px] font-semibold text-zinc-200">
+                Fertiges Blatt
+              </span>
+              <a
+                href={block.planBlatt}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={KNOPF}
+              >
+                <ExternalLink className="size-3.5" />
+                Öffnen
+              </a>
+            </div>
+          ) : null}
           {!sitzung ? (
             <p className="text-q-caption-sm-regular text-q-text-secondary">
               Für das Live-Bild und „Shots rendern“ links im Baustein

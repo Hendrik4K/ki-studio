@@ -479,10 +479,15 @@ def chain_status(request_id):
             return {"request_id": request_id, "status": "canceled"}
         return {"request_id": request_id, "status": "queued", "position": (place or 0) + 1}
     if state["status"] == "completed":
+        if state.get("art") == "shot-blatt":  # Shot-Planer: das Blatt und je Platz die KI-Bilder
+            return {"request_id": request_id, "status": "completed", "url": state["url"],
+                    "images": [{"url": state["url"]}], "felder": state.get("felder") or [],
+                    "projekt": state.get("projekt"), "ablage": state.get("ablage")}
         return {"request_id": request_id, "status": "completed", "video": {"url": state["url"]}}
     if state["status"] == "failed":
         return {"request_id": request_id, "status": "failed", "error": {"detail": state.get("fehler")}}
-    return {"request_id": request_id, "status": state["status"]}
+    return {"request_id": request_id, "status": state["status"],
+            **({"schritt": state["schritt"]} if state.get("schritt") else {})}
 
 
 # Welcher Lader welche Modellordner anbietet – so prüft die Brücke die Dateien auf dem Labor-PC
@@ -3081,6 +3086,247 @@ def charakter_blatt_ablegen(data):
         "werkstatt": {"titel": "Charakter-Sheet", "icon": "idcard"}, "status": "completed",
         "urls": [pattern_link(ziel)], "createdAt": int(time.time() * 1000),
         "aspect": CHARAKTER_BLATT_GROESSE[0] / CHARAKTER_BLATT_GROESSE[1], "measured": True}]})
+    return {"url": pattern_link(ziel), "projekt": project.get("id"), "ablage": project_place(project)}
+
+
+# Shot-Planer „Blatt fertigstellen“ (Hendrik 08.12.2026): aus den Blender-Renders der Plätze das fertige 16:9-Blatt –
+# wie Hendrik es einmal von Hand gebaut und abgenommen hat. Je Platz: „3D-Ansicht veredeln“ (s2 fotorealistisch, fester
+# Seed, 1 MP), ganze Figur und Gesicht danach freigestellt (BiRefNet), Details bleiben rechteckige Kacheln. Dann auf
+# der Blattfarbe zusammengesetzt (shot_blatt_zeichnen) und abgelegt wie charakter_blatt_ablegen. Ein Auftrag in der
+# Warteschlange (POST /local/shot-blatt, Stand über /requests/<id>/status, Abbrechen über /requests/<id>/cancel).
+SHOT_BLATT_GROESSE = (3840, 2160)
+SHOT_BLATT_FARBE = (0xCE, 0xCC, 0xC8)  # BLATT_FARBE in studio/lib/studio/shot-planer.ts
+SHOT_BLATT_SEED = 424242
+SHOT_BLATT_SEKUNDEN = 50  # grob je Platz: veredeln und freistellen
+SHOT_BLATT_ART_TEXT = {
+    "ganz": "Ganzkörperaufnahme der Figur.",
+    "gesicht": "Nahaufnahme, Porträt mit natürlicher Hautstruktur und echten Augen hinter einer eventuellen Brille, "
+               "keine Spiegelungen in Brillengläsern.",
+    "hand": "Nahaufnahme der Hand mit natürlicher Hautstruktur.",
+    "fuesse": "Nahaufnahme der Füße und Schuhe.",
+    "detail": "Nahaufnahme: {name}.",
+}
+SHOT_BLATT_REST = "Heller grauer Studiohintergrund, weiches Studiolicht, fotorealistisch."
+SHOT_BLATT_FREI = ("ganz", "gesicht")  # diese Arten werden freigestellt, die übrigen bleiben Kacheln
+SHOT_BLATT_SCHRIFT = "/usr/share/fonts/google-noto/NotoSans-SemiBold.ttf"
+SHOT_BLATT_SCHRIFT_PX = 34
+SHOT_BLATT_TEXT_FARBE = (70, 70, 68)
+SHOT_BLATT_KACHEL_RAND = (240, 240, 238)
+SHOT_BLATT_MAX = 16
+
+
+def shot_blatt_prompt(art, name, figur):
+    """Der Text an „veredeln“: Art-Vorspann, die Figur, der feste Rest."""
+    vorspann = SHOT_BLATT_ART_TEXT.get(art, SHOT_BLATT_ART_TEXT["detail"]).replace("{name}", name or "Detail")
+    figur = re.sub(r"\s+", " ", str(figur or "")).strip()
+    if figur and figur[-1] not in ".!?":
+        figur += "."
+    return " ".join(t for t in (vorspann, f"Zur Figur: {figur}" if figur else "", SHOT_BLATT_REST) if t)
+
+
+def shot_blatt_zeichnen(felder, titel):
+    """Das Blatt (PIL-Bild, 3840×2160) aus fertigen Feldern [{name, art, pfad, platz: {x, y, w, h}}] – Anteile des
+    Blatts. Freigestellte (RGBA) auf die Alpha-Kante beschnitten und eingepasst: ganze Figuren unten bündig und alle
+    im selben Maßstab (dem kleinsten), Gesichter mittig, beide mit weichem Schatten. Details als Kachel mit hellem
+    Rand. Unter jedem Platz sein Name (ist dort kein Platz: im Feld), rechts unten der Titel."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    breite, hoehe = SHOT_BLATT_GROESSE
+    blatt = Image.new("RGB", SHOT_BLATT_GROESSE, SHOT_BLATT_FARBE)
+    try:
+        schrift = ImageFont.truetype(SHOT_BLATT_SCHRIFT, SHOT_BLATT_SCHRIFT_PX)
+    except OSError:
+        schrift = ImageFont.load_default(SHOT_BLATT_SCHRIFT_PX)
+
+    def kasten(platz):
+        x, y = float(platz.get("x", 0)), float(platz.get("y", 0))
+        w, h = float(platz.get("w", 0)), float(platz.get("h", 0))
+        return (round(x * breite), round(y * hoehe), round((x + w) * breite), round((y + h) * hoehe))
+
+    bilder = []
+    for feld in felder:
+        im = Image.open(feld["pfad"])
+        im.load()
+        frei = feld.get("art") in SHOT_BLATT_FREI and (im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info)
+        if frei:
+            im = im.convert("RGBA")
+            rand = im.getchannel("A").getbbox()
+            if rand:
+                im = im.crop(rand)
+        else:
+            im = im.convert("RGB")
+        bilder.append((feld, im, kasten(feld.get("platz") or {}), frei))
+
+    # alle ganzen Figuren im selben Maßstab: der kleinste, mit dem jede in ihren Platz passt
+    figuren = [min((k[2] - k[0]) / im.width, (k[3] - k[1]) / im.height)
+               for feld, im, k, frei in bilder if frei and feld.get("art") == "ganz"]
+    figur_mass = min(figuren) if figuren else None
+
+    gesetzt = []
+    for feld, im, (x0, y0, x1, y1), frei in bilder:
+        if not frei:  # Kachel: der Rand gehört in den Platz
+            x0, y0, x1, y1 = x0 + 4, y0 + 4, x1 - 4, y1 - 4
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            continue
+        mass = figur_mass if frei and feld.get("art") == "ganz" else min((x1 - x0) / im.width, (y1 - y0) / im.height)
+        im = im.resize((max(1, round(im.width * mass)), max(1, round(im.height * mass))), Image.LANCZOS)
+        x = x0 + ((x1 - x0) - im.width) // 2
+        y = y1 - im.height if feld.get("art") == "ganz" else y0 + ((y1 - y0) - im.height) // 2
+        if frei:
+            schatten = Image.new("RGBA", im.size, (0, 0, 0, 0))
+            schatten.putalpha(im.getchannel("A").point(lambda v: int(v * 0.25)))
+            schatten = schatten.filter(ImageFilter.GaussianBlur(18))
+            blatt.paste(schatten, (x + 14, y + 18), schatten)
+            blatt.paste(im, (x, y), im)
+        else:
+            blatt.paste(Image.new("RGB", (im.width + 8, im.height + 8), SHOT_BLATT_KACHEL_RAND), (x - 4, y - 4))
+            blatt.paste(im, (x, y))
+        gesetzt.append((feld, (x, y, x + im.width, y + im.height)))
+
+    zeichnen = ImageDraw.Draw(blatt)
+    # was schon auf dem Blatt steht (Kacheln mit ihrem Rand) – ein Name darunter darf nichts davon überdecken
+    belegt = [(x0 - 4, y0 - 4, x1 + 4, y1 + 4) for _, (x0, y0, x1, y1) in gesetzt]
+    for nummer, (feld, (x0, y0, x1, y1)) in enumerate(gesetzt):
+        name = str(feld.get("name") or "").strip()
+        if not name:
+            continue
+        l, o, r, u = zeichnen.textbbox((0, 0), name, font=schrift)
+        lx, ly = x0 + 6, y1 + 10
+        unten = (lx, ly + o, lx + r - l, ly + u)
+        passt = unten[3] <= hoehe - 6 and not any(
+            i != nummer and unten[0] < p[2] and unten[2] > p[0] and unten[1] < p[3] and unten[3] > p[1]
+            for i, p in enumerate(belegt))
+        if not passt:  # kein Platz darunter: unten links im Feld, auf einem Streifen der Blattfarbe
+            ly = y1 - (u - o) - 16 - o
+            zeichnen.rounded_rectangle((lx - 8, ly + o - 6, lx + r - l + 8, ly + u + 6), radius=6, fill=SHOT_BLATT_FARBE)
+        zeichnen.text((lx, ly), name, fill=SHOT_BLATT_TEXT_FARBE, font=schrift)
+    zeichnen.text((breite - 60, hoehe - 30), f"{titel} · Charakter-Sheet", fill=(90, 90, 88), font=schrift,
+                  anchor="rs")
+    return blatt
+
+
+def shot_blatt_shots(body):
+    """Die Plätze aus dem Auftrag, geprüft: Bilder nur unter OUTPUT_DIR, Lage als Zahlen."""
+    roh = body.get("shots")
+    if not isinstance(roh, list) or not roh:
+        raise ValueError("Es ist noch kein Platz gerendert – erst „Shots rendern“.")
+    shots = []
+    for i, s in enumerate(roh[:SHOT_BLATT_MAX], 1):
+        if not isinstance(s, dict):
+            continue
+        platz = s.get("platz") if isinstance(s.get("platz"), dict) else {}
+        try:
+            platz = {k: min(max(float(platz.get(k, 0)), 0.0), 1.0) for k in ("x", "y", "w", "h")}
+        except (TypeError, ValueError):
+            raise ValueError(f"Platz {i}: die Lage auf dem Blatt ist ungültig.") from None
+        art = str(s.get("art") or "")
+        shot = {"id": str(s.get("id") or f"platz{i}")[:60], "name": str(s.get("name") or f"Platz {i}")[:60],
+                "art": art if art in SHOT_BLATT_ART_TEXT else "detail", "platz": platz,
+                "bild": url_to_path(s.get("bild")), "ki": url_to_path(s.get("ki")), "frei": url_to_path(s.get("frei"))}
+        if not shot["bild"] and not shot["ki"]:
+            raise ValueError(f"„{shot['name']}“: das Blender-Bild fehlt – erst „Shots rendern“.")
+        shots.append(shot)
+    if not shots:
+        raise ValueError("Es ist noch kein Platz gerendert – erst „Shots rendern“.")
+    return shots
+
+
+def enqueue_shot_blatt(body):
+    shots = shot_blatt_shots(body)  # Fehler sofort im Studio, nicht erst, wenn der Auftrag dran ist
+    figur = re.sub(r"\s+", " ", str(body.get("figur") or "")).strip()[:600]
+    titel = safe_name(str(body.get("titel") or ""), 60) or "Charakter-Sheet"
+    request_id = str(uuid.uuid4())
+    chain_jobs[request_id] = {"status": "queued", "art": "shot-blatt"}
+    with render_lock:
+        render_queue.append({"id": request_id, "model": "local/tool/shot-blatt", "body": {},
+                             "run": lambda job: run_shot_blatt(job, shots, figur, titel)})
+        render_lock.notify_all()
+    return request_id
+
+
+def run_shot_blatt(job, shots, figur, titel):
+    state = chain_jobs[job["id"]]
+    offen = [s for s in shots if not s["ki"] or (s["art"] in SHOT_BLATT_FREI and not s["frei"])]
+    with render_lock:
+        render_running.update(schaetzung=SHOT_BLATT_SEKUNDEN * len(offen) + 10)
+    state.update(status="in_progress", schritt="startet …")
+    if KI_KISTE:
+        kiste_comfy_bereit()
+    protokoll = []
+    try:
+        for nummer, s in enumerate(shots, 1):
+            if job["id"] in canceled:
+                state["status"] = "canceled"
+                return
+            vorne = f"Platz {nummer} von {len(shots)}"
+            prompt = shot_blatt_prompt(s["art"], s["name"], figur)
+            englisch = ""
+            if not s["ki"]:
+                state["schritt"] = f"{vorne}: veredeln …"
+                veredeln = {"prompt": prompt, "source_image_url": pattern_link(s["bild"]), "verfahren": "s2",
+                            "seed": SHOT_BLATT_SEED, "resolution": "1 MP", "_uebersetzen": True}
+                ki = comfy_run_file(job, edit_workflow("veredeln", veredeln, False), f"{s['name']} veredeln")
+                if not ki:
+                    state["status"] = "canceled"
+                    return
+                s["ki"], s["frei"] = ki, None
+                englisch = str(veredeln.get("Anweisung (englisch)") or "")
+            if s["art"] in SHOT_BLATT_FREI and not s["frei"]:
+                if job["id"] in canceled:
+                    state["status"] = "canceled"
+                    return
+                state["schritt"] = f"{vorne}: freistellen …"
+                frei = comfy_run_file(job, cutout_workflow({"source_image_url": pattern_link(s["ki"])}, False),
+                                      f"{s['name']} freistellen")
+                if not frei:
+                    state["status"] = "canceled"
+                    return
+                s["frei"] = frei
+            protokoll.append((s, prompt, englisch))
+        state["schritt"] = "setzt das Blatt zusammen …"
+        felder = [{"name": s["name"], "art": s["art"], "platz": s["platz"],
+                   "pfad": s["frei"] if s["art"] in SHOT_BLATT_FREI else s["ki"]} for s in shots]
+        ergebnis = shot_blatt_ablegen(shot_blatt_zeichnen(felder, titel), felder, protokoll, figur, titel)
+        state.update(status="completed", schritt="fertig", url=ergebnis["url"], projekt=ergebnis["projekt"],
+                     ablage=ergebnis["ablage"],
+                     felder=[{"id": s["id"], "ki": pattern_link(s["ki"]),
+                              "frei": pattern_link(s["frei"]) if s["frei"] else None} for s in shots])
+    except Exception as err:  # noqa: BLE001 – der Auftrag scheitert, die Warteschlange läuft weiter
+        state.update(status="failed", fehler=str(err)[:500])
+        print(f"[bruecke] Shot-Blatt {job['id']} gescheitert: {err}", flush=True)
+
+
+def shot_blatt_ablegen(blatt, felder, protokoll, figur, titel):
+    """Wie charakter_blatt_ablegen: Blatt nach output/studio, Projekt (Blatt, Felder, Protokoll) unter
+    Ergebnisse/Workflows/Charakter-Sheet und ein Eintrag im Verlauf (Reiter „Charakter-Sheet“)."""
+    stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+    os.makedirs(os.path.join(OUTPUT_DIR, "studio"), exist_ok=True)
+    ziel = os.path.join(OUTPUT_DIR, "studio", f"shot-blatt_{stamp}.png")
+    blatt.save(ziel)
+    zeilen = [f"Charakter-Sheet „{titel}“ (Shot-Planer) – {time.strftime('%d.%m.%Y %H:%M')}", "",
+              f"Figur: {figur or '–'}",
+              f"Je Platz: 3D-Ansicht veredeln (s2 fotorealistisch, Seed {SHOT_BLATT_SEED}, 1 MP, {KLEIN['name']}); "
+              "ganze Figur und Gesicht danach freigestellt (BiRefNet).", ""]
+    for nummer, (s, prompt, englisch) in enumerate(protokoll, 1):
+        zeilen.append(f"{nummer:02d} {s['name']} ({s['art']}): {prompt}")
+        if englisch:
+            zeilen.append(f"   englisch: {englisch}")
+    datei = os.path.join(OUTPUT_DIR, "studio", f"shot-blatt_{stamp}.txt")
+    with open(datei, "w") as fh:
+        fh.write("\n".join(zeilen) + "\n")
+    files = [(ziel, f"{titel} – Charakter-Sheet.png")]
+    for nummer, feld in enumerate(felder, 1):
+        name = safe_name(feld["name"], 40) or f"Platz {nummer}"
+        files.append((feld["pfad"], f"Felder/{nummer:02d} {name}.png"))
+    files.append((datei, "Protokoll.txt"))
+    project = save_project(stamp, titel, None, ziel, files, ablauf="charakter-sheet", art="charakter")
+    change_state({"upsertRuns": [{
+        "id": f"shot-blatt-{stamp}", "requestId": f"shot-blatt-{stamp}", "surface": "image",
+        "modelId": "local-tool-charakter", "modelLabel": f"Charakter-Sheet · Shot-Planer + {KLEIN['name']} (lokal)",
+        "prompt": f"Charakter-Sheet „{titel}“ – {len(felder)} Plätze aus Blender" + (f" · {figur}" if figur else ""),
+        "settings": {"style": "Shot-Planer"},
+        "werkstatt": {"titel": "Charakter-Sheet", "icon": "idcard"}, "status": "completed",
+        "urls": [pattern_link(ziel)], "createdAt": int(time.time() * 1000),
+        "aspect": SHOT_BLATT_GROESSE[0] / SHOT_BLATT_GROESSE[1], "measured": True}]})
     return {"url": pattern_link(ziel), "projekt": project.get("id"), "ablage": project_place(project)}
 
 
@@ -14306,6 +14552,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, reference_sheet(self.read_body())))
         if path == "/local/charakter-blatt":  # Charakter-Workflow: Felder → Blatt + Ergebnis-Ordner
             return self.guarded(lambda: self.send_json(200, charakter_blatt_ablegen(self.read_body())))
+        if path == "/local/shot-blatt":  # Shot-Planer „Blatt fertigstellen“: veredeln, freistellen, Blatt (Warteschlange)
+            if ON_KISTE:
+                return self.fail(404, "An kiste rechnen nur die Modelle mit „(Labor)“ im Namen.")
+            return self.guarded(lambda: self.send_json(
+                200, {"request_id": enqueue_shot_blatt(self.read_body()), "status": "queued"}))
         if path == "/local/licht-uebertragen":
             return self.guarded(lambda: self.send_json(200, licht_uebertragen(self.read_body())))
         if path == "/local/tiefenschaerfe":  # Shooting: Hintergrund unscharf, Person scharf

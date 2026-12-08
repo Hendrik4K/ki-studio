@@ -37,3 +37,9 @@ export async function endLiveBlender(id: unknown): Promise<unknown> {
 /** Shot-Planer „Speed“: die Figur als GLB – `{ status: "fertig", glb, info }`, `{ status: "laeuft" }`
     (nochmal fragen), `{ status: "fehler", text }` oder `{ fehler }`. */
 export const loadFigurGlb = (body: unknown) => rufe({ art: "glb", body })
+/** Shot-Planer „Blatt fertigstellen“: `{ request_id }` oder `{ fehler }`. */
+export const startShotBlatt = (body: unknown) => rufe({ art: "blatt", body })
+/** Stand: `{ status, position?, schritt?, url?, felder? }` oder `{ fehler }`. */
+export const loadShotBlatt = (id: unknown) => rufe({ art: "blatt-status", id })
+export const cancelShotBlatt = (id: unknown) =>
+  rufe({ art: "blatt-abbrechen", id })

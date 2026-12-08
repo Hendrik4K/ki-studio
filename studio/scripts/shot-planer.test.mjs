@@ -88,6 +88,36 @@ const s0 = p.STANDARD_SHOTS[0]
 assert.notEqual(p.renderKey(s0, "m1"), p.renderKey(s0, "m2"))
 assert.notEqual(p.renderKey(s0, "m1"), p.renderKey({ ...s0, format: "1:1" }, "m1"))
 assert.equal(p.shotBild({ vorschau: "/v", render: "/r" }), "/r")
+assert.equal(p.shotBild({ vorschau: "/v", render: "/r", ki: "/k" }), "/k")
+assert.equal(p.shotBild({ vorschau: "/v", render: "/r", ki: "/k", frei: "/f" }), "/f")
+
+// Blatt fertigstellen: die Art je Platz
+const arten = Object.fromEntries(p.STANDARD_SHOTS.map((s) => [s.id, p.shotArt(s)]))
+assert.deepEqual(arten, {
+  vorne: "ganz", seite: "ganz", hinten: "ganz", gesicht: "gesicht", gesicht35: "gesicht",
+  kette: "detail", hand: "hand", schuhe: "fuesse",
+})
+assert.equal(p.shotArt({ ziel: "hand_links", rahmen: [0, 1] }), "hand")
+assert.equal(p.shotArt({ rahmen: [0.05, 0.96] }), "ganz")
+assert.equal(p.shotArt({ rahmen: [0.8, 0.95] }), "gesicht")
+assert.equal(p.shotArt({ rahmen: [0.4, 0.7] }), "detail")
+
+// KI-Bilder: gehen mit dem Render, gelten nur für dieselbe Figur
+let ki = p.shotAendern(p.STANDARD_SHOTS, "vorne", { vorschau: "/v", render: "/r", renderFuer: "x" })
+ki = p.shotAendern(ki, "vorne", { ki: "/k", frei: "/f", kiFuer: p.kiKey(ki[0], "Frau") })
+assert.equal(ki[0].frei, "/f")
+assert.equal(p.shotAendern(ki, "vorne", { name: "Front" })[0].ki, "/k")
+assert.equal(p.shotAendern(ki, "vorne", { render: "/r", renderFuer: "x" })[0].ki, "/k")
+assert.equal(p.shotAendern(ki, "vorne", { render: "/r2", renderFuer: "y" })[0].ki, undefined)
+assert.equal(p.shotAendern(ki, "vorne", { winkel: 10 })[0].frei, undefined)
+assert.equal(p.shotLeeren(ki, "vorne")[0].ki, undefined)
+let auftrag = p.blattShots(ki, "Frau")
+assert.equal(auftrag.length, 1)
+assert.equal(JSON.stringify(auftrag[0]), JSON.stringify({ id: "vorne", name: "Vorne", art: "ganz", bild: "/r",
+  platz: p.STANDARD_SHOTS[0].platz, ki: "/k", frei: "/f" }))
+auftrag = p.blattShots(ki, "Mann")
+assert.equal(auftrag[0].ki, undefined)
+assert.equal(auftrag[0].frei, undefined)
 
 // Speed-Vorschau: dieselbe Kamera wie Blender (kamera_setzen). Werte aus Blender 5.2 gemessen (08.12.2026,
 // Professorin agx-matt.blend, ausblenden Bra_Geo, Pose „locker“): Kamera-Ort, Blickrichtung und senkrechter
