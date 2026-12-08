@@ -84,6 +84,13 @@ import {
   useNahModus,
 } from "./blender-modelle-stoff"
 import { TeileAnziehen, teileVon } from "./blender-modelle-teile"
+import {
+  MAUS_TITEL,
+  gleicheKamera,
+  useMausKamera,
+  useSpeedFigur,
+} from "./maus-kamera"
+import type { MausKamera } from "./maus-kamera"
 import { Fsk18, useFsk18Fest } from "./fsk18"
 // Hendrik 26.11.2026: the „NO FAB!“ penguin is no longer shown (no-fab.tsx removed 28.11.2026) – her pairs keep her dressed
 import {
@@ -181,6 +188,15 @@ const itemsText = (zahl: number | null) =>
 /** Punkt 22 (Hendrik 22.11.2026): the first pose after „Grundhaltung“ is „12 Standing“ (DAZ's first is a running
     one) – the order of the Kleiderschrank only, the poses themselves stay */
 const ERSTE_POSE = /G9 Base Pose 12 Standing/i
+
+/** Hendrik 08.12.2026: the camera of the live picture at the start (whole figure from the front, like the
+    Shot-Planer's „Vorne“) – the mouse turns it, „Zurück“ brings it back */
+const AUSGANG_KAMERA: MausKamera = {
+  winkel: 0,
+  neigung: 0,
+  rahmen: [0, 1],
+  brennweite: 50,
+}
 
 /** Live-Render waits this long after the last change, so a few clicks make one render */
 const LIVE_WARTEN_MS = 1200
@@ -356,6 +372,13 @@ export function BlenderModelle() {
   const [bib, setBib] = useState<GwBibliothek | null>(null)
   // the figure last built for the open Vorlage (its recipe) – saving needs no second build then
   const [gebautFuer, setGebautFuer] = useState<string | null>(null)
+  /** Hendrik 08.12.2026: the figure file just built for a choice (bauKey), before its CPU picture is done */
+  const [frisch, setFrisch] = useState<{
+    fuer: string
+    person: string
+    pfad: string
+    blend: string
+  } | null>(null)
   // „+“: a model of one's own being read in, or why it was not
   const [einlesen, setEinlesen] = useState<{
     arbeit?: string
@@ -813,6 +836,17 @@ export function BlenderModelle() {
           figur?: string
         }>(undefined, `?auftrag=${encodeURIComponent(auftrag)}`)
         if (l.verworfen) continue
+        // Hendrik 08.12.2026: the figure is built, the CPU still draws the Vorlage's picture (~30 s) – with
+        // Live-Render on, the live picture shows the new figure already now
+        if (!job && stand.figur && stand.stand !== "fertig") {
+          const teile = stand.figur.split("/")
+          setFrisch({
+            fuer: bauKey(e),
+            person: e.person,
+            pfad: teile.slice(0, -1).join("/"),
+            blend: teile.at(-1) ?? "",
+          })
+        }
         if (stand.stand === "fertig" && stand.figur) {
           const teile = stand.figur.split("/")
           const gebaut = {
@@ -1124,30 +1158,70 @@ export function BlenderModelle() {
     offen: string | null
     drehung: number
     genutzt: boolean
+    /** Hendrik 08.12.2026: the camera of the whole figure (mouse in the picture) */
+    kamera?: MausKamera
   } | null>(null)
   const nahEigen = nahWahl && nahWahl.person === gewaehlt?.id ? nahWahl : null
   const stoffOffen = nahEigen?.offen ?? null
   const nahDrehung = nahEigen?.drehung ?? 0
   const nahGenutzt = !!nahEigen?.genutzt
+  const nahKamera = nahEigen?.kamera ?? AUSGANG_KAMERA
+  const kameraBewegt = !gleicheKamera(nahKamera, AUSGANG_KAMERA)
   const nahModus = useNahModus((s) => s.modus)
   const offenesTeil =
     stoffOffen && entwurf?.daz?.kleidung.includes(stoffOffen)
       ? stoffOffen
       : null
   // the figure the close-up shows: the one built last for this Vorlage (its file), in its standard pose
+  // (Hendrik 08.12.2026: or the one just built for the choice now, while the CPU still draws its picture)
+  const frischPasst =
+    !!frisch &&
+    !!entwurf?.daz &&
+    frisch.person === entwurf.person &&
+    frisch.fuer === bauKey(entwurf)
   const nahFigur =
-    istDaz && entwurf?.daz && entwurf.blend
+    istDaz && entwurf?.daz && (frischPasst || entwurf.blend)
       ? {
-          pfad: entwurf.pfad,
-          blend: entwurf.blend,
+          pfad: frischPasst && frisch ? frisch.pfad : entwurf.pfad,
+          blend: frischPasst && frisch ? frisch.blend : entwurf.blend,
           ...(entwurf.dazPose ? { dazPose: entwurf.dazPose } : {}),
         }
       : null
   const nahOffen = live && !!nahFigur && !!offenesTeil
+  // the live picture: a piece folded out, the camera moved with the mouse, or the picture is not new yet (the
+  // close-up was used, or the figure for this choice is built and its CPU picture still comes)
   const nahZeigen =
-    nahOffen || (live && !!nahFigur && nahGenutzt && !bildAktuell)
+    nahOffen ||
+    (live &&
+      !!nahFigur &&
+      (kameraBewegt ||
+        ((nahGenutzt || frischPasst) && !bildAktuell)))
+  // Speed: the built figure as GLB – the camera follows the mouse at once, Blender's picture after letting go
+  const speedFigur = useSpeedFigur(
+    live && nahFigur && !offenesTeil
+      ? {
+          pfad: nahFigur.pfad,
+          blend: nahFigur.blend,
+          ...(nahFigur.dazPose ? { daz_pose: nahFigur.dazPose } : {}),
+        }
+      : null
+  )
+  const speed = speedFigur && "glb" in speedFigur ? speedFigur : null
+  const mausAn = live && !!nahFigur && !offenesTeil
+  const nahKameraSetzen = (kamera: MausKamera) =>
+    setNahWahl({
+      person: gewaehlt?.id ?? "",
+      offen: stoffOffen,
+      drehung: nahDrehung,
+      genutzt: true,
+      kamera,
+    })
+  const maus = useMausKamera({
+    kamera: mausAn ? nahKamera : null,
+    onKamera: nahKameraSetzen,
+  })
   const nah = useNahbild({
-    an: live && !!nahFigur && nahGenutzt,
+    an: live && !!nahFigur && (nahGenutzt || nahZeigen),
     figur: nahFigur,
     wahl: nahZeigen
       ? offenesTeil
@@ -1157,7 +1231,12 @@ export function BlenderModelle() {
             drehung: nahDrehung,
             modus: nahModus,
           }
-        : { art: "ganz", drehung: nahDrehung, modus: nahModus }
+        : {
+            art: "ganz",
+            drehung: nahDrehung,
+            modus: nahModus,
+            kamera: nahKamera,
+          }
       : null,
     stoff: entwurf?.daz?.stoff,
   })
@@ -1167,6 +1246,7 @@ export function BlenderModelle() {
       offen: stueck,
       drehung: 0,
       genutzt: nahGenutzt || (!!stueck && live),
+      kamera: nahEigen?.kamera,
     })
   const nahDrehen = (drehung: number) =>
     setNahWahl({
@@ -1174,6 +1254,7 @@ export function BlenderModelle() {
       offen: stoffOffen,
       drehung,
       genutzt: nahGenutzt,
+      kamera: nahEigen?.kamera,
     })
 
   /** „Anpassung anzeigen“: every change made since the last picture, rendered once */
@@ -1634,7 +1715,16 @@ export function BlenderModelle() {
               >
                 {gewaehlt.name}
               </span>
-              <div className="group/vorschau relative">
+              <div
+                ref={maus.ref}
+                {...(mausAn ? maus.griffe : {})}
+                title={mausAn ? MAUS_TITEL : undefined}
+                className={cn(
+                  "group/vorschau relative",
+                  mausAn &&
+                    "cursor-grab touch-none select-none active:cursor-grabbing"
+                )}
+              >
                 {nahZeigen && entwurf.daz ? (
                   // K3: the close-up of the piece folded out (or the whole figure, live, until the picture is new)
                   <Fsk18 an={dazFsk18(entwurf.daz)}>
@@ -1650,6 +1740,16 @@ export function BlenderModelle() {
                       onModus={(m) => useNahModus.getState().setModus(m)}
                       drehung={nahDrehung}
                       onDrehung={nahDrehen}
+                      {...(offenesTeil
+                        ? {}
+                        : {
+                            kamera: nahKamera,
+                            speed,
+                            zieht: maus.zieht,
+                            onZurueck: kameraBewegt
+                              ? () => nahKameraSetzen(AUSGANG_KAMERA)
+                              : undefined,
+                          })}
                     />
                   </Fsk18>
                 ) : bild ? (

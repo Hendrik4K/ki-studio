@@ -12943,6 +12943,9 @@ STOFFSIM_CACHE = os.path.join(MODELL_OUT, "stoffsim-cache")
 STOFFSIM_VERSION = 1  # bei Änderungen an der Rechnung hochzählen: alte Ergebnisse gelten dann nicht mehr
 STOFFSIM_BEHALTEN = 12  # so viele Ergebnisse bleiben, die ältesten fliegen raus
 STOFFSIM_WARTE = 3.0  # Sekunden, ehe die Rechnung beginnt: wer am Regler zieht, bestellt nicht jeden Zwischenwert
+# Live-Vorschau (08.12.2026): zuerst eine grobe Fassung (daz_stoffsim.SCHNELL: 15 statt 40 Bilder, halbe Schritte, ohne
+# Selbstkollision), das Live-Bild zeigt sie sofort; die volle Rechnung kommt danach und ersetzt sie.
+STOFFSIM_GROB = "-grob"  # Endung des Schlüssels der groben Fassung
 stoffsim_jobs = {}  # Schlüssel → {"status": "laeuft" | "fehler", "text", "start"}
 stoffsim_lock = threading.Lock()
 stoffsim_platz = threading.Semaphore(1)  # nur eine Simulation zugleich (Arbeitsspeicher, ~9,5 GB)
@@ -12953,12 +12956,16 @@ def stoffsim_datei(key):
 
 
 def stoffsim_stand(key):
-    """Für das Studio: {"status": "laeuft" | "fertig" | "fehler"} (+ "text") oder None, wenn nichts bestellt ist."""
+    """Für das Studio: {"status": "laeuft" | "fertig" | "fehler"} (+ "text") oder None, wenn nichts bestellt ist.
+    Ist erst die grobe Fassung fertig: "fertig" mit ihrem Schlüssel und "grob": true (die volle läuft noch)."""
     if not key:
         return None
     if os.path.isfile(stoffsim_datei(key)):
         return {"status": "fertig", "schluessel": key}
     job = stoffsim_jobs.get(key)
+    if os.path.isfile(stoffsim_datei(key + STOFFSIM_GROB)):
+        return {"status": "fertig", "schluessel": key + STOFFSIM_GROB, "grob": True,
+                **({"voll": job["status"]} if job else {})}
     if job:
         return {"status": job["status"], "schluessel": key, **({"text": job["text"]} if job.get("text") else {})}
     return None
@@ -12984,7 +12991,8 @@ def stoffsim_gewollt(key):
 
 
 def stoffsim_rechnen(key, blend, auftrag):
-    """Thread: wartet kurz und auf den freien Platz, rechnet dann in einem CPU-Blender; Fehler bleiben ein Hinweis."""
+    """Thread: wartet kurz und auf den freien Platz, rechnet dann in einem CPU-Blender erst die grobe, dann die volle
+    Fassung (Live-Vorschau 08.12.2026); Fehler bleiben ein Hinweis."""
     time.sleep(STOFFSIM_WARTE)
     with stoffsim_platz:
         if not stoffsim_gewollt(key):  # inzwischen anderer Wert oder Sitzung zu: nicht mehr nötig
@@ -12992,37 +13000,51 @@ def stoffsim_rechnen(key, blend, auftrag):
                 stoffsim_jobs.pop(key, None)
             return
         os.makedirs(STOFFSIM_CACHE, exist_ok=True)
-        auftrag_datei = os.path.join(STOFFSIM_CACHE, key + ".auftrag.json")
-        logdatei = os.path.join(STOFFSIM_CACHE, key + ".log")
-        write_json(auftrag_datei, dict(auftrag, ziel=stoffsim_datei(key)))
-        blender = shutil.which("blender")
-        text = None
-        try:
-            if not blender:
-                raise RuntimeError("Blender wurde nicht gefunden.")
-            env = dict(modell_env(), LIBGL_ALWAYS_SOFTWARE="1")
-            with open(logdatei, "w") as protokoll:
-                proc = subprocess.run(["nice", "-n", "15", blender, "-b", blend, "--gpu-backend", "opengl", "-t", "4",
-                                       "--python-exit-code", "1", "--python", MODELL_SKRIPT, "--", "stoffsim",
-                                       auftrag_datei], cwd=STOFFSIM_CACHE, env=env, stdin=subprocess.DEVNULL,
-                                      stdout=protokoll, stderr=subprocess.STDOUT, timeout=900)
-            if proc.returncode != 0 or not os.path.isfile(stoffsim_datei(key)):
-                with open(logdatei) as fh:
-                    zeilen = [z for z in fh.read().splitlines() if z.startswith("FEHLER ")]
-                text = (zeilen[-1][7:] if zeilen else "Blender hat kein Ergebnis geliefert")[:300]
-        except (OSError, subprocess.SubprocessError, RuntimeError) as err:
-            text = str(err)[:300]
-        finally:
-            try:
-                os.remove(auftrag_datei)
-            except OSError:
-                pass
+        # die grobe Fassung zuerst (ein Fehler dort hält die volle nicht auf)
+        if not os.path.isfile(stoffsim_datei(key + STOFFSIM_GROB)):
+            stoffsim_einmal(key + STOFFSIM_GROB, blend, dict(auftrag, schnell=True))
+        if not stoffsim_gewollt(key):
+            with stoffsim_lock:
+                stoffsim_jobs.pop(key, None)
+            stoffsim_aufraeumen()
+            return
+        text = stoffsim_einmal(key, blend, auftrag)
         with stoffsim_lock:
             if text:
                 stoffsim_jobs[key] = {"status": "fehler", "text": text, "start": time.time()}
             else:
                 stoffsim_jobs.pop(key, None)
         stoffsim_aufraeumen()
+
+
+def stoffsim_einmal(key, blend, auftrag):
+    """Eine Rechnung in einem CPU-Blender → None (fertig, .npz liegt da) oder der Fehlertext."""
+    auftrag_datei = os.path.join(STOFFSIM_CACHE, key + ".auftrag.json")
+    logdatei = os.path.join(STOFFSIM_CACHE, key + ".log")
+    write_json(auftrag_datei, dict(auftrag, ziel=stoffsim_datei(key)))
+    blender = shutil.which("blender")
+    text = None
+    try:
+        if not blender:
+            raise RuntimeError("Blender wurde nicht gefunden.")
+        env = dict(modell_env(), LIBGL_ALWAYS_SOFTWARE="1")
+        with open(logdatei, "w") as protokoll:
+            proc = subprocess.run(["nice", "-n", "15", blender, "-b", blend, "--gpu-backend", "opengl", "-t", "4",
+                                   "--python-exit-code", "1", "--python", MODELL_SKRIPT, "--", "stoffsim",
+                                   auftrag_datei], cwd=STOFFSIM_CACHE, env=env, stdin=subprocess.DEVNULL,
+                                  stdout=protokoll, stderr=subprocess.STDOUT, timeout=900)
+        if proc.returncode != 0 or not os.path.isfile(stoffsim_datei(key)):
+            with open(logdatei) as fh:
+                zeilen = [z for z in fh.read().splitlines() if z.startswith("FEHLER ")]
+            text = (zeilen[-1][7:] if zeilen else "Blender hat kein Ergebnis geliefert")[:300]
+    except (OSError, subprocess.SubprocessError, RuntimeError) as err:
+        text = str(err)[:300]
+    finally:
+        try:
+            os.remove(auftrag_datei)
+        except OSError:
+            pass
+    return text
 
 
 def stoffsim_live(state, stoff):
@@ -13045,20 +13067,25 @@ def stoffsim_live(state, stoff):
                                    sorted(state.get("ausblenden") or []), stuecke],
                                   sort_keys=True).encode()).hexdigest()[:24]
     state["stoffsim_key"] = key
+    state["stoffsim_angewendet"] = None
     datei = stoffsim_datei(key)
     if os.path.isfile(datei):
         try:
             os.utime(datei)  # zuletzt gebraucht: bleibt beim Aufräumen
         except OSError:
             pass
+        state["stoffsim_angewendet"] = key
         return datei
+    grob = stoffsim_datei(key + STOFFSIM_GROB)
+    if os.path.isfile(grob):  # die volle Rechnung kommt noch (unten gestartet, falls nicht schon)
+        state["stoffsim_angewendet"] = key + STOFFSIM_GROB
     with stoffsim_lock:
         if key not in stoffsim_jobs:
             stoffsim_jobs[key] = {"status": "laeuft", "start": time.time()}
             auftrag = {"daz_pose": state["daz_pose"], "ausblenden": state.get("ausblenden") or [],
                        "stoffsim_werte": {r: w["sim"] for r, w in stuecke.items() if isinstance(w.get("sim"), dict)}}
             threading.Thread(target=stoffsim_rechnen, args=(key, state["blend"], auftrag), daemon=True).start()
-    return None
+    return grob if state["stoffsim_angewendet"] else None
 
 
 # --- Shot-Planer „Speed“ (08.12.2026) -------------------------------------------------------------------------
@@ -13279,7 +13306,8 @@ def live_bild(sid, data):
         state["zuletzt"] = time.time()
         state["bedingung"].notify_all()
     return {"nummer": auftrag["nummer"],
-            **({"stoffsim_netz": state["stoffsim_key"]} if auftrag.get("stoffsim_netz") else {})}
+            **({"stoffsim_netz": state.get("stoffsim_angewendet") or state["stoffsim_key"]}
+               if auftrag.get("stoffsim_netz") else {})}
 
 
 def live_ende(sid):

@@ -1273,8 +1273,11 @@ def daz_stoffsim(auftrag):
         log = lambda *t: melden("[modell] Stoffsim: " + " ".join(map(str, t)))  # noqa: E731
         wahl = auftrag.get("stoffsim")
         hand = auftrag.get("stoffsim_werte")
+        # Live-Vorschau (08.12.2026): „schnell“ = die grobe Fassung (daz_stoffsim.SCHNELL) für die erste Antwort
+        from daz_stoffsim import SCHNELL
+        grob = SCHNELL if auftrag.get("stoffsim_schnell") else {}
         return stoffsim(rig, body, sichtbar=gerendert, nur=wahl if isinstance(wahl, list) else None, log=log,
-                        werte=hand if isinstance(hand, dict) else None)
+                        werte=hand if isinstance(hand, dict) else None, **grob)
     except Exception as fehler:  # noqa: BLE001
         melden(f"[modell] Stoffsimulation übersprungen: {fehler!r}")
         return {"fehler": repr(fehler)}
@@ -2078,7 +2081,8 @@ elif befehl == "stoffsim":
         if not (auftrag.get("daz_pose") and daz_pose_setzen(auftrag["daz_pose"])):
             raise RuntimeError("keine DAZ-Pose gesetzt")
         daz_kleidung_netz()
-        bericht = daz_stoffsim({"stoffsim": True, "stoffsim_werte": auftrag.get("stoffsim_werte")})
+        bericht = daz_stoffsim({"stoffsim": True, "stoffsim_werte": auftrag.get("stoffsim_werte"),
+                                "stoffsim_schnell": auftrag.get("schnell") is True})
         if not bericht or bericht.get("fehler") or not bericht.get("stuecke"):
             raise RuntimeError(str((bericht or {}).get("fehler") or "keine dForce-Kleidung sichtbar"))
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "daz"))

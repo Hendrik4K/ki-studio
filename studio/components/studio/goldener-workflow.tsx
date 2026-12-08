@@ -72,6 +72,9 @@ import { dazFsk18 } from "./blender-modelle-daz"
 import { HdriWahl } from "./hdri-wahl"
 import { QualitaetsRegler } from "./licht-panel"
 import { RenderArtBaelle, type RenderArt } from "./render-art-baelle"
+import { MAUS_TITEL, useMausSteuerung, ZurueckKnopf } from "./maus-kamera"
+import { gwDrehpunkt, gwKameraZiehen, gwKameraZoomen } from "@/lib/studio/gw-maus"
+import type { GwKamera } from "@/lib/studio/gw-maus"
 import {
   kiModell,
   lichtKrea,
@@ -1652,18 +1655,35 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, bereit, gross, b
   const schatten = (aktiv: boolean, z?: LiveZahl) =>
     aktiv && z ? `0 0 16px ${tonVon(z).glanz}, 0 1px 3px rgba(0,0,0,0.9)` : "0 1px 3px rgba(0,0,0,0.9)"
   const oben = zahlen?.oben, unten = zahlen?.unten
+  // Hendrik 08.12.2026: the mouse in the live picture, as in the Shot-Planer (lib/studio/gw-maus.ts) – only while
+  // Live-Blender is on here; „Zurück“ brings back the camera it had when the mouse first moved it
+  const kamera = useGoldenerWorkflow((s) => s.auswahl.kamera)
+  const drehpunkt = useGoldenerWorkflow((s) => gwDrehpunkt(s.auswahl))
+  const aendern = useGoldenerWorkflow((s) => s.aendern)
+  const [ausgang, setAusgang] = useState<GwKamera | null>(null)
+  const { ref: mausEl, griffe: mausGriffe } = useMausSteuerung<GwKamera>({
+    kamera: an && bereit ? kamera : null,
+    onKamera: (k) => {
+      if (!ausgang) setAusgang(kamera)
+      aendern({ kamera: k })
+    },
+    ziehen: (k, art, dx, dy, h) => gwKameraZiehen(k, drehpunkt, art, dx, dy, h),
+    zoomen: gwKameraZoomen,
+  })
   // Hendrik 19.11.2026: no label – the switch in the header says it's live. Top left Blender's
   // shading circles (only while the mouse is over the picture; „Jetzt neu zeichnen“ is gone since
   // Runde 5 Punkt 8), top right the big number; while Blender draws, a grey circle in the middle
   // fills with orange – in every live picture.
   return (
     <div className={cn("flex flex-col gap-1.5", seiten ? "w-full items-center" : "shrink-0")} style={seiten ? undefined : { width: breite }}>
-      <div className={cn("group relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/50", seiten && "max-w-full")}
+      <div ref={mausEl} {...(an && bereit ? mausGriffe : {})} title={an && bereit ? MAUS_TITEL : undefined}
+        className={cn("group relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/50", seiten && "max-w-full",
+          an && bereit && "cursor-grab touch-none select-none active:cursor-grabbing")}
         style={seiten ? { aspectRatio: seiten, maxHeight: 440, width: "100%" } : { height: hoehe }}>
         {vorschau.bild ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={vorschau.bild} alt="Vorschau aus Blender" onClick={() => !zu && gross(vorschau.bild!)} aria-hidden={zu || undefined}
-            className={cn("h-full w-full object-contain transition-[opacity,filter] duration-300", zu ? "blur-xl brightness-75 saturate-50" : "cursor-zoom-in",
+          <img src={vorschau.bild} alt="Vorschau aus Blender" draggable={false} onClick={() => !zu && gross(vorschau.bild!)} aria-hidden={zu || undefined}
+            className={cn("h-full w-full object-contain transition-[opacity,filter] duration-300", zu ? "blur-xl brightness-75 saturate-50" : !an && "cursor-zoom-in",
               (vorschau.laeuft || !an) && "opacity-50")} />
         ) : null}
         {vorschau.bild && zu ? <Fsk18Sticker /> : null}
@@ -1701,6 +1721,10 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, bereit, gross, b
               </span>
             )}
           </Ueberblenden>
+        ) : null}
+        {ausgang && an && JSON.stringify(ausgang) !== JSON.stringify(kamera) ? (
+          <ZurueckKnopf className="top-auto bottom-9" title="Zurück zur Kamera vor dem Ziehen mit der Maus"
+            onClick={() => { aendern({ kamera: ausgang }); setAusgang(null) }} />
         ) : null}
         {/* bottom middle: the colon is the middle – the name left of it, the orange number right */}
         {unten ? (

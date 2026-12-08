@@ -1,0 +1,287 @@
+"use client"
+
+/**
+ * Maus im Vorschaubild (Hendrik 08.12.2026) – dieselbe Steuerung wie im Shot-Planer, für den Modell-Kleiderschrank und
+ * das Blender Studio. Die Rechenregeln stehen in lib/studio/shot-planer.ts (kameraZiehen, kameraZoomen); hier nur das
+ * Drumherum: Ziehen und Rad am Bild, der „Zurück“-Knopf und die Speed-Figur (GLB über die Brücke).
+ *
+ * - Links ziehen: waagerecht um die Figur drehen, senkrecht die Kamera hoch oder runter, ohne zu kippen
+ * - Rechts ziehen: neigen
+ * - Umschalt + links: frei drehen
+ * - Alt oder Strg + links: zur Figur hin oder von ihr weg (unter Cinnamon verschiebt Alt + Ziehen oft das Fenster)
+ * - Mausrad: zoomen
+ */
+
+import { useEffect, useRef, useState } from "react"
+import type { PointerEvent as ReactPointerEvent } from "react"
+import { RotateCcw } from "lucide-react"
+
+import { loadFigurGlb } from "@/generation/live-blender-client"
+import { warte } from "@/lib/studio/helfer"
+import {
+  figurInfoLesen,
+  kameraZiehen,
+  kameraZoomen,
+  type FigurInfo,
+  type PlanShot,
+} from "@/lib/studio/shot-planer"
+import { AUF_KISTE } from "@/lib/studio/zugang-namen"
+import { cn } from "@/lib/utils"
+
+/** Was die Maus an der Kamera ändert (wie ein Platz des Shot-Planers). */
+export type MausKamera = Pick<
+  PlanShot,
+  "winkel" | "neigung" | "rahmen" | "brennweite"
+>
+
+/** Die Art des Ziehens – wie im Shot-Planer. */
+export type MausArt = "hoehe" | "neigung" | "orbit" | "fahrt"
+
+export const MAUS_TITEL =
+  "Linke Maustaste ziehen: waagerecht um die Figur drehen, senkrecht Kamera hoch/runter · Rechte Maustaste: neigen · Umschalt + links: frei drehen · Alt oder Strg + links: hin- und wegfahren · Mausrad: zoomen"
+
+/** Welche Art ein Druck auf die Maus beginnt. */
+export function mausArt(e: {
+  button: number
+  altKey: boolean
+  ctrlKey: boolean
+  shiftKey: boolean
+}): MausArt {
+  if (e.button === 2) return "neigung"
+  if (e.altKey || e.ctrlKey) return "fahrt"
+  return e.shiftKey ? "orbit" : "hoehe"
+}
+
+export const gleicheKamera = (a: MausKamera, b: MausKamera) =>
+  a.winkel === b.winkel &&
+  a.neigung === b.neigung &&
+  a.brennweite === b.brennweite &&
+  a.rahmen[0] === b.rahmen[0] &&
+  a.rahmen[1] === b.rahmen[1]
+
+/**
+ * Die Maus an einem Bild: gibt die Zeiger-Griffe (aufs Bild legen), `ref` (für das Rad, das sonst die Seite rollt)
+ * und `zieht` (gerade gedrückt – z. B. Speed zeigen, bis losgelassen ist).
+ *
+ * `ziehen(start, art, dx, dy, hoehe)` rechnet aus dem Stand beim Drücken die neue Kamera, `zoomen(k, deltaY)` das
+ * Rad. Ohne eigene Rechnung gelten die des Shot-Planers – so lässt sich auch eine andere Kamera (Blender Studio)
+ * mit denselben Griffen steuern.
+ */
+export function useMausSteuerung<K>({
+  kamera,
+  onKamera,
+  ziehen,
+  zoomen,
+  aus,
+}: {
+  kamera: K | null
+  onKamera: (k: K) => void
+  ziehen: (start: K, art: MausArt, dx: number, dy: number, hoehe: number) => K
+  zoomen: (k: K, deltaY: number) => K
+  /** gesperrt (z. B. während gespeichert wird) */
+  aus?: boolean
+}) {
+  const zug = useRef<{
+    id: number
+    x: number
+    y: number
+    hoehe: number
+    art: MausArt
+    k: K
+  } | null>(null)
+  const [zieht, setZieht] = useState(false)
+  // hat sich der letzte Druck bewegt? (dann ist das Loslassen kein Klick aufs Bild)
+  const gezogen = useRef(false)
+  const [el, setEl] = useState<HTMLElement | null>(null)
+  // das Rad sieht immer die neueste Kamera (ohne den Zuhörer neu anzulegen)
+  const rad = useRef<(e: WheelEvent) => void>(() => {})
+  useEffect(() => {
+    rad.current = (e) => {
+      if (!kamera || aus) return
+      e.preventDefault()
+      e.stopPropagation()
+      onKamera(zoomen(kamera, e.deltaY))
+    }
+  })
+  useEffect(() => {
+    if (!el) return
+    // passive: false – sonst lässt sich das Rollen der Seite nicht verhindern
+    const drehen = (e: WheelEvent) => rad.current(e)
+    el.addEventListener("wheel", drehen, { passive: false })
+    return () => el.removeEventListener("wheel", drehen)
+  }, [el])
+  const los = () => {
+    zug.current = null
+    setZieht(false)
+  }
+  return {
+    ref: setEl,
+    zieht,
+    griffe: {
+      onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(),
+      onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+        if (!kamera || aus || (e.button !== 0 && e.button !== 2)) return
+        if ((e.target as HTMLElement).closest("button,input,select,label"))
+          return
+        e.preventDefault()
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId)
+        } catch {
+          // ohne Einfangen geht das Ziehen auch, nur nicht über den Rand hinaus
+        }
+        zug.current = {
+          id: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          hoehe: e.currentTarget.clientHeight,
+          art: mausArt(e),
+          k: kamera,
+        }
+        gezogen.current = false
+        setZieht(true)
+      },
+      onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+        const z = zug.current
+        if (!z || z.id !== e.pointerId) return
+        if (Math.abs(e.clientX - z.x) + Math.abs(e.clientY - z.y) > 3)
+          gezogen.current = true
+        onKamera(ziehen(z.k, z.art, e.clientX - z.x, e.clientY - z.y, z.hoehe))
+      },
+      // ein Ziehen ist kein Klick aufs Bild (z. B. „groß zeigen“)
+      onClickCapture: (e: { stopPropagation: () => void }) => {
+        if (gezogen.current) e.stopPropagation()
+      },
+      onPointerUp: los,
+      onPointerCancel: los,
+    },
+  }
+}
+
+/** Die Maus mit den Rechenregeln des Shot-Planers (Kamera wie ein Platz: Winkel, Neigung, Ausschnitt, Brennweite). */
+export function useMausKamera(opt: {
+  kamera: MausKamera | null
+  onKamera: (k: MausKamera) => void
+  aus?: boolean
+}) {
+  return useMausSteuerung<MausKamera>({
+    ...opt,
+    ziehen: kameraZiehen,
+    zoomen: kameraZoomen,
+  })
+}
+
+/** „Zurück“ oben rechts im Bild: zur Ausgangs-Kamera. */
+export function ZurueckKnopf({
+  onClick,
+  title = "Zurück zur Ausgangs-Kamera",
+  disabled,
+  className,
+}: {
+  onClick: () => void
+  title?: string
+  disabled?: boolean
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      title={title}
+      onClick={onClick}
+      className={cn(
+        "absolute top-2 right-2 z-20 inline-flex animate-in items-center gap-1 rounded-md border border-white/20 bg-black/60 px-2 py-1 text-[11.5px] font-semibold text-zinc-100 backdrop-blur transition-colors duration-200 fade-in hover:bg-black/80",
+        className
+      )}
+    >
+      <RotateCcw className="size-3.5" />
+      Zurück
+    </button>
+  )
+}
+
+/* ------------------------------------------------------------------ Speed: die Figur als GLB */
+
+/** Kann dieser Browser WebGL? (nach Grafik-Abstürzen fehlt es oft, bis Chrome neu startet: „chrome://restart“) */
+let webglGeprueft: boolean | undefined
+export function webglMoeglich(): boolean {
+  if (webglGeprueft !== undefined) return webglGeprueft
+  try {
+    const c = document.createElement("canvas")
+    const gl = c.getContext("webgl2") ?? c.getContext("webgl")
+    gl?.getExtension("WEBGL_lose_context")?.loseContext()
+    webglGeprueft = !!gl
+  } catch {
+    webglGeprueft = false
+  }
+  return webglGeprueft
+}
+
+export type SpeedFigur =
+  | { fuer: string; glb: string; info: FigurInfo }
+  | { fuer: string; laedt: true; text: string }
+  | { fuer: string; fehler: string }
+
+/**
+ * Die Figur als GLB über die Brücke (POST /local/modell-glb: einmal in Blender auf der CPU exportiert, danach aus dem
+ * Zwischenspeicher sofort). `figur`: wie ein Live-Start – {pfad, blend, daz_pose?, ausblenden?, …}; null = keine.
+ */
+export function useSpeedFigur(figur: Record<string, unknown> | null) {
+  const key = figur ? JSON.stringify(figur) : ""
+  const [stand, setStand] = useState<SpeedFigur | null>(null)
+  useEffect(() => {
+    if (!key || !figur) return
+    let weg = false
+    void (async () => {
+      const start = Date.now()
+      try {
+        for (;;) {
+          const r = (await loadFigurGlb(figur)) as {
+            status?: string
+            glb?: string
+            info?: string
+            text?: string
+            fehler?: string
+          } | null
+          if (weg) return
+          if (r?.status === "fertig" && r.glb && r.info) {
+            const antwort = await fetch(r.info, {
+              credentials: AUF_KISTE ? "include" : "same-origin",
+              cache: "no-store",
+            })
+            const info = figurInfoLesen(
+              antwort.ok ? await antwort.json() : null
+            )
+            if (!info) throw new Error("Die Maße der Figur fehlen.")
+            if (!weg) setStand({ fuer: key, glb: r.glb, info })
+            return
+          }
+          if (r?.status !== "laeuft")
+            throw new Error(
+              r?.text ??
+                r?.fehler ??
+                "Die Brücke kennt die Speed-Vorschau noch nicht (erst nach ihrem Neustart)."
+            )
+          setStand({
+            fuer: key,
+            laedt: true,
+            text: `Speed: Blender speichert die Figur als 3D-Datei … ${Math.round((Date.now() - start) / 1000)} s`,
+          })
+          await warte(1500)
+          if (weg) return
+        }
+      } catch (caught) {
+        if (!weg)
+          setStand({
+            fuer: key,
+            fehler: caught instanceof Error ? caught.message : String(caught),
+          })
+      }
+    })()
+    return () => {
+      weg = true
+    }
+    // die Figur ist ihr Schlüssel
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return stand?.fuer === key ? stand : null
+}
