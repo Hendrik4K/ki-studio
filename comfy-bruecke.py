@@ -512,7 +512,9 @@ def vivix_schluessel():
 
 
 class VivixFehler(ValueError):
-    pass
+    def __init__(self, text, code=None):
+        super().__init__(text)
+        self.code = code
 
 
 def vivix_anfrage(methode, pfad, daten=None, roh=None, typ=None, zeit=60):
@@ -545,8 +547,23 @@ def vivix_anfrage(methode, pfad, daten=None, roh=None, typ=None, zeit=60):
                    30009: "Vivix hat den Inhalt abgelehnt (gesperrter Inhalt).",
                    30006: "Zu viele Vivix-Aufträge gleichzeitig.", 30008: "Vivix ist gerade ausgelastet.",
                    20004: "Vivix lehnt die Einstellungen ab"}.get(code, "Vivix-Fehler")
-        raise VivixFehler(f"{hinweis} ({code}: {str(inhalt.get('message') or '')[:200]})")
+        raise VivixFehler(f"{hinweis} ({code}: {str(inhalt.get('message') or '')[:200]})", code)
     return inhalt.get("data") or {}
+
+
+def vivix_abgeben(stand, pfad, anfrage):
+    """Auftrag abgeben; sind alle Vivix-Plätze belegt (30006, Test 08.12.: nur wenige Aufträge gleichzeitig) oder
+    ist Vivix ausgelastet, wartet der Auftrag bis zu 20 Minuten auf einen freien Platz statt zu scheitern."""
+    while True:
+        try:
+            return vivix_anfrage("POST", pfad, anfrage)
+        except VivixFehler as err:
+            if err.code not in (30006, 30008, 10008) or time.time() - stand["start"] > 1200:
+                raise
+        if stand.get("id") in canceled:
+            raise VivixFehler("Abgebrochen, bevor Vivix den Auftrag angenommen hat (kein Guthaben verbraucht).")
+        stand["schritt"] = "Wartet auf einen freien Vivix-Platz"
+        time.sleep(15)
 
 
 def vivix_guthaben(frisch=False):
@@ -572,8 +589,15 @@ def vivix_hochladen(url, art="images"):
         raise VivixFehler("Ein Bild für Vivix liegt nicht im Studio (nur hochgeladene oder erzeugte Dateien).")
     grenze = uuid.uuid4().hex
     typ = mimetypes.guess_type(pfad)[0] or "application/octet-stream"
-    with open(pfad, "rb") as fh:
-        inhalt = fh.read()
+    if art == "audios" and typ != "audio/mpeg":  # A1 nimmt nur MP3 (WAV: Fehler 20008 „unsupported media type“)
+        fertig = subprocess.run(["ffmpeg", "-v", "error", "-i", pfad, "-vn", "-ac", "1", "-ar", "44100", "-b:a", "128k",
+                                 "-f", "mp3", "-"], capture_output=True, timeout=300)
+        if fertig.returncode != 0 or not fertig.stdout:
+            raise VivixFehler("Die Tonspur ließ sich nicht in MP3 umwandeln: " + fertig.stderr.decode(errors="replace")[-200:])
+        inhalt, typ, pfad = fertig.stdout, "audio/mpeg", os.path.splitext(pfad)[0] + ".mp3"
+    else:
+        with open(pfad, "rb") as fh:
+            inhalt = fh.read()
     roh = (f"--{grenze}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{os.path.basename(pfad)}\"\r\n"
            f"Content-Type: {typ}\r\n\r\n").encode() + inhalt + f"\r\n--{grenze}--\r\n".encode()
     daten = vivix_anfrage("POST", f"/v1/files/{art}", roh=roh, typ=f"multipart/form-data; boundary={grenze}", zeit=120)
@@ -636,7 +660,7 @@ def vivix_w_auftrag(body):
         if body.get("pe_mode") == "enhanced":
             anfrage["pe_mode"] = "enhanced"
         stand["schritt"] = "Auftrag bei Vivix abgeben"
-        job_id = (vivix_anfrage("POST", "/v1/videos/jobs", anfrage).get("results") or [{}])[0].get("job_id")
+        job_id = (vivix_abgeben(stand, "/v1/videos/jobs", anfrage).get("results") or [{}])[0].get("job_id")
         if not job_id:
             raise VivixFehler("Vivix hat keine Auftragsnummer zurückgegeben.")
         stand["schritt"] = "Vivix rechnet"
@@ -661,7 +685,7 @@ def vivix_a_auftrag(body):
                    "audio": vivix_hochladen(body["audio_url"], "audios"),
                    "resolution": aufloesung, "video_ratio": str(body.get("aspect_ratio") or "16:9")}
         stand["schritt"] = "Auftrag bei Vivix abgeben"
-        daten = vivix_anfrage("POST", "/v1/videos/generations", anfrage)
+        daten = vivix_abgeben(stand, "/v1/videos/generations", anfrage)
         if daten.get("error_code"):
             raise VivixFehler(f"Vivix lehnt den Auftrag ab ({daten.get('error_code')}: {daten.get('message')})")
         video_id = daten.get("video_id")
@@ -679,7 +703,8 @@ def vivix_a_auftrag(body):
 def vivix_starten(lauf, name):
     """Läuft neben der Grafikkarten-Warteschlange (Vivix rechnet in der Cloud) in einem eigenen Faden."""
     request_id = str(uuid.uuid4())
-    stand = vivix_jobs[request_id] = {"status": "in_progress", "schritt": "Vivix vorbereiten", "start": time.time()}
+    stand = vivix_jobs[request_id] = {"id": request_id, "status": "in_progress", "schritt": "Vivix vorbereiten",
+                                      "start": time.time()}
 
     def faden():
         try:
@@ -700,8 +725,8 @@ def vivix_starten(lauf, name):
                     fehler = antwort.get("error") or antwort.get("watch_error") or {}
                     text = fehler.get("message") if isinstance(fehler, dict) else str(fehler)
                     raise VivixFehler(f"Vivix konnte das Video nicht machen: {text or zustand}")
-                if time.time() - stand["start"] > 1500:
-                    raise VivixFehler("Vivix hat nach 25 Minuten noch kein Video geliefert.")
+                if time.time() - stand["start"] > 2700:  # bis 20 min Platz suchen + 25 min rechnen
+                    raise VivixFehler("Vivix hat nach 45 Minuten noch kein Video geliefert.")
                 time.sleep(4)
         except Exception as err:  # noqa: BLE001 – der Auftrag scheitert, die Brücke läuft weiter
             stand.update(status="failed", fehler=str(err)[:500])

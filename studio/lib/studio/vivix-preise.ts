@@ -15,6 +15,17 @@ function referenzKosten(anzahl: number): number {
 
 export type VivixKonto = "W" | "A"
 
+/** A1 (Avatar) in A-Credits je Sekunde Video – nicht dokumentiert, gemessen am 08.12.2026:
+    ein Clip mit 3,9 s Ton (4,1 s Video) kostete 9,99 A. Das Video ist etwas länger als der Ton. */
+export const A1_JE_SEKUNDE = 2.44
+const A1_ZUSCHLAG_SEKUNDEN = 0.2
+
+/** geschätzte A-Credits eines A1-Auftrags aus der Länge der Tonspur */
+export function a1Kosten(tonSekunden: number): number | undefined {
+  if (!Number.isFinite(tonSekunden) || tonSekunden <= 0) return undefined
+  return (tonSekunden + A1_ZUSCHLAG_SEKUNDEN) * A1_JE_SEKUNDE
+}
+
 /** Kosten eines W1.2-Auftrags in Credits (undefined, wenn die Einstellungen unbekannt sind). */
 export function vivixKosten(
   modell: string,
