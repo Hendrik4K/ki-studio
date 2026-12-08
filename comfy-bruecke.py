@@ -10184,10 +10184,12 @@ def unpack_project(project, open_folder=True):
     return {"pfad": target.replace(os.path.expanduser("~"), "~", 1)}
 
 
-def open_project(project, folder):
+def open_project(project, folder, select=False):
     """Klick aufs erste Vorschaubild einer Ergebnis-Karte: der Ordner mit allen Dateien unter Workflows. Liegt das
     Projekt als Ordner dort, öffnet er sich; mit dem Schalter „Ordner“ wird ein ZIP dort daneben ausgepackt (einmal);
-    sonst zeigt der Dateimanager das ZIP – oder die Mappe, das Bild."""
+    sonst zeigt der Dateimanager das ZIP – oder die Mappe, das Bild. select: der Ordner selbst nicht geöffnet, sondern
+    markiert in seinem Überordner – zum Kopieren oder Verschieben (die Dateien darin sind zweite Namen der Originale,
+    halb Herausgezogenes macht nichts kaputt; ist der Ordner weg, verschwindet das Projekt aus der Liste)."""
     target = project.get("ablage_ordner")
     zipped = project.get("ablage_zip")
     if not (target and os.path.isdir(target)) and folder and zipped and os.path.exists(zipped):
@@ -10196,7 +10198,7 @@ def open_project(project, folder):
         project["ablage_ordner"] = target
         write_json(project_file(project["id"], ".json"), project)
     if target and os.path.isdir(target):
-        show_in_file_manager(target, folder=True)
+        show_in_file_manager(target, folder=not select)
         return {"pfad": target}
     shown = next((project[k] for k in ("ablage_zip", "ablage_pdf", "ablage_bild", "ablage_video")
                   if project.get(k) and os.path.exists(project[k])), None)
@@ -10232,6 +10234,8 @@ def project_action(data):
         return unpack_project(project)
     if data.get("aktion") == "oeffnen":  # Klick aufs erste Vorschaubild: der Ordner mit allen Dateien
         return open_project(project, data.get("datei") == "ordner")
+    if data.get("aktion") == "markieren":  # 08.12.2026 (Hendrik): „Ordner“-Kachel – eine Ebene höher, der Ordner markiert
+        return open_project(project, True, select=True)
     if data.get("aktion") == "herunterladen":  # wie „auspacken“, aber ohne den Ordner zu öffnen
         return unpack_project(project, open_folder=False)
     target = project.get(PROJECT_FILES.get(data.get("datei"), "ablage_pdf"))

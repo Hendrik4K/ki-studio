@@ -208,7 +208,12 @@ function GrossAnsicht({
   )
   useEffect(() => {
     const taste = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose()
+      // Hendrik 08.12.2026: Backspace goes back like Esc – not while typing
+      const tippt = (event.target as HTMLElement | null)?.closest?.(
+        "input, textarea, [contenteditable]"
+      )
+      if (event.key === "Escape" || (event.key === "Backspace" && !tippt))
+        onClose()
       else if (event.key === "ArrowLeft") blaettern(-1)
       else if (event.key === "ArrowRight") blaettern(1)
       else return

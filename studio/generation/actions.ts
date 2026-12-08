@@ -256,7 +256,12 @@ export async function projectAction(
   aktion: unknown,
   datei: unknown
 ): Promise<unknown> {
-  if (aktion === "zeigen" || aktion === "auspacken" || aktion === "oeffnen")
+  if (
+    aktion === "zeigen" ||
+    aktion === "auspacken" ||
+    aktion === "oeffnen" ||
+    aktion === "markieren"
+  )
     await nurVorOrt()
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id)) {
     throw new Error("Ungültiges Projekt")
@@ -267,6 +272,7 @@ export async function projectAction(
     aktion !== "loeschen" &&
     aktion !== "auspacken" &&
     aktion !== "oeffnen" &&
+    aktion !== "markieren" &&
     aktion !== "herunterladen"
   ) {
     throw new Error("Ungültige Aktion")

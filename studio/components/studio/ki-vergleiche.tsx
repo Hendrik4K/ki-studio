@@ -214,7 +214,11 @@ function Lightbox({
 
   useEffect(() => {
     const taste = (e: KeyboardEvent) => {
-      if (e.key === "Escape") schliessen()
+      // Hendrik 08.12.2026: Backspace goes back like Esc
+      if (e.key === "Escape" || e.key === "Backspace") {
+        e.preventDefault()
+        schliessen()
+      }
     }
     window.addEventListener("keydown", taste)
     const vorher = document.body.style.overflow

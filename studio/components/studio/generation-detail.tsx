@@ -327,6 +327,10 @@ export function GenerationDetailModal({
             } else if (event.key === "ArrowRight" && onNext) {
               event.preventDefault()
               onNext()
+            } else if (event.key === "Backspace") {
+              // Hendrik 08.12.2026: the key above Enter goes back – out of the big view
+              event.preventDefault()
+              changeOpen(false)
             } else if (event.key === "Delete" && onDelete) {
               event.preventDefault()
               onDelete()

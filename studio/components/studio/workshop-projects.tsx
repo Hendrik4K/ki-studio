@@ -587,7 +587,10 @@ function ZipTile({ project }: { project: Project }) {
       // at least one full turn, so a quick download still shows it happened
       await Promise.all([
         folder
-          ? projectAction(project.id, "herunterladen", "zip").catch(
+          ? // Hendrik 08.12.2026: no download any more – the file manager one level up, the
+            // project's folder marked, to copy or move it out (its files are second names of
+            // the originals, nothing breaks; a folder taken away drops out of this list)
+            projectAction(project.id, "markieren", "ordner").catch(
               () => undefined
             )
           : downloadMedia(project.zip!, project.zip_name ?? undefined).catch(
@@ -612,7 +615,7 @@ function ZipTile({ project }: { project: Project }) {
         aria-busy={busy}
         aria-label={
           folder
-            ? `Als Ordner in Downloads: ${project.titel}`
+            ? `Ordner zum Kopieren oder Verschieben zeigen: ${project.titel}`
             : `ZIP herunterladen: ${project.titel}`
         }
         className="relative -mt-px flex aspect-[4/5] w-full cursor-pointer flex-col items-center justify-center gap-2.5 p-3 text-center focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
@@ -626,7 +629,7 @@ function ZipTile({ project }: { project: Project }) {
             <>
               Ordner
               <br />
-              herunterladen
+              kopieren / verschieben
             </>
           ) : (
             <>
@@ -639,9 +642,9 @@ function ZipTile({ project }: { project: Project }) {
         <span className="text-q-caption-sm-regular text-q-text-tertiary">
           {busy
             ? folder
-              ? "wird ausgepackt …"
+              ? "Dateimanager öffnet …"
               : "wird geladen …"
-            : `${project.dateien.length + 1} Dateien · ${folder ? "nach Downloads" : megabytes(project.zip_groesse)}`}
+            : `${project.dateien.length + 1} Dateien · ${folder ? "im Dateimanager markiert" : megabytes(project.zip_groesse)}`}
         </span>
       </button>
     </div>
