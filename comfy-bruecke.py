@@ -644,10 +644,15 @@ def vivix_hochladen(url, art="images"):
 
 def vivix_video_holen(quelle, name):
     os.makedirs(os.path.join(OUTPUT_DIR, "studio"), exist_ok=True)
-    ziel = os.path.join(OUTPUT_DIR, "studio", f"{name}_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
+    ziel = os.path.join(OUTPUT_DIR, "studio", f"{name}_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{uuid.uuid4().hex[:6]}.mp4")  # mehrere fertig in derselben Sekunde
     if ".m3u8" in urlparse(quelle).path:  # Wiedergabe-Liste (A1): ffmpeg setzt sie zu einem MP4 zusammen
-        fertig = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", quelle, "-c", "copy", ziel],
-                                capture_output=True, text=True, timeout=600)
+        # Vivix meldet „fertig“ oft, bevor die Liste abrufbar ist (404): bis zu 3 Minuten weiter versuchen
+        for _ in range(36):
+            fertig = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", quelle, "-c", "copy", ziel],
+                                    capture_output=True, text=True, timeout=600)
+            if fertig.returncode == 0 or "404" not in fertig.stderr:
+                break
+            time.sleep(5)
         if fertig.returncode != 0:
             raise VivixFehler("Das Video von Vivix ließ sich nicht abholen: " + fertig.stderr[-200:])
     else:
