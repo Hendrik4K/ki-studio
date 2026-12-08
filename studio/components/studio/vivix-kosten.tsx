@@ -1,11 +1,15 @@
 "use client"
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import { Sparkle } from "lucide-react"
 
 import { VIVIX_TEMPO } from "@/generation/catalog/models/vivix"
 import type { MediaItem, ModelEntry } from "@/generation/catalog/types"
 import { a1Kosten, credits, vivixKosten } from "@/lib/studio/vivix-preise"
-import { useVivixGuthaben, vivixGuthabenNeu } from "@/lib/studio/use-vivix-guthaben"
+import {
+  useVivixGuthaben,
+  vivixGuthabenNeu,
+} from "@/lib/studio/use-vivix-guthaben"
 
 /** Länge einer Tonspur in Sekunden (für den A1-Preis); undefined, solange unbekannt. */
 function useTonDauer(url: string | undefined): number | undefined {
@@ -24,18 +28,50 @@ function useTonDauer(url: string | undefined): number | undefined {
   return dauer && dauer.url === url ? dauer.sekunden : undefined
 }
 
+/** Ein Stern vor der Zahl: Credits zeigt der Knopf als Sterne (Hendrik 08.12.2026, statt „W“/„A“). */
+function Sterne({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex items-center justify-center gap-1 text-[11px] leading-none font-semibold tracking-normal normal-case [-webkit-text-stroke:0] [text-shadow:none]">
+      <Sparkle className="size-3" fill="currentColor" aria-hidden />
+      {children}
+    </span>
+  )
+}
+
+/** Inhalt des Generieren-Knopfs bei Vivix: oben die Kosten, mittig GENERATE, unten das Guthaben. */
+function KnopfInhalt({
+  kosten,
+  guthaben,
+}: {
+  kosten?: string
+  guthaben: string
+}) {
+  return (
+    <span className="flex flex-col items-center gap-1.5">
+      {kosten ? <Sterne>{kosten}</Sterne> : null}
+      <span>Generate</span>
+      <span className="opacity-60">
+        <Sterne>{guthaben}</Sterne>
+      </span>
+    </span>
+  )
+}
+
 /** Generieren-Knopf eines Vivix-Modells (Hendrik 08.12.2026): was der Auftrag kostet und was danach
-    auf dem Konto bleibt – W1.2 zahlt mit W-Credits, A1 mit A-Credits. Ohne Vivix-Modell: undefined. */
+    auf dem Konto bleibt – W1.2 zahlt mit W-Credits, A1 mit A-Credits. Ohne Vivix-Modell: {}.
+    `inhalt` ersetzt die Beschriftung des Knopfs (Kosten oben, Guthaben unten). */
 export function useVivixKnopf(
   model: ModelEntry,
   settings: Record<string, unknown>,
   media: MediaItem[],
   generating: boolean
-): { cost?: ReactNode; title?: string } {
+): { cost?: ReactNode; inhalt?: ReactNode; title?: string } {
   const vivix = model.info?.runsOn === "vivix"
   const guthaben = useVivixGuthaben(vivix)
   const tonDauer = useTonDauer(
-    model.id === "vivix-a1" ? media.find((item) => item.role === "audio")?.url : undefined
+    model.id === "vivix-a1"
+      ? media.find((item) => item.role === "audio")?.url
+      : undefined
   )
   // ein Auftrag ist fertig (oder abgebrochen): gleich den neuen Kontostand holen
   const vorher = useRef(generating)
@@ -45,14 +81,24 @@ export function useVivixKnopf(
   }, [generating, vivix])
   if (!vivix) return {}
   if (guthaben && guthaben.schluessel === false)
-    return { cost: "Schlüssel fehlt", title: "Vivix-Schlüssel fehlt: ~/.config/ki-studio/vivix-api-key" }
+    return {
+      cost: "Schlüssel fehlt",
+      title: "Vivix-Schlüssel fehlt: ~/.config/ki-studio/vivix-api-key",
+    }
   const a1 = model.id === "vivix-a1"
   const konto = a1 ? guthaben?.A : guthaben?.W
-  const rest = typeof konto === "number" ? `${credits(konto)} ${a1 ? "A" : "W"}` : "…"
+  const rest =
+    typeof konto === "number" ? `${credits(konto)} ${a1 ? "A" : "W"}` : "…"
+  const stand = typeof konto === "number" ? credits(konto) : "…"
   if (a1) {
     const kostenA1 = tonDauer === undefined ? undefined : a1Kosten(tonDauer)
     return {
-      cost: kostenA1 === undefined ? `A1 · ${rest}` : `≈${credits(kostenA1)} · ${rest}`,
+      inhalt: (
+        <KnopfInhalt
+          kosten={kostenA1 === undefined ? undefined : `≈${credits(kostenA1)}`}
+          guthaben={stand}
+        />
+      ),
       title:
         kostenA1 === undefined
           ? "A1 zahlt mit A-Credits, etwa 2,4 A je Sekunde Ton. Mit Tonspur zeigt der Knopf den Preis."
@@ -67,11 +113,18 @@ export function useVivixKnopf(
     media.filter((item) => item.role === "reference").length
   )
   return {
-    cost: kosten === undefined ? rest : `≈${credits(kosten)} · ${rest}`,
+    inhalt: (
+      <KnopfInhalt
+        kosten={kosten === undefined ? undefined : `≈${credits(kosten)}`}
+        guthaben={stand}
+      />
+    ),
     title:
       kosten === undefined
         ? undefined
-        : `Kostet ≈${credits(kosten)} W-Credits (≈${(kosten * 0.003).toLocaleString("de-DE", {
+        : `Kostet ≈${credits(kosten)} W-Credits (≈${(
+            kosten * 0.003
+          ).toLocaleString("de-DE", {
             style: "currency",
             currency: "USD",
           })}). Auf dem Konto: ${rest}.${guthaben?.fehler ? ` ${guthaben.fehler}` : ""}`,

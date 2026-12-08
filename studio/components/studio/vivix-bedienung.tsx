@@ -1,13 +1,8 @@
 "use client"
 
-import { Crop, Film, Images, Info, Plus, X } from "lucide-react"
+import { Crop, Film, Gauge, Images, Plus, X } from "lucide-react"
 
 import { Slider } from "@/components/ui/slider"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import {
   VIVIX_REFERENZEN,
   VIVIX_START_ENDE,
@@ -27,6 +22,7 @@ import { AssetLibraryModal } from "./asset-library"
 import { aspectRatioOf } from "./aspect-fix"
 import { Fsk18Ergebnis } from "./fsk18"
 import { PromptBox } from "./prompt-box"
+import { PillSelect } from "./studio-prompt-box"
 
 /** Das Video-Menü von Vivix W1.2 (Hendrik 08.12.2026): Umschaltung Start-/Endbild ⇄ Referenzen,
     Dauer als Schieberegler, Bildfeld über und Tempo unter dem Generieren-Knopf. Die Prompt-Box
@@ -318,7 +314,20 @@ export function VivixBildfeld({
 
 const STUFEN = Object.keys(VIVIX_TEMPO)
 
-/** Standard · Auto · Fast · Ultra Fast als Regler; daneben (ⓘ) was jede Stufe kostet. */
+/** wie schnell jede Stufe ist – teurer heißt schneller fertig */
+const STUFE_TEXT: Record<string, string> = {
+  Standard: "am günstigsten, am langsamsten",
+  Auto: "etwas schneller",
+  Fast: "schnell",
+  "Ultra Fast": "am schnellsten, am teuersten",
+}
+
+function sterne(wert: number): string {
+  return `≈${credits(wert)} ✦`
+}
+
+/** Standard · Auto · Fast · Ultra Fast als Auswahl, die nach oben aufklappt (Hendrik 08.12.2026):
+    jede Stufe mit ihrem Preis für diesen Auftrag und dem Unterschied zur eingestellten. */
 export function VivixTempo({
   model,
   settings,
@@ -335,80 +344,37 @@ export function VivixTempo({
   const stufe = STUFEN.includes(String(settings.tempo))
     ? String(settings.tempo)
     : feld.default
-  const index = STUFEN.indexOf(stufe)
   const aufloesung = String(settings.resolution ?? "720p")
   const sekunden = Number(settings.duration ?? 5)
   const referenzen = media.filter((item) => item.role === "reference").length
-  const jeStufe = STUFEN.map((name) => {
-    const modell = VIVIX_TEMPO[name]!
-    return {
-      name,
-      jeSekunde: vivixKosten(modell, aufloesung, 1, 0),
-      gesamt: vivixKosten(modell, aufloesung, sekunden, referenzen),
-    }
-  })
-  const jetzt = jeStufe[index]
+  const preis = (name: string) =>
+    vivixKosten(VIVIX_TEMPO[name]!, aufloesung, sekunden, referenzen)
+  const jetzt = preis(stufe)
   return (
-    <div className="flex w-[var(--q-prompt-box-generate-width)] flex-col gap-1 px-1 pt-1.5">
-      <div className="flex items-center justify-between gap-1 text-[10px] leading-none">
-        <span className="font-semibold text-foreground">{stufe}</span>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label="Was kostet welches Tempo?"
-                className="flex items-center gap-0.5 text-q-text-secondary hover:text-foreground"
-              />
-            }
-          >
-            {jetzt?.jeSekunde !== undefined
-              ? `≈${credits(jetzt.jeSekunde)} W/s`
-              : "Tempo"}
-            <Info className="size-3" />
-          </TooltipTrigger>
-          <TooltipContent side="top" className="max-w-none">
-            <div className="flex w-72 flex-col">
-              <p className="mb-1 font-semibold">
-                Tempo: schneller fertig, aber teurer (bei {aufloesung},{" "}
-                {sekunden} s)
-              </p>
-              <ul className="flex flex-col gap-0.5">
-                {jeStufe.map((eintrag) => (
-                  <li
-                    key={eintrag.name}
-                    className={cn(
-                      "flex justify-between gap-3 tabular-nums",
-                      eintrag.name === stufe && "font-semibold"
-                    )}
-                  >
-                    <span>{eintrag.name}</span>
-                    <span>
-                      {eintrag.jeSekunde === undefined
-                        ? "–"
-                        : `≈${credits(eintrag.jeSekunde)} W je s · ≈${credits(eintrag.gesamt ?? 0)} W`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-1 opacity-80">
-                1–5 Referenzbilder kosten 5 W dazu, jedes weitere 5 W mehr. 1 W
-                ≈ 0,3 Cent.
-              </p>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-      </div>
-      <Slider
-        aria-label="Tempo"
-        min={0}
-        max={STUFEN.length - 1}
-        step={1}
-        value={[index]}
-        onValueChange={(v) => {
-          const neu = STUFEN[Array.isArray(v) ? v[0]! : v]
-          if (neu) onChange(neu)
-        }}
+    <div className="flex w-[var(--q-prompt-box-generate-width)] justify-center pt-1.5">
+      <PillSelect
+        label="Tempo"
+        start={<Gauge />}
+        side="top"
+        popupClassName="w-80"
+        value={stufe}
+        onValueChange={onChange}
+        options={STUFEN.map((name) => {
+          const kosten = preis(name)
+          const unterschied =
+            kosten === undefined || jetzt === undefined ? 0 : kosten - jetzt
+          return {
+            value: name,
+            label: name,
+            suffix: kosten === undefined ? undefined : sterne(kosten),
+            selectedLabel: name,
+            description:
+              STUFE_TEXT[name] +
+              (name === stufe
+                ? " · eingestellt"
+                : ` · ${unterschied > 0 ? "+" : "−"}${credits(Math.abs(unterschied))} ✦ zu jetzt`),
+          }
+        })}
       />
     </div>
   )

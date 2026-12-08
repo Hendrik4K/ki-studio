@@ -1320,8 +1320,18 @@ const TOOL_SLOT_TEXT: Record<string, Partial<Record<MediaRole, SlotText>>> = {
   },
 }
 
+/** The same for a model without a tool (Vivix Avatar A1: a face speaks to a recording). */
+const MODEL_SLOT_TEXT: Record<string, Partial<Record<MediaRole, SlotText>>> = {
+  "vivix-a1": {
+    start: { title: "Gesicht", detail: "die Person, die spricht" },
+    audio: { title: "Sprachaufnahme", detail: "die Lippen folgen dem Ton" },
+  },
+}
+
 function slotText(model: ModelEntry, role: MediaRole): SlotText {
-  const own = model.tool ? TOOL_SLOT_TEXT[model.tool.id]?.[role] : undefined
+  const own =
+    (model.tool ? TOOL_SLOT_TEXT[model.tool.id]?.[role] : undefined) ??
+    MODEL_SLOT_TEXT[model.id]?.[role]
   if (own) return own
   const video = roleKind(role, model) === "video"
   switch (role) {
@@ -2841,7 +2851,8 @@ export function StudioPromptBox({
             ) : generating ? (
               "Cancel"
             ) : (
-              "Generate"
+              // Vivix: cost above, balance below, in stars
+              (vivixKnopf.inhalt ?? "Generate")
             )}
           </PromptBox.Generate>
         </div>

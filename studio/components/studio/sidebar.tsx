@@ -25,6 +25,7 @@ import {
   Loader2,
   PanelLeftClose,
   Settings,
+  UserRound,
   X,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
@@ -35,6 +36,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { listProjects, projectAction } from "@/generation/actions"
+import { useActive } from "@/generation/stores/active"
 import { appSymbolSrc, useAppSymbol } from "@/lib/studio/app-symbol"
 import { PcWechsler } from "@/components/studio/pc-wechsler"
 import {
@@ -131,6 +133,29 @@ export function surfacesOf(machine: Machine) {
   return machine === "vivix"
     ? WORK_SURFACES.filter((surface) => surface.id === "video")
     : WORK_SURFACES
+}
+
+/** Vivix-Cloud (Hendrik 08.12.2026): „Video W1.2“ und darunter „Avatar A1“ als eigene Zeilen –
+    beide im Bereich Video, jede wählt beim Klick ihr Modell. */
+const VIVIX_ZEILEN: {
+  modelId: string
+  title: string
+  icon?: LucideIcon
+  gradient?: IconTileGradient
+}[] = [
+  { modelId: "vivix-w1.2", title: "Video W1.2" },
+  { modelId: "vivix-a1", title: "Avatar A1", icon: UserRound, gradient: "purple" },
+]
+
+/** The rows of a machine in the sidebar: its work surfaces, Vivix one row per model. */
+function rowsOf(machine: Machine) {
+  if (machine !== "vivix")
+    return surfacesOf(machine).map((surface) => ({
+      ...surface,
+      modelId: undefined as string | undefined,
+    }))
+  const video = WORK_SURFACES.find((surface) => surface.id === "video")!
+  return VIVIX_ZEILEN.map((zeile) => ({ ...video, ...zeile }))
 }
 
 export const WORK_SURFACES: {
@@ -780,6 +805,8 @@ export function StudioSidebar({
   }, [awake])
   // the areas' own glyphs (Speichereinstellungen › Symbol ändern)
   const glyphs = useStudioSymbols((state) => state.bereiche)
+  const activeModel = useActive((state) => state.model)
+  const setActiveModel = useActive((state) => state.setModel)
   const inWorkshop = view.kind === "fashion"
   const openFlow = (id: string) => {
     useFashionFlows.getState().setActive(id)
@@ -1031,20 +1058,23 @@ export function StudioSidebar({
                 ) : null}
               </span>
             ) : null}
-            {surfacesOf(machine.id).map((surface) => {
+            {rowsOf(machine.id).map((surface) => {
               const key = workspaceKey(machine.id, surface.id)
-              const isBusy = busy.includes(key)
+              // Vivix: the row of the model in use (both rows share the work surface Video)
+              const ownModel = !surface.modelId || activeModel === surface.modelId
+              const isBusy = busy.includes(key) && ownModel
               // „Bild“: the number of open jobs in place of its icon (Runde 5 Punkt 23)
               const anzahl =
                 isBusy && surface.id === "image" ? (offen[key] ?? 0) : 0
               return (
                 <Row
-                  key={key}
+                  key={surface.modelId ?? key}
                   collapsed={collapsed}
                   selected={
                     view.kind === "workspace" &&
                     view.machine === machine.id &&
-                    view.surface === surface.id
+                    view.surface === surface.id &&
+                    ownModel
                   }
                   busy={isBusy}
                   progress={progress[key]}
@@ -1059,19 +1089,24 @@ export function StudioSidebar({
                       />
                     ) : undefined
                   }
-                  onClick={() =>
+                  onClick={() => {
+                    if (surface.modelId) setActiveModel(surface.modelId)
                     onViewChange({
                       kind: "workspace",
                       machine: machine.id,
                       surface: surface.id,
                     })
-                  }
+                  }}
                   start={
                     anzahl > 0 ? (
                       <ZahlSymbol anzahl={anzahl} />
                     ) : (
                       <IconTile
-                        as={areaGlyph(glyphs[surface.id], surface.icon)}
+                        as={
+                          // Avatar A1 keeps its own figure; the others the area's glyph
+                          VIVIX_ZEILEN.find((zeile) => zeile.modelId === surface.modelId)
+                            ?.icon ?? areaGlyph(glyphs[surface.id], surface.icon)
+                        }
                         gradient={surface.gradient}
                       />
                     )
