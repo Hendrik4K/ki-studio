@@ -164,11 +164,19 @@ export function fitMediaToModel(
     : next
 }
 
+/** Die Eingabe-Art (mediaModes) aus den Anhängen; ohne Anhänge die gewählte (`preferred`,
+    z. B. Vivix „Start-/Endbild“ oder „Referenzen“), sonst die erste des Modells. */
 export function inferInputMode(
   model: ModelEntry,
-  media: MediaItem[]
+  media: MediaItem[],
+  preferred?: string
 ): string | undefined {
-  if (!media.length || !model.mediaModes) return undefined
+  if (!model.mediaModes) return undefined
+  if (!media.length)
+    return (
+      model.mediaModes.find((mode) => mode.id === preferred)?.id ??
+      model.mediaModes[0]?.id
+    )
   const firstRole =
     media.find((item) => item.role === "start" || item.role === "end")?.role ??
     media[0]!.role

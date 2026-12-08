@@ -81,7 +81,9 @@ export function effectiveSettings(
   const result: Record<string, unknown> = {}
   for (const [key, field] of Object.entries(model.settings))
     result[key] =
-      field.type === "boolean" || shown.includes(key)
+      field.type === "boolean" ||
+      shown.includes(key) ||
+      model.dockFixed?.includes(key)
         ? (values[key] ?? field.default)
         : field.default
   return result

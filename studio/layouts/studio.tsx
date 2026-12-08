@@ -46,6 +46,7 @@ import { useAblaufReihe, useWorkshopRun } from "@/lib/studio/fashion-flow"
 import { useFeedFilter } from "@/generation/stores/feed-filter"
 import { useWatermark, watermarkLabel } from "@/generation/stores/watermark"
 import { useCodeBasis } from "@/generation/stores/code-basis"
+import { useEingabeWahl } from "@/generation/stores/eingabe-wahl"
 import {
   currentVocals,
   resumeVocals,
@@ -1090,7 +1091,9 @@ export function StudioTemplate({
     () => settingsByModel[model.id] ?? {},
     [settingsByModel, model.id]
   )
-  const inputMode = inferInputMode(model, media)
+  // Vivix W1.2: „Start-/Endbild“ oder „Referenzen“, wie im Dock gewählt (solange kein Bild drin ist)
+  const eingabeWahl = useEingabeWahl((state) => state.gewaehlt)
+  const inputMode = inferInputMode(model, media, eingabeWahl[model.id])
   // Only ticked settings apply ("Workflow & Einstellungen"); the rest run at the default.
   const shownSettings = useShownSettings(model)
   const appliedSettings = useMemo(() => {
@@ -1671,7 +1674,10 @@ export function StudioTemplate({
           setActiveModel(edit.id)
         }
       }
-      const roles = inputRoles(target, inferInputMode(target, media))
+      const roles = inputRoles(
+        target,
+        inferInputMode(target, media, eingabeWahl[target.id])
+      )
       let next = target.id === model.id ? media : []
       try {
         for (const item of selection) {
@@ -1700,6 +1706,10 @@ export function StudioTemplate({
     onMediaRemove: (id) => {
       setLocalError(null)
       setMedia((current) => current.filter((item) => item.id !== id))
+    },
+    onMediaChange: (update) => {
+      setLocalError(null)
+      setMedia(update)
     },
     onMediaRoleChange: (id, role) => {
       try {

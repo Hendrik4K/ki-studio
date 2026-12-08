@@ -13,12 +13,23 @@ export const VIVIX_TEMPO: Record<string, string> = {
   "Ultra Fast": "vivix-w1.2-ultrafast",
 }
 
+/** Eingabe-Arten von W1.2 (mediaModes): „frames“ heißt so wie bei den anderen Start-/Endbild-Modellen */
+export const VIVIX_START_ENDE = "frames"
+export const VIVIX_REFERENZEN = "referenzen"
+
 const vivixW12: ModelEntry = {
   id: "vivix-w1.2",
   surface: "video",
   label: "Vivix W1.2 (Cloud)",
-  // Start-/Endbild ODER bis zu 8 Referenzbilder (Vivix kann beides nicht zusammen)
+  // Start-/Endbild ODER bis zu 8 Referenzbilder (Vivix kann beides nicht zusammen): die Umschaltung
+  // im Dock wählt eine der beiden Eingabe-Arten (components/studio/vivix-bedienung.tsx)
   roles: { start: 1, end: 1, reference: 8 },
+  mediaModes: [
+    { id: VIVIX_START_ENDE, label: "Start-/Endbild", roles: { start: 1, end: 1 } },
+    { id: VIVIX_REFERENZEN, label: "Referenzen", roles: { reference: 8 } },
+  ],
+  // eigene Regler: Tempo unter Generate, Dauer als Schieberegler; der Seed bleibt in den Einstellungen
+  dockFixed: ["tempo", "duration"],
   requirePrompt: true,
   settings: {
     tempo: { type: "enum", values: Object.keys(VIVIX_TEMPO), default: "Standard" },
