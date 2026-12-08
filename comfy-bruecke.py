@@ -3454,8 +3454,8 @@ SHOT_MISCHUNG_STOFF = ("The suit is real tailored matte wool fabric with a fine 
                        "folds and creases at elbows, waist and knees, realistic seams and stitching, no plastic or "
                        "satin sheen. ")
 # Ausschnitte als Anteile (links, oben, rechts, unten) – getestet an 1024er-Bildern
-SHOT_MISCHUNG_REF_ENG = (0.305, 0.088, 0.695, 0.479)       # Fotomodell-Gesicht für Gesicht 35°, Kette, Hand
-SHOT_MISCHUNG_REF_SEHRENG = (0.329, 0.103, 0.671, 0.444)   # … für „Gesicht vorne“ (auf 700 px)
+SHOT_MISCHUNG_REF_ENG = (0.24, 0.02, 0.76, 0.70)           # Fotomodell-Gesicht für Gesicht 35°, Kette, Hand
+SHOT_MISCHUNG_REF_SEHRENG = (0.29, 0.04, 0.71, 0.64)       # … für „Gesicht vorne“ (auf 700 px), Haar bis Kinn (09.12.2026)
 SHOT_MISCHUNG_VORNE_RENDER = (0.0, 0.0, 1.0, 1.0)  # „Gesicht vorne“: Render ganz (schon eng), auf 1024 px
 SHOT_MISCHUNG_VORNE_FREI = (0.10, 0.0, 0.90, 1.0)          # … danach freigestellt: Kopf mit Kinn und Hals
 SHOT_MISCHUNG_VORNE_AUSBLENDEN = (0.84, 0.97)              # … Schultern weich ausblenden (Anteile der Höhe, 09.12.2026)
