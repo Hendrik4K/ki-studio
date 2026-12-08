@@ -2015,7 +2015,7 @@ def szene_transparent(bild, s, t, T):
 
 # ---------- 6q Bearbeiten (Qwen-Image 2.1): drei Ausgangsbilder stehen da; unter jedem wird der Befehl getippt,
 # dann wird nur der geänderte Teil grob und wieder scharf (wie bei FLUX „Weiter bearbeiten“), echte Zeiten
-B3_START = 0.55         # nach der Überschrift: Ausgangsbilder einblenden, dann der erste Befehl
+B3_START = 1.6          # nach der Überschrift: Ausgangsbilder stehen erst eine Weile (Hendrik 04.12.: „mehr Tag lassen“)
 
 
 def b3_kopf():
@@ -2638,15 +2638,20 @@ TF_HALT = 1.3
 _TF_LISTE_B = TF_SP * TF_B + (TF_SP - 1) * TF_L
 TF_X = MITTE - (_TF_LISTE_B + TF_ABSTAND + VF_B) / 2
 TF_KX = TF_X + _TF_LISTE_B + TF_ABSTAND
-TF_Y = VF_TOP + (VF_H - (TF_ZE * TF_H + (TF_ZE - 1) * TF_L)) / 2
+
+
+def tf_y(n):
+    """oberer Rand der Liste: mittig zur Bildhöhe daneben (Hendrik 04.12.: auch bei weniger Themen, z. B. Qwen mit 10)"""
+    ze = min(TF_ZE, -(-n // TF_SP))
+    return VF_TOP + (VF_H - (ze * TF_H + (ze - 1) * TF_L)) / 2
 
 
 def tf_platz(i, n):
     """Tafel i von n: zeilenweise links/rechts; bleibt am Ende eine allein, wird sie so breit wie beide (Hendrik)"""
     r, c = divmod(i, TF_SP)
     if n % TF_SP and i == n - 1:
-        return _TF_LISTE_B, TF_X + _TF_LISTE_B / 2, TF_Y + r * (TF_H + TF_L) + TF_H / 2
-    return TF_B, TF_X + c * (TF_B + TF_L) + TF_B / 2, TF_Y + r * (TF_H + TF_L) + TF_H / 2
+        return _TF_LISTE_B, TF_X + _TF_LISTE_B / 2, tf_y(n) + r * (TF_H + TF_L) + TF_H / 2
+    return TF_B, TF_X + c * (TF_B + TF_L) + TF_B / 2, tf_y(n) + r * (TF_H + TF_L) + TF_H / 2
 
 
 def tf_schild(text_, breite=TF_B):
