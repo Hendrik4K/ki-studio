@@ -72,8 +72,8 @@ import { dazFsk18 } from "./blender-modelle-daz"
 import { HdriWahl } from "./hdri-wahl"
 import { QualitaetsRegler } from "./licht-panel"
 import { RenderArtBaelle, type RenderArt } from "./render-art-baelle"
-import { MAUS_TITEL, useMausSteuerung, ZurueckKnopf } from "./maus-kamera"
-import { gwDrehpunkt, gwKameraZiehen, gwKameraZoomen } from "@/lib/studio/gw-maus"
+import { MAUS_TITEL, NochLeer, useMausSteuerung, versatzStil, verschoben, ZurueckKnopf } from "./maus-kamera"
+import { gwDrehpunkt, gwKameraZiehen, gwKameraZoomen, gwVersatz } from "@/lib/studio/gw-maus"
 import type { GwKamera } from "@/lib/studio/gw-maus"
 import {
   kiModell,
@@ -126,7 +126,11 @@ type Stand = {
 }
 
 /** the live picture – `seit`: when Blender began drawing it (for the progress circle) */
-type Vorschau = { bild?: string; text?: string; laeuft: boolean; seit?: number }
+type Vorschau = {
+  bild?: string; text?: string; laeuft: boolean; seit?: number
+  /** the camera the picture was drawn with – it follows the mouse from there at once (gwVersatz, Hendrik 08.12.2026) */
+  kamera?: GwKamera
+}
 
 /** What a live picture of one quality step took last time (Runde 5 Punkt 9): loading until the
     first sample (ms) and one sample (ms) – the progress circle fills by them, evenly. */
@@ -139,6 +143,8 @@ type GwLauf = Props & {
   vorschau: Vorschau
   /** the slider being dragged right now (its number grows in the live picture) */
   ziehen: string | null
+  /** the mouse is down on the live picture: Blender draws after letting go (Hendrik 08.12.2026) */
+  maus: boolean
   /** who was moved last in the Kamera block (Hendrik 21.11.2026): the camera or the figure – its
       numbers glow in the live picture */
   fokus: Ton
@@ -165,6 +171,7 @@ const useGwLauf = create<GwLauf>()((set) => ({
   fehler: "",
   vorschau: { laeuft: false },
   ziehen: null,
+  maus: false,
   fokus: "kamera",
   ziel: "kamera",
   verlauf: ["brennweite", "kamerahoehe"],
@@ -310,11 +317,12 @@ async function zeichne(v: GwVorlage | undefined) {
   setze({ vorschau: { ...vorher, laeuft: true, text: "Blender startet …", seit } })
   const weiter = (teil: Partial<Vorschau>) =>
     setze({ vorschau: { ...useGwLauf.getState().vorschau, ...teil } })
+  const auswahl = useGoldenerWorkflow.getState().auswahl
   try {
     const { auftrag } = await ruf<{ auftrag: string }>({
       aktion: "render",
       art: "vorschau",
-      auswahl: auftragVon(useGoldenerWorkflow.getState().auswahl, v, bib, "vorschau"),
+      auswahl: auftragVon(auswahl, v, bib, "vorschau"),
     })
     // when the first sample came and how many there are – the next circle fills by it (Runde 5 Punkt 9)
     let ersteProbe = 0
@@ -333,7 +341,7 @@ async function zeichne(v: GwVorlage | undefined) {
         const ende = Date.now()
         const { dauer, messung } = useGwLauf.getState()
         return setze({
-          vorschau: { bild: s.bild, laeuft: false },
+          vorschau: { bild: s.bild, laeuft: false, kamera: auswahl.kamera },
           dauer: { ...dauer, [stufe]: ende - seit },
           ...(ersteProbe && proben
             ? { messung: { ...messung, [stufe]: { lade: ersteProbe - seit, probe: Math.max(50, (ende - ersteProbe) / proben) } } }
@@ -370,12 +378,13 @@ export function GwAnbindung({ records, submit, cancel }: Props) {
     v?.daz, v?.dazPose, v?.mimik, a.raum, a.zimmer, a.kamera, a.ort, a.drehung, a.hoehe, a.augenkontakt,
     a.ansicht, a.lichtAn, a.licht, a.render.format, stufe,
   ])
+  const maus = useGwLauf((s) => s.maus)
   useEffect(() => {
-    if (!live || !bib || lauf.rendert || fehltNoch(v)) return
+    if (!live || !bib || lauf.rendert || maus || fehltNoch(v)) return
     const t = setTimeout(() => void zeichne(v), 700)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per change of the scene
-  }, [kern, live, bib])
+  }, [kern, live, bib, maus])
   return (
     <>
       {gross ? (
@@ -1658,10 +1667,13 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, bereit, gross, b
   // Hendrik 08.12.2026: the mouse in the live picture, as in the Shot-Planer (lib/studio/gw-maus.ts) – only while
   // Live-Blender is on here; „Zurück“ brings back the camera it had when the mouse first moved it
   const kamera = useGoldenerWorkflow((s) => s.auswahl.kamera)
-  const drehpunkt = useGoldenerWorkflow((s) => gwDrehpunkt(s.auswahl))
+  // the person's place as plain values: a selector that builds a new object each time makes React draw forever
+  const ort = useGoldenerWorkflow((s) => s.auswahl.ort)
+  const boden = useGoldenerWorkflow((s) => s.auswahl.hoehe)
+  const drehpunkt = useMemo(() => gwDrehpunkt({ ort, hoehe: boden }), [ort, boden])
   const aendern = useGoldenerWorkflow((s) => s.aendern)
   const [ausgang, setAusgang] = useState<GwKamera | null>(null)
-  const { ref: mausEl, griffe: mausGriffe } = useMausSteuerung<GwKamera>({
+  const { ref: mausEl, griffe: mausGriffe, zieht } = useMausSteuerung<GwKamera>({
     kamera: an && bereit ? kamera : null,
     onKamera: (k) => {
       if (!ausgang) setAusgang(kamera)
@@ -1670,6 +1682,16 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, bereit, gross, b
     ziehen: (k, art, dx, dy, h) => gwKameraZiehen(k, drehpunkt, art, dx, dy, h),
     zoomen: gwKameraZoomen,
   })
+  // Hendrik 08.12.2026: while the mouse is down Blender waits; the last picture follows the camera at once (moved and
+  // scaled from the camera it was drawn with), the empty edge a dark checkerboard – Blender's picture after letting go
+  const setze = useGwLauf((s) => s.setze)
+  useEffect(() => {
+    if (zieht || useGwLauf.getState().maus) setze({ maus: zieht })
+  }, [zieht, setze])
+  useEffect(() => () => { if (useGwLauf.getState().maus) setze({ maus: false }) }, [setze])
+  const [bildSeiten, setBildSeiten] = useState(0)
+  const versatz = an && vorschau.bild && vorschau.kamera && bildSeiten
+    ? gwVersatz(vorschau.kamera, kamera, drehpunkt, bildSeiten) : null
   // Hendrik 19.11.2026: no label – the switch in the header says it's live. Top left Blender's
   // shading circles (only while the mouse is over the picture; „Jetzt neu zeichnen“ is gone since
   // Runde 5 Punkt 8), top right the big number; while Blender draws, a grey circle in the middle
@@ -1681,10 +1703,15 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, bereit, gross, b
           an && bereit && "cursor-grab touch-none select-none active:cursor-grabbing")}
         style={seiten ? { aspectRatio: seiten, maxHeight: 440, width: "100%" } : { height: hoehe }}>
         {vorschau.bild ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={vorschau.bild} alt="Vorschau aus Blender" draggable={false} onClick={() => !zu && gross(vorschau.bild!)} aria-hidden={zu || undefined}
-            className={cn("h-full w-full object-contain transition-[opacity,filter] duration-300", zu ? "blur-xl brightness-75 saturate-50" : !an && "cursor-zoom-in",
-              (vorschau.laeuft || !an) && "opacity-50")} />
+          <>
+            {verschoben(versatz) ? <NochLeer /> : null}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={vorschau.bild} alt="Vorschau aus Blender" draggable={false} onClick={() => !zu && gross(vorschau.bild!)} aria-hidden={zu || undefined}
+              onLoad={(e) => setBildSeiten(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))}
+              style={versatzStil(versatz)}
+              className={cn("relative h-full w-full object-contain transition-[opacity,filter] duration-300", zu ? "blur-xl brightness-75 saturate-50" : !an && "cursor-zoom-in",
+                (vorschau.laeuft || !an) && "opacity-50")} />
+          </>
         ) : null}
         {vorschau.bild && zu ? <Fsk18Sticker /> : null}
         {(!vorschau.bild || !an) && !vorschau.laeuft ? (

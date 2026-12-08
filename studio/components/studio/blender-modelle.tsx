@@ -89,7 +89,6 @@ import {
   gleicheKamera,
   useMausKamera,
   useSpeedFigur,
-  webglMoeglich,
 } from "./maus-kamera"
 import type { MausKamera } from "./maus-kamera"
 import { Fsk18, useFsk18Fest } from "./fsk18"
@@ -1240,7 +1239,9 @@ export function BlenderModelle() {
           }
       : null,
     stoff: entwurf?.daz?.stoff,
-    warten: maus.zieht && !!speed && webglMoeglich(),
+    // Hendrik 08.12.2026: while the mouse is down the picture follows it at once (Speed or the last picture moved),
+    // Blender renders after letting go
+    warten: maus.zieht,
   })
   const stoffAufklappen = (stueck: string | null) =>
     setNahWahl({

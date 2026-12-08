@@ -270,6 +270,26 @@ export function kameraZoomen(k: MausKamera, deltaY: number): MausKamera {
   }
 }
 
+/**
+ * Wie das fertige Bild bis zur neuen Kamera ungefähr wandert (Hendrik 08.12.2026: beim Ziehen und Zoomen sofort etwas
+ * sehen, Blender folgt nach dem Loslassen): x/y als Anteil der Bildbreite/-höhe (nach rechts/unten), s die Größe, um
+ * die Bildmitte. Blender füllt das Bild mit dem Rahmen samt 12 % Luft (modell_aufnahmen.py, kamera_setzen) – also
+ * verschiebt sich die Figur um den Weg der Rahmenmitte und wächst wie der Rahmen schrumpft. Drehen und Neigen lassen
+ * sich so nicht zeigen: davon bleibt das Bild, wie es ist.
+ */
+export function shotVersatz(alt: MausKamera, neu: MausKamera): BildVersatz {
+  const a = rahmenMitte(alt.rahmen)
+  const n = rahmenMitte(neu.rahmen)
+  return {
+    x: 0,
+    y: (n.mitte - a.mitte) / (1.12 * n.groesse),
+    s: a.groesse / n.groesse,
+  }
+}
+
+/** Ein Bild verschoben (x/y: Anteil der Bildbreite/-höhe nach rechts/unten) und vergrößert (s, um die Mitte). */
+export type BildVersatz = { x: number; y: number; s: number }
+
 /** Die Ausgangs-Kamera eines Platzes für „Zurück“: die Standard-Kamera, für eigene Plätze die gespeicherte. */
 export function ausgangsKamera(s: PlanShot): PlanShot {
   return STANDARD_SHOTS.find((x) => x.id === s.id) ?? s

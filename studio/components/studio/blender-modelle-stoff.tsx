@@ -33,10 +33,16 @@ import { cn } from "@/lib/utils"
 import { ZonenRegler } from "@/components/studio/zonen-regler"
 import type { ReglerZone } from "@/components/studio/zonen-regler"
 import { TeileKasten, ZugeschnittenBild } from "./blender-modelle-daz"
-import { ZurueckKnopf, webglMoeglich } from "./maus-kamera"
+import {
+  NochLeer,
+  versatzStil,
+  verschoben,
+  ZurueckKnopf,
+  webglMoeglich,
+} from "./maus-kamera"
 import type { MausKamera } from "./maus-kamera"
 import { SpeedVorschau } from "./speed-vorschau"
-import type { FigurInfo } from "@/lib/studio/shot-planer"
+import { shotVersatz, type FigurInfo } from "@/lib/studio/shot-planer"
 import { warte } from "@/lib/studio/helfer"
 
 /*
@@ -817,6 +823,9 @@ export type NahStand = {
   fehler?: string
   /** Blender's note, e.g. the built figure does not wear the piece yet */
   hinweis?: string
+  /** the camera the picture shown was rendered with (whole figure with the mouse) – the picture follows the mouse
+      from it at once (shotVersatz) until Blender's new one is there */
+  bildKamera?: MausKamera
 }
 
 /**
@@ -892,6 +901,7 @@ export function useNahbild({
     fuer: string
     sitzung: string
     hinweis?: string
+    kamera?: MausKamera
   } | null>(null)
   const [stand, setStand] = useState<{
     fuer: string
@@ -964,6 +974,7 @@ export function useNahbild({
     const auftrag = sitzungAuftrag
     const fuer = sitzungKey
     const order = bestellung
+    const kameraBestellt = wahl?.art === "ganz" ? wahl.kamera : undefined
     // a slider being dragged: only its last value is ordered
     const t = window.setTimeout(() => {
       const meiner = { fuer: key }
@@ -1021,6 +1032,7 @@ export function useNahbild({
                   fuer: key,
                   sitzung: fuer,
                   hinweis: st.bild.hinweis,
+                  kamera: kameraBestellt,
                 })
                 setStand(null)
                 return
@@ -1113,6 +1125,7 @@ export function useNahbild({
     text: meins?.text,
     fehler: meins?.fehler,
     hinweis: passend?.hinweis,
+    bildKamera: passend?.kamera,
   }
 }
 
@@ -1163,6 +1176,12 @@ export function NahBild({
     !!kamera &&
     webgl &&
     (!!zieht || bildKamera !== kKey || !stand.bild)
+  // Hendrik 08.12.2026: without Speed the last picture follows the mouse at once (moved and scaled), the empty edge
+  // shows a dark checkerboard; Blender's picture for the new camera comes after letting go
+  const versatz =
+    kamera && stand.bild && stand.bildKamera && !speedZeigen
+      ? shotVersatz(stand.bildKamera, kamera)
+      : null
   const zug = useRef<{ x: number; start: number; id: number } | null>(null)
   const runden = (g: number) => (((Math.round(g / 5) * 5) % 360) + 360) % 360
   const halten = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -1194,16 +1213,21 @@ export function NahBild({
       className="group/nah relative aspect-[4/5] w-full cursor-grab touch-none overflow-hidden rounded-lg bg-black/40 select-none active:cursor-grabbing"
     >
       {stand.bild ? (
-        <img
-          key={stand.bild}
-          src={stand.bild}
-          alt={`Nahbild: ${titel}`}
-          draggable={false}
-          className={cn(
-            "absolute inset-0 size-full animate-in object-cover transition-opacity duration-300 fade-in",
-            !stand.aktuell && "opacity-60"
-          )}
-        />
+        <>
+          {verschoben(versatz) ? <NochLeer /> : null}
+          <div className="absolute inset-0" style={versatzStil(versatz)}>
+            <img
+              key={stand.bild}
+              src={stand.bild}
+              alt={`Nahbild: ${titel}`}
+              draggable={false}
+              className={cn(
+                "absolute inset-0 size-full animate-in object-cover transition-opacity duration-300 fade-in",
+                !stand.aktuell && !verschoben(versatz) && "opacity-60"
+              )}
+            />
+          </div>
+        </>
       ) : (
         <span className="absolute inset-0 flex items-center justify-center px-6 text-center text-[11px] text-q-text-tertiary">
           {stand.fehler ? "" : "Das Nahbild wird vorbereitet …"}

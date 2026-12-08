@@ -19,7 +19,7 @@ const out = ts.transpileModule(readFileSync(root + file, "utf8"), {
 assert.equal(out.diagnostics?.length, 0)
 const context = { exports: {}, require: () => ({}) }
 vm.runInNewContext(out.outputText, context, { filename: file })
-const { gwDrehpunkt, gwKameraZiehen, gwKameraZoomen } = context.exports
+const { gwDrehpunkt, gwKameraZiehen, gwKameraZoomen, gwVersatz } = context.exports
 
 const nah = (a, b, d = 0.02) =>
   assert.ok(Math.abs(a - b) <= d, `${a} sollte etwa ${b} sein`)
@@ -81,5 +81,23 @@ nah(Math.hypot(orbit.x, orbit.y, orbit.z - p.z), Math.hypot(2, 0.4), 0.05)
 assert.ok(gwKameraZoomen(k, -100).brennweite > 28)
 assert.equal(gwKameraZoomen(k, 99999).brennweite, 16)
 assert.equal(gwKameraZoomen(k, -99999).brennweite, 105)
+
+// Vorschau beim Ziehen (Hendrik 08.12.2026): das alte Bild wandert und wächst wie Blenders neues Bild
+const vk = { x: 0.2, y: -5.2, z: 1.1, blick: 0, neigung: 0, brennweite: 26, aufPerson: false, blende: null }
+const q = { x: 0.2, y: -2.5, z: 1.0 }
+const doppelt = gwVersatz(vk, { ...vk, brennweite: 52 }, q, 16 / 9)
+nah(doppelt.s, 2, 0.001)
+nah(doppelt.x, 0, 0.001)
+nah(doppelt.y, 0, 0.001)
+// 0,5 m höher bei festem Blick: die Person rutscht nach unten (2,7 m weit, 26 mm, 16:9 → 0,5 / 2,7 · 26/36 · 16/9)
+const hoeher = gwVersatz(vk, { ...vk, z: 1.6 }, q, 16 / 9)
+nah(hoeher.y, (0.5 / 2.7) * (26 / 36) * (16 / 9), 0.005)
+nah(hoeher.s, 1, 0.001)
+// nach unten neigen: die Person rutscht nach oben
+assert.ok(gwVersatz(vk, { ...vk, neigung: -10 }, q, 16 / 9).y < -0.1)
+// schaut sie von selbst auf die Person, bleibt die Person in der Mitte
+nah(gwVersatz({ ...vk, aufPerson: true }, { ...vk, aufPerson: true, z: 1.6 }, q, 16 / 9).y, 0, 0.001)
+// die Person hinter der Kamera: keine Vorschau
+assert.equal(gwVersatz(vk, { ...vk, y: -1 }, q, 16 / 9), null)
 
 console.log("gw-maus: alle Prüfungen bestanden")

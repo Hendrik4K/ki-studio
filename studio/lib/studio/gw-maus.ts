@@ -7,6 +7,7 @@
  */
 
 import type { GwAuswahl } from "./goldener-workflow"
+import type { BildVersatz } from "./shot-planer"
 
 export type GwKamera = GwAuswahl["kamera"]
 type Art = "hoehe" | "neigung" | "orbit" | "fahrt"
@@ -119,4 +120,61 @@ export function gwKameraZoomen(k: GwKamera, deltaY: number): GwKamera {
       )
     ),
   }
+}
+
+type Punkt = { x: number; y: number; z: number }
+
+/**
+ * Wo der Punkt `q` im Bild der Kamera `k` landet: x/y in Bildhöhen ab der Mitte (nach rechts/unten); null, wenn er
+ * hinter der Kamera liegt. Wie daz_render.py: 36 mm Sensor über die längere Bildseite, Blick 0° = +y im
+ * Uhrzeigersinn, Neigung + = nach oben; schaut sie von selbst auf die Person, zielt sie auf den Drehpunkt `p`.
+ * `seiten` = Breite durch Höhe des Bildes.
+ */
+function abbilden(k: GwKamera, p: Punkt, q: Punkt, seiten: number) {
+  let f: [number, number, number]
+  if (k.aufPerson) {
+    const d = [p.x - k.x, p.y - k.y, p.z - k.z]
+    const l = Math.hypot(d[0], d[1], d[2]) || 1
+    f = [d[0] / l, d[1] / l, d[2] / l]
+  } else {
+    const b = bogen(k.blick)
+    const n = bogen(k.neigung)
+    f = [Math.sin(b) * Math.cos(n), Math.cos(b) * Math.cos(n), Math.sin(n)]
+  }
+  // rechts: waagerecht, quer zum Blick; oben = rechts × Blick
+  const h = Math.hypot(f[0], f[1]) || 1e-6
+  const r = [f[1] / h, -f[0] / h, 0]
+  const o = [r[1] * f[2], -r[0] * f[2], r[0] * f[1] - r[1] * f[0]]
+  const d = [q.x - k.x, q.y - k.y, q.z - k.z]
+  const tief = d[0] * f[0] + d[1] * f[1] + d[2] * f[2]
+  if (tief < 0.05) return null
+  const linse = (k.brennweite / 36) * Math.max(1, seiten)
+  return {
+    x: ((d[0] * r[0] + d[1] * r[1]) / tief) * linse,
+    y: (-(d[0] * o[0] + d[1] * o[1] + d[2] * o[2]) / tief) * linse,
+  }
+}
+
+/**
+ * Wie das fertige Live-Bild bis zur neuen Kamera ungefähr wandert (Hendrik 08.12.2026: beim Ziehen und Zoomen sofort
+ * etwas sehen, Blender folgt nach dem Loslassen): aus zwei Punkten der Person (Drehpunkt und 60 cm tiefer), wie beide
+ * Kameras sie sehen. x/y als Anteil der Bildbreite/-höhe, s die Größe um die Bildmitte; null, wenn die Person hinter
+ * einer der Kameras liegt.
+ */
+export function gwVersatz(
+  alt: GwKamera,
+  neu: GwKamera,
+  p: Punkt,
+  seiten: number
+): BildVersatz | null {
+  const unten = { ...p, z: p.z - 0.6 }
+  const a0 = abbilden(alt, p, p, seiten)
+  const b0 = abbilden(alt, p, unten, seiten)
+  const a1 = abbilden(neu, p, p, seiten)
+  const b1 = abbilden(neu, p, unten, seiten)
+  if (!a0 || !b0 || !a1 || !b1) return null
+  const vorher = Math.hypot(b0.x - a0.x, b0.y - a0.y)
+  const s = Math.hypot(b1.x - a1.x, b1.y - a1.y) / Math.max(vorher, 1e-6)
+  if (!(s > 0.05 && s < 20)) return null
+  return { x: (a1.x - s * a0.x) / seiten, y: a1.y - s * a0.y, s }
 }

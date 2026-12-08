@@ -13,7 +13,7 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import type { PointerEvent as ReactPointerEvent } from "react"
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react"
 import { RotateCcw } from "lucide-react"
 
 import { loadFigurGlb } from "@/generation/live-blender-client"
@@ -22,6 +22,7 @@ import {
   figurInfoLesen,
   kameraZiehen,
   kameraZoomen,
+  type BildVersatz,
   type FigurInfo,
   type PlanShot,
 } from "@/lib/studio/shot-planer"
@@ -168,6 +169,44 @@ export function useMausKamera(opt: {
     ziehen: kameraZiehen,
     zoomen: kameraZoomen,
   })
+}
+
+/* ------------------------------------------------------------------ Ziehen: das alte Bild wandert sofort mit */
+
+/** Ist das Bild wirklich verschoben oder vergrößert? (sonst bleibt es, wie es ist) */
+export function verschoben(v: BildVersatz | null | undefined): v is BildVersatz {
+  return (
+    !!v &&
+    (Math.abs(v.x) > 0.002 || Math.abs(v.y) > 0.002 || Math.abs(v.s - 1) > 0.002)
+  )
+}
+
+/**
+ * Hendrik 08.12.2026: beim Ziehen und Zoomen wandert das letzte fertige Bild sofort mit (CSS), bis Blenders Bild für
+ * die neue Kamera da ist. Auf das Bild (oder seine Hülle) legen; Prozente gelten für dessen eigene Größe.
+ */
+export function versatzStil(v: BildVersatz | null | undefined): CSSProperties | undefined {
+  if (!verschoben(v)) return undefined
+  return {
+    transform: `translate(${(v.x * 100).toFixed(2)}%, ${(v.y * 100).toFixed(2)}%) scale(${v.s.toFixed(4)})`,
+    transformOrigin: "50% 50%",
+  }
+}
+
+/** Wo noch nichts gerendert ist: ein dunkles Schachbrett wie bei durchsichtigen Bildern (hinter das Bild legen). */
+export function NochLeer({ className }: { className?: string }) {
+  return (
+    <div
+      aria-hidden
+      className={cn("pointer-events-none absolute inset-0", className)}
+      style={{
+        backgroundColor: "#151515",
+        backgroundImage:
+          "conic-gradient(#262626 25%, transparent 0 50%, #262626 0 75%, transparent 0)",
+        backgroundSize: "16px 16px",
+      }}
+    />
+  )
 }
 
 /** „Zurück“ oben rechts im Bild: zur Ausgangs-Kamera. */
