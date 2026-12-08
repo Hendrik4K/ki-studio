@@ -14,7 +14,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent } from "react"
-import { Loader2, Plus, Save, Square, Trash2 } from "lucide-react"
+import {
+  CornerDownLeft,
+  Loader2,
+  Pencil,
+  Plus,
+  Save,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react"
 
 import {
   cancelBlenderModel,
@@ -53,7 +62,6 @@ import {
   shotAendern,
   shotBild,
   shotKamera,
-  shotKurz,
   shotLeeren,
   shotsVon,
   verhaeltnis,
@@ -284,6 +292,9 @@ export function ShotPlanerBlock({
     shots.findIndex((s) => s.id === block.planAktiv)
   )
   const aktiv = shots[aktivIndex] as PlanShot | undefined
+
+  // Shot-Liste: welcher Name gerade per Stift umbenannt wird
+  const [umbenennen, setUmbenennen] = useState<string | null>(null)
 
   // der Entwurf in „Kamera“ – gehört zum gewählten Platz, gespeichert mit „Pose speichern“
   const [entwurf, setEntwurf] = useState<{ fuer: string; k: Kamera } | null>(
@@ -555,49 +566,67 @@ export function ShotPlanerBlock({
                       if (e.key === "Enter" || e.key === " ") waehlen(s.id)
                     }}
                     className={cn(
-                      "flex w-full cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition-colors",
+                      "group flex w-full cursor-pointer items-center gap-3 rounded-lg border px-2.5 py-2.5 text-left transition-colors",
                       gewaehlt
                         ? "border-[#EF9F27]/70 bg-[#EF9F27]/10"
                         : "border-white/8 hover:border-white/20 hover:bg-white/5"
                     )}
                   >
                     <span
-                      className="flex size-5 shrink-0 items-center justify-center rounded text-[11px] font-bold text-black"
+                      className="flex size-8 shrink-0 items-center justify-center rounded-md text-[17px] font-bold text-black"
                       style={{ background: RAHMEN_FARBE }}
                     >
                       {i + 1}
                     </span>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      {gewaehlt ? (
-                        <input
-                          value={s.name}
-                          disabled={disabled}
-                          onClick={(e) => e.stopPropagation()}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            shotsSpeichern(
-                              shots.map((x) =>
-                                x.id === s.id
-                                  ? { ...x, name: e.target.value }
-                                  : x
-                              )
+                    {umbenennen === s.id ? (
+                      <input
+                        autoFocus
+                        value={s.name}
+                        disabled={disabled}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                          e.stopPropagation()
+                          if (e.key === "Enter" || e.key === "Escape")
+                            setUmbenennen(null)
+                        }}
+                        onBlur={() => setUmbenennen(null)}
+                        onChange={(e) =>
+                          shotsSpeichern(
+                            shots.map((x) =>
+                              x.id === s.id ? { ...x, name: e.target.value } : x
                             )
-                          }
-                          aria-label={`Name von Platz ${i + 1}`}
-                          className="min-w-0 bg-transparent text-[12.5px] font-semibold text-foreground outline-none"
-                        />
-                      ) : (
-                        <span className="truncate text-[12.5px] font-medium text-zinc-200">
-                          {s.name}
-                        </span>
-                      )}
-                      <span className="truncate text-[11px] text-q-text-secondary">
-                        {shotKurz(s)}
+                          )
+                        }
+                        aria-label={`Name von Platz ${i + 1}`}
+                        className="min-w-0 flex-1 rounded bg-black/30 px-1 text-[15px] font-semibold text-foreground outline-none focus:ring-1 focus:ring-white/30"
+                      />
+                    ) : (
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate text-[15px]",
+                          gewaehlt
+                            ? "font-semibold text-foreground"
+                            : "font-medium text-zinc-200"
+                        )}
+                      >
+                        {s.name}
                       </span>
-                    </span>
-                    <span className="shrink-0 text-[11px] text-q-text-secondary tabular-nums">
-                      {s.format}
-                    </span>
+                    )}
+                    {umbenennen !== s.id ? (
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setUmbenennen(s.id)
+                        }}
+                        title="Umbenennen"
+                        aria-label={`Platz ${i + 1} umbenennen`}
+                        className="flex size-6 shrink-0 items-center justify-center rounded-md text-q-text-secondary opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/10 hover:text-foreground focus-visible:opacity-100"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
+                    ) : null}
                     <span
                       title={
                         s.render
@@ -607,7 +636,7 @@ export function ShotPlanerBlock({
                             : "frei"
                       }
                       className={cn(
-                        "size-2 shrink-0 rounded-full",
+                        "size-2.5 shrink-0 rounded-full",
                         s.render
                           ? "bg-emerald-400"
                           : s.vorschau
@@ -697,7 +726,7 @@ export function ShotPlanerBlock({
                 Pose speichern → Platz {aktivIndex + 1}
               </button>
             </div>
-            <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex min-w-0 flex-col justify-center gap-2 pb-24">
               <span className={TITEL}>
                 Kamera{aktiv ? ` · Platz ${aktivIndex + 1}` : ""}
               </span>
@@ -1049,7 +1078,12 @@ function ChipZeile<T extends string>({
   )
 }
 
-/** Format wie im Lichtstudio (LICHT_FORMATE) und „Eigenes“ mit Breite : Höhe. */
+const ARTEN = { pixel: "Pixel", verhaeltnis: "Verhältnis" } as const
+type Art = keyof typeof ARTEN
+
+/** Format wie im Lichtstudio (Hendrik 08.12.2026): die festen Formate, „Eigenes“ öffnet die Leiste mit
+    Pixel/Verhältnis und Breite × Höhe; der grüne Pfeil übernimmt, das X schließt. Gespeichert wird immer
+    das Seitenverhältnis (die Bildgröße ergibt sich aus Live-Bild und Render). */
 function FormatZeile({
   format,
   disabled,
@@ -1060,92 +1094,225 @@ function FormatZeile({
   onFormat: (format: string) => void
 }) {
   const fest = (LICHT_FORMATE as readonly string[]).includes(format)
-  const [eigen, setEigen] = useState(!fest)
-  const eigenAn = eigen || !fest
-  const [b, h] = verhaeltnis(format)
-  const zahl = (w: string) => {
-    const n = Number(w.replace(",", "."))
-    return n > 0 && n <= 100 ? n : null
+  const [offen, setOffen] = useState(!fest)
+  const [art, setArt] = useState<Art>("verhaeltnis")
+  const [breite, setBreite] = useState(
+    fest ? "" : String(verhaeltnis(format)[0])
+  )
+  const [hoehe, setHoehe] = useState(fest ? "" : String(verhaeltnis(format)[1]))
+  const [uebernommen, setUebernommen] = useState(false)
+  const [zuletzt, setZuletzt] = useState(fest ? format : "4:5")
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const b = Number(breite.replace(",", "."))
+  const h = Number(hoehe.replace(",", "."))
+  const ausgefuellt = breite !== "" && hoehe !== ""
+  const fehler = !ausgefuellt
+    ? null
+    : !(b > 0 && h > 0)
+      ? "Bitte zwei Zahlen größer als 0."
+      : art === "pixel" && (b < 64 || h < 64 || b > 4096 || h > 4096)
+        ? "Pixel zwischen 64 und 4096."
+        : art === "verhaeltnis" && (b > 100 || h > 100)
+          ? "Höchstens 100 – z. B. 21 × 9."
+          : Math.max(b / h, h / b) > 4
+            ? "Höchstens 4-mal so breit wie hoch (oder umgekehrt)."
+            : null
+  const wert = ausgefuellt && !fehler ? `${b}:${h}` : null
+  const neu = !!wert && wert !== format
+
+  const uebernehmen = () => {
+    if (!neu || !wert) return
+    onFormat(wert)
+    setUebernommen(true)
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setUebernommen(false), 1400)
   }
+  const schliessen = () => {
+    setOffen(false)
+    setBreite("")
+    setHoehe("")
+    setUebernommen(false)
+    if (!fest) onFormat(zuletzt) // zurück zum zuletzt gewählten festen Format
+  }
+  const knopf =
+    "flex size-5 shrink-0 items-center justify-center rounded-md text-q-text-secondary transition-colors hover:bg-white/10 hover:text-foreground disabled:opacity-40"
+
+  if (!offen)
+    return (
+      <div className="flex items-center gap-2">
+        <span className="w-[4.5rem] shrink-0 text-[13px] font-semibold text-zinc-200">
+          Format
+        </span>
+        <div className={LEISTE}>
+          <div
+            role="radiogroup"
+            aria-label="Format"
+            className="grid min-w-0 flex-1 auto-cols-[minmax(0,1fr)] grid-flow-col gap-0.5"
+          >
+            {LICHT_FORMATE.map((f) => (
+              <button
+                key={f}
+                type="button"
+                role="radio"
+                aria-checked={f === format}
+                disabled={disabled}
+                onClick={() => {
+                  setZuletzt(f)
+                  onFormat(f)
+                }}
+                className={cn(CHIP, f === format ? CHIP_AN : CHIP_AUS)}
+              >
+                {f}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => setOffen(true)}
+              title="Eigenes Format eintragen – in Pixeln oder als Verhältnis"
+              className={cn(CHIP, CHIP_AUS)}
+            >
+              Eigenes
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+
+  // die Zahlen stehen direkt in der Leiste, weiß, beim Tippen leuchtend (wie im Lichtstudio)
   const feld =
-    "w-10 min-w-0 rounded bg-black/30 px-1 py-0.5 text-center text-[12px] font-semibold text-white tabular-nums outline-none focus:ring-1 focus:ring-white/30"
+    "w-14 min-w-0 bg-transparent py-px text-[12px] font-semibold text-white tabular-nums outline-none [appearance:textfield] placeholder:font-normal placeholder:text-white/30 focus:[text-shadow:0_0_8px_rgba(255,255,255,0.75)] disabled:opacity-50 [&::-webkit-inner-spin-button]:appearance-none"
   return (
-    <div className="flex items-center gap-2">
-      <span className="w-[4.5rem] shrink-0 text-[13px] font-semibold text-zinc-200">
-        Format
-      </span>
-      <div className={LEISTE}>
+    <div className="flex flex-col gap-0.5">
+      <div className="flex items-center gap-2">
         <div
           role="radiogroup"
-          aria-label="Format"
-          className="grid min-w-0 flex-1 auto-cols-[minmax(0,1fr)] grid-flow-col gap-0.5"
+          aria-label="Eigenes Format in"
+          className="relative grid w-[8.5rem] shrink-0 grid-cols-2 self-stretch overflow-hidden rounded-lg border border-white/10 bg-black/50 p-0.5"
         >
-          {LICHT_FORMATE.map((f) => (
+          <span
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-white/15 transition-transform duration-300 ease-out",
+              art === "verhaeltnis" ? "translate-x-full" : "translate-x-0"
+            )}
+          />
+          {(Object.keys(ARTEN) as Art[]).map((a) => (
             <button
-              key={f}
+              key={a}
               type="button"
               role="radio"
-              aria-checked={!eigenAn && f === format}
+              aria-checked={art === a}
               disabled={disabled}
               onClick={() => {
-                setEigen(false)
-                onFormat(f)
+                if (a === art) return
+                setArt(a)
+                setBreite("")
+                setHoehe("")
               }}
               className={cn(
-                CHIP,
-                !eigenAn && f === format ? CHIP_AN : CHIP_AUS
+                "relative py-1 text-[11px] leading-none transition-colors",
+                art === a
+                  ? "font-semibold text-foreground"
+                  : "text-q-text-secondary hover:text-foreground"
               )}
             >
-              {f}
+              {ARTEN[a]}
             </button>
           ))}
+        </div>
+        <div className={cn(LEISTE, "relative")}>
+          <div
+            className={cn(
+              "flex flex-1 items-center justify-center gap-1.5 self-stretch transition-opacity duration-300",
+              uebernommen && "opacity-0"
+            )}
+          >
+            <label className="flex flex-1 cursor-text items-center justify-end self-stretch">
+              <input
+                type="number"
+                inputMode="numeric"
+                value={breite}
+                disabled={disabled}
+                placeholder={art === "pixel" ? "Breite" : "3"}
+                aria-label={
+                  art === "pixel" ? "Breite in Pixeln" : "Verhältnis: Breite"
+                }
+                onChange={(e) => setBreite(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && uebernehmen()}
+                className={cn(feld, "text-right")}
+              />
+            </label>
+            <X
+              className="size-3 shrink-0 text-white"
+              strokeWidth={3}
+              aria-hidden
+            />
+            <label className="flex flex-1 cursor-text items-center justify-start gap-1.5 self-stretch">
+              <input
+                type="number"
+                inputMode="numeric"
+                value={hoehe}
+                disabled={disabled}
+                placeholder={art === "pixel" ? "Höhe" : "4"}
+                aria-label={
+                  art === "pixel" ? "Höhe in Pixeln" : "Verhältnis: Höhe"
+                }
+                onChange={(e) => setHoehe(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && uebernehmen()}
+                className={cn(feld, "text-left")}
+              />
+              {art === "pixel" ? (
+                <span className="text-[10px] text-q-text-tertiary">px</span>
+              ) : null}
+            </label>
+          </div>
+          <span
+            aria-live="polite"
+            className={cn(
+              "pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] font-semibold text-emerald-400 transition-opacity duration-300",
+              uebernommen ? "opacity-100" : "opacity-0"
+            )}
+          >
+            {uebernommen ? "übernommen" : ""}
+          </span>
           <button
             type="button"
-            role="radio"
-            aria-checked={eigenAn}
-            disabled={disabled}
-            onClick={() => setEigen(true)}
-            className={cn(CHIP, eigenAn ? CHIP_AN : CHIP_AUS)}
+            disabled={disabled || !neu}
+            onClick={uebernehmen}
+            title="Übernehmen"
+            aria-label="Eigenes Format übernehmen"
+            tabIndex={neu ? 0 : -1}
+            className={cn(
+              "flex h-5 shrink-0 items-center justify-center overflow-hidden rounded-md text-emerald-400 transition-all duration-300 hover:bg-emerald-400/15",
+              neu ? "w-5 opacity-100" : "pointer-events-none w-0 opacity-0"
+            )}
           >
-            Eigenes
+            <CornerDownLeft className="size-3 shrink-0" />
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={schliessen}
+            title="Schließen – das eigene Format gilt dann nicht mehr"
+            aria-label="Eigenes Format schließen"
+            className={knopf}
+          >
+            <X className="size-3" />
           </button>
         </div>
-        {eigenAn ? (
-          <span className="flex shrink-0 items-center gap-0.5 pr-0.5">
-            <input
-              aria-label="Eigenes Format: Breite"
-              defaultValue={String(b)}
-              key={`b${format}`}
-              disabled={disabled}
-              inputMode="decimal"
-              onBlur={(e) => {
-                const n = zahl(e.target.value)
-                if (n) onFormat(`${n}:${h}`)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") (e.target as HTMLInputElement).blur()
-              }}
-              className={feld}
-            />
-            <span className="text-[12px] text-q-text-secondary">:</span>
-            <input
-              aria-label="Eigenes Format: Höhe"
-              defaultValue={String(h)}
-              key={`h${format}`}
-              disabled={disabled}
-              inputMode="decimal"
-              onBlur={(e) => {
-                const n = zahl(e.target.value)
-                if (n) onFormat(`${b}:${n}`)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") (e.target as HTMLInputElement).blur()
-              }}
-              className={feld}
-            />
-          </span>
-        ) : null}
       </div>
+      {fehler ? (
+        <span className="pl-[9rem] text-[10px] leading-tight text-red-400">
+          {fehler}
+        </span>
+      ) : !fest ? (
+        <span className="pl-[9rem] text-[10px] leading-tight text-q-text-secondary">
+          gilt: {format}
+        </span>
+      ) : null}
     </div>
   )
 }
