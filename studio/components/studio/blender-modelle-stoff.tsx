@@ -48,14 +48,14 @@ import { warte } from "@/lib/studio/helfer"
  * in the picture picks how it is drawn, the mouse (or the dial) turns the camera round the piece.
  */
 
-/** how the close-up is drawn: EEVEE with few samples (fast), more samples, or Cycles (≥ 32 samples) */
+/** how the close-up is drawn: grey clay (4 samples), 16 or 32 samples – all Cycles, which keeps the figure on the GPU */
 export type NahModus = "schnell" | "normal" | "fein"
 export const NAH_MODI: {
   id: NahModus
   name: string
   groesse: [number, number]
   samples: number
-  /** "grau": grey without fabrics (Workbench), else as it is */
+  /** "grau": grey clay without fabrics, else as it is */
   ansicht?: "grau"
   titel: string
 }[] = [
@@ -66,21 +66,22 @@ export const NAH_MODI: {
     samples: 4,
     ansicht: "grau",
     titel:
-      "Grau ohne Stoffe und Farben – nur Form und Faltenwurf, am schnellsten (etwa 10-mal schneller als mit Stoff)",
+      "Grau ohne Stoffe und Farben – nur Form und Faltenwurf, am schnellsten (etwa 1 Sekunde je Bild)",
   },
   {
     id: "normal",
     name: "Normal",
     groesse: [512, 640],
     samples: 16,
-    titel: "EEVEE, glatter – etwas länger",
+    titel:
+      "Mit Stoffen und Farben, Cycles mit 16 Samples – etwa 3 Sekunden je Bild",
   },
   {
     id: "fein",
     name: "Fein",
     groesse: [512, 640],
     samples: 32,
-    titel: "Cycles mit echtem Licht – dauert am längsten",
+    titel: "Cycles mit 32 Samples, am saubersten – etwa 3½ Sekunden je Bild",
   },
 ]
 

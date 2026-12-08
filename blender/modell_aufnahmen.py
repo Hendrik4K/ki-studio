@@ -836,6 +836,9 @@ def belichtung_messen(augen, vorne, s):
         o.hide_render = True
     pfad = os.path.join(bpy.app.tempdir or "/tmp", f"ki-studio-messung-{os.getpid()}.exr")
     werte = []
+    engine_vorher = szene.render.engine
+    if engine_vorher == "BLENDER_WORKBENCH":  # Live „grau“/„flach“ als erstes Bild: gemessen wird mit EEVEE
+        szene.render.engine = "BLENDER_EEVEE"
     try:
         szene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage = kamera, 96, 120, 100
         bpy.ops.render.render()
@@ -856,6 +859,7 @@ def belichtung_messen(augen, vorne, s):
     except Exception as fehler:  # noqa: BLE001 – ohne Messung bleibt die Belichtung, wie sie ist
         melden(f"[licht] Belichtungsmesser: {fehler}")
     finally:
+        engine_setzen(engine_vorher)
         szene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, einst.file_format, \
             einst.color_depth = vorher
         schicht.material_override = override
@@ -1334,17 +1338,25 @@ def mimik_setzen(mid):
     return True
 
 
+def engine_setzen(name):
+    """Render-Art nur umstellen, wenn sie sich wirklich ändert (08.12.2026): schon das Setzen auf denselben Wert wirft
+    in Blender die gemerkten Render-Daten weg (Persistent Data). Dann baut jedes Live-Bild Szene und Unterteilung der
+    Figur auf dem Prozessor neu auf (gemessen ~10 s je Bild, auch auf der Grafikkarte)."""
+    if szene.render.engine != name:
+        szene.render.engine = name
+
+
 def ansicht_setzen(ansicht):
     """Live-Blender im Licht-Studio (Hendrik 19.11.2026): wie die Figur aussieht – "clay" grau wie Ton (das Licht
     der Lampen gut zu sehen), "mesh" ihr Drahtgitter, "flach" nur die Farben ohne Licht (Workbench, sehr schnell);
     sonst wie sie ist. Gibt den Namen der Render-Art, wenn sie sich ändert."""
     if ansicht == "flach":
-        szene.render.engine = "BLENDER_WORKBENCH"
+        engine_setzen("BLENDER_WORKBENCH")
         szene.display.shading.light = "FLAT"
         szene.display.shading.color_type = "TEXTURE"
         return "Workbench (ohne Licht)"
     if ansicht == "grau":  # Kleiderschrank „Schnell“ (08.12.2026): grau schattiert ohne Stoffe, Workbench
-        szene.render.engine = "BLENDER_WORKBENCH"
+        engine_setzen("BLENDER_WORKBENCH")
         schatten = szene.display.shading
         schatten.light, schatten.color_type = "STUDIO", "SINGLE"
         schatten.single_color = (0.62, 0.6, 0.58)
@@ -1352,11 +1364,13 @@ def ansicht_setzen(ansicht):
         szene.display.render_aa = "FXAA"
         return "Workbench (grau)"
     if ansicht not in ("clay", "mesh"):
-        bpy.context.view_layer.material_override = None
+        if bpy.context.view_layer.material_override is not None:
+            bpy.context.view_layer.material_override = None
         return None
     vorhanden = bpy.data.materials.get(f"KI-Studio {ansicht}")
     if vorhanden is not None:  # die Live-Sitzung wechselt hin und her
-        bpy.context.view_layer.material_override = vorhanden
+        if bpy.context.view_layer.material_override != vorhanden:
+            bpy.context.view_layer.material_override = vorhanden
         return None
     stoff = bpy.data.materials.new(f"KI-Studio {ansicht}")
     stoff.use_nodes = True
@@ -1819,8 +1833,16 @@ def live_sitzung(auftrag):
             szene.render.resolution_x, szene.render.resolution_y = aufl
             samples = max(1, min(256, int(befehl_.get("samples") or 12)))
             # gemessen 19.11. (Warteschlange, DAZ-HD): Cycles 16–24 s je Bild, EEVEE 7 s – Live rendert mit EEVEE
-            # (Lampen, Wand und Welt bleiben dieselben), nur „Fein“ (ab 32 Samples) mit Cycles
-            engine = "CYCLES" if samples >= 32 else "BLENDER_EEVEE"
+            # (Lampen, Wand und Welt bleiben dieselben), nur „Fein“ (ab 32 Samples) mit Cycles.
+            # Kleiderschrank/Shot-Planer (mit "kamera", 08.12.2026): immer Cycles – EEVEE und Workbench bauen in
+            # Blender vor JEDEM Bild Szene und Unterteilung der Figur auf dem Prozessor neu (~10 s, auch auf der
+            # Grafikkarte); Cycles mit Persistent Data behält die Figur auf der Karte, nur die Kamera kommt neu
+            # (gemessen Eight 400×500: EEVEE/Workbench 10,4–11 s, Cycles 32 Samples 2,5–2,9 s je Bild)
+            wahl = befehl_.get("kamera") if isinstance(befehl_.get("kamera"), dict) else None
+            engine = "CYCLES" if samples >= 32 or wahl else "BLENDER_EEVEE"
+            ansicht_wunsch = befehl_.get("ansicht")
+            if wahl and ansicht_wunsch == "grau":  # „Schnell“: grau wie Ton, aber in Cycles (statt Workbench)
+                ansicht_wunsch = "clay"
             for mod, voll in multires:
                 stufe_ = voll if samples >= 32 else min(voll, 2)
                 if mod.render_levels != stufe_:
@@ -1830,10 +1852,11 @@ def live_sitzung(auftrag):
             LICHT_PLAN.clear()
             LICHT_PLAN.update(befehl_.get("lichter") or {})
             licht = befehl_.get("licht") if befehl_.get("licht") in LICHTER else "stufe1"
-            szene.render.engine = engine
+            # gleich die endgültige Render-Art („flach“/„grau“: Workbench) und nur bei Wechsel – sonst wirft Blender
+            # die gemerkten Render-Daten weg und rechnet Szene und Unterteilung je Bild neu (engine_setzen)
+            engine_setzen("BLENDER_WORKBENCH" if ansicht_wunsch in ("flach", "grau") else engine)
             # Kleiderschrank (K3): ganze Figur oder ein Stück, gedreht – die Lampen drehen mit; ohne "kamera" wie
-            # bisher das Gesicht mit den Lampen dafür
-            wahl = befehl_.get("kamera") if isinstance(befehl_.get("kamera"), dict) else None
+            # bisher das Gesicht mit den Lampen dafür (wahl steht oben)
             # Stoffsimulation (Runde 6, 26.11.2026): die Brücke rechnet sie einmal im Hintergrund (Befehl „stoffsim“) und
             # schickt den Pfad des fertigen Ergebnisses; ohne Pfad (noch nicht fertig, Wert geändert) das Netz wie vorher
             netz_wunsch = befehl_.get("stoffsim_netz") or None
@@ -1866,7 +1889,7 @@ def live_sitzung(auftrag):
             for obj in list(szene.objects):  # Lampen, die diese Stufe nicht hat, kommen weg
                 if obj.name.startswith("KI-Studio Licht") and obj.name not in LIVE_BENUTZT:
                     bpy.data.objects.remove(obj, do_unlink=True)
-            ansicht_setzen(befehl_.get("ansicht"))  # "flach" schaltet für dieses Bild auf Workbench
+            ansicht_setzen(ansicht_wunsch)  # "flach"/"grau" schalten für dieses Bild auf Workbench
             wahl_key = json.dumps(wahl, sort_keys=True) if wahl else None
             if seiten != aufl[0] / aufl[1] or kamera_fuer != wahl_key:  # neue Seitenverhältnisse/Wahl: neue Kamera
                 if kamera is not None:
