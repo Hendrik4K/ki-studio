@@ -490,6 +490,239 @@ def chain_status(request_id):
             **({"schritt": state["schritt"]} if state.get("schritt") else {})}
 
 
+# --- Vivix (Cloud-API, Hendrik 08.12.2026) ---------------------------------------------------------------------
+# Rechnet NICHT auf diesem PC: die Brücke lädt Start-/End-/Referenzbilder zu Vivix hoch, gibt den Auftrag ab, fragt
+# nach und holt das fertige MP4 nach output/studio. Kostet echtes Guthaben (W-Credits für W1.2, A-Credits für A1).
+# Der Schlüssel liegt nur in ~/.config/ki-studio/vivix-api-key (0600), nie im Repo, nie in einer Antwort.
+VIVIX_API = "https://api.vivix.ai"
+VIVIX_SCHLUESSEL = os.path.join(os.path.expanduser("~"), ".config", "ki-studio", "vivix-api-key")
+VIVIX_W_MODELLE = ("vivix-w1.2", "vivix-w1.2-auto", "vivix-w1.2-fast", "vivix-w1.2-ultrafast")
+VIVIX_FORMATE = ("16:9", "9:16", "1:1", "4:3", "3:4")
+vivix_jobs = {}  # Kennung im Studio → Stand (wie chain_jobs)
+vivix_guthaben_cache = {"zeit": 0.0, "wert": None}
+
+
+def vivix_schluessel():
+    try:
+        fd = os.open(VIVIX_SCHLUESSEL, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return ""
+    with os.fdopen(fd) as fh:
+        return fh.read().strip()
+
+
+class VivixFehler(ValueError):
+    pass
+
+
+def vivix_anfrage(methode, pfad, daten=None, roh=None, typ=None, zeit=60):
+    schluessel = vivix_schluessel()
+    if not schluessel:
+        raise VivixFehler("Kein Vivix-Schlüssel: bitte in ~/.config/ki-studio/vivix-api-key ablegen.")
+    kopf = {"Authorization": f"Bearer {schluessel}", "User-Agent": "ki-studio", "Accept": "application/json"}
+    if daten is not None:
+        roh, typ = json.dumps(daten).encode(), "application/json"
+    if typ:
+        kopf["Content-Type"] = typ
+    anfrage = urllib.request.Request(VIVIX_API + pfad, data=roh, headers=kopf, method=methode)
+    try:
+        with urllib.request.urlopen(anfrage, timeout=zeit) as antwort:
+            inhalt = json.loads(antwort.read() or b"{}")
+    except urllib.error.HTTPError as err:
+        try:
+            inhalt = json.loads(err.read() or b"{}")
+        except ValueError:
+            inhalt = {}
+        if not inhalt.get("code"):
+            raise VivixFehler(f"Vivix antwortet mit HTTP {err.code}.") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as err:
+        raise VivixFehler(f"Vivix ist nicht erreichbar: {err}") from None
+    if inhalt.get("code") not in (0, None):
+        code = inhalt.get("code")
+        hinweis = {10003: "Der Vivix-Schlüssel ist ungültig.", 10005: "Das Vivix-Guthaben reicht nicht.",
+                   10004: "Das Vivix-Guthaben reicht nicht.", 10008: "Zu viele Anfragen – gleich nochmal.",
+                   30001: "Vivix hat den Inhalt abgelehnt (Moderation).",
+                   30009: "Vivix hat den Inhalt abgelehnt (gesperrter Inhalt).",
+                   30006: "Zu viele Vivix-Aufträge gleichzeitig.", 30008: "Vivix ist gerade ausgelastet.",
+                   20004: "Vivix lehnt die Einstellungen ab"}.get(code, "Vivix-Fehler")
+        raise VivixFehler(f"{hinweis} ({code}: {str(inhalt.get('message') or '')[:200]})")
+    return inhalt.get("data") or {}
+
+
+def vivix_guthaben(frisch=False):
+    """Für den Generieren-Knopf: ob ein Schlüssel da ist und was auf beiden Konten liegt (10 s zwischengespeichert)."""
+    if not vivix_schluessel():
+        return {"schluessel": False}
+    jetzt = time.time()
+    if not frisch and vivix_guthaben_cache["wert"] and jetzt - vivix_guthaben_cache["zeit"] < 10:
+        return vivix_guthaben_cache["wert"]
+    try:
+        daten = vivix_anfrage("GET", "/v1/balance", zeit=15)
+    except VivixFehler as err:
+        return {"schluessel": True, "fehler": str(err)}
+    wert = {"schluessel": True, **{str(b.get("scope")): b.get("available") for b in daten.get("balances") or []}}
+    vivix_guthaben_cache.update(zeit=jetzt, wert=wert)
+    return wert
+
+
+def vivix_hochladen(url, art="images"):
+    """Eine Datei der Brücke (…/files/…) zu Vivix hochladen; zurück kommt die öffentliche Vivix-Adresse."""
+    pfad = url_to_path(url)
+    if not pfad:
+        raise VivixFehler("Ein Bild für Vivix liegt nicht im Studio (nur hochgeladene oder erzeugte Dateien).")
+    grenze = uuid.uuid4().hex
+    typ = mimetypes.guess_type(pfad)[0] or "application/octet-stream"
+    with open(pfad, "rb") as fh:
+        inhalt = fh.read()
+    roh = (f"--{grenze}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{os.path.basename(pfad)}\"\r\n"
+           f"Content-Type: {typ}\r\n\r\n").encode() + inhalt + f"\r\n--{grenze}--\r\n".encode()
+    daten = vivix_anfrage("POST", f"/v1/files/{art}", roh=roh, typ=f"multipart/form-data; boundary={grenze}", zeit=120)
+    if not daten.get("url"):
+        raise VivixFehler("Vivix hat beim Hochladen keine Adresse zurückgegeben.")
+    return daten["url"]
+
+
+def vivix_video_holen(quelle, name):
+    os.makedirs(os.path.join(OUTPUT_DIR, "studio"), exist_ok=True)
+    ziel = os.path.join(OUTPUT_DIR, "studio", f"{name}_{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4")
+    if ".m3u8" in urlparse(quelle).path:  # Wiedergabe-Liste (A1): ffmpeg setzt sie zu einem MP4 zusammen
+        fertig = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", quelle, "-c", "copy", ziel],
+                                capture_output=True, text=True, timeout=600)
+        if fertig.returncode != 0:
+            raise VivixFehler("Das Video von Vivix ließ sich nicht abholen: " + fertig.stderr[-200:])
+    else:
+        anfrage = urllib.request.Request(quelle, headers={"User-Agent": "ki-studio"})
+        with urllib.request.urlopen(anfrage, timeout=300) as antwort, open(ziel, "wb") as fh:
+            shutil.copyfileobj(antwort, fh)
+    return ziel
+
+
+def vivix_w_auftrag(body):
+    """W1.2: Text, Start-/Endbild oder Referenzbilder → Video (5–15 s)."""
+    modell = str(body.get("modell") or "vivix-w1.2")
+    if modell not in VIVIX_W_MODELLE:
+        raise ValueError(f"Unbekanntes Vivix-Modell „{modell}“.")
+    prompt = str(body.get("prompt") or "").strip()
+    if not prompt:
+        raise ValueError("Bitte beschreibe das Video.")
+    dauer = int(body.get("duration") or 5)
+    if not 5 <= dauer <= 15:
+        raise ValueError("Vivix macht Videos von 5 bis 15 Sekunden.")
+    aufloesung = str(body.get("resolution") or "720p")
+    if aufloesung not in ("720p", "1080p", "1440p"):
+        raise ValueError("Vivix kann 720p, 1080p oder 1440p (2K).")
+    seitenverhaeltnis = str(body.get("aspect_ratio") or "16:9")
+    if seitenverhaeltnis not in VIVIX_FORMATE:
+        raise ValueError("Vivix kann die Formate 16:9, 9:16, 1:1, 4:3 und 3:4.")
+    referenzen = [u for u in body.get("reference_image_urls") or [] if u][:8]
+    rahmen = [body.get("start_image_url"), body.get("end_image_url")]
+    if referenzen and any(rahmen):
+        raise ValueError("Vivix kann Start-/Endbild und Referenzbilder nicht zusammen – bitte eins von beiden.")
+
+    def lauf(stand):
+        auftrag = {"prompt": prompt, "duration": dauer, "aspect_ratio": seitenverhaeltnis, "resolution": aufloesung,
+                   "output_format": "mp4"}
+        if any(rahmen) or referenzen:
+            stand["schritt"] = "Bilder zu Vivix hochladen"
+        if rahmen[0]:
+            auftrag["first_frame_image"] = vivix_hochladen(rahmen[0])
+        if rahmen[1]:
+            auftrag["last_frame_image"] = vivix_hochladen(rahmen[1])
+        if referenzen:
+            auftrag["ref_images"] = [{"url": vivix_hochladen(u)} for u in referenzen]
+        anfrage = {"model": modell, "jobs": [auftrag]}
+        if body.get("seed") not in (None, "", -1):
+            anfrage["seed"] = int(body["seed"])
+        if body.get("pe_mode") == "enhanced":
+            anfrage["pe_mode"] = "enhanced"
+        stand["schritt"] = "Auftrag bei Vivix abgeben"
+        job_id = (vivix_anfrage("POST", "/v1/videos/jobs", anfrage).get("results") or [{}])[0].get("job_id")
+        if not job_id:
+            raise VivixFehler("Vivix hat keine Auftragsnummer zurückgegeben.")
+        stand["schritt"] = "Vivix rechnet"
+        return lambda: vivix_anfrage("GET", f"/v1/videos/jobs/{job_id}", zeit=30), "video_url", ("succeeded",)
+    return vivix_starten(lauf, "vivix_w12")
+
+
+def vivix_a_auftrag(body):
+    """A1: ein Startbild spricht zu einer Tonspur (Avatar-Video, 720p oder 480p) – zahlt mit A-Credits."""
+    if not body.get("start_image_url"):
+        raise ValueError("A1 braucht ein Startbild (das Gesicht, das spricht).")
+    if not body.get("audio_url"):
+        raise ValueError("A1 braucht eine Tonspur (Sprache), zu der das Gesicht spricht.")
+    aufloesung = str(body.get("resolution") or "720p")
+    if aufloesung not in ("720p", "480p"):
+        raise ValueError("A1 kann 720p oder 480p.")
+
+    def lauf(stand):
+        stand["schritt"] = "Bild und Ton zu Vivix hochladen"
+        anfrage = {"model": "vivix-a1", "prompt": str(body.get("prompt") or "").strip(),
+                   "first_frame_image": vivix_hochladen(body["start_image_url"]),
+                   "audio": vivix_hochladen(body["audio_url"], "audios"),
+                   "resolution": aufloesung, "video_ratio": str(body.get("aspect_ratio") or "16:9")}
+        stand["schritt"] = "Auftrag bei Vivix abgeben"
+        daten = vivix_anfrage("POST", "/v1/videos/generations", anfrage)
+        if daten.get("error_code"):
+            raise VivixFehler(f"Vivix lehnt den Auftrag ab ({daten.get('error_code')}: {daten.get('message')})")
+        video_id = daten.get("video_id")
+        if not video_id:
+            raise VivixFehler("Vivix hat keine Auftragsnummer zurückgegeben.")
+        stand["schritt"] = "Vivix rechnet"
+
+        def nachfragen():
+            antwort = vivix_anfrage("GET", f"/v1/videos/generations/{video_id}", zeit=30)
+            return (antwort.get("items") or [antwort])[0]
+        return nachfragen, "playback_url", ("succeeded", "ready")
+    return vivix_starten(lauf, "vivix_a1")
+
+
+def vivix_starten(lauf, name):
+    """Läuft neben der Grafikkarten-Warteschlange (Vivix rechnet in der Cloud) in einem eigenen Faden."""
+    request_id = str(uuid.uuid4())
+    stand = vivix_jobs[request_id] = {"status": "in_progress", "schritt": "Vivix vorbereiten", "start": time.time()}
+
+    def faden():
+        try:
+            nachfragen, feld, fertig = lauf(stand)
+            while True:
+                if request_id in canceled:  # Vivix kennt kein Abbrechen: das Guthaben ist schon belegt
+                    stand["status"] = "canceled"
+                    return
+                antwort = nachfragen()
+                zustand = antwort.get("status")
+                if zustand in fertig and antwort.get(feld):
+                    stand["schritt"] = "Video abholen"
+                    stand.update(status="completed", url=pattern_link(vivix_video_holen(antwort[feld], name)))
+                    vivix_guthaben_cache["zeit"] = 0.0
+                    print(f"[bruecke] Vivix {request_id} fertig nach {time.time() - stand['start']:.0f} s", flush=True)
+                    return
+                if zustand in ("failed", "timeout"):
+                    fehler = antwort.get("error") or antwort.get("watch_error") or {}
+                    text = fehler.get("message") if isinstance(fehler, dict) else str(fehler)
+                    raise VivixFehler(f"Vivix konnte das Video nicht machen: {text or zustand}")
+                if time.time() - stand["start"] > 1500:
+                    raise VivixFehler("Vivix hat nach 25 Minuten noch kein Video geliefert.")
+                time.sleep(4)
+        except Exception as err:  # noqa: BLE001 – der Auftrag scheitert, die Brücke läuft weiter
+            stand.update(status="failed", fehler=str(err)[:500])
+            vivix_guthaben_cache["zeit"] = 0.0
+            print(f"[bruecke] Vivix {request_id} gescheitert: {err}", flush=True)
+
+    threading.Thread(target=faden, daemon=True).start()
+    return request_id
+
+
+def vivix_status(request_id):
+    stand = vivix_jobs.get(request_id)
+    if stand is None:
+        return None
+    if stand["status"] == "completed":
+        return {"request_id": request_id, "status": "completed", "video": {"url": stand["url"]}}
+    if stand["status"] == "failed":
+        return {"request_id": request_id, "status": "failed", "error": {"detail": stand.get("fehler")}}
+    return {"request_id": request_id, "status": stand["status"], "schritt": stand.get("schritt")}
+
+
 # Welcher Lader welche Modellordner anbietet – so prüft die Brücke die Dateien auf dem Labor-PC
 LOADER_INPUTS = {"diffusion_models": ("UNETLoader", "unet_name"), "text_encoders": ("CLIPLoader", "clip_name"),
                  "vae": ("VAELoader", "vae_name"), "loras": ("LoraLoaderModelOnly", "lora_name"),
@@ -14401,7 +14634,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, garment3d_status(parts[2])))
         if len(parts) == 3 and parts[0] == "requests" and parts[2] == "status":
             return self.guarded(lambda: self.send_json(200, code_status(parts[1]) or chain_status(parts[1]) or
-                                                       status_of(parts[1])))
+                                                       vivix_status(parts[1]) or status_of(parts[1])))
+        if path == "/local/vivix/guthaben":  # Generieren-Knopf: Kosten und Kontostand (W und A)
+            return self.guarded(lambda: self.send_json(200, vivix_guthaben()))
         self.fail(404, "Unbekannte Adresse")
 
     def do_POST(self):
@@ -14608,6 +14843,10 @@ class Handler(BaseHTTPRequestHandler):
                 200, {"request_id": submit_labor(model, self.read_body()), "status": "queued"}))
         if ON_KISTE and model in WORKFLOWS:
             return self.fail(404, "An kiste rechnen nur die Modelle mit „(Labor)“ im Namen.")
+        if model in ("vivix/w1.2", "vivix/a1") and not ON_KISTE:  # Cloud: kostet Vivix-Guthaben
+            starten = vivix_w_auftrag if model == "vivix/w1.2" else vivix_a_auftrag
+            return self.guarded(lambda: self.send_json(
+                200, {"request_id": starten(self.read_body()), "status": "queued"}))
         if model == "local/wan-2.2-5b-kette":
             return self.guarded(lambda: self.send_json(
                 200, {"request_id": enqueue_keyframes(model, self.read_body()), "status": "queued"}))

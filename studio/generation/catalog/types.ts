@@ -68,7 +68,7 @@ export type ModelEntry = {
 }
 
 export type ModelInfo = {
-  runsOn: "local" | "labor"
+  runsOn: "local" | "labor" | "vivix"
   vramGb: number
   /** e.g. "Dez. 2025" */
   released?: string

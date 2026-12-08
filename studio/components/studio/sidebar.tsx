@@ -77,7 +77,7 @@ function showScrollbarBriefly(event: { currentTarget: HTMLElement }) {
  * group of workspaces per machine (this PC, the lab PC "kiste"), then the
  * project list with hover actions. Collapses to a 56px icon rail.
  */
-export type Machine = "local" | "labor"
+export type Machine = "local" | "labor" | "vivix"
 export type WorkSurface = "image" | "video" | "code" | "3d"
 
 export type StudioView =
@@ -115,11 +115,23 @@ export const MACHINES: { id: Machine; title: string }[] =
     : process.env.NEXT_PUBLIC_KI_STANDORT === "kiste"
     ? [{ id: "labor", title: "Dieser PC (kiste)" }]
     : process.env.NEXT_PUBLIC_LABOR_PAUSIERT === "1"
-      ? [{ id: "local", title: "Dieser PC" }]
+      ? [
+          { id: "local", title: "Dieser PC" },
+          { id: "vivix", title: "Vivix-Cloud" },
+        ]
       : [
           { id: "local", title: "Dieser PC" },
           { id: "labor", title: "Labor-PC kiste" },
+          // Hendrik 08.12.2026: Cloud-Video mit eigenem Guthaben – nur der Bereich Video
+          { id: "vivix", title: "Vivix-Cloud" },
         ]
+
+/** Which work surfaces a machine offers: Vivix only makes videos. */
+export function surfacesOf(machine: Machine) {
+  return machine === "vivix"
+    ? WORK_SURFACES.filter((surface) => surface.id === "video")
+    : WORK_SURFACES
+}
 
 export const WORK_SURFACES: {
   id: WorkSurface
@@ -1019,7 +1031,7 @@ export function StudioSidebar({
                 ) : null}
               </span>
             ) : null}
-            {WORK_SURFACES.map((surface) => {
+            {surfacesOf(machine.id).map((surface) => {
               const key = workspaceKey(machine.id, surface.id)
               const isBusy = busy.includes(key)
               // „Bild“: the number of open jobs in place of its icon (Runde 5 Punkt 23)
@@ -1182,6 +1194,11 @@ export function StudioSidebar({
 
       <PcWechsler
         collapsed={collapsed}
+        onVivix={
+          MACHINES.some((machine) => machine.id === "vivix")
+            ? () => onViewChange({ kind: "workspace", machine: "vivix", surface: "video" })
+            : undefined
+        }
         symbolSrc={appSymbolSrc(symbolVersion)}
         verbindung={link}
         onOpenStorage={() => {

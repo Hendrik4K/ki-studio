@@ -4,10 +4,11 @@ import type { ModelEntry } from "./types";
 import m0 from "./models/local-code";
 import m1 from "./models/local-images";
 import m2 from "./models/local-wan";
+import m3 from "./models/vivix";
 
 const LAST = Number.MAX_SAFE_INTEGER;
 
-const installed: (ModelEntry | ModelEntry[])[] = [m0, m1, m2];
+const installed: (ModelEntry | ModelEntry[])[] = [m0, m1, m2, m3];
 
 export const MODELS: readonly ModelEntry[] = installed
   .flat()

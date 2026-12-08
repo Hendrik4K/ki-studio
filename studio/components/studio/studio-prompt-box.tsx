@@ -7,6 +7,7 @@
  * Regeln je Werkzeug (welche Bilder es braucht): TOOL_PICTURE_USE, TOOL_SLOT_TEXT; Videogrößen: VIDEO_SIZES.
  */
 
+import { useVivixKnopf } from "@/components/studio/vivix-kosten"
 import {
   useEffect,
   useLayoutEffect,
@@ -232,6 +233,7 @@ function modelIcon(model: ModelEntry): ReactNode {
 const RUNS_ON = {
   local: "Dieser PC",
   labor: "Labor-PC",
+  vivix: "Vivix-Cloud (kostet Credits)",
 } as const
 
 export type Fit = { tone: string; text: string }
@@ -272,7 +274,7 @@ export function modelDescription(model: ModelEntry): string {
   const { runsOn, vramGb, params } = model.info
   return [
     RUNS_ON[runsOn],
-    `${vramGb} GB VRAM`,
+    runsOn === "vivix" ? undefined : `${vramGb} GB VRAM`,
     params ? `${params} Parameter` : undefined,
   ]
     .filter(Boolean)
@@ -410,7 +412,8 @@ function SwitchRing() {
 /** "Z-Image-Turbo (lokal)" → name "Z-Image-Turbo", grey "(lokal · Nov. 2025)". */
 function modelName(model: ModelEntry): { name: string; suffix?: string } {
   if (!model.info) return { name: model.label }
-  const where = model.info.runsOn === "labor" ? "Labor" : "lokal"
+  const where =
+    model.info.runsOn === "labor" ? "Labor" : model.info.runsOn === "vivix" ? "Cloud" : "lokal"
   // a tool shows the AI model it runs on; the tool itself goes grey behind it
   if (model.tool?.engine)
     return {
@@ -418,7 +421,7 @@ function modelName(model: ModelEntry): { name: string; suffix?: string } {
       suffix: `(${where} · ${model.tool.title})`,
     }
   return {
-    name: model.label.replace(/\s*\((lokal|Labor)\)$/, ""),
+    name: model.label.replace(/\s*\((lokal|Labor|Cloud)\)$/, ""),
     suffix: `(${[where, model.info.released].filter(Boolean).join(" · ")})`,
   }
 }
@@ -2046,6 +2049,7 @@ export function StudioPromptBox({
   className = "w-[830px] max-w-full xl:w-[1160px]",
 }: StudioPromptBoxProps) {
   const system = useSystem()
+  const vivixKnopf = useVivixKnopf(model, settings, media, generating)
   const vramGb = system?.gpu ? nominalGb(system.gpu.vram[1]) : null
   const ramGb = system?.cpu ? nominalGb(system.cpu.ram[1]) : null
   const shownSettings = useShownSettings(model)
@@ -2757,10 +2761,10 @@ export function StudioPromptBox({
         <div className="mt-auto flex items-center max-sm:w-full">
           <PromptBox.Generate
             className="max-sm:flex-1"
-            cost={generating ? undefined : cost}
+            cost={generating ? undefined : (vivixKnopf.cost ?? cost)}
             onClick={generating ? onCancel : onGenerate}
             disabled={canceling || (!generating && generateDisabled)}
-            title={!generating && generateDisabled ? disabledReason : undefined}
+            title={!generating && generateDisabled ? disabledReason : vivixKnopf.title}
           >
             {canceling ? (
               // the label fills the button's width; the long word gets a smaller size

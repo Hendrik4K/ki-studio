@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react"
 import { cn } from "cn"
-import { Check, ChevronUp, Eye, HardDrive, Loader2, Monitor, Server } from "lucide-react"
+import { Check, ChevronUp, Cloud, Eye, HardDrive, Loader2, Monitor, Server } from "lucide-react"
 
 import {
   DropdownMenu,
@@ -20,6 +20,8 @@ import {
   type GpuPunkt,
 } from "@/components/studio/kiste-gpu-kurve"
 import { useRolle } from "@/lib/studio/use-fernansicht"
+import { useVivixGuthaben } from "@/lib/studio/use-vivix-guthaben"
+import { credits } from "@/lib/studio/vivix-preise"
 import { AUF_KISTE, PC_STUDIO } from "@/lib/studio/zugang-namen"
 
 type Verbindung = { dot: string; text: string; tone: string; detail: string }
@@ -70,15 +72,19 @@ export function PcWechsler({
   symbolSrc,
   verbindung,
   onOpenStorage,
+  onVivix,
   action,
 }: {
   collapsed: boolean
   symbolSrc: string
   verbindung: Verbindung
   onOpenStorage: () => void
+  /** Vivix-Cloud (Hendrik 08.12.2026): öffnet Vivix → Video; fehlt auf kiste */
+  onVivix?: () => void
   action?: ReactNode
 }) {
   const rolle = useRolle()
+  const vivix = useVivixGuthaben(Boolean(onVivix))
   const name = AUF_KISTE ? "KI-Kiste" : "Dieser PC"
   // Über SSH verbunden (Hendriks PC oder Video01 über den Tunnel): statt „lokal“ steht dort „SSH“
   const anzeige: Verbindung =
@@ -346,6 +352,20 @@ export function PcWechsler({
           </span>
         )}
       </DropdownMenuItem>
+      {onVivix ? (
+        <DropdownMenuItem onClick={onVivix}>
+          <Cloud /> Vivix-Cloud
+          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+            {vivix?.schluessel === false
+              ? "Schlüssel fehlt"
+              : typeof vivix?.W === "number"
+                ? `${credits(vivix.W)} W · ${credits(vivix.A ?? 0)} A`
+                : vivix?.fehler
+                  ? "nicht erreichbar"
+                  : "…"}
+          </span>
+        </DropdownMenuItem>
+      ) : null}
       {fehler ? <p className="max-w-72 px-2 py-1 text-xs text-red-300">{fehler}</p> : null}
       {gpuBereich}
       {AUF_KISTE && rolle === "fern" ? (
