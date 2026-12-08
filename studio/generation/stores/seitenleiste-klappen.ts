@@ -8,9 +8,6 @@ interface SeitenleisteKlappenState {
       archivierten, und das Plus. Eingeklappt nur die angehefteten. */
   offen: boolean
   setOffen: (offen: boolean) => void
-  /** „Projekte“ ausgeklappt – genauso wie bei den Workflows */
-  projekteOffen: boolean
-  setProjekteOffen: (offen: boolean) => void
 }
 
 // der Name bleibt „workflows-offen“: so gilt Hendriks gespeicherter Stand weiter
@@ -19,8 +16,6 @@ export const useSeitenleisteKlappen = create<SeitenleisteKlappenState>()(
     (set) => ({
       offen: false,
       setOffen: (offen) => set({ offen }),
-      projekteOffen: false,
-      setProjekteOffen: (projekteOffen) => set({ projekteOffen }),
     }),
     { name: "hf.workflows-offen.v1", storage: browserStorage() }
   )

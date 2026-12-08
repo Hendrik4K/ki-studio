@@ -91,7 +91,6 @@ import { ModellGalerie } from "@/components/studio/modell-galerie"
 import type { GalleryItem } from "@/components/studio/gallery/gallery-types"
 import {
   clearTranslationHistory,
-  deleteGenerationFiles,
   loadAutoModels,
   previewWorkflow,
   saveCurrentWorkflow,
@@ -1428,34 +1427,6 @@ export function StudioTemplate({
       </div>
     ) : null
 
-  // Deleting a project removes its runs and their files, so nothing is left behind.
-  const handleDeleteProject = async (projectId: string) => {
-    const owned = runs.records.filter((r) => r.projectId === projectId)
-    const stopped = await Promise.all(
-      owned.filter((r) => r.status === "running").map((r) => runs.cancel(r.id))
-    )
-    // a job that could not be stopped keeps computing: the project stays (the dock tells why)
-    if (stopped.includes(false)) return
-    try {
-      await deleteGenerationFiles({ urls: owned.flatMap((r) => r.urls) })
-    } catch (caught) {
-      setLocalError(caught instanceof Error ? caught.message : String(caught))
-      return
-    }
-    for (const record of owned) runs.remove(record.id)
-    projectsStore.remove(projectId)
-    if (view.kind === "project" && view.projectId === projectId)
-      setView({ kind: "all" })
-  }
-
-  // "Auflösen": only the project goes – its runs and files stay and show in Bild, Video, Code and
-  // All Generations (the feeds go by area, not by project)
-  const handleDissolveProject = (projectId: string) => {
-    projectsStore.remove(projectId)
-    if (view.kind === "project" && view.projectId === projectId)
-      setView({ kind: "all" })
-  }
-
   const handleCancel = useCallback(() => {
     if (!dockBusy || canceling) return
     setCanceling(true)
@@ -1808,15 +1779,6 @@ export function StudioTemplate({
         }
         view={view}
         onViewChange={setView}
-        projects={projects}
-        onCreateProject={(name) =>
-          setView({ kind: "project", projectId: projectsStore.create(name).id })
-        }
-        onRenameProject={(id, name) => projectsStore.rename(id, name)}
-        onPinProject={(id, pinned) => projectsStore.setPinned(id, pinned)}
-        onHideProject={(id, hidden) => projectsStore.setHidden(id, hidden)}
-        onDissolveProject={handleDissolveProject}
-        onDeleteProject={handleDeleteProject}
         collapsed={collapsed}
         onCollapsedChange={setCollapsed}
         busy={busy}

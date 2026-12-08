@@ -1,8 +1,7 @@
-/* eslint-disable @next/next/no-img-element */
 "use client"
 
 /**
- * Die Seitenleiste: alle Bereiche (StudioView, WORK_SURFACES), Abläufe der Werkstatt, Projekte, Maschinen
+ * Die Seitenleiste: alle Bereiche (StudioView, WORK_SURFACES), Abläufe der Werkstatt, Maschinen (der Bereich „Projekte“ ist seit 08.12.2026 entfernt, Hendrik)
  * (dieser PC / kiste). Ein neuer Bereich wird hier eingetragen und in layouts/studio.tsx angezeigt
  * (siehe ARCHITEKTUR.md).
  */
@@ -57,8 +56,7 @@ import {
 import { cn } from "@/lib/utils"
 
 import { IconTile, type IconTileGradient } from "./icon-tile"
-import type { MyProjectsProject } from "./my-projects"
-import { ProjectActions, ProjectCreateModal } from "./project-dialogs"
+import { ProjectActions } from "./project-dialogs"
 import { AddEntryButton, AddEntryDialog, EntryIcon } from "./workshop-entries"
 
 /** The sidebar's scroll bar only while it scrolls (Hendrik 21.11.2026): not even on hover.
@@ -149,16 +147,6 @@ export interface StudioSidebarProps {
   logo?: ReactNode
   view: StudioView
   onViewChange: (view: StudioView) => void
-  projects: MyProjectsProject[]
-  onCreateProject: (name: string) => void | Promise<void>
-  onRenameProject: (projectId: string, name: string) => void | Promise<void>
-  onDeleteProject: (projectId: string) => void | Promise<void>
-  /** "Anheften": on top of the list, and it stays when „Projekte“ is folded in */
-  onPinProject?: (projectId: string, pinned: boolean) => void
-  /** "Archivieren": below the others, with the archive box – nothing is deleted */
-  onHideProject?: (projectId: string, hidden: boolean) => void
-  /** "Auflösen": the project leaves the list for good, its generations stay */
-  onDissolveProject?: (projectId: string) => void
   collapsed: boolean
   onCollapsedChange: (collapsed: boolean) => void
   /** Workspaces with a running generation (see `workspaceKey`): they get the
@@ -682,13 +670,6 @@ export function StudioSidebar({
   logo,
   view,
   onViewChange,
-  projects,
-  onCreateProject,
-  onRenameProject,
-  onDeleteProject,
-  onPinProject,
-  onHideProject,
-  onDissolveProject,
   collapsed,
   onCollapsedChange,
   busy = [],
@@ -778,9 +759,6 @@ export function StudioSidebar({
   const offenGespeichert = useSeitenleisteKlappen((state) => state.offen)
   const setWorkflowsOffen = useSeitenleisteKlappen((state) => state.setOffen)
   const workflowsOffen = awake && offenGespeichert
-  const projekteGespeichert = useSeitenleisteKlappen((state) => state.projekteOffen)
-  const setProjekteOffen = useSeitenleisteKlappen((state) => state.setProjekteOffen)
-  const projekteOffen = awake && projekteGespeichert
   // the folding moves only after the page woke up – the remembered state stands there at once
   const [bereit, setBereit] = useState(false)
   useEffect(() => {
@@ -963,17 +941,6 @@ export function StudioSidebar({
       />
     </>
   )
-  // Projekte like the workflows (Hendrik 03.12.2026): pinned first, then the rest, the archived ones
-  // below; folded in only the pinned ones (and the one being looked at, so it never vanishes)
-  const projektSichtbar = (p: MyProjectsProject) =>
-    projekteOffen ||
-    (!p.hidden && !!p.pinned) ||
-    (view.kind === "project" && view.projectId === p.id)
-  const projektOrdnung = [
-    ...projects.filter((p) => !p.hidden && p.pinned),
-    ...projects.filter((p) => !p.hidden && !p.pinned),
-    ...projects.filter((p) => p.hidden),
-  ]
   return (
     <aside
       className={cn(
@@ -1210,110 +1177,6 @@ export function StudioSidebar({
             aufText="Ausklappen – alle Abläufe, auch die archivierten, und das Plus für neue"
           />
           {workshop}
-        </div>
-
-        <div className="flex flex-col">
-          <KlappKopf
-            titel="Projekte"
-            offen={projekteOffen}
-            collapsed={collapsed}
-            onToggle={() => setProjekteOffen(!projekteOffen)}
-            zuText="Einklappen – nur die angehefteten Projekte bleiben stehen"
-            aufText="Ausklappen – alle Projekte, auch die archivierten, und das Plus für neue"
-          />
-          {projektOrdnung.map((project) => (
-            <Klappe
-              key={project.id}
-              offen={projektSichtbar(project)}
-              animiert={bereit}
-            >
-              <Row
-                collapsed={collapsed}
-                selected={
-                  view.kind === "project" && view.projectId === project.id
-                }
-                onClick={() =>
-                  onViewChange({ kind: "project", projectId: project.id })
-                }
-                ariaLabel={
-                  project.name +
-                  (project.pinned ? " (angeheftet)" : "") +
-                  (project.hidden ? " (archiviert)" : "")
-                }
-                start={
-                  // archived: the archive box with the green „Freigeben“; no red pin any more
-                  project.hidden ? (
-                    <FreigebenSymbol
-                      collapsed={collapsed}
-                      title={project.name}
-                      onFreigeben={
-                        onHideProject
-                          ? () => onHideProject(project.id, false)
-                          : undefined
-                      }
-                    />
-                  ) : (
-                    <span className="flex size-6 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-white/5 text-[11px] font-semibold text-muted-foreground">
-                      {project.cover ? (
-                        <img
-                          src={project.cover}
-                          alt=""
-                          className="size-full object-cover"
-                        />
-                      ) : (
-                        project.name.slice(0, 1).toUpperCase()
-                      )}
-                    </span>
-                  )
-                }
-                title={project.name}
-                meta={project.generationCount.toLocaleString("de-DE")}
-                action={
-                  <ProjectActions
-                    projectName={project.name}
-                    pinned={project.pinned}
-                    hidden={project.hidden}
-                    onPin={
-                      onPinProject
-                        ? (pinned) => onPinProject(project.id, pinned)
-                        : undefined
-                    }
-                    onHide={
-                      onHideProject
-                        ? (hidden) => onHideProject(project.id, hidden)
-                        : undefined
-                    }
-                    onDissolve={
-                      onDissolveProject
-                        ? () => onDissolveProject(project.id)
-                        : undefined
-                    }
-                    onRename={(name) => onRenameProject(project.id, name)}
-                    onDelete={() => onDeleteProject(project.id)}
-                  />
-                }
-              />
-            </Klappe>
-          ))}
-          <Klappe offen={projekteOffen} animiert={bereit}>
-            {projects.length === 0 && !collapsed ? (
-              <p className="px-1.5 py-1 text-xs text-muted-foreground">
-                Noch keine Projekte.
-              </p>
-            ) : null}
-            <div className="pt-0.5">
-              <ProjectCreateModal
-                onCreate={onCreateProject}
-                trigger={
-                  <AddEntryButton
-                    collapsed={collapsed}
-                    label="Neues Projekt"
-                    title="Neues Projekt anlegen"
-                  />
-                }
-              />
-            </div>
-          </Klappe>
         </div>
       </nav>
 
