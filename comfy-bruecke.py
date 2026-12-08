@@ -582,6 +582,42 @@ def vivix_guthaben(frisch=False):
     return wert
 
 
+def vivix_schluessel_aendern(daten):
+    """Rechner-Menü (Hendrik 08.12.2026): Vivix-Schlüssel löschen oder neu eintragen. Ein neuer Schlüssel wird erst
+    bei Vivix geprüft und nur behalten, wenn Vivix ihn kennt. Der Schlüssel geht nie zurück ans Studio."""
+    if ON_KISTE:
+        raise ValueError("Den Vivix-Schlüssel gibt es nur auf dem PC.")
+    vivix_guthaben_cache.update(zeit=0.0, wert=None)
+    if daten.get("loeschen") is True:
+        try:
+            os.unlink(VIVIX_SCHLUESSEL)
+        except FileNotFoundError:
+            pass
+        return {"schluessel": False}
+    neu = str(daten.get("schluessel") or "").strip()
+    if not 20 <= len(neu) <= 300 or any(not 32 < ord(z) < 127 for z in neu):
+        raise ValueError("Das sieht nicht wie ein Vivix-Schlüssel aus (nur Buchstaben, Ziffern und Zeichen, "
+                         "keine Leerzeichen).")
+    if vivix_schluessel():
+        raise ValueError("Es ist schon ein Vivix-Schlüssel eingetragen. Bitte erst den alten löschen.")
+    os.makedirs(os.path.dirname(VIVIX_SCHLUESSEL), mode=0o700, exist_ok=True)
+    zwischen = VIVIX_SCHLUESSEL + ".neu"
+    try:
+        os.unlink(zwischen)
+    except FileNotFoundError:
+        pass
+    fd = os.open(zwischen, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(neu + "\n")
+    os.replace(zwischen, VIVIX_SCHLUESSEL)
+    stand = vivix_guthaben(frisch=True)
+    if "(10003:" in str(stand.get("fehler") or ""):
+        os.unlink(VIVIX_SCHLUESSEL)
+        vivix_guthaben_cache.update(zeit=0.0, wert=None)
+        raise ValueError("Vivix kennt diesen Schlüssel nicht. Es wurde nichts gespeichert.")
+    return stand
+
+
 def vivix_hochladen(url, art="images"):
     """Eine Datei der Brücke (…/files/…) zu Vivix hochladen; zurück kommt die öffentliche Vivix-Adresse."""
     pfad = url_to_path(url)
@@ -14687,6 +14723,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: (cancel(parts[1]), self.send_json(202, {"status": "canceled"})))
         if path == "/local/state":
             return self.guarded(lambda: self.send_json(200, change_state(self.read_body())))
+        if path == "/local/vivix/schluessel":  # Rechner-Menü: Schlüssel löschen oder neu eintragen
+            return self.guarded(lambda: self.send_json(200, vivix_schluessel_aendern(self.read_body())))
         if path == "/local/einstellungen":
             return self.guarded(lambda: self.send_json(200, change_settings(self.read_body())))
         if path == "/local/app-symbole":

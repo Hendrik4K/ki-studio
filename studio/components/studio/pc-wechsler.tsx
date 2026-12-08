@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react"
 import { cn } from "cn"
-import { Check, ChevronUp, Cloud, Eye, HardDrive, Loader2, Monitor, Server } from "lucide-react"
+import { Check, ChevronUp, Eye, HardDrive, Loader2, Monitor, Server } from "lucide-react"
 
 import {
   DropdownMenu,
@@ -21,7 +21,7 @@ import {
 } from "@/components/studio/kiste-gpu-kurve"
 import { useRolle } from "@/lib/studio/use-fernansicht"
 import { useVivixGuthaben } from "@/lib/studio/use-vivix-guthaben"
-import { credits } from "@/lib/studio/vivix-preise"
+import { VivixMenuZeile, VivixSchluesselDialog } from "@/components/studio/vivix-schluessel"
 import { AUF_KISTE, PC_STUDIO } from "@/lib/studio/zugang-namen"
 
 type Verbindung = { dot: string; text: string; tone: string; detail: string }
@@ -103,6 +103,7 @@ export function PcWechsler({
   const [verbindet, setVerbindet] = useState(false)
   const [fehler, setFehler] = useState<string | null>(null)
   const [aufgeklappt, setAufgeklappt] = useState(false)
+  const [schluesselDialog, setSchluesselDialog] = useState(false)
   const wegTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Auf kiste darf nur die Fernansicht und wer davor sitzt den Zustand abfragen (nicht das Zuschauerfenster).
@@ -353,18 +354,14 @@ export function PcWechsler({
         )}
       </DropdownMenuItem>
       {onVivix ? (
-        <DropdownMenuItem onClick={onVivix}>
-          <Cloud /> Vivix-Cloud
-          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-            {vivix?.schluessel === false
-              ? "Schlüssel fehlt"
-              : typeof vivix?.W === "number"
-                ? `${credits(vivix.W)} W · ${credits(vivix.A ?? 0)} A`
-                : vivix?.fehler
-                  ? "nicht erreichbar"
-                  : "…"}
-          </span>
-        </DropdownMenuItem>
+        <VivixMenuZeile
+          vivix={vivix}
+          onVivix={onVivix}
+          onHinzufuegen={() => {
+            setOffen(false)
+            setSchluesselDialog(true)
+          }}
+        />
       ) : null}
       {fehler ? <p className="max-w-72 px-2 py-1 text-xs text-red-300">{fehler}</p> : null}
       {gpuBereich}
@@ -407,6 +404,7 @@ export function PcWechsler({
           </DropdownMenuTrigger>
           {menue}
         </DropdownMenu>
+        <VivixSchluesselDialog open={schluesselDialog} onOpenChange={setSchluesselDialog} />
       </div>
     )
 
@@ -448,6 +446,7 @@ export function PcWechsler({
           </span>
         ) : null}
       </div>
+      <VivixSchluesselDialog open={schluesselDialog} onOpenChange={setSchluesselDialog} />
     </div>
   )
 }

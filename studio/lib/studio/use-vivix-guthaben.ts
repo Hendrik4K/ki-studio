@@ -27,6 +27,12 @@ export function vivixGuthabenNeu(): void {
     })
 }
 
+/** Neuen Stand direkt setzen (nach Löschen oder Eintragen des Schlüssels im Rechner-Menü). */
+export function vivixGuthabenSetzen(neu: VivixGuthaben): void {
+  stand = neu
+  hoerer.forEach((h) => h())
+}
+
 function abonnieren(h: () => void) {
   hoerer.add(h)
   return () => hoerer.delete(h)
