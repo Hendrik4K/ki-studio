@@ -14,15 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { PointerEvent as ReactPointerEvent } from "react"
-import {
-  Camera,
-  Loader2,
-  Plus,
-  Radio,
-  Save,
-  Square,
-  Trash2,
-} from "lucide-react"
+import { Loader2, Plus, Save, Square, Trash2 } from "lucide-react"
 
 import {
   cancelBlenderModel,
@@ -313,7 +305,6 @@ export function ShotPlanerBlock({
   // nur EIN Live-Bild im Studio (live-vorschau.ts): Einschalten schaltet die anderen aus
   const liveAn = useLiveAn(flowId, block.id)
   const einschalten = useLiveVorschau((s) => s.einschalten)
-  const ausschalten = useLiveVorschau((s) => s.ausschalten)
   const liveWecken = () => {
     if (!liveAn && sitzung) einschalten(flowId, block.id)
   }
@@ -547,48 +538,11 @@ export function ShotPlanerBlock({
       // Regler, Listen und das Blatt: Ziehen darin bewegt nicht den Baustein
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {/* Kopf: Live-Schalter oben links, dazu der gewählte Platz */}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          disabled={!sitzung}
-          aria-pressed={liveAn}
-          onClick={() =>
-            liveAn
-              ? ausschalten(flowId)
-              : sitzung && einschalten(flowId, block.id)
-          }
-          title={
-            liveAn
-              ? "Live-Bild ausschalten – Blender gibt die Grafikkarte frei"
-              : "Live-Bild einschalten (schaltet andere Live-Bilder aus)"
-          }
-          className={cn(
-            "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors disabled:opacity-40",
-            liveAn
-              ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-200"
-              : "border-white/12 text-q-text-secondary hover:text-foreground"
-          )}
-        >
-          <Radio className="size-3" />
-          {liveAn ? "Live an" : "Live aus"}
-        </button>
-        <Camera className="size-4 text-q-text-secondary" />
-        <span className={TITEL}>
-          Kamera{aktiv ? ` · Platz ${aktivIndex + 1}` : ""}
-        </span>
-        {geaendert ? (
-          <span className="text-[11px] text-amber-200/90">
-            geändert – noch nicht gespeichert
-          </span>
-        ) : null}
-      </div>
-      <div className="grid grid-cols-[15rem_minmax(0,1.15fr)_minmax(0,1.6fr)] items-start gap-3">
+      <div className="grid grid-cols-[15rem_minmax(0,1.15fr)_minmax(0,1.6fr)] items-stretch gap-3">
         {/* 1 – Shot-Liste */}
-        {/* 2 – Shot-Liste */}
         <section className={FELD} aria-label="Shot-Liste">
           <span className={TITEL}>Shot-Liste</span>
-          <ol className="flex max-h-[34rem] flex-col gap-1 overflow-y-auto pr-1">
+          <ol className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pr-1">
             {shots.map((s, i) => {
               const gewaehlt = s.id === aktiv?.id
               return (
@@ -673,7 +627,7 @@ export function ShotPlanerBlock({
           <div className="grid grid-cols-[minmax(0,1fr)_16rem] gap-3">
             <div className="flex min-w-0 flex-col gap-2">
               <span className={TITEL}>Ausschnitt</span>
-              <div className="flex h-[30rem] items-center justify-center">
+              <div className="flex h-[36rem] items-center justify-center">
                 <div
                   className="relative flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-md border border-white/10 bg-[#3a3936]"
                   style={{
@@ -713,6 +667,22 @@ export function ShotPlanerBlock({
                   />
                 </div>
               </div>
+              {aktiv && k ? (
+                <>
+                  <ChipZeile
+                    label="Ziel"
+                    werte={ZIELE.map((z) => ({ wert: z.id, text: z.text }))}
+                    wert={zielWahl(k)}
+                    disabled={disabled}
+                    onWahl={(wahl) => aendern(zielSetzen(wahl))}
+                  />
+                  <FormatZeile
+                    format={k.format}
+                    disabled={disabled}
+                    onFormat={(format) => aendern({ format })}
+                  />
+                </>
+              ) : null}
               <button
                 type="button"
                 disabled={disabled || !aktiv || (!geaendert && !live.bild)}
@@ -728,7 +698,14 @@ export function ShotPlanerBlock({
               </button>
             </div>
             <div className="flex min-w-0 flex-col gap-2">
-              <span className={TITEL}>Kamera</span>
+              <span className={TITEL}>
+                Kamera{aktiv ? ` · Platz ${aktivIndex + 1}` : ""}
+              </span>
+              {geaendert ? (
+                <span className="text-[11px] text-amber-200/90">
+                  geändert – noch nicht gespeichert
+                </span>
+              ) : null}
               {aktiv && k ? (
                 <>
                   <div className="flex flex-col gap-1">
@@ -797,18 +774,6 @@ export function ShotPlanerBlock({
                       onChange={(brennweite) => aendern({ brennweite })}
                     />
                   </div>
-                  <ChipZeile
-                    label="Ziel"
-                    werte={ZIELE.map((z) => ({ wert: z.id, text: z.text }))}
-                    wert={zielWahl(k)}
-                    disabled={disabled}
-                    onWahl={(wahl) => aendern(zielSetzen(wahl))}
-                  />
-                  <FormatZeile
-                    format={k.format}
-                    disabled={disabled}
-                    onFormat={(format) => aendern({ format })}
-                  />
                 </>
               ) : (
                 <p className="text-q-caption-sm-regular text-q-text-secondary">
@@ -821,11 +786,23 @@ export function ShotPlanerBlock({
 
         {/* 3 – Blatt 16:9 */}
         <section className={FELD} aria-label="Blatt 16:9">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <span className={TITEL}>Blatt 16:9</span>
-            <span className="text-[11px] text-q-text-secondary">
-              Plätze ziehen zum Verschieben, Ecke rechts unten zum Vergrößern
-            </span>
+            <span className="flex-1" />
+            <button
+              type="button"
+              disabled={disabled || shots.length >= MAX_SHOTS}
+              onClick={hinzufuegen}
+              className={KNOPF}
+              title={
+                shots.length >= MAX_SHOTS
+                  ? `Höchstens ${MAX_SHOTS} Plätze`
+                  : "Neuer Platz mit der Kamera des gewählten"
+              }
+            >
+              <Plus className="size-3.5" />
+              Platz hinzufügen
+            </button>
             <span className="flex-1" />
             {rendern ? (
               <span
@@ -844,20 +821,7 @@ export function ShotPlanerBlock({
                 {fertigRender} von {shots.length} gerendert
               </span>
             ) : null}
-            <button
-              type="button"
-              disabled={disabled || shots.length >= MAX_SHOTS}
-              onClick={hinzufuegen}
-              className={KNOPF}
-              title={
-                shots.length >= MAX_SHOTS
-                  ? `Höchstens ${MAX_SHOTS} Plätze`
-                  : "Neuer Platz mit der Kamera des gewählten"
-              }
-            >
-              <Plus className="size-3.5" />
-              Platz hinzufügen
-            </button>
+
             {renderLaeuft ? (
               <button type="button" onClick={renderAbbrechen} className={KNOPF}>
                 <Square className="size-3.5" />
@@ -976,6 +940,10 @@ export function ShotPlanerBlock({
               )
             })}
           </div>
+          <p className="text-center text-[13.5px] text-zinc-300">
+            Plätze ziehen zum Verschieben · gelbe Ecke rechts unten ziehen zum
+            Vergrößern · Mülleimer leert den Platz
+          </p>
           {!sitzung ? (
             <p className="text-q-caption-sm-regular text-q-text-secondary">
               Für das Live-Bild und „Shots rendern“ links im Baustein
@@ -1004,7 +972,7 @@ function LiveHinweis({
   const text = !sitzung
     ? "Erst eine Blender-Figur verbinden"
     : !an
-      ? "Live-Bild ist aus – „Live aus“ oben anklicken oder einen Regler bewegen"
+      ? "Live-Bild ist aus – „Live-Blender“ oben links einschalten oder einen Regler bewegen"
       : null
   if (text)
     return (
@@ -1178,6 +1146,54 @@ function FormatZeile({
           </span>
         ) : null}
       </div>
+    </div>
+  )
+}
+
+/**
+ * Live-Blender oben links im Kopf des Shot-Planers – derselbe runde Schalter wie in der Beleuchtung
+ * (Hendrik 08.12.2026). Nur ein Live-Bild im Studio: Einschalten schaltet die anderen aus.
+ */
+export function ShotLiveKopf({ block }: { block: FlowBlock }) {
+  const flowId = useFashionFlows((s) => s.active)
+  const an = useLiveAn(flowId, block.id)
+  const live = useLiveVorschau.getState
+  return (
+    // der Kopf verschiebt den Baustein: der Schalter schaltet nur
+    <div
+      className="relative z-10 flex items-center"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        role="switch"
+        aria-checked={an}
+        onClick={() =>
+          an ? live().ausschalten(flowId) : live().einschalten(flowId, block.id)
+        }
+        title="Live-Blender: das Clay-Bild im Ausschnitt folgt jeder Kamera-Änderung – Ausschalten gibt die Grafikkarte frei"
+        className="flex items-center gap-2.5"
+      >
+        <span
+          aria-hidden
+          className={cn(
+            "relative h-6 w-11 shrink-0 rounded-full border transition-colors",
+            an
+              ? "border-[#e87d0d] bg-[#e87d0d] shadow-[0_0_12px_rgba(232,125,13,0.5)]"
+              : "border-[#e87d0d] bg-white/[0.12]"
+          )}
+        >
+          <span
+            className={cn(
+              "absolute top-0.5 size-[18px] rounded-full shadow transition-[left,background-color]",
+              an ? "left-[22px] bg-white" : "left-0.5 bg-[#8a8a8e]"
+            )}
+          />
+        </span>
+        <span className="text-[14px] font-bold text-[#f0a050]">
+          Live-Blender
+        </span>
+      </button>
     </div>
   )
 }

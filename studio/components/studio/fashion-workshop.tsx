@@ -321,7 +321,7 @@ import {
 } from "./kamera-weg-block"
 import { BlendeEditor, BlendeInfo } from "./blenden-leiste"
 import { KameraBogenEditor } from "./kamera-bogen-block"
-import { ShotPlanerBlock } from "./shot-planer-block"
+import { ShotLiveKopf, ShotPlanerBlock } from "./shot-planer-block"
 import {
   kameraFuerShot,
   KameraSkizzeEditor,
@@ -6413,6 +6413,10 @@ function BlockCard({
         block.kind === "objektivwechsel" ? (
           // Brennweiten-Studio: the series on or off, left in the header (Hendrik 19.11.2026)
           <ReiheSchalter block={block} disabled={running} onPatch={onPatch} />
+        ) : null}
+        {block.kind === "chshots" ? (
+          // Shot-Planer: Live-Blender oben links im Kopf, wie bei der Beleuchtung (Hendrik 08.12.2026)
+          <ShotLiveKopf block={block} />
         ) : null}
         {block.kind === "lichter" ? (
           // Tutorial Licht: Live-Blender left in the header, on the line of „Beleuchtung“ (Hendrik 19.11.2026)
