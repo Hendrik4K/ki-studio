@@ -3456,7 +3456,7 @@ SHOT_MISCHUNG_STOFF = ("The suit is real tailored matte wool fabric with a fine 
 # Ausschnitte als Anteile (links, oben, rechts, unten) – getestet an 1024er-Bildern
 SHOT_MISCHUNG_REF_ENG = (0.305, 0.088, 0.695, 0.479)       # Fotomodell-Gesicht für Gesicht 35°, Kette, Hand
 SHOT_MISCHUNG_REF_SEHRENG = (0.329, 0.103, 0.671, 0.444)   # … für „Gesicht vorne“ (auf 700 px)
-SHOT_MISCHUNG_VORNE_RENDER = (0.256, 0.020, 0.744, 0.508)  # „Gesicht vorne“: Render eng (auf 1024 px)
+SHOT_MISCHUNG_VORNE_RENDER = (0.0, 0.0, 1.0, 1.0)  # „Gesicht vorne“: Render ganz (schon eng), auf 1024 px
 SHOT_MISCHUNG_VORNE_FREI = (0.148, 0.029, 0.852, 0.840)    # … danach freigestellt beschnitten
 SHOT_MISCHUNG_VORNE_AUSBLENDEN = (0.674, 0.830)            # … Hals weich ausblenden (Anteile der Höhe)
 SHOT_MISCHUNG_LISTE = os.path.join(OUTPUT_DIR, "studio", "shot-mischung.json")  # Bilder, die schon Mischung sind
@@ -3693,6 +3693,8 @@ def run_shot_blatt(job, shots, figur, titel):
                             "seed": SHOT_BLATT_SEED, "resolution": "1 MP", "_uebersetzen": not mischung}
                 if mischung:
                     if ist_vorne:
+                        # der Shot-Planer rendert „Gesicht vorne“ schon eng um den Kopf (Rahmen 84–100 %); nur
+                        # auf 1024 px bringen – ein zweiter Zuschnitt ließ nur Stirn und Augen übrig (08.12.2026)
                         veredeln["source_image_url"] = pattern_link(shot_ausschnitt(
                             s["bild"], SHOT_MISCHUNG_VORNE_RENDER, "gesicht-vorne-eng", 1024))
                     ref = (modell["sehreng"] if ist_vorne else
