@@ -671,6 +671,12 @@ def flaechenlicht(name, richtung, ziel, abstand, energie, groesse, farbe=(1, 1, 
     licht.color = farbe
     obj.location = ziel + richtung.normalized() * abstand
     obj.rotation_euler = (ziel - obj.location).to_track_quat("-Z", "Y").to_euler()
+    # Hendrik 08.12.2026: die runden Leuchtflächen spiegelten sich als „Softboxen“ in der Brille – die Lampen
+    # leuchten weiter, erscheinen aber in keiner Spiegelung mehr (Cycles: Sichtbarkeit, EEVEE: Glanzanteil)
+    if hasattr(obj, "visible_glossy"):
+        obj.visible_glossy = False
+    if hasattr(licht, "specular_factor"):
+        licht.specular_factor = 0.0
     return obj
 
 
