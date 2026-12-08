@@ -121,6 +121,9 @@ export function useMausSteuerung<K>({
     griffe: {
       onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(),
       onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+        // a new press: the drag before it is over – else the click on a button in the picture (Normal, Fein,
+        // „Zurück“) would still be swallowed as the end of that drag (Hendrik 08.12.2026)
+        gezogen.current = false
         if (!kamera || aus || (e.button !== 0 && e.button !== 2)) return
         if ((e.target as HTMLElement).closest("button,input,select,label"))
           return
@@ -209,7 +212,8 @@ export function NochLeer({ className }: { className?: string }) {
   )
 }
 
-/** „Zurück“ oben rechts im Bild: zur Ausgangs-Kamera. */
+/** „Zurück“ oben rechts im Bild: zur Ausgangs-Kamera – nur der rote Pfeil, ohne Kasten; unter der Maus wächst er
+    (Hendrik 08.12.2026). */
 export function ZurueckKnopf({
   onClick,
   title = "Zurück zur Ausgangs-Kamera",
@@ -228,11 +232,11 @@ export function ZurueckKnopf({
       title={title}
       onClick={onClick}
       className={cn(
-        "absolute top-2 right-2 z-20 inline-flex size-7 animate-in items-center justify-center rounded-md border border-red-300/40 bg-red-600/90 text-white shadow-md backdrop-blur transition-colors duration-200 fade-in hover:bg-red-500 disabled:opacity-50",
+        "absolute top-2 right-2 z-20 inline-flex size-7 animate-in items-center justify-center text-red-500 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] transition-transform duration-200 fade-in hover:scale-150 hover:text-red-400 focus-visible:scale-150 disabled:opacity-50 disabled:hover:scale-100",
         className
       )}
     >
-      <RotateCcw className="size-[18px]" strokeWidth={2.5} />
+      <RotateCcw className="size-[20px]" strokeWidth={3} />
       <span className="sr-only">{title}</span>
     </button>
   )

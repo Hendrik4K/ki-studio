@@ -1131,6 +1131,56 @@ export function useNahbild({
 
 const nieAendern = () => () => {}
 
+/** what is happening, bottom middle in the picture (Hendrik 08.12.2026: lila, gone when done) */
+const STATUS_LILA = "#d8b4fe"
+
+/**
+ * The loading circle in the middle of the close-up (Hendrik 08.12.2026): it fills with Blender's samples
+ * („… 7 von 16“); before them it turns.
+ */
+function LadeKreis({ text }: { text?: string | null }) {
+  const m = /(\d+) von (\d+)/.exec(text ?? "")
+  const anteil = m ? Number(m[1]) / Math.max(1, Number(m[2])) : null
+  const R = 16
+  const U = 2 * Math.PI * R
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-0 flex items-center justify-center"
+    >
+      <svg
+        viewBox="0 0 44 44"
+        className={cn(
+          "size-12 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]",
+          anteil === null ? "animate-spin" : "-rotate-90"
+        )}
+      >
+        <circle cx="22" cy="22" r={R + 4} fill="rgba(0,0,0,0.45)" />
+        <circle
+          cx="22"
+          cy="22"
+          r={R}
+          fill="none"
+          stroke="rgba(255,255,255,0.22)"
+          strokeWidth="4"
+        />
+        <circle
+          cx="22"
+          cy="22"
+          r={R}
+          fill="none"
+          stroke="#e87d0d"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeDasharray={U}
+          strokeDashoffset={U * (1 - (anteil ?? 0.25))}
+          className="transition-[stroke-dashoffset] duration-300"
+        />
+      </svg>
+    </div>
+  )
+}
+
 /**
  * The close-up in place of the Vorlage's picture: „Schnell | Normal | Fein“ top left, „Zurücksetzen“ top right once
  * the view is turned; under the mouse a dial at the bottom turns the camera round the piece (dragging the picture
@@ -1147,6 +1197,7 @@ export function NahBild({
   speed,
   zieht,
   onZurueck,
+  nebenbei,
 }: {
   stand: NahStand
   /** what is shown: the piece's name, or „Ganze Figur“ */
@@ -1164,6 +1215,9 @@ export function NahBild({
   zieht?: boolean
   /** „Zurück“ top right: the camera back to the start (only given when it was moved) */
   onZurueck?: () => void
+  /** what else Blender does for this page right now (e.g. „Blender zeichnet das Vorlagenbild … Sample 1 von 32“) –
+      shown in the picture with the close-up's own status */
+  nebenbei?: string | null
 }) {
   const webgl = useSyncExternalStore(nieAendern, webglMoeglich, () => false)
   // the camera of the Blender picture shown: Speed is drawn while the camera differs from it, the mouse is down
@@ -1230,7 +1284,9 @@ export function NahBild({
         </>
       ) : (
         <span className="absolute inset-0 flex items-center justify-center px-6 text-center text-[11px] text-q-text-tertiary">
-          {stand.fehler ? "" : "Das Nahbild wird vorbereitet …"}
+          {stand.fehler || stand.laeuft || nebenbei
+            ? ""
+            : "Das Nahbild wird vorbereitet …"}
         </span>
       )}
       {speed && kamera && webgl ? (
@@ -1293,8 +1349,42 @@ export function NahBild({
         </span>
       ) : null}
 
-      {/* bottom: what is shown and how far it is; under the mouse the dial */}
-      <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2 pt-6 pb-1.5">
+      {/* Hendrik 08.12.2026: while something loads, the circle in the middle and bottom middle in lila what is
+          happening – gone when it is done */}
+      {stand.laeuft || nebenbei ? (
+        <LadeKreis text={stand.laeuft ? stand.text : nebenbei} />
+      ) : null}
+
+      {/* bottom: the status; for a piece its name and under the mouse the dial */}
+      <div
+        className={cn(
+          "absolute inset-x-0 bottom-0 flex flex-col gap-1 px-2 pt-6 pb-1.5",
+          !kamera &&
+            "bg-gradient-to-t from-black/85 via-black/50 to-transparent"
+        )}
+      >
+        {[
+          speedZeigen
+            ? "Speed – Blender folgt nach dem Loslassen"
+            : stand.laeuft
+              ? stand.text
+              : null,
+          nebenbei,
+        ]
+          .filter((t): t is string => !!t)
+          .map((t) => (
+            <span
+              key={t}
+              role="status"
+              className="animate-in truncate text-center text-[11px] font-semibold duration-200 fade-in"
+              style={{
+                color: STATUS_LILA,
+                textShadow: "0 1px 3px rgba(0,0,0,0.95)",
+              }}
+            >
+              {t}
+            </span>
+          ))}
         <label
           className={cn(
             "flex items-center gap-1.5 text-[10px] text-white opacity-0 transition-opacity duration-200 group-focus-within/nah:opacity-100 group-hover/nah:opacity-100",
@@ -1316,19 +1406,12 @@ export function NahBild({
             {drehung}°
           </span>
         </label>
-        <div className="flex min-h-4 items-center gap-1.5 text-[10px]">
-          <span className="truncate font-semibold text-white">{titel}</span>
-          {speedZeigen ? (
-            <span className="ml-auto shrink-0 text-[#f0c090]">
-              Speed – Blender folgt nach dem Loslassen
-            </span>
-          ) : stand.laeuft ? (
-            <span className="ml-auto flex shrink-0 items-center gap-1 text-[#f0c090]">
-              <Loader2 className="size-3 animate-spin" />
-              {stand.text}
-            </span>
-          ) : null}
-        </div>
+        {/* the whole figure needs no name (Hendrik 08.12.2026); a piece keeps its own */}
+        {kamera ? null : (
+          <span className="truncate text-[10px] font-semibold text-white">
+            {titel}
+          </span>
+        )}
         {stand.fehler ? (
           <span className="text-[10px] leading-snug text-red-300">
             {stand.fehler}

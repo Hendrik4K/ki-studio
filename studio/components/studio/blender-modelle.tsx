@@ -1743,6 +1743,7 @@ export function BlenderModelle() {
                       onModus={(m) => useNahModus.getState().setModus(m)}
                       drehung={nahDrehung}
                       onDrehung={nahDrehen}
+                      nebenbei={arbeit}
                       {...(offenesTeil
                         ? {}
                         : {
@@ -1895,7 +1896,8 @@ export function BlenderModelle() {
                   Neu – noch nicht gespeichert.
                 </span>
               )}
-              {arbeit && !(rendert && !nahZeigen) ? (
+              {/* Hendrik 08.12.2026: with the close-up shown, this stands in the picture (NahBild „nebenbei“) */}
+              {arbeit && !rendert && !nahZeigen ? (
                 <span className="flex items-center gap-1.5 text-[11px] text-q-text-secondary">
                   <Loader2 className="size-3.5 animate-spin text-[#e87d0d]" />
                   {arbeit}
