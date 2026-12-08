@@ -70,14 +70,64 @@ const GESICHT: [number, number] = [0.84, 1]
 
 /** Die acht Plätze, mit denen ein neuer Shot-Planer startet. */
 export const STANDARD_SHOTS: PlanShot[] = [
-  shot("vorne", "Vorne", "9:16", 0, 0, [0, 1], 50, { x: 0.02, y: 0.04, w: 0.15, h: 0.92 }),
-  shot("seite", "Seite", "9:16", 90, 0, [0, 1], 50, { x: 0.18, y: 0.04, w: 0.15, h: 0.92 }),
-  shot("hinten", "Hinten", "9:16", 180, 0, [0, 1], 50, { x: 0.34, y: 0.04, w: 0.15, h: 0.92 }),
-  shot("gesicht", "Gesicht vorne", "1:1", 0, 0, GESICHT, 85, { x: 0.51, y: 0.03, w: 0.21, h: 0.43 }),
-  shot("gesicht35", "Gesicht 35°", "1:1", 35, 0, GESICHT, 85, { x: 0.51, y: 0.51, w: 0.21, h: 0.43 }),
-  shot("kette", "Kette", "3:4", 0, 0, [0.71, 0.83], 100, { x: 0.73, y: 0.03, w: 0.25, h: 0.4 }),
-  shot("hand", "Hand", "16:9", 40, 10, [0, 0.14], 85, { x: 0.73, y: 0.48, w: 0.25, h: 0.2 }, "hand_rechts"),
-  shot("schuhe", "Schuhe", "16:9", 25, 20, [0, 0.16], 70, { x: 0.73, y: 0.73, w: 0.25, h: 0.2 }, "fuesse"),
+  shot("vorne", "Vorne", "9:16", 0, 0, [0, 1], 50, {
+    x: 0.02,
+    y: 0.04,
+    w: 0.15,
+    h: 0.92,
+  }),
+  shot("seite", "Seite", "9:16", 90, 0, [0, 1], 50, {
+    x: 0.18,
+    y: 0.04,
+    w: 0.15,
+    h: 0.92,
+  }),
+  shot("hinten", "Hinten", "9:16", 180, 0, [0, 1], 50, {
+    x: 0.34,
+    y: 0.04,
+    w: 0.15,
+    h: 0.92,
+  }),
+  shot("gesicht", "Gesicht vorne", "1:1", 0, 0, GESICHT, 85, {
+    x: 0.51,
+    y: 0.03,
+    w: 0.21,
+    h: 0.43,
+  }),
+  shot("gesicht35", "Gesicht 35°", "1:1", 35, 0, GESICHT, 85, {
+    x: 0.51,
+    y: 0.51,
+    w: 0.21,
+    h: 0.43,
+  }),
+  shot("kette", "Kette", "3:4", 0, 0, [0.71, 0.83], 100, {
+    x: 0.73,
+    y: 0.03,
+    w: 0.25,
+    h: 0.4,
+  }),
+  shot(
+    "hand",
+    "Hand",
+    "16:9",
+    40,
+    10,
+    [0, 0.14],
+    85,
+    { x: 0.73, y: 0.48, w: 0.25, h: 0.2 },
+    "hand_rechts"
+  ),
+  shot(
+    "schuhe",
+    "Schuhe",
+    "16:9",
+    25,
+    20,
+    [0, 0.16],
+    70,
+    { x: 0.73, y: 0.73, w: 0.25, h: 0.2 },
+    "fuesse"
+  ),
 ]
 
 function shot(
@@ -91,10 +141,21 @@ function shot(
   platz: ShotPlatz,
   ziel?: ShotZiel
 ): PlanShot {
-  return { id, name, format, winkel, neigung, rahmen, brennweite, platz, ...(ziel ? { ziel } : {}) }
+  return {
+    id,
+    name,
+    format,
+    winkel,
+    neigung,
+    rahmen,
+    brennweite,
+    platz,
+    ...(ziel ? { ziel } : {}),
+  }
 }
 
-const grenze = (w: number, min: number, max: number) => Math.min(max, Math.max(min, w))
+const grenze = (w: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, w))
 
 /** Die Plätze eines Blocks – ohne eigene die acht Standard-Plätze. */
 export function shotsVon(block: { planShots?: PlanShot[] }): PlanShot[] {
@@ -113,7 +174,9 @@ export function verhaeltnis(format: string): [number, number] {
 export function pixelGroesse(format: string, lang: number): [number, number] {
   const [b, h] = verhaeltnis(format)
   const acht = (w: number) => Math.max(64, Math.round(w / 8) * 8)
-  return b >= h ? [acht(lang), acht((lang * h) / b)] : [acht((lang * b) / h), acht(lang)]
+  return b >= h
+    ? [acht(lang), acht((lang * h) / b)]
+    : [acht((lang * b) / h), acht(lang)]
 }
 
 /** Was die Ziel-Chips gerade zeigen. */
@@ -141,6 +204,75 @@ export function rahmenAus(mitte: number, groesse: number): [number, number] {
 /** Mitte und Größe eines Ausschnitts. */
 export function rahmenMitte(rahmen: [number, number]) {
   return { mitte: (rahmen[0] + rahmen[1]) / 2, groesse: rahmen[1] - rahmen[0] }
+}
+
+/* ------------------------------------------------------------------ Maus im Ausschnitt (Hendrik 08.12.2026) */
+
+type MausKamera = Pick<PlanShot, "winkel" | "neigung" | "rahmen" | "brennweite">
+
+/**
+ * Ziehen im Ausschnitt, gerechnet vom Stand beim Drücken (dx/dy in Pixeln seit dem Drücken, `hoehe` = Bildhöhe):
+ * - „hoehe“ (links): waagerecht dreht die Kamera um die Figur (nach rechts gewischt = mehr von links),
+ *   senkrecht fährt sie hoch/runter, ohne zu kippen (nach unten gewischt = höher; der Ausschnitt wandert)
+ * - „neigung“ (rechts): senkrecht kippt die Kamera (nach unten gewischt = mehr von oben)
+ * - „orbit“ (Umschalt + links): frei um die Figur, waagerecht Drehung, senkrecht Neigung
+ * - „fahrt“ (Alt/Strg + links): senkrecht fährt die Kamera auf die Figur zu (nach unten) oder weg
+ */
+export function kameraZiehen(
+  k: MausKamera,
+  art: "hoehe" | "neigung" | "orbit" | "fahrt",
+  dx: number,
+  dy: number,
+  hoehe: number
+): MausKamera {
+  const runde = (w: number) => Math.round(w * 10) / 10
+  const drehen = (w: number) =>
+    runde((((k.winkel + w * 0.4) % 360) + 360) % 360)
+  const kippen = (w: number) =>
+    runde(grenze(k.neigung + w * 0.25, NEIGUNG.min, NEIGUNG.max))
+  const { mitte, groesse } = rahmenMitte(k.rahmen)
+  const aus = {
+    winkel: k.winkel,
+    neigung: k.neigung,
+    rahmen: k.rahmen,
+    brennweite: k.brennweite,
+  }
+  if (art === "hoehe")
+    return {
+      ...aus,
+      winkel: drehen(dx),
+      rahmen: rahmenAus(mitte + (dy / Math.max(1, hoehe)) * groesse, groesse),
+    }
+  if (art === "neigung") return { ...aus, neigung: kippen(dy) }
+  if (art === "orbit")
+    return { ...aus, winkel: drehen(dx), neigung: kippen(dy) }
+  return { ...aus, rahmen: rahmenAus(mitte, groesse * Math.exp(-dy * 0.004)) }
+}
+
+/**
+ * Mausrad im Ausschnitt: echter Zoom – die Brennweite ändert sich, die Kamera bleibt stehen (der Ausschnitt
+ * wächst/schrumpft im selben Maß). `deltaY` < 0 (hineinrollen) = näher heran.
+ */
+export function kameraZoomen(k: MausKamera, deltaY: number): MausKamera {
+  const brennweite = Math.round(
+    grenze(
+      k.brennweite * Math.exp(-deltaY * 0.0015),
+      BRENNWEITE.min,
+      BRENNWEITE.max
+    )
+  )
+  const { mitte, groesse } = rahmenMitte(k.rahmen)
+  return {
+    winkel: k.winkel,
+    neigung: k.neigung,
+    brennweite,
+    rahmen: rahmenAus(mitte, (groesse * k.brennweite) / brennweite),
+  }
+}
+
+/** Die Ausgangs-Kamera eines Platzes für „Zurück“: die Standard-Kamera, für eigene Plätze die gespeicherte. */
+export function ausgangsKamera(s: PlanShot): PlanShot {
+  return STANDARD_SHOTS.find((x) => x.id === s.id) ?? s
 }
 
 /** Die Kamera, wie die Brücke sie für `art: "shot"` liest. */
@@ -174,7 +306,11 @@ export function platzBegrenzen(p: ShotPlatz): ShotPlatz {
 }
 
 /** Ein Platz verschoben (dx, dy als Anteil des Blatts) – die Größe bleibt. */
-export function platzVerschieben(p: ShotPlatz, dx: number, dy: number): ShotPlatz {
+export function platzVerschieben(
+  p: ShotPlatz,
+  dx: number,
+  dy: number
+): ShotPlatz {
   return platzBegrenzen({ ...p, x: p.x + dx, y: p.y + dy })
 }
 
@@ -204,7 +340,12 @@ export function neuerShot(shots: PlanShot[], vorbild?: PlanShot): PlanShot {
     rahmen: [basis.rahmen[0], basis.rahmen[1]],
     brennweite: basis.brennweite,
     ...(basis.ziel ? { ziel: basis.ziel } : {}),
-    platz: platzBegrenzen({ x: 0.5 - breite / 2, y: 0.35, w: breite, h: hoehe }),
+    platz: platzBegrenzen({
+      x: 0.5 - breite / 2,
+      y: 0.35,
+      w: breite,
+      h: hoehe,
+    }),
   }
 }
 
@@ -282,7 +423,12 @@ export function shotArt(s: Pick<PlanShot, "ziel" | "rahmen">): ShotArt {
 /** Wofür die KI-Bilder eines Platzes gelten: sein Render, die Figur und (bei Details) sein Name im Prompt. */
 export function kiKey(s: PlanShot, figur: string): string {
   const art = shotArt(s)
-  return JSON.stringify([s.render ?? "", figur.trim(), art, art === "detail" ? s.name : ""])
+  return JSON.stringify([
+    s.render ?? "",
+    figur.trim(),
+    art,
+    art === "detail" ? s.name : "",
+  ])
 }
 
 /** Die Plätze für POST /local/shot-blatt: nur gerenderte; die alten KI-Bilder nur, wenn sie noch gelten. */

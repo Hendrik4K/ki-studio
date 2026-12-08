@@ -11,7 +11,10 @@ const file = "lib/studio/shot-planer.ts"
 const out = ts.transpileModule(readFileSync(root + file, "utf8"), {
   fileName: file,
   reportDiagnostics: true,
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  compilerOptions: {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.CommonJS,
+  },
 })
 assert.equal(out.diagnostics?.length, 0)
 const context = { exports: {} }
@@ -55,13 +58,20 @@ assert.equal(p.shotKamera(p.STANDARD_SHOTS[0]).ziel, undefined)
 // Plätze verschieben und größer ziehen: bleiben auf dem Blatt
 const a = { x: 0.9, y: 0.9, w: 0.2, h: 0.2 }
 assert.deepEqual({ ...p.platzBegrenzen(a) }, { x: 0.8, y: 0.8, w: 0.2, h: 0.2 })
-assert.deepEqual({ ...p.platzVerschieben({ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, -0.5, 0.1) }, { x: 0, y: 0.2, w: 0.2, h: 0.2 })
+assert.deepEqual(
+  { ...p.platzVerschieben({ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, -0.5, 0.1) },
+  { x: 0, y: 0.2, w: 0.2, h: 0.2 }
+)
 const g = p.platzGroesse({ x: 0.7, y: 0.7, w: 0.2, h: 0.2 }, 0.5, -0.5)
 assert.equal(g.w, 0.3)
 assert.equal(g.h, p.PLATZ_MIN)
 
 // Mülleimer: erst leeren, dann entfernen
-let liste = p.shotAendern(p.STANDARD_SHOTS, "vorne", { vorschau: "/a.png", render: "/b.png", renderFuer: "x" })
+let liste = p.shotAendern(p.STANDARD_SHOTS, "vorne", {
+  vorschau: "/a.png",
+  render: "/b.png",
+  renderFuer: "x",
+})
 assert.equal(liste[0].render, "/b.png")
 liste = p.shotLeeren(liste, "vorne")
 assert.equal(liste.length, 8)
@@ -70,10 +80,19 @@ liste = p.shotLeeren(liste, "vorne")
 assert.equal(liste.length, 7)
 
 // eine neue Kamera macht das Render ungültig, ein neuer Name nicht
-let mit = p.shotAendern(p.STANDARD_SHOTS, "seite", { render: "/r.png", renderFuer: "k" })
-assert.equal(p.shotAendern(mit, "seite", { name: "Profil" })[1].render, "/r.png")
+let mit = p.shotAendern(p.STANDARD_SHOTS, "seite", {
+  render: "/r.png",
+  renderFuer: "k",
+})
+assert.equal(
+  p.shotAendern(mit, "seite", { name: "Profil" })[1].render,
+  "/r.png"
+)
 assert.equal(p.shotAendern(mit, "seite", { winkel: 270 })[1].render, undefined)
-assert.equal(p.shotAendern(mit, "seite", { ziel: undefined })[1].ziel, undefined)
+assert.equal(
+  p.shotAendern(mit, "seite", { ziel: undefined })[1].ziel,
+  undefined
+)
 assert.ok(!("ziel" in p.shotAendern(mit, "seite", { ziel: undefined })[1]))
 
 // neuer Platz: eigene id, Kamera vom Vorbild, auf dem Blatt
@@ -86,16 +105,30 @@ assert.ok(neu.platz.x + neu.platz.w <= 1 && neu.platz.y + neu.platz.h <= 1)
 // Render-Schlüssel hängt an Kamera, Format und Figur
 const s0 = p.STANDARD_SHOTS[0]
 assert.notEqual(p.renderKey(s0, "m1"), p.renderKey(s0, "m2"))
-assert.notEqual(p.renderKey(s0, "m1"), p.renderKey({ ...s0, format: "1:1" }, "m1"))
+assert.notEqual(
+  p.renderKey(s0, "m1"),
+  p.renderKey({ ...s0, format: "1:1" }, "m1")
+)
 assert.equal(p.shotBild({ vorschau: "/v", render: "/r" }), "/r")
 assert.equal(p.shotBild({ vorschau: "/v", render: "/r", ki: "/k" }), "/k")
-assert.equal(p.shotBild({ vorschau: "/v", render: "/r", ki: "/k", frei: "/f" }), "/f")
+assert.equal(
+  p.shotBild({ vorschau: "/v", render: "/r", ki: "/k", frei: "/f" }),
+  "/f"
+)
 
 // Blatt fertigstellen: die Art je Platz
-const arten = Object.fromEntries(p.STANDARD_SHOTS.map((s) => [s.id, p.shotArt(s)]))
+const arten = Object.fromEntries(
+  p.STANDARD_SHOTS.map((s) => [s.id, p.shotArt(s)])
+)
 assert.deepEqual(arten, {
-  vorne: "ganz", seite: "ganz", hinten: "ganz", gesicht: "gesicht", gesicht35: "gesicht",
-  kette: "detail", hand: "hand", schuhe: "fuesse",
+  vorne: "ganz",
+  seite: "ganz",
+  hinten: "ganz",
+  gesicht: "gesicht",
+  gesicht35: "gesicht",
+  kette: "detail",
+  hand: "hand",
+  schuhe: "fuesse",
 })
 assert.equal(p.shotArt({ ziel: "hand_links", rahmen: [0, 1] }), "hand")
 assert.equal(p.shotArt({ rahmen: [0.05, 0.96] }), "ganz")
@@ -103,18 +136,42 @@ assert.equal(p.shotArt({ rahmen: [0.8, 0.95] }), "gesicht")
 assert.equal(p.shotArt({ rahmen: [0.4, 0.7] }), "detail")
 
 // KI-Bilder: gehen mit dem Render, gelten nur für dieselbe Figur
-let ki = p.shotAendern(p.STANDARD_SHOTS, "vorne", { vorschau: "/v", render: "/r", renderFuer: "x" })
-ki = p.shotAendern(ki, "vorne", { ki: "/k", frei: "/f", kiFuer: p.kiKey(ki[0], "Frau") })
+let ki = p.shotAendern(p.STANDARD_SHOTS, "vorne", {
+  vorschau: "/v",
+  render: "/r",
+  renderFuer: "x",
+})
+ki = p.shotAendern(ki, "vorne", {
+  ki: "/k",
+  frei: "/f",
+  kiFuer: p.kiKey(ki[0], "Frau"),
+})
 assert.equal(ki[0].frei, "/f")
 assert.equal(p.shotAendern(ki, "vorne", { name: "Front" })[0].ki, "/k")
-assert.equal(p.shotAendern(ki, "vorne", { render: "/r", renderFuer: "x" })[0].ki, "/k")
-assert.equal(p.shotAendern(ki, "vorne", { render: "/r2", renderFuer: "y" })[0].ki, undefined)
+assert.equal(
+  p.shotAendern(ki, "vorne", { render: "/r", renderFuer: "x" })[0].ki,
+  "/k"
+)
+assert.equal(
+  p.shotAendern(ki, "vorne", { render: "/r2", renderFuer: "y" })[0].ki,
+  undefined
+)
 assert.equal(p.shotAendern(ki, "vorne", { winkel: 10 })[0].frei, undefined)
 assert.equal(p.shotLeeren(ki, "vorne")[0].ki, undefined)
 let auftrag = p.blattShots(ki, "Frau")
 assert.equal(auftrag.length, 1)
-assert.equal(JSON.stringify(auftrag[0]), JSON.stringify({ id: "vorne", name: "Vorne", art: "ganz", bild: "/r",
-  platz: p.STANDARD_SHOTS[0].platz, ki: "/k", frei: "/f" }))
+assert.equal(
+  JSON.stringify(auftrag[0]),
+  JSON.stringify({
+    id: "vorne",
+    name: "Vorne",
+    art: "ganz",
+    bild: "/r",
+    platz: p.STANDARD_SHOTS[0].platz,
+    ki: "/k",
+    frei: "/f",
+  })
+)
 auftrag = p.blattShots(ki, "Mann")
 assert.equal(auftrag[0].ki, undefined)
 assert.equal(auftrag[0].frei, undefined)
@@ -222,6 +279,33 @@ for (const f of BLENDER.faelle) {
   nah(kam.fov, f.fov_y, 1e-3, `Bildwinkel ${was}`)
   nah(kam.near, f.near, 1e-3, `Nahebene ${was}`)
   nah(kam.far, f.far, 0.5, `Fernebene ${was}`)
+}
+
+// Maus im Ausschnitt
+{
+  const k = { winkel: 350, neigung: 0, rahmen: [0.4, 0.6], brennweite: 50 }
+  const h = p.kameraZiehen(k, "hoehe", 50, 100, 400)
+  assert.equal(h.winkel, 10) // nach rechts gewischt: Drehung weiter, über 360 hinaus wieder bei 0
+  assert.deepEqual([...h.rahmen], [0.45, 0.65]) // nach unten gewischt: höher, gleich groß
+  assert.equal(h.neigung, 0)
+  assert.equal(p.kameraZiehen(k, "neigung", 0, 100, 400).neigung, 25)
+  assert.equal(p.kameraZiehen(k, "neigung", 0, 10000, 400).neigung, 60)
+  const o = p.kameraZiehen(k, "orbit", -100, -40, 400)
+  assert.deepEqual([o.winkel, o.neigung], [310, -10])
+  const f = p.kameraZiehen(k, "fahrt", 0, 200, 400)
+  assert.ok(f.rahmen[1] - f.rahmen[0] < 0.2) // nach unten gewischt: näher heran
+  assert.equal((f.rahmen[0] + f.rahmen[1]) / 2, 0.5)
+  const z = p.kameraZoomen(k, -300)
+  assert.ok(z.brennweite > 50)
+  // die Kamera bleibt stehen: Ausschnitt × Brennweite gleich
+  nah((z.rahmen[1] - z.rahmen[0]) * z.brennweite, 0.2 * 50, 0.05, "Zoom")
+  assert.equal(p.kameraZoomen(k, 1e6).brennweite, 24)
+  assert.equal(
+    p.ausgangsKamera({ ...p.STANDARD_SHOTS[3], winkel: 99 }).winkel,
+    0
+  )
+  const eigen = { ...p.STANDARD_SHOTS[0], id: "eigen-1", winkel: 77 }
+  assert.equal(p.ausgangsKamera(eigen).winkel, 77)
 }
 
 console.log("shot-planer: alles gut")

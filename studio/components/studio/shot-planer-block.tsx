@@ -30,6 +30,7 @@ import {
   Loader2,
   Pencil,
   Plus,
+  RotateCcw,
   Save,
   Sparkles,
   Square,
@@ -71,8 +72,11 @@ import {
   STANDARD_SHOTS,
   WINKEL,
   ZIELE,
+  ausgangsKamera,
   blattShots,
   figurInfoLesen,
+  kameraZiehen,
+  kameraZoomen,
   kiKey,
   neuerShot,
   pixelGroesse,
@@ -478,9 +482,9 @@ export function ShotPlanerBlock({
   // ohne WebGL oder wenn Speed scheitert: Clay aus Blender statt eines Fehlerkastens, der Speed-Chip ist dann aus
   const webgl = useSyncExternalStore(nieAendern, webglMoeglich, () => true)
   const speedKaputt = !webgl
-    ? "Speed geht in diesem Browser nicht (kein WebGL) – Clay zeigt das Bild aus Blender."
+    ? "Speed geht gerade nicht: dein Browser hat kein WebGL (meist nach einem Grafik-Absturz). Starte den Browser neu – in Chrome „chrome://restart“ in die Adresszeile. Bis dahin zeigt Clay das Bild aus Blender."
     : speedStand?.fehler
-      ? `Speed klappt gerade nicht (${speedStand.fehler}) – Clay zeigt das Bild aus Blender.`
+      ? `Speed klappt gerade nicht (${speedStand.fehler}). Starte den Browser neu – in Chrome „chrome://restart“ in die Adresszeile. Bis dahin zeigt Clay das Bild aus Blender.`
       : null
   const ansicht: Ansicht =
     ansichtGewaehlt === "speed" && speedKaputt ? "clay" : ansichtGewaehlt
@@ -505,6 +509,36 @@ export function ShotPlanerBlock({
     setEntwurf({ fuer: aktiv.id, k: { ...k, ...teil } })
     liveWecken()
   }
+  // Maus im Ausschnitt (Hendrik 08.12.2026): Ziehen und Rad stellen die Kamera wie die Regler
+  const ausgang = aktiv ? kameraVon(ausgangsKamera(aktiv)) : undefined
+  const zurueckDa = !!k && !!ausgang && !gleich(k, ausgang)
+  const mausZug = useRef<{
+    id: number
+    x: number
+    y: number
+    hoehe: number
+    art: "hoehe" | "neigung" | "orbit" | "fahrt"
+    k: Kamera
+  } | null>(null)
+  const ausschnitt = useRef<HTMLDivElement>(null)
+  const rad = useRef<(e: WheelEvent) => void>(() => {})
+  useEffect(() => {
+    rad.current = (e) => {
+      if (!k || disabled) return
+      e.preventDefault()
+      e.stopPropagation()
+      aendern(kameraZoomen(k, e.deltaY))
+    }
+  })
+  const mitAusschnitt = !!aktiv
+  useEffect(() => {
+    const el = ausschnitt.current
+    if (!el) return
+    // das Rad zoomt die Kamera – nicht die Arbeitsfläche dahinter
+    const drehen = (e: WheelEvent) => rad.current(e)
+    el.addEventListener("wheel", drehen, { passive: false })
+    return () => el.removeEventListener("wheel", drehen)
+  }, [mitAusschnitt])
   const waehlen = (id: string) => {
     if (id === block.planAktiv) return
     onPatch({ planAktiv: id })
@@ -937,7 +971,59 @@ export function ShotPlanerBlock({
             <div className="flex min-w-0 flex-col gap-2">
               <div className="flex h-[36rem] items-center justify-center">
                 <div
-                  className="group relative flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-md border border-white/10 bg-[#3a3936]"
+                  ref={ausschnitt}
+                  title={
+                    k
+                      ? "Linke Maustaste ziehen: waagerecht um die Figur drehen, senkrecht Kamera hoch/runter · Rechte Maustaste: neigen · Umschalt + links: frei drehen · Alt oder Strg + links: hin- und wegfahren · Mausrad: zoomen"
+                      : undefined
+                  }
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    if (!k || disabled || (e.button !== 0 && e.button !== 2))
+                      return
+                    if ((e.target as HTMLElement).closest("button")) return
+                    e.preventDefault()
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId)
+                    } catch {
+                      // ohne Einfangen geht das Ziehen auch, nur nicht über den Rand hinaus
+                    }
+                    mausZug.current = {
+                      id: e.pointerId,
+                      x: e.clientX,
+                      y: e.clientY,
+                      hoehe: e.currentTarget.clientHeight,
+                      art:
+                        e.button === 2
+                          ? "neigung"
+                          : e.altKey || e.ctrlKey
+                            ? "fahrt"
+                            : e.shiftKey
+                              ? "orbit"
+                              : "hoehe",
+                      k,
+                    }
+                  }}
+                  onPointerMove={(e) => {
+                    const z = mausZug.current
+                    if (!z || z.id !== e.pointerId) return
+                    aendern(
+                      kameraZiehen(
+                        z.k,
+                        z.art,
+                        e.clientX - z.x,
+                        e.clientY - z.y,
+                        z.hoehe
+                      )
+                    )
+                  }}
+                  onPointerUp={() => {
+                    mausZug.current = null
+                  }}
+                  onPointerCancel={() => {
+                    mausZug.current = null
+                  }}
+                  className="group relative flex max-h-full max-w-full cursor-grab touch-none items-center justify-center overflow-hidden rounded-md border border-white/10 bg-[#3a3936] select-none active:cursor-grabbing"
                   style={{
                     aspectRatio: k
                       ? `${verhaeltnis(k.format)[0]} / ${verhaeltnis(k.format)[1]}`
@@ -1021,6 +1107,22 @@ export function ShotPlanerBlock({
                       stand={live.stand}
                     />
                   )}
+                  {zurueckDa && ausgang ? (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      title={`Zurück zur Ausgangs-Kamera von „${aktiv?.name ?? "Platz"}“`}
+                      onClick={() => {
+                        if (!aktiv) return
+                        setEntwurf({ fuer: aktiv.id, k: ausgang })
+                        liveWecken()
+                      }}
+                      className="absolute top-2 right-2 z-20 inline-flex items-center gap-1 rounded-md border border-white/20 bg-black/60 px-2 py-1 text-[11.5px] font-semibold text-zinc-100 backdrop-blur transition-colors hover:bg-black/80"
+                    >
+                      <RotateCcw className="size-3.5" />
+                      Zurück
+                    </button>
+                  ) : null}
                   {sitzung ? (
                     <div
                       role="radiogroup"
