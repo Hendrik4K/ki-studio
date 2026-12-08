@@ -97,6 +97,7 @@ import {
   type PlanShot,
   type ShotPlatz,
 } from "@/lib/studio/shot-planer"
+import { platzVorschau } from "@/lib/studio/shot-platz-vorschau"
 import { AUF_KISTE } from "@/lib/studio/zugang-namen"
 import { cn } from "@/lib/utils"
 
@@ -1445,8 +1446,24 @@ export function ShotPlanerBlock({
                       </Fsk18Ergebnis>
                     </div>
                   ) : (
-                    <div className="pointer-events-none absolute inset-1 flex items-center justify-center rounded-sm bg-[#b5b3ae]">
-                      <span className="text-[13px] font-medium tracking-wide text-[#6f6d68]">
+                    <div className="pointer-events-none absolute inset-1 flex items-center justify-center overflow-hidden rounded-sm bg-[#b5b3ae]">
+                      {platzVorschau(s) ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- feste, bekleidete Vorschau aus public/ (kein FSK-Inhalt)
+                        <img
+                          src={platzVorschau(s)}
+                          alt=""
+                          draggable={false}
+                          className="absolute inset-0 size-full object-cover"
+                        />
+                      ) : null}
+                      <span
+                        className={cn(
+                          "text-[13px] font-medium tracking-wide text-[#6f6d68]",
+                          platzVorschau(s)
+                            ? "absolute bottom-1.5 left-2 rounded bg-[#b5b3ae]/80 px-1 text-[12px]"
+                            : "relative"
+                        )}
+                      >
                         frei
                       </span>
                     </div>
