@@ -1145,12 +1145,16 @@ export function NahBild({
   onZurueck?: () => void
 }) {
   const webgl = useSyncExternalStore(nieAendern, webglMoeglich, () => false)
-  // the camera of the Blender picture shown: Speed is drawn while the camera differs from it (or the mouse is down)
+  // the camera of the Blender picture shown: Speed is drawn while the camera differs from it, the mouse is down
+  // or Blender has no picture yet (then Speed is better than an empty area)
   const kKey = kamera ? JSON.stringify(kamera) : ""
   const [bildKamera, setBildKamera] = useState(kKey)
   if (stand.aktuell && stand.bild && bildKamera !== kKey) setBildKamera(kKey)
   const speedZeigen =
-    !!speed && !!kamera && webgl && (!!zieht || bildKamera !== kKey)
+    !!speed &&
+    !!kamera &&
+    webgl &&
+    (!!zieht || bildKamera !== kKey || !stand.bild)
   const zug = useRef<{ x: number; start: number; id: number } | null>(null)
   const runden = (g: number) => (((Math.round(g / 5) * 5) % 360) + 360) % 360
   const halten = (e: ReactPointerEvent<HTMLDivElement>) => {
