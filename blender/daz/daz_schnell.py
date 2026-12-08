@@ -37,6 +37,34 @@ def _knochen_gewichte(ob, rig, rigidity_table, gruppe):
     return _tabellen[schluessel]
 
 
+# Schneller Lese-/Schreibweg (08.12.2026, PC): foreach_get/-set in float64 nimmt in Blender den langsamen Weg Punkt für
+# Punkt (300 000 Punkte: 36 ms), in float32 über ShapeKey.points bzw. das Attribut „position“ kopiert Blender den Speicher
+# am Stück (0,1 ms). Die Werte sind dieselben (Blender speichert float32); gerechnet wird danach wie bisher in float64.
+def punkte_lesen(ob):
+    """Grundform-Punkte als float64 (n, 3) – wie vertices.foreach_get("co") in float64."""
+    n = len(ob.data.vertices)
+    roh = np.empty(3 * n, dtype=np.float32)
+    attr = ob.data.attributes.get("position")
+    if attr is not None and attr.data_type == "FLOAT_VECTOR" and len(attr.data) == n:
+        attr.data.foreach_get("vector", roh)
+    else:
+        ob.data.vertices.foreach_get("co", roh)
+    return roh.astype(np.float64).reshape((n, 3))
+
+
+def form_lesen(skey, typ=np.float64):
+    """Form-Punkte (n, 3) – wie skey.data.foreach_get("co")."""
+    n = len(skey.data)
+    roh = np.empty(3 * n, dtype=np.float32)
+    (getattr(skey, "points", None) or skey.data).foreach_get("co", roh)
+    return (roh if typ is np.float32 else roh.astype(typ)).reshape((n, 3))
+
+
+def form_schreiben(skey, werte):
+    """Wie skey.data.foreach_set("co", werte) – gerundet auf float32 wie Blender selbst."""
+    (getattr(skey, "points", None) or skey.data).foreach_set("co", np.ascontiguousarray(werte, dtype=np.float32).ravel())
+
+
 def einschalten():
     import importlib
     from mathutils import Matrix, Vector
@@ -50,18 +78,13 @@ def einschalten():
 
     def correctForRigidity(self, ob, skey, rigidity_groups, rigidity_table):
         obverts = ob.data.vertices
-        n = len(obverts)
-        basis = np.empty(3 * n)
-        obverts.foreach_get("co", basis)
-        basis = basis.reshape((n, 3))
-        form = np.empty(3 * n)
-        skey.data.foreach_get("co", form)
-        form = form.reshape((n, 3))
+        basis = punkte_lesen(ob)
+        form = form_lesen(skey)
         geaendert = False
 
         def zurueck():
             if geaendert:
-                skey.data.foreach_set("co", form.ravel())
+                form_schreiben(skey, form)
 
         for rgroup, refverts, maskverts in rigidity_groups:
             if GS.verbosity >= 3 and not ES.easy:
@@ -162,22 +185,65 @@ def einschalten():
 
     def sicher(self, ob, skey, rigidity_groups, rigidity_table):
         # Formdaten sichern: scheitert die schnelle Fassung mittendrin, rechnet der Importer vom selben Stand aus
-        n = len(skey.data)
-        vorher = np.empty(3 * n, dtype=np.float32)
-        skey.data.foreach_get("co", vorher)
+        vorher = form_lesen(skey, np.float32)
         try:
             return correctForRigidity(self, ob, skey, rigidity_groups, rigidity_table)
         except Exception as fehler:  # noqa: BLE001
             print("[daz_schnell] Rückfall auf den Importer:", type(fehler).__name__, fehler, flush=True)
-            skey.data.foreach_set("co", vorher)
+            form_schreiben(skey, vorher)
             return original(self, ob, skey, rigidity_groups, rigidity_table)
 
     klasse.correctForRigidity = sicher
     _gruppen_schneller(transfer, klasse)
+    _uebertragen_schneller(transfer, klasse)
     klasse._ki_schnell = True
 
 
 _gruppen_cache = {}
+
+
+def _uebertragen_schneller(transfer, klasse):
+    """autoTransferFace und computeShapeBox des Importers mit dem schnellen Lese-/Schreibweg (08.12.2026, PC: zusammen
+    ~7 s von 48 s Figurbau). Gleiche Rechnung wie im Importer; passt dessen Fassung nicht (Namen fehlen), bleibt alles
+    beim Original."""
+    original_face = getattr(klasse, "autoTransferFace", None)
+    original_box = getattr(klasse, "computeShapeBox", None)
+    add_shapekey = getattr(transfer, "addShapekey", None)
+    if original_face is None or original_box is None or add_shapekey is None:
+        return False
+
+    def autoTransferFace(self, src, trg, hskey):
+        if self.useSelectedOnly:  # selten (nur ausgewählte Punkte): wie der Importer
+            return original_face(self, src, trg, hskey)
+        tskey = src.data.shape_keys.key_blocks[hskey.name] if self.transferMethod == "SELECTED" else hskey
+        hcos = form_lesen(tskey)
+        cverts = punkte_lesen(trg)
+        tris, w, offsets = self.match
+        tcos = hcos[tris]
+        ccos = np.sum(tcos * w[:, :, None], axis=1) + offsets
+        dists = np.sum(np.abs(ccos - cverts), axis=1)
+        dmax = np.max(dists)
+        if dmax < self.eps:
+            return False
+        cskey = add_shapekey(trg, hskey)
+        form_schreiben(cskey, ccos)
+        return True
+
+    def computeShapeBox(self, src, hskey):
+        # wie der Importer: Punkte, die die Form um mehr als eps verschiebt (Länge in float32 wie mathutils), davon die
+        # Grenzen der Grundform je Achse
+        basis = punkte_lesen(src).astype(np.float32)
+        form = form_lesen(hskey, np.float32)
+        d = form - basis
+        laenge = np.sqrt(d[:, 0] * d[:, 0] + d[:, 1] * d[:, 1] + d[:, 2] * d[:, 2])
+        bewegt = basis[laenge > self.eps]
+        if not len(bewegt):
+            return [(0, 0)] * 3
+        return [(float(bewegt[:, j].min()), float(bewegt[:, j].max())) for j in range(3)]
+
+    klasse.autoTransferFace = autoTransferFace
+    klasse.computeShapeBox = computeShapeBox
+    return True
 
 
 def _gruppen(ob):
