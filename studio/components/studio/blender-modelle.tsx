@@ -1743,7 +1743,17 @@ export function BlenderModelle() {
                       onModus={(m) => useNahModus.getState().setModus(m)}
                       drehung={nahDrehung}
                       onDrehung={nahDrehen}
-                      nebenbei={arbeit}
+                      nebenbei={
+                        arbeit
+                          ? {
+                              text: arbeit,
+                              // the picture of the Vorlage: from its start, as long as a figure usually takes
+                              ...(rendert
+                                ? { seit: ladeSeit, dauer: LADEN_DAUER_MS }
+                                : {}),
+                            }
+                          : null
+                      }
                       {...(offenesTeil
                         ? {}
                         : {

@@ -42,6 +42,7 @@ import {
 } from "./maus-kamera"
 import type { MausKamera } from "./maus-kamera"
 import { SpeedVorschau } from "./speed-vorschau"
+import { StatusLaufband } from "./status-laufband"
 import { shotVersatz, type FigurInfo } from "@/lib/studio/shot-planer"
 import { warte } from "@/lib/studio/helfer"
 
@@ -64,6 +65,8 @@ export const NAH_MODI: {
   /** "grau": grey clay without fabrics, else as it is */
   ansicht?: "grau"
   titel: string
+  /** about how long one picture takes (for the time in the status line) */
+  sekunden: number
 }[] = [
   {
     id: "schnell",
@@ -71,6 +74,7 @@ export const NAH_MODI: {
     groesse: [400, 500],
     samples: 4,
     ansicht: "grau",
+    sekunden: 1,
     titel:
       "Grau ohne Stoffe und Farben – nur Form und Faltenwurf, am schnellsten (etwa 1 Sekunde je Bild)",
   },
@@ -79,6 +83,7 @@ export const NAH_MODI: {
     name: "Normal",
     groesse: [512, 640],
     samples: 16,
+    sekunden: 3,
     titel:
       "Mit Stoffen und Farben, Cycles mit 16 Samples – etwa 3 Sekunden je Bild",
   },
@@ -87,6 +92,7 @@ export const NAH_MODI: {
     name: "Fein",
     groesse: [512, 640],
     samples: 32,
+    sekunden: 3.5,
     titel: "Cycles mit 32 Samples, am saubersten – etwa 3½ Sekunden je Bild",
   },
 ]
@@ -820,6 +826,8 @@ export type NahStand = {
   aktuell: boolean
   laeuft: boolean
   text?: string
+  /** when this picture was ordered (ms) – the time in the status line counts from there */
+  seit?: number
   fehler?: string
   /** Blender's note, e.g. the built figure does not wear the piece yet */
   hinweis?: string
@@ -907,6 +915,7 @@ export function useNahbild({
     fuer: string
     laeuft: boolean
     text?: string
+    seit?: number
     fehler?: string
   } | null>(null)
   const sitzung = useRef<{ id: string; fuer: string } | null>(null)
@@ -978,13 +987,14 @@ export function useNahbild({
     // a slider being dragged: only its last value is ordered
     const t = window.setTimeout(() => {
       const meiner = { fuer: key }
+      const seit = Date.now()
       lauf.current = meiner
       const istMeiner = () => lauf.current === meiner
       const zeigen = (text: string) =>
         setStand((alt) =>
           alt?.fuer === key && alt.text === text
             ? alt
-            : { fuer: key, laeuft: true, text }
+            : { fuer: key, laeuft: true, text, seit }
         )
       zeigen("wartet auf Blender")
       void (async () => {
@@ -1123,6 +1133,7 @@ export function useNahbild({
     aktuell: !!passend && passend.fuer === key,
     laeuft: !!meins?.laeuft,
     text: meins?.text,
+    seit: meins?.seit,
     fehler: meins?.fehler,
     hinweis: passend?.hinweis,
     bildKamera: passend?.kamera,
@@ -1130,9 +1141,6 @@ export function useNahbild({
 }
 
 const nieAendern = () => () => {}
-
-/** what is happening, bottom middle in the picture (Hendrik 08.12.2026: lila, gone when done) */
-const STATUS_LILA = "#d8b4fe"
 
 /**
  * The loading circle in the middle of the close-up (Hendrik 08.12.2026): it fills with Blender's samples
@@ -1216,10 +1224,11 @@ export function NahBild({
   /** „Zurück“ top right: the camera back to the start (only given when it was moved) */
   onZurueck?: () => void
   /** what else Blender does for this page right now (e.g. „Blender zeichnet das Vorlagenbild … Sample 1 von 32“) –
-      shown in the picture with the close-up's own status */
-  nebenbei?: string | null
+      shown in the picture with the close-up's own status; `seit`/`dauer` for its time (StatusLaufband) */
+  nebenbei?: { text: string; seit?: number; dauer?: number } | null
 }) {
   const webgl = useSyncExternalStore(nieAendern, webglMoeglich, () => false)
+  const modusZeit = (NAH_MODI.find((m) => m.id === modus) ?? NAH_MODI[0]).sekunden
   // the camera of the Blender picture shown: Speed is drawn while the camera differs from it, the mouse is down
   // or Blender has no picture yet (then Speed is better than an empty area)
   const kKey = kamera ? JSON.stringify(kamera) : ""
@@ -1352,7 +1361,7 @@ export function NahBild({
       {/* Hendrik 08.12.2026: while something loads, the circle in the middle and bottom middle in lila what is
           happening – gone when it is done */}
       {stand.laeuft || nebenbei ? (
-        <LadeKreis text={stand.laeuft ? stand.text : nebenbei} />
+        <LadeKreis text={stand.laeuft ? stand.text : nebenbei?.text} />
       ) : null}
 
       {/* bottom: the status; for a piece its name and under the mouse the dial */}
@@ -1363,28 +1372,26 @@ export function NahBild({
             "bg-gradient-to-t from-black/85 via-black/50 to-transparent"
         )}
       >
-        {[
-          speedZeigen
-            ? "Speed – Blender folgt nach dem Loslassen"
-            : stand.laeuft
-              ? stand.text
-              : null,
-          nebenbei,
-        ]
-          .filter((t): t is string => !!t)
-          .map((t) => (
-            <span
-              key={t}
-              role="status"
-              className="animate-in truncate text-center text-[11px] font-semibold duration-200 fade-in"
-              style={{
-                color: STATUS_LILA,
-                textShadow: "0 1px 3px rgba(0,0,0,0.95)",
-              }}
-            >
-              {t}
-            </span>
-          ))}
+        {/* Hendrik 08.12.2026: the time left in front, orange while Blender renders, running through the picture
+            when it does not fit in one line */}
+        {speedZeigen ? (
+          <StatusLaufband text="Speed – Blender folgt nach dem Loslassen" />
+        ) : stand.laeuft && stand.text ? (
+          <StatusLaufband
+            text={stand.text}
+            seit={stand.seit}
+            dauer={
+              ((/öffnet/.test(stand.text) ? 15 : 0) + modusZeit) * 1000
+            }
+          />
+        ) : null}
+        {nebenbei ? (
+          <StatusLaufband
+            text={nebenbei.text}
+            seit={nebenbei.seit}
+            dauer={nebenbei.dauer}
+          />
+        ) : null}
         <label
           className={cn(
             "flex items-center gap-1.5 text-[10px] text-white opacity-0 transition-opacity duration-200 group-focus-within/nah:opacity-100 group-hover/nah:opacity-100",
