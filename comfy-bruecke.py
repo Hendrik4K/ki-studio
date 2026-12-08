@@ -5909,8 +5909,9 @@ def result_paths(state):
             folders.append(os.path.join(top, safe_name(title, 60)))
         if run.get("projectId") in names:
             folders.append(os.path.join(top, "Projekte", names[run["projectId"]]))
-        if "vivix" in str(run.get("modelId") or "").lower():  # mit API-Schlüssel gerechnet: auch unter KI-API
-            folders.append(os.path.join(API_DIR, "Vivix"))
+        modell = str(run.get("modelId") or "").lower()
+        if "vivix" in modell:  # mit API-Schlüssel gerechnet: auch unter KI-API, je Modell ein Ordner (Hendrik 08.12.)
+            folders.append(os.path.join(API_DIR, "Avatar A1" if "a1" in modell else "Video W1.2"))
         stamp = time.strftime("%Y-%m-%d %H-%M", time.localtime((run.get("createdAt") or 0) / 1000))
         urls = run.get("urls") or []
         for index, url in enumerate(urls):

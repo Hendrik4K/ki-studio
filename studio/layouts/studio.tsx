@@ -1492,6 +1492,8 @@ export function StudioTemplate({
                 !r.werkstatt &&
                 r.surface === workspace.surface &&
                 machineOf(r.modelId) === workspace.machine &&
+                // Vivix: „Video W1.2“ und „Avatar A1“ zeigen je nur ihre eigenen Videos (Hendrik 08.12.2026)
+                (workspace.machine !== "vivix" || r.modelId === model.id) &&
                 // A tool's tab shows only what that tool made; "Bild erzeugen" and "Bild
                 // bearbeiten" (pick any picture to edit) show everything.
                 (!activeTool ||
@@ -1508,7 +1510,7 @@ export function StudioTemplate({
             )
             .flatMap(runToGalleryItems)
         : [],
-    [runs.records, workspace, activeTool, onlyMade, codeKind]
+    [runs.records, workspace, activeTool, onlyMade, codeKind, model.id]
   )
   // Modell-Vorschau: Maus auf dem Stärken-Fächer im Modell-Menü → die eigenen Bilder dieses Modells
   const vorschauModell = useModellVorschau((state) => state.modelId)
