@@ -599,7 +599,10 @@ export function ShotPlanerBlock({
       return !renderStop.current
     } catch (caught) {
       renderJob.current = null
-      setRendern({ text: `Rendern ging nicht: ${meldung(caught)}`, fehler: true })
+      setRendern({
+        text: `Rendern ging nicht: ${meldung(caught)}`,
+        fehler: true,
+      })
       return false
     }
   }
@@ -633,7 +636,9 @@ export function ShotPlanerBlock({
         titel: blattTitel,
       })) as { request_id?: string; fehler?: string }
       if (!start?.request_id)
-        throw new Error(start?.fehler ?? "Die Brücke hat den Auftrag nicht angenommen.")
+        throw new Error(
+          start?.fehler ?? "Die Brücke hat den Auftrag nicht angenommen."
+        )
       blattJob.current = start.request_id
       if (renderStop.current) void cancelShotBlatt(start.request_id)
       for (;;) {
@@ -653,7 +658,9 @@ export function ShotPlanerBlock({
           return
         }
         if (st.status === "failed")
-          throw new Error(st.error?.detail ?? "Die Brücke hat kein Blatt geliefert.")
+          throw new Error(
+            st.error?.detail ?? "Die Brücke hat kein Blatt geliefert."
+          )
         if (st.status === "completed" && st.url) {
           const jetzt = blockJetzt(fid)
           if (jetzt) {
@@ -1013,142 +1020,142 @@ export function ShotPlanerBlock({
                   ) : null}
                 </div>
               </div>
-              <div className="flex items-stretch gap-2">
-                <div className="flex min-w-0 flex-1 flex-col gap-2">
-                  {aktiv && k ? (
-                    <>
-                      <ChipZeile
-                        label="Ziel"
-                        werte={ZIELE.map((z) => ({ wert: z.id, text: z.text }))}
-                        wert={zielWahl(k)}
-                        disabled={disabled}
-                        onWahl={(wahl) => aendern(zielSetzen(wahl))}
-                      />
-                      <FormatZeile
-                        format={k.format}
-                        disabled={disabled}
-                        onFormat={(format) => aendern({ format })}
-                      />
-                    </>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  disabled={
-                    disabled ||
-                    !aktiv ||
-                    speichert ||
-                    (!geaendert && !blenderBild && !speed)
-                  }
-                  onClick={() => void poseSpeichern()}
-                  className="flex shrink-0 items-center gap-2.5 rounded-lg border border-[#EF9F27]/60 px-3.5 text-left text-[#ffd79a] transition-colors hover:bg-[#EF9F27]/15 disabled:pointer-events-none disabled:opacity-40"
-                  title={`Merkt sich die Kamera-Werte und das Bild aus Blender für Platz ${aktivIndex + 1} – ohne Blender-Bild ein Standbild aus Speed`}
-                >
-                  {speichert ? (
-                    <Loader2 className="size-6 animate-spin" />
-                  ) : (
-                    <Save className="size-6" />
-                  )}
-                  <span className="flex flex-col text-[13px] leading-tight font-semibold">
-                    <span>Pose</span>
-                    <span>speichern</span>
-                  </span>
-                </button>
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                {aktiv && k ? (
+                  <>
+                    <ChipZeile
+                      label="Ziel"
+                      werte={ZIELE.map((z) => ({ wert: z.id, text: z.text }))}
+                      wert={zielWahl(k)}
+                      disabled={disabled}
+                      onWahl={(wahl) => aendern(zielSetzen(wahl))}
+                    />
+                    <FormatZeile
+                      format={k.format}
+                      disabled={disabled}
+                      onFormat={(format) => aendern({ format })}
+                    />
+                  </>
+                ) : null}
               </div>
             </div>
-            <div className="flex min-w-0 flex-col justify-center gap-2 pb-24">
-              <span className="text-[18px] font-bold text-foreground">
-                Kamera
-                {aktiv ? (
-                  <span className="ml-2 text-[#f0a050]">
-                    Platz {aktivIndex + 1}
+            <div className="flex min-w-0 flex-col gap-2">
+              <div className="flex flex-1 flex-col justify-center gap-2">
+                <span className="text-[18px] font-bold text-foreground">
+                  Kamera
+                  {aktiv ? (
+                    <span className="ml-2 text-[#f0a050]">
+                      Platz {aktivIndex + 1}
+                    </span>
+                  ) : null}
+                </span>
+                {geaendert ? (
+                  <span className="text-[11px] text-amber-200/90">
+                    geändert – noch nicht gespeichert
                   </span>
                 ) : null}
-              </span>
-              {geaendert ? (
-                <span className="text-[11px] text-amber-200/90">
-                  geändert – noch nicht gespeichert
+                {aktiv && k ? (
+                  <>
+                    <div className="flex flex-col gap-1">
+                      <WeicherRegler
+                        dick
+                        name="Drehung"
+                        wert={k.winkel}
+                        text={`${Math.round(k.winkel)}°`}
+                        min={WINKEL.min}
+                        max={WINKEL.max}
+                        schritt={1}
+                        disabled={disabled}
+                        onChange={(winkel) => aendern({ winkel })}
+                      />
+                      <WeicherRegler
+                        dick
+                        name="Höhe"
+                        wert={k.neigung}
+                        text={`${Math.round(k.neigung)}°${k.neigung > 0 ? " von oben" : k.neigung < 0 ? " von unten" : ""}`}
+                        min={NEIGUNG.min}
+                        max={NEIGUNG.max}
+                        schritt={1}
+                        disabled={disabled}
+                        onChange={(neigung) => aendern({ neigung })}
+                      />
+                      <WeicherRegler
+                        dick
+                        name="Ausschnitt Mitte"
+                        wert={rahmenMitte(k.rahmen).mitte}
+                        text={`${Math.round(rahmenMitte(k.rahmen).mitte * 100)} % der Höhe`}
+                        min={0}
+                        max={1}
+                        schritt={0.01}
+                        disabled={disabled}
+                        onChange={(mitte) =>
+                          aendern({
+                            rahmen: rahmenAus(
+                              mitte,
+                              rahmenMitte(k.rahmen).groesse
+                            ),
+                          })
+                        }
+                      />
+                      <WeicherRegler
+                        dick
+                        name="Ausschnitt Größe"
+                        wert={rahmenMitte(k.rahmen).groesse}
+                        text={`${Math.round(rahmenMitte(k.rahmen).groesse * 100)} % der Figur`}
+                        min={0.04}
+                        max={1}
+                        schritt={0.01}
+                        disabled={disabled}
+                        onChange={(groesse) =>
+                          aendern({
+                            rahmen: rahmenAus(
+                              rahmenMitte(k.rahmen).mitte,
+                              groesse
+                            ),
+                          })
+                        }
+                      />
+                      <WeicherRegler
+                        dick
+                        name="Brennweite"
+                        wert={k.brennweite}
+                        text={`${Math.round(k.brennweite)} mm`}
+                        min={BRENNWEITE.min}
+                        max={BRENNWEITE.max}
+                        schritt={1}
+                        disabled={disabled}
+                        onChange={(brennweite) => aendern({ brennweite })}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-q-caption-sm-regular text-q-text-secondary">
+                    Kein Platz da – unten „Platz hinzufügen“.
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={
+                  disabled ||
+                  !aktiv ||
+                  speichert ||
+                  (!geaendert && !blenderBild && !speed)
+                }
+                onClick={() => void poseSpeichern()}
+                className="flex h-[4.25rem] w-full shrink-0 items-center justify-center gap-3 rounded-lg border border-[#EF9F27]/60 px-3.5 text-left text-[#ffd79a] transition-colors hover:bg-[#EF9F27]/15 disabled:pointer-events-none disabled:opacity-40"
+                title={`Merkt sich die Kamera-Werte und das Bild aus Blender für Platz ${aktivIndex + 1} – ohne Blender-Bild ein Standbild aus Speed`}
+              >
+                {speichert ? (
+                  <Loader2 className="size-6 animate-spin" />
+                ) : (
+                  <Save className="size-6" />
+                )}
+                <span className="flex flex-col text-[13px] leading-tight font-semibold">
+                  <span>Pose</span>
+                  <span>speichern</span>
                 </span>
-              ) : null}
-              {aktiv && k ? (
-                <>
-                  <div className="flex flex-col gap-1">
-                    <WeicherRegler
-                      dick
-                      name="Drehung"
-                      wert={k.winkel}
-                      text={`${Math.round(k.winkel)}°`}
-                      min={WINKEL.min}
-                      max={WINKEL.max}
-                      schritt={1}
-                      disabled={disabled}
-                      onChange={(winkel) => aendern({ winkel })}
-                    />
-                    <WeicherRegler
-                      dick
-                      name="Höhe"
-                      wert={k.neigung}
-                      text={`${Math.round(k.neigung)}°${k.neigung > 0 ? " von oben" : k.neigung < 0 ? " von unten" : ""}`}
-                      min={NEIGUNG.min}
-                      max={NEIGUNG.max}
-                      schritt={1}
-                      disabled={disabled}
-                      onChange={(neigung) => aendern({ neigung })}
-                    />
-                    <WeicherRegler
-                      dick
-                      name="Ausschnitt Mitte"
-                      wert={rahmenMitte(k.rahmen).mitte}
-                      text={`${Math.round(rahmenMitte(k.rahmen).mitte * 100)} % der Höhe`}
-                      min={0}
-                      max={1}
-                      schritt={0.01}
-                      disabled={disabled}
-                      onChange={(mitte) =>
-                        aendern({
-                          rahmen: rahmenAus(
-                            mitte,
-                            rahmenMitte(k.rahmen).groesse
-                          ),
-                        })
-                      }
-                    />
-                    <WeicherRegler
-                      dick
-                      name="Ausschnitt Größe"
-                      wert={rahmenMitte(k.rahmen).groesse}
-                      text={`${Math.round(rahmenMitte(k.rahmen).groesse * 100)} % der Figur`}
-                      min={0.04}
-                      max={1}
-                      schritt={0.01}
-                      disabled={disabled}
-                      onChange={(groesse) =>
-                        aendern({
-                          rahmen: rahmenAus(
-                            rahmenMitte(k.rahmen).mitte,
-                            groesse
-                          ),
-                        })
-                      }
-                    />
-                    <WeicherRegler
-                      dick
-                      name="Brennweite"
-                      wert={k.brennweite}
-                      text={`${Math.round(k.brennweite)} mm`}
-                      min={BRENNWEITE.min}
-                      max={BRENNWEITE.max}
-                      schritt={1}
-                      disabled={disabled}
-                      onChange={(brennweite) => aendern({ brennweite })}
-                    />
-                  </div>
-                </>
-              ) : (
-                <p className="text-q-caption-sm-regular text-q-text-secondary">
-                  Kein Platz da – unten „Platz hinzufügen“.
-                </p>
-              )}
+              </button>
             </div>
           </div>
         </section>
@@ -1219,7 +1226,8 @@ export function ShotPlanerBlock({
                 type="button"
                 disabled={
                   disabled ||
-                  (!shots.some((s) => s.render) && !(sitzung && zuRendern.length))
+                  (!shots.some((s) => s.render) &&
+                    !(sitzung && zuRendern.length))
                 }
                 onClick={() => void blattFertigstellen()}
                 className={cn(
