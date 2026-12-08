@@ -1680,7 +1680,7 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, bereit, gross, b
       aendern({ kamera: k })
     },
     ziehen: (k, art, dx, dy, h) => gwKameraZiehen(k, drehpunkt, art, dx, dy, h),
-    zoomen: gwKameraZoomen,
+    zoomen: (k, d) => gwKameraZoomen(k, d, drehpunkt),
   })
   // Hendrik 08.12.2026: while the mouse is down Blender waits; the last picture follows the camera at once (moved and
   // scaled from the camera it was drawn with), the empty edge a dark checkerboard – Blender's picture after letting go

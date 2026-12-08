@@ -12697,8 +12697,9 @@ def modell_reihe_werte(a):
         von, bis = zahl(rahmen[0], -4.0, 6.0), zahl(rahmen[1], -4.0, 6.0)  # Weit/Totale: viel Raum um die Figur
         if von is not None and bis is not None and bis - von >= 0.02:
             werte["rahmen"] = [round(von, 4), round(bis, 4)]
+    # fahrt: Mausrad (08.12.2026) – Meter entlang des Blicks vor (+) oder zurück (−), bei 1,7 m Figur
     for name, unten, oben in (("brennweite", 8, 400), ("kamera_fest", 8, 400), ("neigung", -89, 89),
-                              ("blende", 0.7, 64)):
+                              ("blende", 0.7, 64), ("fahrt", -40, 40)):
         wert = zahl(a.get(name), unten, oben)
         if wert is not None:
             werte[name] = round(wert, 3)
@@ -13458,7 +13459,8 @@ def live_bild(sid, data):
         if kamera.get("ziel") not in (None, "") and kamera.get("ziel") not in MODELL_ZIELE:
             raise ValueError("Shot-Kamera: unbekanntes ziel.")
         werte = modell_reihe_werte({"rahmen": [von, bis], "neigung": kamera.get("neigung") or 0,
-                                    "brennweite": kamera.get("brennweite") or 50, "ziel": kamera.get("ziel")})
+                                    "brennweite": kamera.get("brennweite") or 50, "ziel": kamera.get("ziel"),
+                                    "fahrt": kamera.get("fahrt")})
         if "rahmen" not in werte or "neigung" not in werte:
             raise ValueError("Shot-Kamera: neigung −89 bis 89 Grad, rahmen mindestens 0,02 hoch.")
         if not (10 <= werte.get("brennweite", 0) <= 300):

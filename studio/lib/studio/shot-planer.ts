@@ -28,6 +28,10 @@ export type PlanShot = {
   rahmen: [number, number]
   /** Brennweite in mm (24 … 200) */
   brennweite: number
+  /** Hendrik 08.12.2026, Mausrad: so viele Meter (bei 1,7 m Figur) ist die Kamera vom Stand für den Ausschnitt
+      entlang ihrer Blickrichtung vorgefahren (+) oder zurückgefahren (−) – ohne Grenze vor der Figur, sie darf
+      auch durch sie hindurch. Ohne: 0. */
+  fahrt?: number
   ziel?: ShotZiel
   platz: ShotPlatz
   /** das Clay-Bild, mit „Pose speichern“ gemerkt */
@@ -208,7 +212,33 @@ export function rahmenMitte(rahmen: [number, number]) {
 
 /* ------------------------------------------------------------------ Maus im Ausschnitt (Hendrik 08.12.2026) */
 
-type MausKamera = Pick<PlanShot, "winkel" | "neigung" | "rahmen" | "brennweite">
+type MausKamera = Pick<
+  PlanShot,
+  "winkel" | "neigung" | "rahmen" | "brennweite" | "fahrt"
+>
+
+/** Die Figurhöhe, auf die sich `fahrt` bezieht (wie abstand_m in blender/modell_aufnahmen.py) */
+const FIGUR_M = 1.7
+
+/**
+ * Wie weit die Kamera für den Ausschnitt vor der Bildmitte steht (Meter bei 1,7 m Figur), ohne Fahrt – wie
+ * kamera_setzen: der Rahmen samt 12 % Luft füllt die Bildhöhe. Ohne Format gerechnet wie hochkant (der Abstand für
+ * Querformat ist kleiner; für das Tempo des Rads reicht das).
+ */
+export function rahmenAbstand(
+  k: Pick<PlanShot, "rahmen" | "brennweite">,
+  breiteZuHoehe = 1
+): number {
+  const spanne = (k.rahmen[1] - k.rahmen[0]) * FIGUR_M * 1.12
+  const halb = Math.atan(18 / k.brennweite)
+  const halbHoch =
+    breiteZuHoehe <= 1 ? halb : Math.atan(Math.tan(halb) / breiteZuHoehe)
+  return spanne / 2 / Math.tan(halbHoch)
+}
+
+/** Grenzen der Fahrt: weit zurück, und vorn bis ein paar Meter hinter die Figur */
+const FAHRT_ZURUECK = 20
+const FAHRT_HINTER = 4
 
 /**
  * Ziehen im Ausschnitt, gerechnet vom Stand beim Drücken (dx/dy in Pixeln seit dem Drücken, `hoehe` = Bildhöhe):
@@ -236,6 +266,7 @@ export function kameraZiehen(
     neigung: k.neigung,
     rahmen: k.rahmen,
     brennweite: k.brennweite,
+    ...(k.fahrt ? { fahrt: k.fahrt } : {}),
   }
   if (art === "hoehe")
     return {
@@ -243,31 +274,45 @@ export function kameraZiehen(
       winkel: drehen(dx),
       rahmen: rahmenAus(mitte + (dy / Math.max(1, hoehe)) * groesse, groesse),
     }
-  if (art === "neigung") return { ...aus, neigung: kippen(dy) }
+  // rechts gezogen (Hendrik 08.12.2026): senkrecht kippen, waagerecht wie links um die Figur drehen – vorher tat
+  // waagerecht nichts
+  if (art === "neigung")
+    return { ...aus, winkel: drehen(dx), neigung: kippen(dy) }
   if (art === "orbit")
     return { ...aus, winkel: drehen(dx), neigung: kippen(dy) }
   return { ...aus, rahmen: rahmenAus(mitte, groesse * Math.exp(-dy * 0.004)) }
 }
 
 /**
- * Mausrad im Ausschnitt: echter Zoom – die Brennweite ändert sich, die Kamera bleibt stehen (der Ausschnitt
- * wächst/schrumpft im selben Maß). `deltaY` < 0 (hineinrollen) = näher heran.
+ * Mausrad im Ausschnitt (Hendrik 08.12.2026): die Kamera fährt vor oder zurück (Dolly), Brennweite und Ausschnitt
+ * bleiben – so sind die Werte echte Kamera-Orte, die andere Anwendungen übernehmen können. Kein Halt vor der Figur:
+ * je Rast etwa 12 % des Wegs bis zur Bildmitte, mindestens 6 cm, also auch durch die Figur hindurch.
+ * `deltaY` < 0 (hineinrollen) = vor.
  */
 export function kameraZoomen(k: MausKamera, deltaY: number): MausKamera {
-  const brennweite = Math.round(
-    grenze(
-      k.brennweite * Math.exp(-deltaY * 0.0015),
-      BRENNWEITE.min,
-      BRENNWEITE.max
-    )
+  const vorne = rahmenAbstand(k)
+  const fahrt = k.fahrt ?? 0
+  const rest = vorne - fahrt
+  const neu = grenze(
+    fahrt + -deltaY * 0.0012 * Math.max(0.5, Math.abs(rest)),
+    -FAHRT_ZURUECK,
+    vorne + FAHRT_HINTER
   )
-  const { mitte, groesse } = rahmenMitte(k.rahmen)
+  const r = Math.round(neu * 1000) / 1000
   return {
     winkel: k.winkel,
     neigung: k.neigung,
-    brennweite,
-    rahmen: rahmenAus(mitte, (groesse * k.brennweite) / brennweite),
+    rahmen: k.rahmen,
+    brennweite: k.brennweite,
+    ...(r ? { fahrt: r } : {}),
   }
+}
+
+/** Wie viel der Figurhöhe die Bildhöhe (ohne Luft) mit der Fahrt zeigt; ≤ 0: die Bildmitte liegt hinter der Kamera */
+function sichtbar(k: MausKamera) {
+  const g = k.rahmen[1] - k.rahmen[0]
+  const vorne = rahmenAbstand(k)
+  return (g * (vorne - (k.fahrt ?? 0))) / vorne
 }
 
 /**
@@ -280,10 +325,15 @@ export function kameraZoomen(k: MausKamera, deltaY: number): MausKamera {
 export function shotVersatz(alt: MausKamera, neu: MausKamera): BildVersatz {
   const a = rahmenMitte(alt.rahmen)
   const n = rahmenMitte(neu.rahmen)
+  // mit Fahrt: die Figur wächst, wie der sichtbare Teil schrumpft; liegt die Mitte hinter einer der Kameras (durch
+  // die Figur gefahren), lässt sich das Bild nicht sinnvoll mitziehen – dann bleibt es, Blender folgt
+  const ga = sichtbar(alt)
+  const gn = sichtbar(neu)
+  if (ga <= 0.005 || gn <= 0.005) return { x: 0, y: 0, s: 1 }
   return {
     x: 0,
-    y: (n.mitte - a.mitte) / (1.12 * n.groesse),
-    s: a.groesse / n.groesse,
+    y: (n.mitte - a.mitte) / (1.12 * gn),
+    s: Math.min(20, ga / gn),
   }
 }
 
@@ -303,6 +353,7 @@ export function shotKamera(s: PlanShot) {
     neigung: s.neigung,
     rahmen: [s.rahmen[0], s.rahmen[1]] as [number, number],
     brennweite: s.brennweite,
+    ...(s.fahrt ? { fahrt: s.fahrt } : {}),
     ...(s.ziel ? { ziel: s.ziel } : {}),
   }
 }
@@ -532,7 +583,10 @@ export const zuThree = ([x, y, z]: Vec3): Vec3 => [x, z, -y]
  */
 export function speedKamera(
   info: FigurInfo,
-  k: Pick<PlanShot, "winkel" | "neigung" | "rahmen" | "brennweite" | "ziel">,
+  k: Pick<
+    PlanShot,
+    "winkel" | "neigung" | "rahmen" | "brennweite" | "ziel" | "fahrt"
+  >,
   breiteZuHoehe: number
 ): SpeedKamera {
   const { unten, oben, vorne } = info
@@ -571,16 +625,24 @@ export function speedKamera(
     w[1] * Math.cos(neigung),
     w[2] * Math.cos(neigung) + Math.sin(neigung),
   ]
+  // die Fahrt: entlang der Blickrichtung (−richtung) vor, in echten Metern der Figur (bei 1,7 m wie angegeben)
+  const vor = abstand - ((k.fahrt ?? 0) * groesse) / FIGUR_M
   const ort: Vec3 = [
-    ziel[0] + richtung[0] * abstand,
-    ziel[1] + richtung[1] * abstand,
-    ziel[2] + richtung[2] * abstand,
+    ziel[0] + richtung[0] * vor,
+    ziel[1] + richtung[1] * vor,
+    ziel[2] + richtung[2] * vor,
+  ]
+  // wohin sie schaut: ein Punkt 1 m vor ihr (hinter der Figur wäre die Bildmitte sonst im Rücken)
+  const blickPunkt: Vec3 = [
+    ort[0] - richtung[0],
+    ort[1] - richtung[1],
+    ort[2] - richtung[2],
   ]
   return {
     position: zuThree(ort),
-    ziel: zuThree(ziel),
+    ziel: zuThree(blickPunkt),
     fov: (2 * halbHoch) / grad,
-    near: abstand * 0.01,
+    near: k.fahrt ? (0.01 * groesse) / FIGUR_M : abstand * 0.01,
     far: Math.max(abstand * 20, (60 * groesse) / 1.7),
   }
 }

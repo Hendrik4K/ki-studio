@@ -33,7 +33,7 @@ type Werte = {
   info: FigurInfo
   kamera: Pick<
     PlanShot,
-    "winkel" | "neigung" | "rahmen" | "brennweite" | "ziel"
+    "winkel" | "neigung" | "rahmen" | "brennweite" | "ziel" | "fahrt"
   >
   breiteZuHoehe: number
 }
@@ -216,6 +216,7 @@ export function SpeedVorschau({
     kamera.neigung,
     kamera.rahmen,
     kamera.brennweite,
+    kamera.fahrt,
     kamera.ziel,
     breiteZuHoehe,
   ])

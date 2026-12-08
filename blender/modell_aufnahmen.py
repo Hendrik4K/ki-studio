@@ -549,6 +549,9 @@ def kamera_setzen(aufnahme, unten, oben, vorne, breite_zu_hoehe):
                            brennweite ändert dann nur den Ausschnitt (wie Zoomen am selben Standort)
       neigung (Grad)     – + von oben, − von unten, statt hoehe; die Kamera kreist um die Bildmitte
       kamera_hoehe       – "augen": die Kamera steht auf Augenhöhe und neigt sich nur zur Mitte des Rahmens
+      fahrt (m)          – Mausrad (Hendrik 08.12.2026): so weit fährt die Kamera danach entlang ihres Blicks vor
+                           (+) oder zurück (−), in Metern bei 1,7 m Figur; der Blick bleibt, sie darf auch durch
+                           die Figur hindurch
       blende (f-Zahl)    – Schärfentiefe mit Fokus auf die Augen, umgerechnet auf die echte Größe der Figur
                            (Rig-Baukästen bauen oft in Zentimetern, Blender rechnet die Unschärfe in Metern)"""
     groesse = oben.z - unten.z
@@ -613,6 +616,11 @@ def kamera_setzen(aufnahme, unten, oben, vorne, breite_zu_hoehe):
         kamera.location = ziel + waagerecht * flach + Vector((0, 0, hoehe))
     kamera.rotation_euler = (ziel - kamera.location).to_track_quat("-Z", "Y").to_euler()
     daten.clip_start = abstand * 0.01
+    fahrt = float(aufnahme.get("fahrt") or 0)
+    if fahrt:
+        blick = (ziel - kamera.location).normalized()
+        kamera.location = kamera.location + blick * (fahrt * groesse / 1.7)
+        daten.clip_start = 0.01 * groesse / 1.7  # ganz nah an oder in der Figur: 1 cm
     daten.clip_end = max(abstand * 20, 60 * groesse / 1.7)  # Räume: die Halle ist 50 m lang
     blende = aufnahme.get("blende")
     if blende:

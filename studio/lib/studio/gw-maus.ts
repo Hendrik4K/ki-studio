@@ -15,7 +15,6 @@ type Art = "hoehe" | "neigung" | "orbit" | "fahrt"
 /** Grenzen wie die Regler im Baustein Kamera */
 const HOEHE = { min: 0.2, max: 2.4 }
 const NEIGUNG = { min: -45, max: 45 }
-const BRENNWEITE = { min: 16, max: 105 }
 /** wie weit die Kamera mindestens vor der Person bleibt */
 const NAH = 0.4
 /** etwa die Höhe der Figur: einmal Bildhöhe gezogen = so viele Meter hoch oder runter */
@@ -54,8 +53,8 @@ function blickAuf(k: GwKamera, p: { x: number; y: number; z: number }) {
 /**
  * Ziehen im Live-Bild, gerechnet vom Stand beim Drücken (dx/dy in Pixeln seit dem Drücken, `hoehe` = Bildhöhe):
  * - „hoehe“ (links): waagerecht um die Person drehen, senkrecht die Kamera hoch/runter (nach unten = höher), Blick bleibt
- * - „neigung“ (rechts): kippen (nach unten = mehr nach unten schauen); schaut sie von selbst auf die Person, wird der
- *   Blick zuerst fest auf die Person gestellt
+ * - „neigung“ (rechts): senkrecht kippen (nach unten = mehr nach unten schauen), waagerecht schwenken (nach rechts =
+ *   mehr nach rechts schauen); schaut sie von selbst auf die Person, wird der Blick zuerst fest auf die Person gestellt
  * - „orbit“ (Umschalt + links): frei um die Person, waagerecht drehen, senkrecht von oben/unten
  * - „fahrt“ (Alt/Strg + links): auf die Person zu (nach unten) oder weg
  */
@@ -80,6 +79,8 @@ export function gwKameraZiehen(
     const fest = k.aufPerson ? { ...k, ...blickAuf(k, p), aufPerson: false } : k
     return {
       ...fest,
+      // Hendrik 08.12.2026: waagerecht tat rechts gezogen vorher nichts
+      blick: winkel(fest.blick + dx * 0.25),
       neigung: r1(grenze(fest.neigung - dy * 0.25, NEIGUNG.min, NEIGUNG.max)),
     }
   }
@@ -108,18 +109,43 @@ export function gwKameraZiehen(
   return k.aufPerson ? neu : { ...neu, ...blickAuf(neu, p) }
 }
 
-/** Mausrad: die Brennweite (nach oben gedreht = länger, näher heran), Grenzen wie der Regler. */
-export function gwKameraZoomen(k: GwKamera, deltaY: number): GwKamera {
-  return {
-    ...k,
-    brennweite: Math.round(
-      grenze(
-        k.brennweite * Math.exp(-deltaY * 0.0015),
-        BRENNWEITE.min,
-        BRENNWEITE.max
-      )
-    ),
+/** Wohin die Kamera schaut (Einheitsvektor): von selbst auf die Person `p` oder nach Blick und Neigung. */
+function blickRichtung(k: GwKamera, p: Punkt): [number, number, number] {
+  if (k.aufPerson) {
+    const d = [p.x - k.x, p.y - k.y, p.z - k.z]
+    const l = Math.hypot(d[0], d[1], d[2]) || 1
+    return [d[0] / l, d[1] / l, d[2] / l]
   }
+  const b = bogen(k.blick)
+  const n = bogen(k.neigung)
+  return [Math.sin(b) * Math.cos(n), Math.cos(b) * Math.cos(n), Math.sin(n)]
+}
+
+/**
+ * Mausrad (Hendrik 08.12.2026): die Kamera fährt entlang ihrer Blickrichtung vor oder zurück (Dolly), die Brennweite
+ * bleibt – so sind Ort und Blick echte Werte für andere Anwendungen. Kein Halt vor der Person: je Rast etwa 12 % des
+ * Wegs bis zu ihr, mindestens 6 cm, auch durch sie hindurch. Schaut die Kamera von selbst auf die Person und kommt
+ * ihr näher als 40 cm, bleibt der Blick dort stehen (sonst drehte sie sich beim Durchfahren um).
+ * `deltaY` < 0 (hineinrollen) = vor.
+ */
+export function gwKameraZoomen(
+  k: GwKamera,
+  deltaY: number,
+  p: Punkt
+): GwKamera {
+  const f = blickRichtung(k, p)
+  const bis = (p.x - k.x) * f[0] + (p.y - k.y) * f[1] + (p.z - k.z) * f[2]
+  const schritt = -deltaY * 0.0012 * Math.max(0.5, Math.abs(bis))
+  const z = grenze(k.z + f[2] * schritt, HOEHE.min, HOEHE.max)
+  const neu = {
+    ...k,
+    x: r2(k.x + f[0] * schritt),
+    y: r2(k.y + f[1] * schritt),
+    z: r2(z),
+  }
+  if (k.aufPerson && Math.hypot(neu.x - p.x, neu.y - p.y) < NAH)
+    return { ...neu, ...blickAuf(k, p), aufPerson: false }
+  return neu
 }
 
 type Punkt = { x: number; y: number; z: number }
@@ -131,16 +157,7 @@ type Punkt = { x: number; y: number; z: number }
  * `seiten` = Breite durch Höhe des Bildes.
  */
 function abbilden(k: GwKamera, p: Punkt, q: Punkt, seiten: number) {
-  let f: [number, number, number]
-  if (k.aufPerson) {
-    const d = [p.x - k.x, p.y - k.y, p.z - k.z]
-    const l = Math.hypot(d[0], d[1], d[2]) || 1
-    f = [d[0] / l, d[1] / l, d[2] / l]
-  } else {
-    const b = bogen(k.blick)
-    const n = bogen(k.neigung)
-    f = [Math.sin(b) * Math.cos(n), Math.cos(b) * Math.cos(n), Math.sin(n)]
-  }
+  const f = blickRichtung(k, p)
   // rechts: waagerecht, quer zum Blick; oben = rechts × Blick
   const h = Math.hypot(f[0], f[1]) || 1e-6
   const r = [f[1] / h, -f[0] / h, 0]

@@ -290,16 +290,49 @@ for (const f of BLENDER.faelle) {
   assert.equal(h.neigung, 0)
   assert.equal(p.kameraZiehen(k, "neigung", 0, 100, 400).neigung, 25)
   assert.equal(p.kameraZiehen(k, "neigung", 0, 10000, 400).neigung, 60)
+  // rechts ziehen, waagerecht (Hendrik 08.12.2026): um die Figur drehen wie links
+  assert.equal(p.kameraZiehen(k, "neigung", 50, 0, 400).winkel, 10)
+  assert.equal(p.kameraZiehen(k, "neigung", -50, 0, 400).winkel, 330)
+  // die Fahrt bleibt beim Ziehen erhalten
+  assert.equal(p.kameraZiehen({ ...k, fahrt: 1.5 }, "hoehe", 10, 10, 400).fahrt, 1.5)
   const o = p.kameraZiehen(k, "orbit", -100, -40, 400)
   assert.deepEqual([o.winkel, o.neigung], [310, -10])
   const f = p.kameraZiehen(k, "fahrt", 0, 200, 400)
   assert.ok(f.rahmen[1] - f.rahmen[0] < 0.2) // nach unten gewischt: näher heran
   assert.equal((f.rahmen[0] + f.rahmen[1]) / 2, 0.5)
-  const z = p.kameraZoomen(k, -300)
-  assert.ok(z.brennweite > 50)
-  // die Kamera bleibt stehen: Ausschnitt × Brennweite gleich
-  nah((z.rahmen[1] - z.rahmen[0]) * z.brennweite, 0.2 * 50, 0.05, "Zoom")
-  assert.equal(p.kameraZoomen(k, 1e6).brennweite, 24)
+  // Rad (Hendrik 08.12.2026): die Kamera fährt vor, Brennweite und Ausschnitt bleiben
+  const z = p.kameraZoomen(k, -100)
+  assert.equal(z.brennweite, 50)
+  assert.deepEqual([...z.rahmen], [0.4, 0.6])
+  assert.ok(z.fahrt > 0)
+  assert.ok(p.kameraZoomen(k, 100).fahrt < 0)
+  // kein Halt vor der Figur: weit über die Bildmitte hinaus
+  const vorne = p.rahmenAbstand(k)
+  let d = k
+  for (let i = 0; i < 80; i++) d = p.kameraZoomen(d, -100)
+  assert.ok(d.fahrt > vorne + 0.5, `durch die Figur: ${d.fahrt} > ${vorne}`)
+  assert.ok(d.fahrt <= vorne + 4.001)
+  // zurück zum Anfang: keine Fahrt mehr gespeichert
+  assert.equal(p.kameraZoomen({ ...k, fahrt: 0.0001 }, 0).fahrt, undefined)
+  assert.equal(p.shotKamera({ ...p.STANDARD_SHOTS[0], fahrt: 0.5 }).fahrt, 0.5)
+  assert.equal("fahrt" in p.shotKamera(p.STANDARD_SHOTS[0]), false)
+  // Vorschau: halber Weg zur Bildmitte = doppelt so groß; durch die Figur = das Bild bleibt
+  const halb = p.shotVersatz(k, { ...k, fahrt: vorne / 2 })
+  nah(halb.s, 2, 1e-6, "halber Weg")
+  assert.deepEqual({ ...p.shotVersatz(k, { ...k, fahrt: vorne + 1 }) }, { x: 0, y: 0, s: 1 })
+  // Speed: dieselbe Fahrt im 3D-Bild – die Kamera steht um die Fahrt näher, der Blick bleibt
+  const info2 = p.figurInfoLesen({ unten: [0, 0, 0], oben: [0, 0, 1.7], vorne: [0, -1, 0] })
+  assert.ok(info2)
+  {
+    const a = p.speedKamera(info2, k, 4 / 5)
+    const b = p.speedKamera(info2, { ...k, fahrt: 1 }, 4 / 5)
+    nah(Math.hypot(...a.position.map((x, i) => x - b.position[i])), 1, 1e-6, "Speed-Fahrt")
+    const da = a.ziel.map((x, i) => x - a.position[i])
+    const db = b.ziel.map((x, i) => x - b.position[i])
+    const la = Math.hypot(...da)
+    const lb = Math.hypot(...db)
+    for (let i = 0; i < 3; i++) nah(da[i] / la, db[i] / lb, 1e-6, "Speed-Blick")
+  }
   assert.equal(
     p.ausgangsKamera({ ...p.STANDARD_SHOTS[3], winkel: 99 }).winkel,
     0

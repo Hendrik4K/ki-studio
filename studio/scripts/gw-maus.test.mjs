@@ -58,6 +58,11 @@ assert.equal(geneigt.aufPerson, false)
 nah(geneigt.blick, 0, 0.1)
 nah(geneigt.neigung, -11.3 - 10, 0.2) // atan(-0,4/2) ≈ -11,3°, dazu 40 px * 0,25°
 assert.equal(gwKameraZiehen(k, p, "neigung", 0, 9999, 500).neigung, -45)
+// rechts ziehen, waagerecht (Hendrik 08.12.2026): schwenken – nach rechts = mehr nach rechts schauen
+const geschwenkt = gwKameraZiehen(k, p, "neigung", 40, 0, 500)
+nah(geschwenkt.blick, 10, 0.1)
+nah(gwKameraZiehen(k, p, "neigung", -40, 0, 500).blick, -10, 0.1)
+nah(geschwenkt.x, k.x)
 
 // freier Blick: beim Drehen um die Person dreht der Blick mit, sie bleibt im Bild
 const frei = { ...k, aufPerson: false, blick: 0 }
@@ -77,10 +82,23 @@ const orbit = gwKameraZiehen(k, p, "orbit", 0, 80, 500)
 assert.ok(orbit.z > k.z)
 nah(Math.hypot(orbit.x, orbit.y, orbit.z - p.z), Math.hypot(2, 0.4), 0.05)
 
-// Rad: Brennweite, Grenzen 16–105 mm wie der Regler
-assert.ok(gwKameraZoomen(k, -100).brennweite > 28)
-assert.equal(gwKameraZoomen(k, 99999).brennweite, 16)
-assert.equal(gwKameraZoomen(k, -99999).brennweite, 105)
+// Rad (Hendrik 08.12.2026): die Kamera fährt vor/zurück, die Brennweite bleibt
+const vor = gwKameraZoomen(k, -100, p)
+assert.equal(vor.brennweite, 28)
+assert.ok(vor.y > k.y) // näher an der Person (y = 0)
+const zurueck = gwKameraZoomen(k, 100, p)
+assert.ok(zurueck.y < k.y)
+// kein Halt vor der Person: immer weiter hinein – durch sie hindurch, der Blick bleibt dabei stehen
+let durch = k
+for (let i = 0; i < 80; i++) durch = gwKameraZoomen(durch, -100, p)
+assert.ok(durch.y > 0.5, `durch die Person: y = ${durch.y}`)
+assert.equal(durch.aufPerson, false)
+nah(durch.blick, 0, 0.1)
+// freier Blick nach vorn (Blick 90° = +x): sie fährt nach +x, die Höhe bleibt
+const seitlich = gwKameraZoomen({ ...k, aufPerson: false, blick: 90 }, -100, p)
+assert.ok(seitlich.x > 0)
+nah(seitlich.y, -2)
+nah(seitlich.z, 1.4)
 
 // Vorschau beim Ziehen (Hendrik 08.12.2026): das alte Bild wandert und wächst wie Blenders neues Bild
 const vk = { x: 0.2, y: -5.2, z: 1.1, blick: 0, neigung: 0, brennweite: 26, aufPerson: false, blende: null }

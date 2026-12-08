@@ -2,14 +2,14 @@
 
 /**
  * Maus im Vorschaubild (Hendrik 08.12.2026) – dieselbe Steuerung wie im Shot-Planer, für den Modell-Kleiderschrank und
- * das Blender Studio. Die Rechenregeln stehen in lib/studio/shot-planer.ts (kameraZiehen, kameraZoomen); hier nur das
+ * das Blender Studio. Die Rechenregeln stehen in lib/studio/shot-planer.ts (kameraZiehen, kameraZoomen = Fahrt); hier nur das
  * Drumherum: Ziehen und Rad am Bild, der „Zurück“-Knopf und die Speed-Figur (GLB über die Brücke).
  *
  * - Links ziehen: waagerecht um die Figur drehen, senkrecht die Kamera hoch oder runter, ohne zu kippen
- * - Rechts ziehen: neigen
+ * - Rechts ziehen: senkrecht neigen, waagerecht drehen
  * - Umschalt + links: frei drehen
  * - Alt oder Strg + links: zur Figur hin oder von ihr weg (unter Cinnamon verschiebt Alt + Ziehen oft das Fenster)
- * - Mausrad: zoomen
+ * - Mausrad: die Kamera fährt vor oder zurück (ohne Halt vor der Figur, auch durch sie hindurch)
  */
 
 import { useEffect, useRef, useState } from "react"
@@ -32,14 +32,14 @@ import { cn } from "@/lib/utils"
 /** Was die Maus an der Kamera ändert (wie ein Platz des Shot-Planers). */
 export type MausKamera = Pick<
   PlanShot,
-  "winkel" | "neigung" | "rahmen" | "brennweite"
+  "winkel" | "neigung" | "rahmen" | "brennweite" | "fahrt"
 >
 
 /** Die Art des Ziehens – wie im Shot-Planer. */
 export type MausArt = "hoehe" | "neigung" | "orbit" | "fahrt"
 
 export const MAUS_TITEL =
-  "Linke Maustaste ziehen: waagerecht um die Figur drehen, senkrecht Kamera hoch/runter · Rechte Maustaste: neigen · Umschalt + links: frei drehen · Alt oder Strg + links: hin- und wegfahren · Mausrad: zoomen"
+  "Linke Maustaste ziehen: waagerecht um die Figur drehen, senkrecht Kamera hoch/runter · Rechte Maustaste: senkrecht neigen, waagerecht drehen · Umschalt + links: frei drehen · Alt oder Strg + links: hin- und wegfahren · Mausrad: Kamera vor und zurück (auch durch die Figur)"
 
 /** Welche Art ein Druck auf die Maus beginnt. */
 export function mausArt(e: {
@@ -57,6 +57,7 @@ export const gleicheKamera = (a: MausKamera, b: MausKamera) =>
   a.winkel === b.winkel &&
   a.neigung === b.neigung &&
   a.brennweite === b.brennweite &&
+  (a.fahrt ?? 0) === (b.fahrt ?? 0) &&
   a.rahmen[0] === b.rahmen[0] &&
   a.rahmen[1] === b.rahmen[1]
 
