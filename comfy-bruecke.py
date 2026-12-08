@@ -11952,6 +11952,9 @@ def modell_ordner_waehlen(data):
     return {"pfad": done.stdout.strip()}
 
 
+MODELL_ZIELE = ("hand_links", "hand_rechts", "fuss_links", "fuss_rechts", "haende", "fuesse")
+
+
 def modell_reihe_werte(a):
     """Studio-Reihen (Brennweite, Einstellung, Tiefenschärfe, Position): die Kamera-Werte einer Aufnahme, geprüft –
     rahmen [von, bis] als Anteil der Figurhöhe, brennweite und kamera_fest in mm, neigung in Grad, blende als f-Zahl
@@ -11984,6 +11987,9 @@ def modell_reihe_werte(a):
     # Einstellungs-Studio: Kamera auf Augenhöhe der Figur, nur zur Mitte des Rahmens geneigt (Normalsicht)
     if a.get("kamera_hoehe") == "augen":
         werte["kamera_hoehe"] = "augen"
+    # Nahaufnahme von Hand oder Fuß (08.12.2026): die Bildmitte sitzt auf dem Knochen (ZIEL_KNOCHEN in Blender)
+    if a.get("ziel") in MODELL_ZIELE:
+        werte["ziel"] = a["ziel"]
     return werte
 
 
@@ -12579,6 +12585,31 @@ def live_bild(sid, data):
             drehung = 0.0
         auftrag["kamera"] = {"art": kamera["art"], "drehung": drehung,
                              **({"teil": str(kamera.get("teil"))[:400]} if kamera["art"] == "teil" else {})}
+    elif isinstance(kamera, dict) and kamera.get("art") == "shot":
+        # Shot-Planer (08.12.2026): freie Kamera wie eine Aufnahme der Studio-Reihen – winkel 0–360 (0 = von vorne),
+        # neigung −89..89, rahmen [von, bis] als Anteil der Figurhöhe, brennweite 10–300 mm, ziel Hand/Fuß
+        try:
+            winkel = float(kamera.get("winkel") or 0)
+        except (TypeError, ValueError):
+            winkel = float("nan")
+        if not 0 <= winkel <= 360:
+            raise ValueError("Shot-Kamera: winkel muss zwischen 0 und 360 Grad liegen.")
+        rahmen = kamera.get("rahmen")
+        try:
+            von, bis = (float(x) for x in rahmen)
+        except (TypeError, ValueError):
+            raise ValueError("Shot-Kamera: rahmen muss aus zwei Zahlen [von, bis] bestehen.")
+        if not (-0.1 <= von < bis <= 1.1):
+            raise ValueError("Shot-Kamera: rahmen von < bis, beide zwischen -0,1 und 1,1.")
+        if kamera.get("ziel") not in (None, "") and kamera.get("ziel") not in MODELL_ZIELE:
+            raise ValueError("Shot-Kamera: unbekanntes ziel.")
+        werte = modell_reihe_werte({"rahmen": [von, bis], "neigung": kamera.get("neigung") or 0,
+                                    "brennweite": kamera.get("brennweite") or 50, "ziel": kamera.get("ziel")})
+        if "rahmen" not in werte or "neigung" not in werte:
+            raise ValueError("Shot-Kamera: neigung −89 bis 89 Grad, rahmen mindestens 0,02 hoch.")
+        if not (10 <= werte.get("brennweite", 0) <= 300):
+            raise ValueError("Shot-Kamera: brennweite 10 bis 300 mm.")
+        auftrag["kamera"] = {"art": "shot", "winkel": round(winkel % 360, 2), **werte}
     stoff = data.get("stoff")
     if isinstance(stoff, dict) and len(json.dumps(stoff)) <= 20000:
         auftrag["stoff"] = {str(k)[:400]: v for k, v in list(stoff.items())[:40] if isinstance(v, dict)}

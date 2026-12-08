@@ -504,6 +504,40 @@ def augenkontakt(kamera, an):
     return getan
 
 
+# Kamera-Ziel für Nahaufnahmen außerhalb der Körpermitte: Knochennamen je Rig-Baukasten (Auto-Rig Pro, Rigify,
+# DAZ Genesis 8/9, Mixamo). Links/rechts aus Sicht der Figur.
+ZIEL_KNOCHEN = {
+    "hand_links": ("hand.l", "hand.L", "DEF-hand.L", "lHand", "l_hand", "mixamorig:LeftHand"),
+    "hand_rechts": ("hand.r", "hand.R", "DEF-hand.R", "rHand", "r_hand", "mixamorig:RightHand"),
+    "fuss_links": ("foot.l", "foot.L", "DEF-foot.L", "lFoot", "l_foot", "mixamorig:LeftFoot"),
+    "fuss_rechts": ("foot.r", "foot.R", "DEF-foot.R", "rFoot", "r_foot", "mixamorig:RightFoot"),
+}
+ZIEL_PAARE = {"haende": ("hand_links", "hand_rechts"), "fuesse": ("fuss_links", "fuss_rechts")}
+
+
+def ziel_punkt(name):
+    """Weltpunkt für aufnahme["ziel"] (hand_links, hand_rechts, fuss_links, fuss_rechts, haende, fuesse) in der
+    aktuellen Pose – oder None, wenn kein Rig den Knochen hat. Hand: Mitte der Finger (halbe Handknochenlänge hinter
+    dem Knochenende), Fuß: Mitte des Fußknochens auf Höhe des Ballens. Paare: Mitte zwischen beiden."""
+    if name in ZIEL_PAARE:
+        punkte = [ziel_punkt(n) for n in ZIEL_PAARE[name]]
+        return (punkte[0] + punkte[1]) / 2 if all(punkte) else None
+    namen = ZIEL_KNOCHEN.get(name)
+    if not namen:
+        return None
+    for rig in [o for o in szene.objects if o.type == "ARMATURE"]:
+        for knochen in namen:
+            pb = rig.pose.bones.get(knochen)
+            if pb is not None:
+                if name.startswith("hand"):
+                    lokal = pb.tail + (pb.tail - pb.head) * 0.5  # Mitte der Finger
+                else:
+                    lokal = (pb.head + pb.tail) / 2
+                    lokal.z = pb.tail.z  # Höhe des Fußballens: Schuh samt Sohle bleibt im Bild
+                return rig.matrix_world @ lokal
+    return None
+
+
 def kamera_setzen(aufnahme, unten, oben, vorne, breite_zu_hoehe):
     """Eine eigene Kamera für die Aufnahme: winkel 0 = von vorne, 90 = von der rechten Seite der Figur
     (im Uhrzeigersinn um sie herum, von oben gesehen), hoehe = Blick von Augenhöhe, von oben oder von unten.
@@ -527,6 +561,16 @@ def kamera_setzen(aufnahme, unten, oben, vorne, breite_zu_hoehe):
     z0, z1 = unten.z + von * groesse, unten.z + bis * groesse
     ziel = Vector(((unten.x + oben.x) / 2, (unten.y + oben.y) / 2, (z0 + z1) / 2))
     spanne = (z1 - z0) * 1.12  # etwas Luft über dem Kopf und unter den Füßen
+    if aufnahme.get("ziel"):
+        # Nahaufnahme von Hand oder Fuß: die Bildmitte sitzt auf dem Knochen, der Rahmen gibt nur die Größe vor
+        # (Anteil der Figurhöhe; ohne Rahmen 15 %)
+        punkt = ziel_punkt(str(aufnahme["ziel"]))
+        if punkt is not None:
+            ziel = punkt.copy()
+            if not (isinstance(rahmen, (list, tuple)) and len(rahmen) == 2):
+                spanne = 0.15 * groesse * 1.12
+        else:
+            print(f"Kamera-Ziel „{aufnahme['ziel']}“ nicht gefunden – Rahmen um die Körpermitte.")
 
     def abstand_fuer(linse):
         halb = math.atan(18.0 / linse)  # halber Bildwinkel über die eingepasste Seite
@@ -1695,7 +1739,8 @@ def live_sitzung(auftrag):
     Bildern auf der Grafikkarte, nur die Lampen kommen neu. Meldet „BEREIT …“, je Bild „BILD {json}“ oder
     „FEHLER {json}“, am Schluss „ENDE“. Die Kamera: das Gesicht von vorne auf Augenhöhe, mit Blick in sie.
     Kleiderschrank (K3, 21.11.2026), nur wenn im Auftrag: "kamera" {"art": "ganz"|"teil", "teil": Kleidungs-.duf,
-    "drehung": Grad} statt des Gesichts (live_kamera_kleid; die Lampen drehen mit), "stoff" die Stoff-Regler je Stück
+    "drehung": Grad} oder Shot-Planer (08.12.2026) {"art": "shot", winkel, neigung, rahmen, brennweite, ziel} (über
+    kamera_setzen) statt des Gesichts (live_kamera_kleid; die Lampen drehen mit), "stoff" die Stoff-Regler je Stück
     (live_stoff) – BILD meldet dann ggf. einen "hinweis"."""
     texturen_reparieren()
     ausblenden = teile_ausblenden(auftrag.get("ausblenden") or [])
@@ -1797,7 +1842,7 @@ def live_sitzung(auftrag):
                 except Exception as fehler:  # noqa: BLE001 – ohne Ergebnis weiter wie bisher
                     melden(f"[modell] Stoffsim auflegen: {fehler!r}")
             LIVE_BENUTZT.clear()
-            if wahl:
+            if wahl:  # Shot-Planer: keine "drehung" – die Lampen bleiben an der Figur, nur die Kamera wandert
                 licht_setzen(licht, unten, oben, live_gedreht(vorne, wahl.get("drehung")), merker)
             else:
                 licht_setzen(licht, u_auf, o_auf, vorne, merker)
@@ -1809,10 +1854,20 @@ def live_sitzung(auftrag):
             if seiten != aufl[0] / aufl[1] or kamera_fuer != wahl_key:  # neue Seitenverhältnisse/Wahl: neue Kamera
                 if kamera is not None:
                     augenkontakt(kamera, False)
+                    alte_daten = kamera.data
                     bpy.data.objects.remove(kamera, do_unlink=True)
+                    if alte_daten is not None and alte_daten.users == 0:  # keine Kamera-Daten ansammeln
+                        bpy.data.cameras.remove(alte_daten)
                 seiten = aufl[0] / aufl[1]
                 kamera_fuer = wahl_key
-                if wahl:
+                if wahl and wahl.get("art") == "shot":
+                    # Shot-Planer (08.12.2026): freie Kamera wie eine Aufnahme – winkel, neigung, rahmen, brennweite,
+                    # ziel (Hand/Fuß); Rahmen über die ganze Figur, nicht den Kopf-Ausschnitt
+                    shot = {k: wahl[k] for k in ("winkel", "neigung", "rahmen", "brennweite", "ziel") if k in wahl}
+                    kamera, hinweis = kamera_setzen(shot, unten, oben, vorne, seiten), None
+                    if shot.get("ziel") and ziel_punkt(str(shot["ziel"])) is None:
+                        hinweis = "Diese Figur hat keinen passenden Knochen – der Rahmen sitzt auf der Körpermitte."
+                elif wahl:
                     kamera, hinweis = live_kamera_kleid(wahl, unten, oben, vorne, seiten)
                 else:
                     kamera, hinweis = kamera_setzen(aufnahme, u_auf, o_auf, vorne, seiten), None

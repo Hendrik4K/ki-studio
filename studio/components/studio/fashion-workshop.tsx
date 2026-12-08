@@ -321,6 +321,7 @@ import {
 } from "./kamera-weg-block"
 import { BlendeEditor, BlendeInfo } from "./blenden-leiste"
 import { KameraBogenEditor } from "./kamera-bogen-block"
+import { ShotPlanerBlock } from "./shot-planer-block"
 import {
   kameraFuerShot,
   KameraSkizzeEditor,
@@ -387,6 +388,7 @@ const ICONS: Record<BlockKind, LucideIcon> = {
   chfigur: User,
   chfelder: LayoutGrid,
   chblatt: IdCard,
+  chshots: Camera,
   kibild: ImagePlus,
   kameraskizze: Rotate3d,
   stil: Palette,
@@ -443,6 +445,8 @@ const CHARAKTER_WIDTH: Partial<Record<BlockKind, number>> = {
   // Runde 5c W3: wider – the Vorlage row fits, the pictures get bigger
   chfelder: 600,
   chblatt: 520,
+  // Shot-Planer (08.12.2026): oben Kamera, Liste und Live-Bild, darunter das 16:9-Blatt groß
+  chshots: 1480,
 }
 /** KI-Bild (AI Studio): the big picture and, under it, the archive in four columns */
 const KIBILD_WIDTH = 520
@@ -4147,6 +4151,12 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         input[port.id] = from ? valueOf(from) : undefined
       }
 
+      // Shot-Planer: rechnet nur auf seine eigenen Knöpfe (Live-Bild, „Shots rendern“) – im Ablauf
+      // ist er einfach bereit, der Weg über die Fotos läuft ohne ihn
+      if (block.kind === "chshots") {
+        patch({ status: block.off ? "off" : "done", error: undefined })
+        return
+      }
       if (spec.inputs.length === 0) {
         // the Lichter are always ready: what is not set is the standard portrait light
         if (block.kind === "lichter") {
@@ -4182,7 +4192,12 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             block.kind === "blendermodell"
               ? !!block.modell?.pruefung
               : !!block.raumAus || !!block.image
-          const used = current.links.some((l) => l.from === block.id)
+          // die Figur des Shot-Planers ist kein Schritt des Ablaufs: ohne Wahl kein Fehler
+          const used = current.links.some(
+            (l) =>
+              l.from === block.id &&
+              current.blocks.find((b) => b.id === l.to)?.kind !== "chshots"
+          )
           patch(
             ready
               ? { status: "done", error: undefined }
@@ -6553,7 +6568,10 @@ function BlockCard({
         !gold &&
         // Lichtstudio and Vergleich: on the right only the bin – „Überspringen“ shows only while it
         // is on, so it can be switched off again (Hendrik 22.11.2026, Runde 3)
-        ((block.kind !== "lichtstufen" && block.kind !== "studioreihe") ||
+        ((block.kind !== "lichtstufen" &&
+          block.kind !== "studioreihe" &&
+          // Shot-Planer: nichts zu überspringen, er gibt nichts weiter
+          block.kind !== "chshots") ||
           block.skip) ? (
           <button
             type="button"
@@ -7107,6 +7125,13 @@ function BlockCard({
           />
         ) : block.kind === "chblatt" ? (
           <CharakterBlatt block={block} disabled={running} onPatch={onPatch} />
+        ) : block.kind === "chshots" ? (
+          <ShotPlanerBlock
+            block={block}
+            flow={flow}
+            disabled={running}
+            onPatch={onPatch}
+          />
         ) : block.off ? (
           <p className="text-q-caption-sm-regular text-q-text-tertiary">
             Ausgeschaltet – wird beim Ablauf übersprungen und gibt nichts

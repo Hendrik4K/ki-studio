@@ -1,0 +1,1058 @@
+"use client"
+
+/**
+ * Baustein „Shot-Planer“ (Character Sheet Pro, Hendrik 08.12.2026): oben drei Felder nebeneinander –
+ * „Kamera“ (Drehung, Höhe, Ausschnitt, Brennweite, Ziel, Format des gewählten Platzes), die Shot-Liste
+ * und „Ausschnitt“ mit dem Live-Bild in Clay aus Blender und „Pose speichern → Platz N“. Darunter groß das
+ * 16:9-Blatt: gelbe Rahmen je Platz mit Nummer, frei oder mit dem gemerkten Bild; Plätze verschieben, an
+ * der Ecke größer ziehen, roter Mülleimer leert. „Shots rendern“ rendert jeden gefüllten Platz in Blender.
+ * Regeln: lib/studio/shot-planer.ts. Das Live-Bild nutzt dieselbe Live-Sitzung der Brücke wie das
+ * Licht-Panel (licht-panel.tsx, useLiveBlender) – mit `kamera: { art: "shot", … }`.
+ *
+ * TODO (später, nicht jetzt): KI-Verfeinerung der Renders und Ausgabe des fertigen Blatts als Bild.
+ */
+
+import { useCallback, useEffect, useRef, useState } from "react"
+import type { PointerEvent as ReactPointerEvent } from "react"
+import { Camera, Loader2, Plus, Radio, Save, Square, Trash2 } from "lucide-react"
+
+import {
+  cancelBlenderModel,
+  endLiveBlender,
+  loadBlenderModelStatus,
+  loadLiveBlender,
+  orderLiveBlender,
+  startBlenderModel,
+  startLiveBlender,
+} from "@/generation/actions"
+import {
+  LICHT_FORMATE,
+  modelHidden,
+  useFashionFlows,
+  type Flow,
+  type FlowBlock,
+  type ModelChoice,
+} from "@/lib/studio/fashion-flow"
+import { useLiveAn, useLiveVorschau } from "@/lib/studio/live-vorschau"
+import {
+  BLATT_FARBE,
+  BRENNWEITE,
+  MAX_SHOTS,
+  NEIGUNG,
+  RAHMEN_FARBE,
+  STANDARD_SHOTS,
+  WINKEL,
+  ZIELE,
+  neuerShot,
+  pixelGroesse,
+  platzGroesse,
+  platzVerschieben,
+  rahmenAus,
+  rahmenMitte,
+  renderKey,
+  shotAendern,
+  shotBild,
+  shotKamera,
+  shotKurz,
+  shotLeeren,
+  shotsVon,
+  verhaeltnis,
+  zielSetzen,
+  zielWahl,
+  type PlanShot,
+  type ShotPlatz,
+} from "@/lib/studio/shot-planer"
+import { cn } from "@/lib/utils"
+
+import { Fsk18Ergebnis } from "./fsk18"
+import { WeicherRegler } from "./weicher-regler"
+
+/** Live-Bild: lange Seite in Pixeln und Proben (schnell, nur zum Einrichten) */
+const LIVE_LANG = 480
+const LIVE_PROBEN = 8
+/** so lange nach der letzten Änderung, bis Blender ein neues Bild bekommt */
+const LIVE_WARTEN = 400
+/** fertige Shots: lange Seite in Pixeln */
+const RENDER_LANG = 1536
+
+/** was der Entwurf in „Kamera“ hält – gespeichert wird er mit „Pose speichern“ */
+type Kamera = Pick<
+  PlanShot,
+  "format" | "winkel" | "neigung" | "rahmen" | "brennweite" | "ziel"
+>
+
+const kameraVon = (s: PlanShot): Kamera => ({
+  format: s.format,
+  winkel: s.winkel,
+  neigung: s.neigung,
+  rahmen: [s.rahmen[0], s.rahmen[1]],
+  brennweite: s.brennweite,
+  ...(s.ziel ? { ziel: s.ziel } : {}),
+})
+const gleich = (a: Kamera, b: Kamera) =>
+  JSON.stringify(kameraVon(a as PlanShot)) === JSON.stringify(kameraVon(b as PlanShot))
+
+const FELD = "flex min-h-0 flex-col gap-2 rounded-xl border border-white/10 bg-black/20 p-3"
+const TITEL = "text-[13px] font-semibold text-zinc-200"
+const LEISTE =
+  "flex min-w-0 flex-1 items-center gap-0.5 rounded-lg border border-white/10 bg-black/20 p-0.5"
+const CHIP =
+  "min-w-0 truncate rounded-md px-1 py-0.5 text-[12.5px] whitespace-nowrap transition-colors disabled:opacity-50"
+const CHIP_AN = "bg-primary/20 font-bold text-foreground"
+const CHIP_AUS = "font-medium text-zinc-300 hover:text-foreground"
+const KNOPF =
+  "inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/12 px-3 py-1.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-white/10 disabled:pointer-events-none disabled:opacity-40"
+
+const warte = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const meldung = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** Die Live-Sitzung der Brücke für diese Figur: was die Sitzung ausmacht (wie im Licht-Panel). */
+function sitzungVon(modell: ModelChoice | undefined) {
+  const blend = modell?.blend ?? modell?.pruefung?.blend
+  if (!modell?.pruefung || !blend) return null
+  return {
+    pfad: modell.pfad,
+    blend,
+    ausblenden: modelHidden(modell),
+    ...(modell.pose ? { pose: modell.pose } : {}),
+    ...(modell.dazPose ? { daz_pose: modell.dazPose } : {}),
+    ...(modell.mimik ? { mimik: modell.mimik } : {}),
+    ...(modell.farben ? { farben: modell.farben } : {}),
+  }
+}
+type Sitzung = NonNullable<ReturnType<typeof sitzungVon>>
+
+type LiveStand = { fuer: string; text?: string; fehler?: string }
+
+/**
+ * Live-Bild in Clay: eine Blender-Sitzung bleibt offen, jede Änderung schickt nur die Kamera. Kurz nach
+ * der letzten Änderung (LIVE_WARTEN) geht der Auftrag hinaus; ein neuerer ersetzt den älteren.
+ */
+function useShotLive(an: boolean, sitzung: Sitzung | null, k: Kamera) {
+  const [bild, setBild] = useState<{ url: string; fuer: string } | null>(null)
+  const [stand, setStand] = useState<LiveStand | null>(null)
+  const sitzungKey = sitzung ? JSON.stringify(sitzung) : ""
+  const auftrag = {
+    ansicht: "clay",
+    licht: "stufe1",
+    groesse: pixelGroesse(k.format, LIVE_LANG),
+    samples: LIVE_PROBEN,
+    kamera: shotKamera(k as PlanShot),
+  }
+  const key = an && sitzung ? JSON.stringify([sitzungKey, auftrag]) : ""
+  const offen = useRef<{ id: string; fuer: string } | null>(null)
+  const lauf = useRef<object | null>(null)
+
+  const beenden = useCallback(() => {
+    const alt = offen.current
+    offen.current = null
+    if (alt) void endLiveBlender(alt.id).catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
+    if (!key || !sitzung || bild?.fuer === key) return
+    const warten = window.setTimeout(() => {
+      const meiner = {}
+      lauf.current = meiner
+      const istMeiner = () => lauf.current === meiner
+      setStand({ fuer: key, text: "wartet auf Blender" })
+      const schritt = (text: string) =>
+        setStand((alt) => (alt?.fuer === key && !alt.fehler ? { ...alt, text } : alt))
+      void (async () => {
+        try {
+          let letzter: string | undefined
+          for (let versuch = 0; versuch < 3; versuch++) {
+            let id = offen.current?.fuer === sitzungKey ? offen.current.id : null
+            if (!id) {
+              beenden()
+              schritt("Blender startet")
+              const r = (await startLiveBlender(sitzung)) as { id?: string; fehler?: string }
+              if (!r?.id) throw new Error(r?.fehler ?? "Live-Blender konnte nicht starten.")
+              offen.current = { id: r.id, fuer: sitzungKey }
+              id = r.id
+            }
+            if (!istMeiner()) return
+            const o = (await orderLiveBlender(id, auftrag)) as {
+              nummer?: number
+              fehler?: string
+            }
+            if (!o?.nummer) {
+              // die Sitzung ist vorbei (ein anderer Auftrag kam zuerst, Neustart): eine neue
+              letzter = o?.fehler
+              offen.current = null
+              continue
+            }
+            for (;;) {
+              await warte(400)
+              if (!istMeiner()) return
+              const st = (await loadLiveBlender(id)) as {
+                status?: string
+                schritt?: string
+                bild?: { nummer: number; url: string }
+                fehler?: { nummer?: number; text?: string } | string
+              }
+              if (!istMeiner()) return
+              if (typeof st.fehler === "string") {
+                letzter = st.fehler
+                offen.current = null
+                break
+              }
+              if (st.fehler && st.fehler.nummer === o.nummer)
+                throw new Error(st.fehler.text ?? "Blender hat kein Bild geliefert.")
+              if (st.bild && st.bild.nummer >= o.nummer) {
+                lauf.current = null
+                setBild({ url: st.bild.url, fuer: key })
+                setStand(null)
+                return
+              }
+              if (st.status === "fehler") {
+                offen.current = null
+                throw new Error(st.schritt ?? "Blender ist gescheitert.")
+              }
+              if (st.status === "ende") {
+                offen.current = null
+                break
+              }
+              schritt(st.status === "bereit" ? "rendert" : (st.schritt ?? "startet"))
+            }
+          }
+          throw new Error(letzter ?? "Live-Blender konnte nicht starten.")
+        } catch (caught) {
+          if (!istMeiner()) return
+          lauf.current = null
+          setStand({ fuer: key, fehler: meldung(caught) })
+        }
+      })()
+    }, LIVE_WARTEN)
+    return () => window.clearTimeout(warten)
+    // der Auftrag ist sein Schlüssel
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+
+  // ausgeschaltet oder weg: die Sitzung endet (die Grafikkarte ist sofort frei)
+  useEffect(() => {
+    if (an) return
+    lauf.current = null
+    beenden()
+  }, [an, beenden])
+  useEffect(() => () => {
+    lauf.current = null
+    beenden()
+  }, [beenden])
+
+  return {
+    /** das Bild genau zu diesem Entwurf – sonst das letzte (grau überdeckt) */
+    bild: bild?.fuer === key ? bild.url : undefined,
+    altesBild: bild?.url,
+    stand: stand?.fuer === key ? stand : null,
+  }
+}
+
+export function ShotPlanerBlock({
+  block,
+  flow,
+  disabled,
+  onPatch,
+}: {
+  block: FlowBlock
+  flow: Flow
+  disabled: boolean
+  onPatch: (patch: Partial<FlowBlock>) => void
+}) {
+  const flowId = useFashionFlows((s) => s.active)
+  const shots = shotsVon(block)
+  const aktivIndex = Math.max(0, shots.findIndex((s) => s.id === block.planAktiv))
+  const aktiv = shots[aktivIndex] as PlanShot | undefined
+
+  // der Entwurf in „Kamera“ – gehört zum gewählten Platz, gespeichert mit „Pose speichern“
+  const [entwurf, setEntwurf] = useState<{ fuer: string; k: Kamera } | null>(null)
+  const k: Kamera | undefined =
+    aktiv && entwurf?.fuer === aktiv.id ? entwurf.k : aktiv && kameraVon(aktiv)
+  const geaendert = !!aktiv && !!k && !gleich(k, kameraVon(aktiv))
+
+  // die Figur: der Blender-Modell-Baustein am Eingang „Modell“
+  const quelle = flow.links.find((l) => l.to === block.id && l.port === "modell")
+  const figur = flow.blocks.find((b) => b.id === quelle?.from)
+  const modell = figur && !figur.off ? figur.modell : undefined
+  const sitzung = sitzungVon(modell)
+  const modellKey = sitzung ? JSON.stringify(sitzung) : ""
+
+  // nur EIN Live-Bild im Studio (live-vorschau.ts): Einschalten schaltet die anderen aus
+  const liveAn = useLiveAn(flowId, block.id)
+  const einschalten = useLiveVorschau((s) => s.einschalten)
+  const ausschalten = useLiveVorschau((s) => s.ausschalten)
+  const liveWecken = () => {
+    if (!liveAn && sitzung) einschalten(flowId, block.id)
+  }
+  // den Workflow verlassen: das Live-Bild geht aus
+  useEffect(
+    () => () => {
+      const an = useLiveVorschau.getState().an
+      if (an?.flow === flowId && an.block === block.id)
+        useLiveVorschau.getState().ausschalten(flowId)
+    },
+    [flowId, block.id]
+  )
+  const live = useShotLive(liveAn && !!aktiv, sitzung, k ?? kameraVon(STANDARD_SHOTS[0]!))
+
+  const aendern = (teil: Partial<Kamera>) => {
+    if (!aktiv || !k) return
+    setEntwurf({ fuer: aktiv.id, k: { ...k, ...teil } })
+    liveWecken()
+  }
+  const waehlen = (id: string) => {
+    if (id === block.planAktiv) return
+    onPatch({ planAktiv: id })
+    liveWecken()
+  }
+  const shotsSpeichern = (planShots: PlanShot[], extra: Partial<FlowBlock> = {}) =>
+    onPatch({ planShots, ...extra })
+
+  const poseSpeichern = () => {
+    if (!aktiv || !k) return
+    const vorschau = live.bild ?? (geaendert ? undefined : aktiv.vorschau)
+    shotsSpeichern(
+      shotAendern(shots, aktiv.id, {
+        ...k,
+        ziel: k.ziel,
+        vorschau,
+        // dieselbe Kamera: ein fertiges Render bleibt gültig
+        ...(geaendert ? {} : { render: aktiv.render, renderFuer: aktiv.renderFuer }),
+      })
+    )
+    setEntwurf(null)
+  }
+
+  /* ------------------------------------------------ Shots rendern (einer nach dem anderen) */
+  const [rendern, setRendern] = useState<{ text: string; fehler?: boolean } | null>(null)
+  const renderJob = useRef<string | null>(null)
+  const renderStop = useRef(false)
+  const zuRendern = shots.filter(
+    (s) => s.vorschau && s.renderFuer !== renderKey(s, modellKey)
+  )
+  const renderLaeuft = !!rendern && !rendern.fehler && rendern.text !== ""
+  const shotsRendern = async () => {
+    if (!sitzung || renderLaeuft) return
+    const fid = flowId
+    const blockJetzt = () =>
+      useFashionFlows.getState().flows[fid]?.blocks.find((b) => b.id === block.id)
+    renderStop.current = false
+    // TODO (später): danach die KI-Verfeinerung je Shot und das fertige Blatt als Bild
+    const liste = zuRendern
+    try {
+      for (const [i, s] of liste.entries()) {
+        if (renderStop.current) break
+        const nr = shotsVon(blockJetzt() ?? block).findIndex((x) => x.id === s.id) + 1
+        setRendern({ text: `Platz ${nr} (${i + 1} von ${liste.length}): wartet auf Blender` })
+        const { art: _art, ...kamera } = shotKamera(s)
+        void _art
+        const start = (await startBlenderModel({
+          pfad: sitzung.pfad,
+          blend: sitzung.blend,
+          aufnahmen: [{ ...kamera, licht: "studio" }],
+          ausblenden: sitzung.ausblenden,
+          groesse: pixelGroesse(s.format, RENDER_LANG),
+          qualitaet: "fein",
+          hintergrund: "grau",
+          ...(sitzung.pose ? { pose: sitzung.pose } : {}),
+          ...(sitzung.daz_pose ? { daz_pose: sitzung.daz_pose } : {}),
+          ...(sitzung.mimik ? { mimik: sitzung.mimik } : {}),
+          ...(sitzung.farben ? { farben: sitzung.farben } : {}),
+        })) as { id?: string; fehler?: string }
+        if (!start?.id) throw new Error(start?.fehler ?? "Blender konnte nicht starten.")
+        renderJob.current = start.id
+        let url: string | undefined
+        for (;;) {
+          await warte(1500)
+          const st = (await loadBlenderModelStatus(start.id)) as {
+            status?: string
+            schritt?: string
+            fehler?: string
+            ergebnis?: { bilder?: { url: string }[] }
+          }
+          if (st.status === "completed") {
+            url = st.ergebnis?.bilder?.[0]?.url
+            if (!url) throw new Error("Blender hat kein Bild geliefert.")
+            break
+          }
+          if (st.status === "canceled") break
+          if (st.status === "failed")
+            throw new Error(st.fehler ?? "Blender hat kein Bild geliefert.")
+          setRendern({
+            text: `Platz ${nr} (${i + 1} von ${liste.length}): ${st.schritt ?? "rendert"}`,
+          })
+        }
+        renderJob.current = null
+        if (!url) break
+        const jetzt = blockJetzt()
+        if (!jetzt) break
+        useFashionFlows.getState().patchBlock(fid, block.id, {
+          planShots: shotAendern(shotsVon(jetzt), s.id, {
+            render: url,
+            renderFuer: renderKey(s, modellKey),
+          }),
+        })
+      }
+      setRendern(null)
+    } catch (caught) {
+      renderJob.current = null
+      setRendern({ text: meldung(caught), fehler: true })
+    }
+  }
+  const renderAbbrechen = () => {
+    renderStop.current = true
+    if (renderJob.current) void cancelBlenderModel(renderJob.current).catch(() => undefined)
+  }
+
+  /* ------------------------------------------------ das Blatt: verschieben und größer ziehen */
+  const blatt = useRef<HTMLDivElement>(null)
+  const [zug, setZug] = useState<{ id: string; platz: ShotPlatz } | null>(null)
+  const zugJetzt = useRef<{ id: string; platz: ShotPlatz } | null>(null)
+  const zugStart = useRef<{
+    id: string
+    art: "schieben" | "groesse"
+    x0: number
+    y0: number
+    p0: ShotPlatz
+    bw: number
+    bh: number
+    bewegt: boolean
+  } | null>(null)
+  const runter = (
+    e: ReactPointerEvent<HTMLElement>,
+    s: PlanShot,
+    art: "schieben" | "groesse"
+  ) => {
+    if (e.button !== 0) return
+    // die Leinwand darunter soll den Baustein nicht mitziehen
+    e.stopPropagation()
+    if (disabled || !blatt.current) return
+    e.preventDefault()
+    const box = blatt.current.getBoundingClientRect()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    zugStart.current = {
+      id: s.id,
+      art,
+      x0: e.clientX,
+      y0: e.clientY,
+      p0: s.platz,
+      bw: box.width,
+      bh: box.height,
+      bewegt: false,
+    }
+  }
+  const bewegen = (e: ReactPointerEvent<HTMLElement>) => {
+    const z = zugStart.current
+    if (!z) return
+    const px = e.clientX - z.x0
+    const py = e.clientY - z.y0
+    if (!z.bewegt && Math.hypot(px, py) < 3) return
+    z.bewegt = true
+    const dx = px / z.bw
+    const dy = py / z.bh
+    const platz =
+      z.art === "schieben" ? platzVerschieben(z.p0, dx, dy) : platzGroesse(z.p0, dx, dy)
+    zugJetzt.current = { id: z.id, platz }
+    setZug(zugJetzt.current)
+  }
+  const los = () => {
+    const z = zugStart.current
+    zugStart.current = null
+    if (!z) return
+    const fertig = zugJetzt.current
+    zugJetzt.current = null
+    setZug(null)
+    if (z.bewegt && fertig)
+      shotsSpeichern(
+        shots.map((s) => (s.id === fertig.id ? { ...s, platz: fertig.platz } : s)),
+        { planAktiv: fertig.id }
+      )
+    else if (!z.bewegt) waehlen(z.id)
+  }
+
+  const leeren = (id: string) => {
+    const neu = shotLeeren(shots, id)
+    shotsSpeichern(
+      neu,
+      neu.some((s) => s.id === block.planAktiv) ? {} : { planAktiv: neu[0]?.id }
+    )
+  }
+  const hinzufuegen = () => {
+    if (shots.length >= MAX_SHOTS) return
+    const neu = neuerShot(shots, aktiv && k ? { ...aktiv, ...k } : undefined)
+    shotsSpeichern([...shots, neu], { planAktiv: neu.id })
+    setEntwurf(null)
+  }
+
+  const fertigRender = shots.filter((s) => s.render).length
+
+  return (
+    <div
+      className="flex flex-col gap-3"
+      // Regler, Listen und das Blatt: Ziehen darin bewegt nicht den Baustein
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)_minmax(0,1fr)] gap-3">
+        {/* 1 – Kamera */}
+        <section className={FELD} aria-label="Kamera">
+          <div className="flex items-center gap-2">
+            <Camera className="size-4 text-q-text-secondary" />
+            <span className={TITEL}>
+              Kamera{aktiv ? ` · Platz ${aktivIndex + 1}` : ""}
+            </span>
+            {geaendert ? (
+              <span className="ml-auto text-[11px] text-amber-200/90">
+                geändert – noch nicht gespeichert
+              </span>
+            ) : null}
+          </div>
+          {aktiv && k ? (
+            <>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                <WeicherRegler
+                  name="Drehung"
+                  wert={k.winkel}
+                  text={`${Math.round(k.winkel)}°`}
+                  min={WINKEL.min}
+                  max={WINKEL.max}
+                  schritt={1}
+                  disabled={disabled}
+                  onChange={(winkel) => aendern({ winkel })}
+                />
+                <WeicherRegler
+                  name="Höhe"
+                  wert={k.neigung}
+                  text={`${Math.round(k.neigung)}°${k.neigung > 0 ? " von oben" : k.neigung < 0 ? " von unten" : ""}`}
+                  min={NEIGUNG.min}
+                  max={NEIGUNG.max}
+                  schritt={1}
+                  disabled={disabled}
+                  onChange={(neigung) => aendern({ neigung })}
+                />
+                <WeicherRegler
+                  name="Ausschnitt Mitte"
+                  wert={rahmenMitte(k.rahmen).mitte}
+                  text={`${Math.round(rahmenMitte(k.rahmen).mitte * 100)} % der Höhe`}
+                  min={0}
+                  max={1}
+                  schritt={0.01}
+                  disabled={disabled}
+                  onChange={(mitte) =>
+                    aendern({ rahmen: rahmenAus(mitte, rahmenMitte(k.rahmen).groesse) })
+                  }
+                />
+                <WeicherRegler
+                  name="Ausschnitt Größe"
+                  wert={rahmenMitte(k.rahmen).groesse}
+                  text={`${Math.round(rahmenMitte(k.rahmen).groesse * 100)} % der Figur`}
+                  min={0.04}
+                  max={1}
+                  schritt={0.01}
+                  disabled={disabled}
+                  onChange={(groesse) =>
+                    aendern({ rahmen: rahmenAus(rahmenMitte(k.rahmen).mitte, groesse) })
+                  }
+                />
+                <WeicherRegler
+                  name="Brennweite"
+                  wert={k.brennweite}
+                  text={`${Math.round(k.brennweite)} mm`}
+                  min={BRENNWEITE.min}
+                  max={BRENNWEITE.max}
+                  schritt={1}
+                  disabled={disabled}
+                  onChange={(brennweite) => aendern({ brennweite })}
+                />
+              </div>
+              <ChipZeile
+                label="Ziel"
+                werte={ZIELE.map((z) => ({ wert: z.id, text: z.text }))}
+                wert={zielWahl(k)}
+                disabled={disabled}
+                onWahl={(wahl) => aendern(zielSetzen(wahl))}
+              />
+              <FormatZeile
+                format={k.format}
+                disabled={disabled}
+                onFormat={(format) => aendern({ format })}
+              />
+            </>
+          ) : (
+            <p className="text-q-caption-sm-regular text-q-text-secondary">
+              Kein Platz da – unten „Platz hinzufügen“.
+            </p>
+          )}
+        </section>
+
+        {/* 2 – Shot-Liste */}
+        <section className={FELD} aria-label="Shot-Liste">
+          <span className={TITEL}>Shot-Liste</span>
+          <ol className="flex max-h-[19rem] flex-col gap-1 overflow-y-auto pr-1">
+            {shots.map((s, i) => {
+              const gewaehlt = s.id === aktiv?.id
+              return (
+                <li key={s.id}>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => waehlen(s.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") waehlen(s.id)
+                    }}
+                    className={cn(
+                      "flex w-full cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition-colors",
+                      gewaehlt
+                        ? "border-[#EF9F27]/70 bg-[#EF9F27]/10"
+                        : "border-white/8 hover:border-white/20 hover:bg-white/5"
+                    )}
+                  >
+                    <span
+                      className="flex size-5 shrink-0 items-center justify-center rounded text-[11px] font-bold text-black"
+                      style={{ background: RAHMEN_FARBE }}
+                    >
+                      {i + 1}
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      {gewaehlt ? (
+                        <input
+                          value={s.name}
+                          disabled={disabled}
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          onChange={(e) =>
+                            shotsSpeichern(
+                              shots.map((x) => (x.id === s.id ? { ...x, name: e.target.value } : x))
+                            )
+                          }
+                          aria-label={`Name von Platz ${i + 1}`}
+                          className="min-w-0 bg-transparent text-[12.5px] font-semibold text-foreground outline-none"
+                        />
+                      ) : (
+                        <span className="truncate text-[12.5px] font-medium text-zinc-200">
+                          {s.name}
+                        </span>
+                      )}
+                      <span className="truncate text-[11px] text-q-text-secondary">
+                        {shotKurz(s)}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[11px] text-q-text-secondary tabular-nums">
+                      {s.format}
+                    </span>
+                    <span
+                      title={s.render ? "gerendert" : s.vorschau ? "Pose gespeichert" : "frei"}
+                      className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        s.render ? "bg-emerald-400" : s.vorschau ? "bg-[#EF9F27]" : "bg-white/15"
+                      )}
+                    />
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </section>
+
+        {/* 3 – Ausschnitt: das Live-Bild in Clay */}
+        <section className={FELD} aria-label="Ausschnitt">
+          <div className="flex items-center gap-2">
+            <span className={TITEL}>Ausschnitt</span>
+            <button
+              type="button"
+              disabled={!sitzung}
+              aria-pressed={liveAn}
+              onClick={() =>
+                liveAn ? ausschalten(flowId) : sitzung && einschalten(flowId, block.id)
+              }
+              title={
+                liveAn
+                  ? "Live-Bild ausschalten – Blender gibt die Grafikkarte frei"
+                  : "Live-Bild einschalten (schaltet andere Live-Bilder aus)"
+              }
+              className={cn(
+                "ml-auto inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors disabled:opacity-40",
+                liveAn
+                  ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-200"
+                  : "border-white/12 text-q-text-secondary hover:text-foreground"
+              )}
+            >
+              <Radio className="size-3" />
+              {liveAn ? "Live an" : "Live aus"}
+            </button>
+          </div>
+          <div className="flex h-[15.5rem] items-center justify-center">
+            <div
+              className="relative flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-md border border-white/10 bg-[#3a3936]"
+              style={{
+                aspectRatio: k ? `${verhaeltnis(k.format)[0]} / ${verhaeltnis(k.format)[1]}` : "1",
+                height: k && verhaeltnis(k.format)[0] / verhaeltnis(k.format)[1] > 1.4 ? "auto" : "100%",
+                width: k && verhaeltnis(k.format)[0] / verhaeltnis(k.format)[1] > 1.4 ? "100%" : "auto",
+              }}
+            >
+              {live.bild || live.altesBild ? (
+                <Fsk18Ergebnis klein>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- das Live-Bild der Brücke */}
+                  <img
+                    src={live.bild ?? live.altesBild}
+                    alt="Live-Bild in Clay"
+                    className={cn(
+                      "size-full object-contain transition-opacity",
+                      !live.bild && "opacity-40"
+                    )}
+                  />
+                </Fsk18Ergebnis>
+              ) : null}
+              <LiveHinweis
+                sitzung={!!sitzung}
+                an={liveAn}
+                hatBild={!!live.bild}
+                stand={live.stand}
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={disabled || !aktiv || (!geaendert && !live.bild)}
+            onClick={poseSpeichern}
+            className={cn(
+              KNOPF,
+              "border-[#EF9F27]/60 text-[#ffd79a] hover:bg-[#EF9F27]/15"
+            )}
+            title="Merkt sich die Kamera-Werte und das Live-Bild für diesen Platz"
+          >
+            <Save className="size-3.5" />
+            Pose speichern → Platz {aktivIndex + 1}
+          </button>
+        </section>
+      </div>
+
+      {/* 4 Blatt 16:9 */}
+      <div className="flex items-center gap-2">
+        <span className={TITEL}>Blatt 16:9</span>
+        <span className="text-[11px] text-q-text-secondary">
+          Plätze ziehen zum Verschieben, Ecke rechts unten zum Vergrößern
+        </span>
+        <span className="flex-1" />
+        {rendern ? (
+          <span
+            className={cn(
+              "max-w-[28rem] truncate text-[11.5px]",
+              rendern.fehler ? "text-red-300" : "text-q-text-secondary"
+            )}
+            title={rendern.text}
+          >
+            {rendern.fehler ? `Rendern ging nicht: ${rendern.text}` : rendern.text}
+          </span>
+        ) : fertigRender ? (
+          <span className="text-[11.5px] text-q-text-secondary">
+            {fertigRender} von {shots.length} gerendert
+          </span>
+        ) : null}
+        <button
+          type="button"
+          disabled={disabled || shots.length >= MAX_SHOTS}
+          onClick={hinzufuegen}
+          className={KNOPF}
+          title={
+            shots.length >= MAX_SHOTS
+              ? `Höchstens ${MAX_SHOTS} Plätze`
+              : "Neuer Platz mit der Kamera des gewählten"
+          }
+        >
+          <Plus className="size-3.5" />
+          Platz hinzufügen
+        </button>
+        {renderLaeuft ? (
+          <button type="button" onClick={renderAbbrechen} className={KNOPF}>
+            <Square className="size-3.5" />
+            Abbrechen
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={disabled || !sitzung || !zuRendern.length}
+            onClick={() => void shotsRendern()}
+            className={cn(KNOPF, "border-primary/50 bg-primary/15 hover:bg-primary/25")}
+            title={
+              !sitzung
+                ? "Zuerst im Blender-Modell eine Figur wählen"
+                : !zuRendern.length
+                  ? "Alle gefüllten Plätze sind schon gerendert – erst eine Pose speichern"
+                  : `Blender rendert ${zuRendern.length} Platz/Plätze fein (je ${RENDER_LANG} px lange Seite)`
+            }
+          >
+            Shots rendern
+          </button>
+        )}
+      </div>
+      <div
+        ref={blatt}
+        className="relative aspect-video w-full overflow-hidden rounded-md shadow-[0_6px_24px_rgba(0,0,0,0.45)]"
+        style={{ background: BLATT_FARBE }}
+      >
+        {shots.map((s, i) => {
+          const platz = zug?.id === s.id ? zug.platz : s.platz
+          const bild = shotBild(s)
+          const gewaehlt = s.id === aktiv?.id
+          return (
+            <div
+              key={s.id}
+              onPointerDown={(e) => runter(e, s, "schieben")}
+              onPointerMove={bewegen}
+              onPointerUp={los}
+              onPointerCancel={los}
+              className={cn(
+                "absolute flex touch-none items-center justify-center select-none",
+                disabled ? "cursor-default" : "cursor-move",
+                zug?.id === s.id && "z-10"
+              )}
+              style={{
+                left: `${platz.x * 100}%`,
+                top: `${platz.y * 100}%`,
+                width: `${platz.w * 100}%`,
+                height: `${platz.h * 100}%`,
+                border: `${gewaehlt ? 3 : 2}px solid ${RAHMEN_FARBE}`,
+                boxShadow: gewaehlt ? `0 0 0 3px ${RAHMEN_FARBE}55` : undefined,
+              }}
+            >
+              {bild ? (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
+                  <Fsk18Ergebnis klein>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- Bild der Brücke */}
+                    <img
+                      src={bild}
+                      alt={s.name}
+                      draggable={false}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </Fsk18Ergebnis>
+                </div>
+              ) : (
+                <div className="pointer-events-none absolute inset-1 flex items-center justify-center rounded-sm bg-[#b5b3ae]">
+                  <span className="text-[13px] font-medium tracking-wide text-[#6f6d68]">frei</span>
+                </div>
+              )}
+              <span
+                className="pointer-events-none absolute top-0 left-0 px-1.5 py-0.5 text-[12px] leading-none font-bold text-black"
+                style={{ background: RAHMEN_FARBE }}
+              >
+                {i + 1}
+              </span>
+              <button
+                type="button"
+                disabled={disabled}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => leeren(s.id)}
+                title={bild ? `Platz ${i + 1} leeren` : `Platz ${i + 1} entfernen`}
+                aria-label={bild ? `Platz ${i + 1} leeren` : `Platz ${i + 1} entfernen`}
+                className="absolute right-3.5 bottom-1 flex size-6 items-center justify-center rounded-md bg-white/80 text-red-600 shadow transition-colors hover:bg-red-600 hover:text-white disabled:opacity-40"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+              <span
+                onPointerDown={(e) => runter(e, s, "groesse")}
+                onPointerMove={bewegen}
+                onPointerUp={los}
+                onPointerCancel={los}
+                title="Ziehen: Platz größer oder kleiner"
+                className={cn(
+                  "absolute -right-[2px] -bottom-[2px] size-3 touch-none",
+                  disabled ? "cursor-default" : "cursor-nwse-resize"
+                )}
+                style={{ background: RAHMEN_FARBE }}
+              />
+            </div>
+          )
+        })}
+      </div>
+      {!sitzung ? (
+        <p className="text-q-caption-sm-regular text-q-text-secondary">
+          Für das Live-Bild und „Shots rendern“ links im Baustein „Blender-Modell“ eine Figur wählen und
+          ihn mit dem Eingang „Modell“ verbinden.
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** Was über dem Live-Bild steht: wartet, rendert – oder warum es keins gibt. */
+function LiveHinweis({
+  sitzung,
+  an,
+  hatBild,
+  stand,
+}: {
+  sitzung: boolean
+  an: boolean
+  hatBild: boolean
+  stand: LiveStand | null
+}) {
+  const text = !sitzung
+    ? "Erst eine Blender-Figur verbinden"
+    : !an
+      ? "Live-Bild ist aus – „Live aus“ oben anklicken oder einen Regler bewegen"
+      : null
+  if (text)
+    return (
+      <span className="absolute inset-x-3 text-center text-[12px] text-q-text-secondary">{text}</span>
+    )
+  if (stand?.fehler)
+    return (
+      <span
+        className="absolute inset-x-3 flex flex-col gap-1 rounded-md bg-black/70 p-2 text-center text-[12px] text-amber-100"
+        title={stand.fehler}
+      >
+        <span>
+          Das Live-Bild für den Shot-Planer klappt noch nicht. Die Brücke kennt die neue Kamera „shot“
+          vermutlich erst nach ihrem nächsten Neustart.
+        </span>
+        <span className="truncate text-[10.5px] text-amber-100/60">{stand.fehler}</span>
+      </span>
+    )
+  if (stand && !hatBild)
+    return (
+      <span className="absolute bottom-2 left-2 inline-flex items-center gap-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] text-zinc-200">
+        <Loader2 className="size-3 animate-spin" />
+        {stand.text ?? "wartet auf Blender"}
+      </span>
+    )
+  return null
+}
+
+/** Eine Reihe Chips, einer gewählt – aussehend wie die Zeilen der Lichtstufen. */
+function ChipZeile<T extends string>({
+  label,
+  werte,
+  wert,
+  disabled,
+  onWahl,
+}: {
+  label: string
+  werte: { wert: T; text: string }[]
+  wert: T
+  disabled: boolean
+  onWahl: (wert: T) => void
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-[4.5rem] shrink-0 text-[13px] font-semibold text-zinc-200">{label}</span>
+      <div className={LEISTE}>
+        <div
+          role="radiogroup"
+          aria-label={label}
+          className="grid min-w-0 flex-1 auto-cols-[minmax(0,1fr)] grid-flow-col gap-0.5"
+        >
+          {werte.map((w) => (
+            <button
+              key={w.wert}
+              type="button"
+              role="radio"
+              aria-checked={w.wert === wert}
+              disabled={disabled}
+              onClick={() => onWahl(w.wert)}
+              className={cn(CHIP, w.wert === wert ? CHIP_AN : CHIP_AUS)}
+            >
+              {w.text}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Format wie im Lichtstudio (LICHT_FORMATE) und „Eigenes“ mit Breite : Höhe. */
+function FormatZeile({
+  format,
+  disabled,
+  onFormat,
+}: {
+  format: string
+  disabled: boolean
+  onFormat: (format: string) => void
+}) {
+  const fest = (LICHT_FORMATE as readonly string[]).includes(format)
+  const [eigen, setEigen] = useState(!fest)
+  const eigenAn = eigen || !fest
+  const [b, h] = verhaeltnis(format)
+  const zahl = (w: string) => {
+    const n = Number(w.replace(",", "."))
+    return n > 0 && n <= 100 ? n : null
+  }
+  const feld =
+    "w-10 min-w-0 rounded bg-black/30 px-1 py-0.5 text-center text-[12px] font-semibold text-white tabular-nums outline-none focus:ring-1 focus:ring-white/30"
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-[4.5rem] shrink-0 text-[13px] font-semibold text-zinc-200">Format</span>
+      <div className={LEISTE}>
+        <div
+          role="radiogroup"
+          aria-label="Format"
+          className="grid min-w-0 flex-1 auto-cols-[minmax(0,1fr)] grid-flow-col gap-0.5"
+        >
+          {LICHT_FORMATE.map((f) => (
+            <button
+              key={f}
+              type="button"
+              role="radio"
+              aria-checked={!eigenAn && f === format}
+              disabled={disabled}
+              onClick={() => {
+                setEigen(false)
+                onFormat(f)
+              }}
+              className={cn(CHIP, !eigenAn && f === format ? CHIP_AN : CHIP_AUS)}
+            >
+              {f}
+            </button>
+          ))}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={eigenAn}
+            disabled={disabled}
+            onClick={() => setEigen(true)}
+            className={cn(CHIP, eigenAn ? CHIP_AN : CHIP_AUS)}
+          >
+            Eigenes
+          </button>
+        </div>
+        {eigenAn ? (
+          <span className="flex shrink-0 items-center gap-0.5 pr-0.5">
+            <input
+              aria-label="Eigenes Format: Breite"
+              defaultValue={String(b)}
+              key={`b${format}`}
+              disabled={disabled}
+              inputMode="decimal"
+              onBlur={(e) => {
+                const n = zahl(e.target.value)
+                if (n) onFormat(`${n}:${h}`)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur()
+              }}
+              className={feld}
+            />
+            <span className="text-[12px] text-q-text-secondary">:</span>
+            <input
+              aria-label="Eigenes Format: Höhe"
+              defaultValue={String(h)}
+              key={`h${format}`}
+              disabled={disabled}
+              inputMode="decimal"
+              onBlur={(e) => {
+                const n = zahl(e.target.value)
+                if (n) onFormat(`${b}:${n}`)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur()
+              }}
+              className={feld}
+            />
+          </span>
+        ) : null}
+      </div>
+    </div>
+  )
+}
