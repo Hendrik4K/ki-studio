@@ -342,53 +342,107 @@ function LaufReihe({
   )
 }
 
+const LUECKE = 64 // px between the end of the text and its next copy
+const START_TEMPO = 8 // px/s right after the mouse enters
+const END_TEMPO = 48 // px/s after the run-up
+const ANLAUF = 3 // seconds from START_TEMPO to END_TEMPO
+
 /**
- * The prompt next to the category: fades out to the right when it does not fit; while the mouse is
- * anywhere on the card it scrolls slowly to its end so the whole prompt can be read.
+ * One line of text (the prompt, the evaluation) that fades out to the right when it does not fit.
+ * While the mouse is anywhere on the card (Hendrik 08.12.2026) it starts slowly, speeds up a
+ * little and then runs endlessly; when the mouse leaves it glides back to where it started.
  */
-function LaufschriftPrompt({ text, aktiv }: { text: string; aktiv: boolean }) {
+function Laufband({
+  text,
+  aktiv,
+  className,
+}: {
+  text: string
+  aktiv: boolean
+  className: string
+}) {
   const rahmen = useRef<HTMLDivElement>(null)
-  const zeile = useRef<HTMLSpanElement>(null)
-  const [weg, setWeg] = useState(0)
+  const band = useRef<HTMLDivElement>(null)
+  const erstes = useRef<HTMLSpanElement>(null)
+  const weg = useRef(0)
+  const [zuLang, setZuLang] = useState(false)
 
   useEffect(() => {
     const r = rahmen.current
-    const z = zeile.current
-    if (!r || !z) return
-    const messen = () => setWeg(Math.max(0, z.scrollWidth - r.clientWidth))
+    const e = erstes.current
+    if (!r || !e) return
+    const messen = () => setZuLang(e.offsetWidth > r.clientWidth + 1)
     messen()
     const beobachter = new ResizeObserver(messen)
     beobachter.observe(r)
     return () => beobachter.disconnect()
   }, [text])
 
-  const laeuft = aktiv && weg > 0
-  const maske =
-    weg === 0
-      ? undefined
-      : laeuft
-        ? "linear-gradient(to right, transparent, black 32px)"
-        : "linear-gradient(to left, transparent, black 64px)"
+  useEffect(() => {
+    const r = rahmen.current
+    const b = band.current
+    const e = erstes.current
+    if (!r || !b || !e) return
+    const zeichnen = () => {
+      b.style.transform = `translateX(${-weg.current}px)`
+      const maske = !zuLang
+        ? ""
+        : weg.current > 0.5
+          ? "linear-gradient(to right, transparent, black 40px, black calc(100% - 64px), transparent)"
+          : "linear-gradient(to left, transparent, black 64px)"
+      r.style.maskImage = maske
+      r.style.setProperty("-webkit-mask-image", maske)
+    }
+    if (!zuLang) {
+      weg.current = 0
+      zeichnen()
+      return
+    }
+    const periode = e.offsetWidth + LUECKE
+    let start: number | null = null
+    let letzte = 0
+    let bild = 0
+    const schritt = (jetzt: number) => {
+      if (start === null) start = letzte = jetzt
+      const dt = Math.min(0.05, (jetzt - letzte) / 1000)
+      letzte = jetzt
+      if (aktiv) {
+        const anteil = Math.min(1, (jetzt - start) / 1000 / ANLAUF)
+        const tempo = START_TEMPO + (END_TEMPO - START_TEMPO) * anteil * anteil
+        weg.current = (weg.current + tempo * dt) % periode
+      } else {
+        // back to the start: forwards when the next copy is nearer, otherwise backwards
+        const ziel = weg.current > periode / 2 ? periode : 0
+        weg.current += (ziel - weg.current) * Math.min(1, dt * 5)
+        if (Math.abs(ziel - weg.current) < 0.5) {
+          weg.current = 0
+          zeichnen()
+          return
+        }
+      }
+      zeichnen()
+      bild = requestAnimationFrame(schritt)
+    }
+    bild = requestAnimationFrame(schritt)
+    return () => cancelAnimationFrame(bild)
+  }, [aktiv, zuLang, text])
+
   return (
-    <div
-      ref={rahmen}
-      title={text}
-      className="min-w-0 flex-1 overflow-hidden"
-      style={{ maskImage: maske, WebkitMaskImage: maske }}
-    >
-      <span
-        ref={zeile}
-        className="inline-block text-q-body-md-regular whitespace-nowrap text-foreground/75 italic"
-        style={{
-          transform: `translateX(${laeuft ? -weg : 0}px)`,
-          // ≈ 45 px per second forwards after a short pause, quickly back
-          transition: laeuft
-            ? `transform ${Math.max(1.5, weg / 45)}s linear 0.4s`
-            : "transform 0.6s ease-out",
-        }}
-      >
-        „{text}“
-      </span>
+    <div ref={rahmen} title={text} className="min-w-0 flex-1 overflow-hidden">
+      <div ref={band} className="flex w-max will-change-transform">
+        <span ref={erstes} className={`whitespace-nowrap ${className}`}>
+          {text}
+        </span>
+        {zuLang ? (
+          <span
+            aria-hidden
+            className={`whitespace-nowrap ${className}`}
+            style={{ paddingLeft: LUECKE }}
+          >
+            {text}
+          </span>
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -411,6 +465,18 @@ function DuellKarte({
   const marke = useRef<HTMLDivElement>(null)
   const leiste = useRef<HTMLDivElement>(null)
   const [klebt, setKlebt] = useState(false)
+  const rechts = useRef<HTMLDivElement>(null)
+  const [rechtsBreite, setRechtsBreite] = useState(0)
+
+  useEffect(() => {
+    const r = rechts.current
+    if (!r) return
+    const messen = () => setRechtsBreite(r.offsetWidth)
+    messen()
+    const beobachter = new ResizeObserver(messen)
+    beobachter.observe(r)
+    return () => beobachter.disconnect()
+  }, [])
 
   // the studio's scroll area has 40 px padding on top, so the stuck bar sits 40 px low: while it
   // sticks, a strip above it hides the pictures scrolling past
@@ -439,8 +505,15 @@ function DuellKarte({
         <h3 className="shrink-0 text-q-title-sm-semi-bold text-foreground">
           {duell.kategorie}
         </h3>
-        <LaufschriftPrompt text={duell.prompt} aktiv={maus} />
-        <div className="flex shrink-0 items-baseline gap-4 text-q-body-sm-medium">
+        <Laufband
+          text={`„${duell.prompt}“`}
+          aktiv={maus}
+          className="text-q-body-md-regular text-foreground/75 italic"
+        />
+        <div
+          ref={rechts}
+          className="flex shrink-0 items-baseline gap-4 text-q-body-sm-medium"
+        >
           {/* the green trophy already says „winner“ (Hendrik 08.12.2026) */}
           <span
             title="Sieger"
@@ -463,33 +536,44 @@ function DuellKarte({
           zeigen={zeigen}
         />
       </div>
-      <p className="mx-auto max-w-[820px] text-center text-q-body-sm-regular text-foreground/85">
-        {duell.text}
-      </p>
       {/* the bar with the fold button stays on top while scrolling through the runs */}
       <div className="flex flex-col">
         <div ref={marke} />
         <div
           ref={leiste}
-          className={`flex flex-col items-center ${alle ? "sticky top-0 z-10 -mx-4 bg-[#1a1b1d] px-4 pt-2" : ""} ${
+          className={`flex flex-col ${alle ? "sticky top-0 z-10 -mx-4 bg-[#1a1b1d] px-4 pt-2" : ""} ${
             alle && klebt
               ? "before:absolute before:inset-x-0 before:bottom-full before:h-10 before:bg-[#1a1b1d]"
               : ""
           }`}
         >
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-expanded={alle}
-            onClick={() => setAlle(!alle)}
-          >
-            <ChevronDown
-              className={`transition-transform ${alle ? "rotate-180" : ""}`}
+          {/* left the evaluation as a running line, right the fold button as wide as the
+              trophy + best-PC-model block above it (Hendrik 08.12.2026) */}
+          <div className="flex items-center gap-4">
+            <Laufband
+              text={duell.text}
+              aktiv={maus}
+              className="text-q-body-sm-regular text-foreground/85"
             />
-            {alle
-              ? "Weitere Läufe einklappen"
-              : `Alle ${gruppe.bilder.length} Läufe dieser Kategorie`}
-          </Button>
+            <div
+              className="flex shrink-0 justify-center"
+              style={{ minWidth: rechtsBreite || undefined }}
+            >
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={alle}
+                onClick={() => setAlle(!alle)}
+              >
+                <ChevronDown
+                  className={`transition-transform ${alle ? "rotate-180" : ""}`}
+                />
+                {alle
+                  ? "Weitere Läufe einklappen"
+                  : `Alle ${gruppe.bilder.length} Läufe dieser Kategorie`}
+              </Button>
+            </div>
+          </div>
           {alle ? (
             <div className="mt-2 w-full overflow-hidden rounded-t-xl">
               <NamensLeiste />
