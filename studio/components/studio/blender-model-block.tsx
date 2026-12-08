@@ -24,11 +24,8 @@ import {
 } from "lucide-react"
 import { create } from "zustand"
 
-import {
-  checkBlenderModel,
-  listBlenderModels,
-  listDazPoses,
-} from "@/generation/actions"
+import { listBlenderModels, listDazPoses } from "@/generation/actions"
+import { checkBlenderModel } from "@/generation/live-blender-client"
 
 import { useFashionFlows } from "@/lib/studio/fashion-flow"
 import type { FlowId } from "@/lib/studio/fashion-flow"

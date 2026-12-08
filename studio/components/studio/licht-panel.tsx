@@ -22,15 +22,17 @@ import { ContextMenu } from "@base-ui/react/context-menu"
 
 import {
   cancelBlenderModel,
-  endLiveBlender,
   loadBlenderModelStatus,
-  loadLiveBlender,
   loadSceneCopyState,
   openSceneCopy,
-  orderLiveBlender,
   startBlenderModel,
-  startLiveBlender,
 } from "@/generation/actions"
+import {
+  endLiveBlender,
+  loadLiveBlender,
+  orderLiveBlender,
+  startLiveBlender,
+} from "@/generation/live-blender-client"
 import {
   LICHT_STUFEN,
   modelHidden,

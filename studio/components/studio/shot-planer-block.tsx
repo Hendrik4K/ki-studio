@@ -27,13 +27,15 @@ import {
 
 import {
   cancelBlenderModel,
-  endLiveBlender,
   loadBlenderModelStatus,
+  startBlenderModel,
+} from "@/generation/actions"
+import {
+  endLiveBlender,
   loadLiveBlender,
   orderLiveBlender,
-  startBlenderModel,
   startLiveBlender,
-} from "@/generation/actions"
+} from "@/generation/live-blender-client"
 import {
   LICHT_FORMATE,
   modelHidden,

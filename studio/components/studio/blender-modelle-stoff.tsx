@@ -16,11 +16,13 @@ import {
 } from "lucide-react"
 
 import {
+} from "@/generation/actions"
+import {
   endLiveBlender,
   loadLiveBlender,
   orderLiveBlender,
   startLiveBlender,
-} from "@/generation/actions"
+} from "@/generation/live-blender-client"
 import type {
   DazStoff,
   DazStoffSim,

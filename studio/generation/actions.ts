@@ -692,13 +692,6 @@ async function said(work: () => Promise<unknown>): Promise<unknown> {
   }
 }
 
-export async function checkBlenderModel(body: unknown): Promise<unknown> {
-  return said(async () => {
-    await nurVorOrt()
-    return (await localClient()).modelCheck(bodyOf(body))
-  })
-}
-
 /** The collection "Blender-Modelle" on the Desktop – every model in it; `oeffnen` shows the folder. */
 export async function listBlenderModels(oeffnen = false): Promise<unknown> {
   return said(async () => {
@@ -763,35 +756,8 @@ export async function loadSceneCopyState(): Promise<unknown> {
   return said(async () => (await localClient()).sceneCopyState())
 }
 
-/** Live-Blender (Licht-Studio): one Blender stays open while the switch is on – see the bridge. */
-export async function startLiveBlender(body: unknown): Promise<unknown> {
-  return said(async () => {
-    await nurVorOrt()
-    return (await localClient()).liveStart(mitKleidungsRegeln(bodyOf(body)))
-  })
-}
-
-export async function orderLiveBlender(
-  id: unknown,
-  body: unknown
-): Promise<unknown> {
-  return said(async () => {
-    if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
-    return (await localClient()).liveBild(id, bodyOf(body))
-  })
-}
-
-export async function loadLiveBlender(id: unknown): Promise<unknown> {
-  return said(async () => {
-    if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
-    return (await localClient()).liveStatus(id)
-  })
-}
-
-export async function endLiveBlender(id: unknown): Promise<unknown> {
-  if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
-  return (await localClient()).liveEnde(id)
-}
+// Live-Blender und das Prüfen einer Datei laufen seit 08.12.2026 über app/api/live-blender (Route statt
+// Server-Action, sonst stauen sie die anderen Actions des Fensters) – generation/live-blender-client.ts
 
 export async function loadToolPrompts(): Promise<unknown> {
   return (await localClient()).toolPrompts()

@@ -29,13 +29,15 @@ import {
 
 import {
   cancelBlenderModel,
-  checkBlenderModel,
   chooseBlenderModelFolder,
   listBlenderModels,
   listDazPoses,
   loadBlenderModelStatus,
   startBlenderModel,
 } from "@/generation/actions"
+import {
+  checkBlenderModel,
+} from "@/generation/live-blender-client"
 import type { ModelCheck } from "@/lib/studio/fashion-flow"
 import { KLEIDERSCHRANK_NAME, useFashionFlows } from "@/lib/studio/fashion-flow"
 import { useKleiderschrankLauf } from "@/lib/studio/kleiderschrank-lauf"
