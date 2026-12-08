@@ -4670,6 +4670,7 @@ KIND_DIRS = {"image": "KI-Bilder", "video": "KI-Videos", "code": "KI-Code", "3d"
 SYNC_KINDS = ("image", "video", "code", "3d")  # Bereiche, deren Verlauf sync_results unter Ergebnisse spiegelt
 MATERIAL_DIR = os.path.join(RESULTS_DIR, "KI-Arbeitsmaterial")
 MANIFEST = os.path.join(RESULTS_DIR, ".von-der-bruecke-verwaltet.json")
+API_DIR = os.path.join(RESULTS_DIR, "KI-API")  # Ergebnisse von Cloud-Diensten mit eigenem API-Schlüssel (Vivix …)
 state_lock = threading.Lock()
 
 
@@ -5758,6 +5759,8 @@ def result_paths(state):
             folders.append(os.path.join(top, safe_name(title, 60)))
         if run.get("projectId") in names:
             folders.append(os.path.join(top, "Projekte", names[run["projectId"]]))
+        if "vivix" in str(run.get("modelId") or "").lower():  # mit API-Schlüssel gerechnet: auch unter KI-API
+            folders.append(os.path.join(API_DIR, "Vivix"))
         stamp = time.strftime("%Y-%m-%d %H-%M", time.localtime((run.get("createdAt") or 0) / 1000))
         urls = run.get("urls") or []
         for index, url in enumerate(urls):
