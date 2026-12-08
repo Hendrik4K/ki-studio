@@ -3423,6 +3423,105 @@ def shot_blatt_prompt(art, name, figur):
     return " ".join(t for t in (vorspann, f"Zur Figur: {figur}" if figur else "", SHOT_BLATT_REST) if t)
 
 
+# Mischung für die Professorin (Hendrik 08.12.2026, Vergleich „2026-12-08 Blatt Mischung + Stoff-Satz + Gesicht
+# ausgeblendet“ unter Ergebnisse/KI-Vergleiche/Charakter-Sheet): erst ein Fotomodell (s3 aus „Gesicht vorne“), dann
+# jeder Platz s2 auf dem Render mit dem Fotomodell als Bild 2. FLUX übernimmt den Bildausschnitt der Referenz – darum
+# bei Nahaufnahmen nur das eng beschnittene Gesicht des Fotomodells. Texte fest auf Englisch (so getestet), ohne
+# Übersetzung. Gilt nur, wenn der Blatt-Titel (Blend-Name) eines der Wörter enthält; sonst bleibt alles wie bisher.
+SHOT_MISCHUNG_TITEL = ("professorin", "professionalgirl")
+SHOT_MISCHUNG_FIGUR = (
+    "Regarding the figure: a young woman of 28 with fresh, smooth, even, youthful skin, soft full cheeks, bright clear "
+    "eyes and light natural makeup, dark brown hair tied strictly into a ponytail, narrow oval black glasses, small dark "
+    "stud earrings, a black and gray wide-striped pantsuit, a white top, a thin dark cord necklace with a brown, "
+    "copper-colored S-shaped pendant, flat black patent leather shoes. Light gray studio background, soft studio "
+    "lighting, photorealistic.")
+SHOT_MISCHUNG_ART = {
+    "ganz": "Full-body shot of the figure. ",
+    "gesicht": "Close-up portrait with natural skin texture and real eyes behind any glasses, no reflections in the "
+               "lenses. ",
+    "hand": "Close-up of the hand with natural skin texture. ",
+    "fuesse": "Close-up of the feet and shoes. ",
+    "detail": "Close-up: {name}. ",
+}
+SHOT_MISCHUNG_DETAIL = {"kette": "necklace", "halskette": "necklace", "ohrring": "earring", "brille": "glasses"}
+SHOT_MISCHUNG_NAH_VORNE = ("Extreme close-up portrait of the face only, from chin to hairline, with natural skin "
+                           "texture and real eyes behind the glasses, no reflections in the lenses. ")
+SHOT_MISCHUNG_GANZ_REF = ("Image 2 shows the face of this person as a real photograph: give the character exactly this "
+                          "face, skin and identity. ")
+SHOT_MISCHUNG_NAH_REF = ("Image 2 is only a face reference: give the person in image 1 exactly this face and identity, "
+                         "but keep the view, framing and pose of image 1. ")
+SHOT_MISCHUNG_STOFF = ("The suit is real tailored matte wool fabric with a fine woven pinstripe texture, natural soft "
+                       "folds and creases at elbows, waist and knees, realistic seams and stitching, no plastic or "
+                       "satin sheen. ")
+# Ausschnitte als Anteile (links, oben, rechts, unten) – getestet an 1024er-Bildern
+SHOT_MISCHUNG_REF_ENG = (0.305, 0.088, 0.695, 0.479)       # Fotomodell-Gesicht für Gesicht 35°, Kette, Hand
+SHOT_MISCHUNG_REF_SEHRENG = (0.329, 0.103, 0.671, 0.444)   # … für „Gesicht vorne“ (auf 700 px)
+SHOT_MISCHUNG_VORNE_RENDER = (0.256, 0.020, 0.744, 0.508)  # „Gesicht vorne“: Render eng (auf 1024 px)
+SHOT_MISCHUNG_VORNE_FREI = (0.148, 0.029, 0.852, 0.840)    # … danach freigestellt beschnitten
+SHOT_MISCHUNG_VORNE_AUSBLENDEN = (0.674, 0.830)            # … Hals weich ausblenden (Anteile der Höhe)
+SHOT_MISCHUNG_LISTE = os.path.join(OUTPUT_DIR, "studio", "shot-mischung.json")  # Bilder, die schon Mischung sind
+
+
+def shot_mischung_an(titel):
+    return any(w in str(titel or "").lower() for w in SHOT_MISCHUNG_TITEL)
+
+
+def shot_mischung_bekannt():
+    try:
+        with open(SHOT_MISCHUNG_LISTE) as fh:
+            return set(json.load(fh))
+    except (OSError, ValueError):
+        return set()
+
+
+def shot_mischung_merken(*pfade):
+    liste = shot_mischung_bekannt() | {os.path.realpath(p) for p in pfade if p}
+    os.makedirs(os.path.dirname(SHOT_MISCHUNG_LISTE), exist_ok=True)
+    with open(SHOT_MISCHUNG_LISTE, "w") as fh:
+        json.dump(sorted(liste)[-2000:], fh)
+
+
+def shot_ausschnitt(pfad, kasten, name, breite=None, ausblenden=None):
+    """Ausschnitt (Anteile) eines Bilds als neue Datei unter output/studio; breite: danach auf diese Breite skaliert.
+    ausblenden=(von, bis): Alpha ab „von“ (Anteil der Originalhöhe) weich bis „bis“ auf null (smoothstep)."""
+    from PIL import Image
+    with Image.open(pfad) as im:
+        bild = im.convert("RGBA") if ausblenden else im.convert("RGB")
+    w, h = bild.size
+    if ausblenden:
+        von, bis = ausblenden[0] * h, ausblenden[1] * h
+        werte = []
+        for y in range(h):
+            t = min(max((y - von) / max(bis - von, 1), 0.0), 1.0)
+            werte.append(round(255 * (1 - t * t * (3 - 2 * t))))
+        verlauf = Image.new("L", (1, h))
+        verlauf.putdata(werte)
+        alpha = bild.getchannel("A")
+        from PIL import ImageChops
+        bild.putalpha(ImageChops.multiply(alpha, verlauf.resize((w, h))))
+    bild = bild.crop((round(kasten[0] * w), round(kasten[1] * h), round(kasten[2] * w), round(kasten[3] * h)))
+    if breite and bild.width != breite:
+        bild = bild.resize((breite, round(bild.height * breite / bild.width)), Image.LANCZOS)
+    os.makedirs(os.path.join(OUTPUT_DIR, "studio"), exist_ok=True)
+    ziel = os.path.join(OUTPUT_DIR, "studio", f"shot-mischung_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{name}.png")
+    bild.save(ziel)
+    return ziel
+
+
+def shot_mischung_prompt(s, vorne):
+    """Englischer Text eines Platzes in der Mischung."""
+    if vorne:
+        return SHOT_MISCHUNG_NAH_VORNE + SHOT_MISCHUNG_NAH_REF + SHOT_MISCHUNG_FIGUR
+    name = str(s.get("name") or "detail").strip()
+    vorspann = SHOT_MISCHUNG_ART.get(s["art"], SHOT_MISCHUNG_ART["detail"]).replace(
+        "{name}", SHOT_MISCHUNG_DETAIL.get(name.lower(), name))
+    if s["art"] == "ganz":
+        return vorspann + SHOT_MISCHUNG_GANZ_REF + SHOT_MISCHUNG_STOFF + SHOT_MISCHUNG_FIGUR
+    if s["art"] == "fuesse":
+        return vorspann + SHOT_MISCHUNG_GANZ_REF + SHOT_MISCHUNG_FIGUR
+    return vorspann + SHOT_MISCHUNG_NAH_REF + SHOT_MISCHUNG_FIGUR
+
+
 def shot_blatt_zeichnen(felder, titel, beschriftung=True):
     """Das Blatt (PIL-Bild, 3840×2160) aus fertigen Feldern [{name, art, pfad, platz: {x, y, w, h}}] – Anteile des
     Blatts. Freigestellte (RGBA) auf die Alpha-Kante beschnitten und eingepasst: ganze Figuren unten bündig und alle
@@ -3546,9 +3645,20 @@ def enqueue_shot_blatt(body):
 
 def run_shot_blatt(job, shots, figur, titel):
     state = chain_jobs[job["id"]]
+    mischung = shot_mischung_an(titel)
+    vorne_id = None
+    if mischung:  # Bilder aus der alten s2-Einstellung neu rechnen
+        bekannt = shot_mischung_bekannt()
+        for s in shots:
+            if s["ki"] and os.path.realpath(s["ki"]) not in bekannt:
+                s["ki"], s["frei"] = None, None
+        gesichter = [s for s in shots if s["art"] == "gesicht"]
+        vorne_id = next((s["id"] for s in gesichter if s["id"] == "gesicht" or "vorne" in s["name"].lower()),
+                        gesichter[0]["id"] if gesichter else None)
     offen = [s for s in shots if not s["ki"] or (s["art"] in SHOT_BLATT_FREI and not s["frei"])]
+    modell = None  # Mischung: {"voll", "eng", "sehreng"} – erst, wenn ein Platz es braucht
     with render_lock:
-        render_running.update(schaetzung=SHOT_BLATT_SEKUNDEN * len(offen) + 10)
+        render_running.update(schaetzung=SHOT_BLATT_SEKUNDEN * (len(offen) + (1 if mischung else 0)) + 10)
     state.update(status="in_progress", schritt="startet …")
     if KI_KISTE:
         kiste_comfy_bereit()
@@ -3559,17 +3669,42 @@ def run_shot_blatt(job, shots, figur, titel):
                 state["status"] = "canceled"
                 return
             vorne = f"Platz {nummer} von {len(shots)}"
-            prompt = shot_blatt_prompt(s["art"], s["name"], figur)
+            ist_vorne = mischung and s["id"] == vorne_id
+            prompt = shot_mischung_prompt(s, ist_vorne) if mischung else shot_blatt_prompt(s["art"], s["name"], figur)
             englisch = ""
+            if not s["ki"] and mischung and modell is None:
+                quelle = next((t for t in shots if t["id"] == vorne_id), s)
+                state["schritt"] = "Fotomodell (s3) …"
+                foto = {"prompt": SHOT_MISCHUNG_ART["gesicht"] + SHOT_MISCHUNG_FIGUR,
+                        "source_image_url": pattern_link(quelle["bild"]), "verfahren": "s3",
+                        "seed": SHOT_BLATT_SEED, "resolution": "1 MP", "_uebersetzen": False}
+                voll = comfy_run_file(job, edit_workflow("veredeln", foto, False), "Fotomodell")
+                if not voll:
+                    state["status"] = "canceled"
+                    return
+                modell = {"voll": voll, "eng": shot_ausschnitt(voll, SHOT_MISCHUNG_REF_ENG, "fotomodell-eng"),
+                          "sehreng": shot_ausschnitt(voll, SHOT_MISCHUNG_REF_SEHRENG, "fotomodell-sehreng", 700)}
+                if job["id"] in canceled:
+                    state["status"] = "canceled"
+                    return
             if not s["ki"]:
                 state["schritt"] = f"{vorne}: veredeln …"
                 veredeln = {"prompt": prompt, "source_image_url": pattern_link(s["bild"]), "verfahren": "s2",
-                            "seed": SHOT_BLATT_SEED, "resolution": "1 MP", "_uebersetzen": True}
+                            "seed": SHOT_BLATT_SEED, "resolution": "1 MP", "_uebersetzen": not mischung}
+                if mischung:
+                    if ist_vorne:
+                        veredeln["source_image_url"] = pattern_link(shot_ausschnitt(
+                            s["bild"], SHOT_MISCHUNG_VORNE_RENDER, "gesicht-vorne-eng", 1024))
+                    ref = (modell["sehreng"] if ist_vorne else
+                           modell["voll"] if s["art"] in ("ganz", "fuesse") else modell["eng"])
+                    veredeln["reference_image_urls"] = [pattern_link(ref)]
                 ki = comfy_run_file(job, edit_workflow("veredeln", veredeln, False), f"{s['name']} veredeln")
                 if not ki:
                     state["status"] = "canceled"
                     return
                 s["ki"], s["frei"] = ki, None
+                if mischung:
+                    shot_mischung_merken(ki)
                 englisch = str(veredeln.get("Anweisung (englisch)") or "")
             if s["art"] in SHOT_BLATT_FREI and not s["frei"]:
                 if job["id"] in canceled:
@@ -3581,6 +3716,9 @@ def run_shot_blatt(job, shots, figur, titel):
                 if not frei:
                     state["status"] = "canceled"
                     return
+                if ist_vorne:  # Kopf mit weich ausgeblendetem Hals
+                    frei = shot_ausschnitt(frei, SHOT_MISCHUNG_VORNE_FREI, "gesicht-vorne-frei",
+                                           ausblenden=SHOT_MISCHUNG_VORNE_AUSBLENDEN)
                 s["frei"] = frei
             protokoll.append((s, prompt, englisch))
         state["schritt"] = "setzt das Blatt zusammen …"
@@ -3588,7 +3726,7 @@ def run_shot_blatt(job, shots, figur, titel):
                    "pfad": s["frei"] if s["art"] in SHOT_BLATT_FREI else s["ki"]} for s in shots]
         ergebnis = shot_blatt_ablegen(shot_blatt_zeichnen(felder, titel),
                                       shot_blatt_zeichnen(felder, titel, beschriftung=False),
-                                      felder, protokoll, figur, titel)
+                                      felder, protokoll, figur, titel, mischung)
         state.update(status="completed", schritt="fertig", url=ergebnis["url"], url_ohne_text=ergebnis["url_ohne_text"],
                      projekt=ergebnis["projekt"],
                      ablage=ergebnis["ablage"],
@@ -3599,7 +3737,7 @@ def run_shot_blatt(job, shots, figur, titel):
         print(f"[bruecke] Shot-Blatt {job['id']} gescheitert: {err}", flush=True)
 
 
-def shot_blatt_ablegen(blatt, blatt_ohne_text, felder, protokoll, figur, titel):
+def shot_blatt_ablegen(blatt, blatt_ohne_text, felder, protokoll, figur, titel, mischung=False):
     """Wie charakter_blatt_ablegen: Blatt (beschriftet zum Ansehen, ohne Text für die KI) nach output/studio,
     Projekt (beide Blätter, Felder, Protokoll) unter
     Ergebnisse/Workflows/Charakter-Sheet und ein Eintrag im Verlauf (Reiter „Charakter-Sheet“)."""
@@ -3611,8 +3749,13 @@ def shot_blatt_ablegen(blatt, blatt_ohne_text, felder, protokoll, figur, titel):
     blatt_ohne_text.save(ziel_ohne_text)
     zeilen = [f"Charakter-Sheet „{titel}“ (Shot-Planer) – {time.strftime('%d.%m.%Y %H:%M')}", "",
               f"Figur: {figur or '–'}",
-              f"Je Platz: 3D-Ansicht veredeln (s2 fotorealistisch, Seed {SHOT_BLATT_SEED}, 1 MP, {KLEIN['name']}); "
-              "ganze Figur und Gesicht danach freigestellt (BiRefNet).", ""]
+              (f"Mischung (Professorin): erst ein Fotomodell (s3 aus „Gesicht vorne“), dann je Platz die 3D-Ansicht "
+               f"veredeln (s2, Seed {SHOT_BLATT_SEED}, 1 MP, {KLEIN['name']}) mit dem Fotomodell als Bild 2 – ganze "
+               "Figur und Schuhe mit dem ganzen Fotomodell, Nahaufnahmen mit seinem eng beschnittenen Gesicht; feste "
+               "englische Texte (Figurtext des Shot-Planers wird hier nicht benutzt). „Gesicht vorne“ eng beschnitten, "
+               "Hals weich ausgeblendet. Ganze Figur und Gesicht danach freigestellt (BiRefNet)." if mischung else
+               f"Je Platz: 3D-Ansicht veredeln (s2 fotorealistisch, Seed {SHOT_BLATT_SEED}, 1 MP, {KLEIN['name']}); "
+               "ganze Figur und Gesicht danach freigestellt (BiRefNet)."), ""]
     for nummer, (s, prompt, englisch) in enumerate(protokoll, 1):
         zeilen.append(f"{nummer:02d} {s['name']} ({s['art']}): {prompt}")
         if englisch:
