@@ -441,9 +441,13 @@ function DuellKarte({
         </h3>
         <LaufschriftPrompt text={duell.prompt} aktiv={maus} />
         <div className="flex shrink-0 items-baseline gap-4 text-q-body-sm-medium">
-          <span className="inline-flex items-center gap-1 self-center text-[#d1fe17]">
-            <Trophy className="size-3.5" />
-            Sieger: {duell.sieger}
+          {/* the green trophy already says „winner“ (Hendrik 08.12.2026) */}
+          <span
+            title="Sieger"
+            className="inline-flex items-center gap-1.5 self-center text-[#d1fe17]"
+          >
+            <Trophy className="size-4" aria-label="Sieger:" />
+            {duell.sieger}
           </span>
           <span className="text-q-text-secondary">
             Bestes PC-Modell: {duell.pcSieger}
