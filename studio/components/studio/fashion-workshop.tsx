@@ -446,7 +446,7 @@ const CHARAKTER_WIDTH: Partial<Record<BlockKind, number>> = {
   chfelder: 600,
   chblatt: 520,
   // Shot-Planer (08.12.2026): oben Kamera, Liste und Live-Bild, darunter das 16:9-Blatt groß
-  chshots: 1480,
+  chshots: 2100,
 }
 /** KI-Bild (AI Studio): the big picture and, under it, the archive in four columns */
 const KIBILD_WIDTH = 520
