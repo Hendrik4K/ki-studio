@@ -14695,6 +14695,31 @@ PAGE_STORAGE_SHIM = (b"<script>(function(){try{window.localStorage.getItem('x');
                      b"configurable:true})}catch(e){}})();</script>")
 
 
+# Hendrik 09.12.2026: „was läuft gerade“ – vor einem Neustart der Brücke abfragen (GET /local/beschaeftigt).
+# Die eigenen Aufträge der Brücke (Blatt, Kette, Vivix, Blender …) sieht die ComfyUI-Warteschlange nicht.
+BESCHAEFTIGT_STATUS = {"queued", "in_progress", "laeuft", "wartet", "training", "running"}
+
+
+def beschaeftigt():
+    """Zahl der laufenden oder wartenden eigenen Aufträge je Art (nur die mit mehr als 0)."""
+    arten = {"kette": chain_jobs, "vivix": vivix_jobs, "code": code_jobs, "muster": pattern_jobs,
+             "erweitern": extend_jobs, "vocals": vocals_jobs, "musik": musik_jobs, "modell": modell_jobs,
+             "stoffsim": stoffsim_jobs, "glb": glb_jobs, "3d": threed_jobs}
+    out = {}
+    for art, jobs in arten.items():
+        n = sum(1 for v in list(jobs.values()) if isinstance(v, dict) and str(v.get("status")) in BESCHAEFTIGT_STATUS)
+        if n:
+            out[art] = n
+    with render_lock:
+        n = len(render_queue) + (1 if render_running.get("id") else 0)
+    if n:
+        out["grafikkarte"] = n
+    n = sum(1 for v in list(text_jobs.values()) if isinstance(v, dict) and v.get("prozess"))
+    if n:
+        out["text"] = n
+    return {"summe": sum(out.values()), "arten": out}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ComfyBruecke/1"
 
@@ -14819,6 +14844,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_current_workflow()
         if not self.trusted():
             return self.fail(403, "Nicht erlaubt")
+        if path == "/local/beschaeftigt":  # vor einem Neustart: laufen noch eigene Aufträge?
+            return self.send_json(200, beschaeftigt())
         if path == "/local/state":
             with state_lock:
                 return self.send_json(200, with_locations(load_state()))
