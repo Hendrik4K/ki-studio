@@ -5,7 +5,8 @@ import { Sparkle } from "lucide-react"
 
 import { VIVIX_TEMPO } from "@/generation/catalog/models/vivix"
 import type { MediaItem, ModelEntry } from "@/generation/catalog/types"
-import { a1Kosten, credits, vivixKosten } from "@/lib/studio/vivix-preise"
+import { euroJeCredit, useEuroAnzeige } from "@/generation/stores/euro-anzeige"
+import { a1Kosten, credits, euroText, vivixKosten } from "@/lib/studio/vivix-preise"
 import {
   useVivixGuthaben,
   vivixGuthabenNeu,
@@ -29,10 +30,10 @@ function useTonDauer(url: string | undefined): number | undefined {
 }
 
 /** Ein Stern vor der Zahl: Credits zeigt der Knopf als Sterne (Hendrik 08.12.2026, statt „W“/„A“). */
-function Sterne({ children }: { children: ReactNode }) {
+function Sterne({ children, kein }: { children: ReactNode; kein?: boolean }) {
   return (
     <span className="flex items-center justify-center gap-1 text-[11px] leading-none font-semibold tracking-normal normal-case [-webkit-text-stroke:0] [text-shadow:none]">
-      <Sparkle className="size-3" fill="currentColor" aria-hidden />
+      {kein ? null : <Sparkle className="size-3" fill="currentColor" aria-hidden />}
       {children}
     </span>
   )
@@ -41,14 +42,22 @@ function Sterne({ children }: { children: ReactNode }) {
 /** Inhalt des Generieren-Knopfs bei Vivix: oben die Kosten, mittig GENERATE, unten das Guthaben. */
 function KnopfInhalt({
   kosten,
+  euro,
   guthaben,
 }: {
   kosten?: string
+  /** Schalter „In Euro“ an: ungefährer Preis rechts neben den Sternen („≈ 3 ct“) */
+  euro?: string
   guthaben: string
 }) {
   return (
     <span className="flex flex-col items-center gap-1.5">
-      {kosten ? <Sterne>{kosten}</Sterne> : null}
+      {kosten ? (
+        <span className="flex items-center gap-2">
+          <Sterne>{kosten}</Sterne>
+          {euro ? <Sterne kein>{euro}</Sterne> : null}
+        </span>
+      ) : null}
       <span>Generate</span>
       <span className="opacity-60">
         <Sterne>{guthaben}</Sterne>
@@ -68,6 +77,11 @@ export function useVivixKnopf(
 ): { cost?: ReactNode; inhalt?: ReactNode; title?: string } {
   const vivix = model.info?.runsOn === "vivix"
   const guthaben = useVivixGuthaben(vivix)
+  const euroAn = useEuroAnzeige((state) => state.an)
+  const jeCredit = useEuroAnzeige(euroJeCredit)
+  /** Schalter „In Euro“ an: Credits → „≈ 3 ct“ (Preis je Credit aus dem letzten Kauf) */
+  const inEuro = (anzahl: number | undefined) =>
+    euroAn && anzahl !== undefined && jeCredit > 0 ? euroText(anzahl * jeCredit) : undefined
   const tonDauer = useTonDauer(
     model.id === "vivix-a1"
       ? media.find((item) => item.role === "audio")?.url
@@ -95,7 +109,8 @@ export function useVivixKnopf(
     return {
       inhalt: (
         <KnopfInhalt
-          kosten={kostenA1 === undefined ? undefined : `≈${credits(kostenA1)}`}
+          kosten={kostenA1 === undefined ? undefined : `≈ ${credits(kostenA1)}`}
+          euro={inEuro(kostenA1)}
           guthaben={stand}
         />
       ),
@@ -115,7 +130,8 @@ export function useVivixKnopf(
   return {
     inhalt: (
       <KnopfInhalt
-        kosten={kosten === undefined ? undefined : `≈${credits(kosten)}`}
+        kosten={kosten === undefined ? undefined : `≈ ${credits(kosten)}`}
+        euro={inEuro(kosten)}
         guthaben={stand}
       />
     ),

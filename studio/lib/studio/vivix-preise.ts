@@ -64,11 +64,11 @@ export function vivixLaufPreis(
   return euroText(anzahl * euroJeCredit)
 }
 
-/** Unter 1 € in Cent („≈2 ct“, unter 1 ct mit einer Nachkommastelle), ab 1 € in Euro („≈1,25 €“). */
-function euroText(euro: number): string {
+/** Unter 1 € in ganzen Cent („≈ 2 ct“, mindestens „≈ 1 ct“), ab 1 € in Euro („≈ 1,25 €“) – Hendrik 09.12.2026:
+    Leerzeichen nach dem ≈, 0,9 ct einfach als 1 ct. */
+export function euroText(euro: number): string {
   if (euro >= 0.995) {
-    return `≈${euro.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
+    return `≈ ${euro.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
   }
-  const cent = euro * 100
-  return `≈${cent.toLocaleString("de-DE", { maximumFractionDigits: cent < 0.95 ? 1 : 0 })} ct`
+  return `≈ ${Math.max(1, Math.round(euro * 100))} ct`
 }
