@@ -61,5 +61,14 @@ export function vivixLaufPreis(
     anzahl = vivixKosten(modell, String(settings.resolution ?? "720p"), sekunden, 0)
   }
   if (anzahl === undefined || !(euroJeCredit > 0)) return undefined
-  return `≈${(anzahl * euroJeCredit).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
+  return euroText(anzahl * euroJeCredit)
+}
+
+/** Unter 1 € in Cent („≈2 ct“, unter 1 ct mit einer Nachkommastelle), ab 1 € in Euro („≈1,25 €“). */
+function euroText(euro: number): string {
+  if (euro >= 0.995) {
+    return `≈${euro.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
+  }
+  const cent = euro * 100
+  return `≈${cent.toLocaleString("de-DE", { maximumFractionDigits: cent < 0.95 ? 1 : 0 })} ct`
 }
