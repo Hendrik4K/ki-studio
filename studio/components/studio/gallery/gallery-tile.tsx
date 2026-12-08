@@ -19,7 +19,7 @@ import {
 import { showResultInFolder } from "@/generation/actions"
 import { MODELS } from "@/generation/catalog"
 import { useCodeBasis } from "@/generation/stores/code-basis"
-import { useEuroAnzeige } from "@/generation/stores/euro-anzeige"
+import { euroJeCredit, useEuroAnzeige } from "@/generation/stores/euro-anzeige"
 import {
   useWatermark,
   watermarkFor,
@@ -348,6 +348,7 @@ function GalleryTileComponent({
   const [hovered, setHovered] = useState(false)
   const watermarkOn = useWatermark((state) => state.on)
   const euroAn = useEuroAnzeige((state) => state.an)
+  const jeCredit = useEuroAnzeige(euroJeCredit)
   // the model's own picture (Speichereinstellungen) beside its name in the watermark
   const markModel = pictureModel(item.modelId, item.modelLabel)
   const ownPicture = useStudioSymbols((state) =>
@@ -436,7 +437,7 @@ function GalleryTileComponent({
   // Vivix-Cloud, Schalter „In Euro“: was das Video ungefähr gekostet hat, links vom Modellnamen
   const preis =
     euroAn && item.status === "ready"
-      ? vivixLaufPreis(item.modelId, item.settings)
+      ? vivixLaufPreis(item.modelId, item.settings, jeCredit)
       : undefined
 
   const actions = quiet ? [] : tileActions(item, { onDelete, onReuse })

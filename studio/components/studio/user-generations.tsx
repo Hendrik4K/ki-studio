@@ -48,7 +48,13 @@ export interface UserGenerationsProps {
     title: string
   }
   /** weitere Schalter links von „Nur erzeugte …“ (Wasserzeichen, bei Vivix „In Euro“) */
-  schalter?: { on: boolean; onToggle: () => void; label: string; title: string }[]
+  schalter?: {
+    on: boolean
+    onToggle: () => void
+    label: string
+    title: string
+    extra?: ReactNode
+  }[]
   /** Modell-Vorschau aus dem Modell-Menü: die Bilder eines Modells, solange die Maus auf seinem Fächer liegt */
   vorschau?: { key: string; titel: ReactNode; items: GalleryItem[] } | null
   /** rechts neben der Überschrift, z. B. „Alle / Bilder / Videos“ und die Modelle (Alle Generationen) */

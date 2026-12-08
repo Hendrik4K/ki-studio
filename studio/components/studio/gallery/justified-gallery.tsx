@@ -1,6 +1,13 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import type { ReactNode } from "react"
 import {
   Download,
@@ -97,10 +104,17 @@ type KopfSchalterProps = {
   label: string
   /** what it shows now, and what a click changes */
   title: string
+  /** right beside the switch, e.g. „30 € = 27.550 Credits“ next to „In Euro“ */
+  extra?: ReactNode
 }
 
 /** A switch in the row above the feed („Nur erzeugte Bilder“, „Wasserzeichen“ …). */
-function KopfSchalter({ on, onToggle, label, title }: KopfSchalterProps) {
+function KopfSchalter({
+  on,
+  onToggle,
+  label,
+  title,
+}: Omit<KopfSchalterProps, "extra">) {
   return (
     <button
       type="button"
@@ -479,9 +493,14 @@ export function JustifiedGallery({
             <SquareCheckBig className="size-6" strokeWidth={1.75} />
           </button>
         ) : null}
-        {[...(schalter ?? []), ...(onlyMade ? [onlyMade] : [])].map((eins) => (
-          <KopfSchalter key={eins.label} {...eins} />
-        ))}
+        {[...(schalter ?? []), ...(onlyMade ? [onlyMade] : [])].map(
+          ({ extra, ...eins }: KopfSchalterProps) => (
+            <Fragment key={eins.label}>
+              <KopfSchalter {...eins} />
+              {extra}
+            </Fragment>
+          )
+        )}
         <DensityControl value={gallery.density} onChange={gallery.setDensity} />
       </div>
     </header>

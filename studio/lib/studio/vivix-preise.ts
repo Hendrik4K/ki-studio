@@ -45,27 +45,21 @@ export function credits(wert: number): string {
   return wert.toLocaleString("de-DE", { maximumFractionDigits: wert < 100 ? 1 : 0 })
 }
 
-/** Euro je Dollar für die Euro-Anzeige in der Galerie – fester Näherungswert (wie im Kostenbuch der
-    Claude-Konsole), kein Tageskurs. */
-export const EURO_JE_DOLLAR = 0.86
-const DOLLAR_JE_W_CREDIT = 0.003
-
-/** Ungefähre Kosten eines fertigen Vivix-Videos für die Galerie (Schalter „In Euro“, Hendrik 09.12.2026).
-    W1.2: aus Tempo, Auflösung und Dauer, umgerechnet in Euro (Referenzbilder kennt die Galerie nicht, sie
-    fehlen also). A1: nur A-Credits – was ein A-Credit in Euro kostet, steht nirgends. */
+/** Ungefähre Kosten eines fertigen Vivix-Videos für die Galerie (Schalter „In Euro“, Hendrik 09.12.2026), in
+    Euro aus dem Preis je Credit des letzten Kaufs (`euroJeCredit`). W1.2: aus Tempo, Auflösung und Dauer
+    (Referenzbilder kennt die Galerie nicht, sie fehlen also). A1: aus der Länge des Videos. */
 export function vivixLaufPreis(
   modelId: string | undefined,
-  settings: Record<string, unknown>
+  settings: Record<string, unknown>,
+  euroJeCredit: number
 ): string | undefined {
   const sekunden = Number(settings.duration)
-  if (modelId === "vivix-a1") {
-    const a = a1Kosten(sekunden - A1_ZUSCHLAG_SEKUNDEN)
-    return a === undefined ? undefined : `≈${credits(a)} A`
+  let anzahl: number | undefined
+  if (modelId === "vivix-a1") anzahl = a1Kosten(sekunden - A1_ZUSCHLAG_SEKUNDEN)
+  else if (modelId === "vivix-w1.2") {
+    const modell = VIVIX_TEMPO[String(settings.tempo ?? "Standard")] ?? "vivix-w1.2"
+    anzahl = vivixKosten(modell, String(settings.resolution ?? "720p"), sekunden, 0)
   }
-  if (modelId !== "vivix-w1.2") return undefined
-  const modell = VIVIX_TEMPO[String(settings.tempo ?? "Standard")] ?? "vivix-w1.2"
-  const w = vivixKosten(modell, String(settings.resolution ?? "720p"), sekunden, 0)
-  if (w === undefined) return undefined
-  const euro = w * DOLLAR_JE_W_CREDIT * EURO_JE_DOLLAR
-  return `≈${euro.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
+  if (anzahl === undefined || !(euroJeCredit > 0)) return undefined
+  return `≈${(anzahl * euroJeCredit).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
 }

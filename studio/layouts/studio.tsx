@@ -48,6 +48,7 @@ import { useWatermark, watermarkLabel } from "@/generation/stores/watermark"
 import { useCodeBasis } from "@/generation/stores/code-basis"
 import { useEingabeWahl } from "@/generation/stores/eingabe-wahl"
 import { useEuroAnzeige } from "@/generation/stores/euro-anzeige"
+import { EuroKaufKnopf } from "@/components/studio/euro-kauf"
 import {
   currentVocals,
   resumeVocals,
@@ -1910,7 +1911,9 @@ export function StudioTemplate({
                           label: "In Euro",
                           title: euroAn
                             ? "Gerade mit ungefähren Kosten je Video – klicken zum Ausblenden"
-                            : "Klicken: auf jedem Video steht, was es ungefähr gekostet hat (W1.2 in Euro, A1 in A-Credits)",
+                            : "Klicken: auf jedem Video steht, was es ungefähr in Euro gekostet hat",
+                          // daneben: was der letzte Kauf gekostet hat – daraus der Preis je Credit
+                          extra: euroAn ? <EuroKaufKnopf /> : null,
                         },
                       ]
                     : []),
