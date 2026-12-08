@@ -34,6 +34,7 @@ import {
   Save,
   Sparkles,
   Square,
+  RefreshCw,
   Trash2,
   X,
 } from "lucide-react"
@@ -599,11 +600,12 @@ export function ShotPlanerBlock({
   const blockJetzt = (fid = flowId) =>
     useFashionFlows.getState().flows[fid]?.blocks.find((b) => b.id === block.id)
   /** true, wenn alle offenen Plätze fertig gerendert sind (nicht abgebrochen, kein Fehler) */
-  const shotsRendern = async (): Promise<boolean> => {
+  const shotsRendern = async (nur?: string): Promise<boolean> => {
     if (!sitzung || renderLaeuft) return false
     const fid = flowId
     renderStop.current = false
-    const liste = zuRendern
+    // nur: der eine Platz, dessen Pfeil geklickt wurde (Hendrik 09.12.2026) – die anderen bleiben, wie sie sind
+    const liste = nur ? zuRendern.filter((s) => s.id === nur) : zuRendern
     try {
       for (const [i, s] of liste.entries()) {
         if (renderStop.current) break
@@ -680,12 +682,12 @@ export function ShotPlanerBlock({
   const blattTitel =
     (sitzung?.blend.split("/").pop() ?? "").replace(/\.blend$/i, "").trim() ||
     "Charakter-Sheet"
-  const blattFertigstellen = async () => {
+  const blattFertigstellen = async (nur?: string) => {
     if (renderLaeuft) return
     const fid = flowId
     const figur = figurText.trim()
     // erst rendern, was noch fehlt (dieselbe Logik wie „Shots rendern“)
-    if (zuRendern.length && sitzung && !(await shotsRendern())) return
+    if (zuRendern.length && sitzung && !(await shotsRendern(nur))) return
     const liste = blattShots(shotsVon(blockJetzt(fid) ?? block), figur)
     if (!liste.length) {
       setRendern({
@@ -1409,6 +1411,11 @@ export function ShotPlanerBlock({
             {shots.map((s, i) => {
               const platz = zug?.id === s.id ? zug.platz : s.platz
               const bild = shotBild(s)
+              // Kamera (oder Pose) geändert, seit das Bild gerechnet wurde: altes Bild ausgegraut, Pfeil rechnet nur diesen Platz neu
+              const veraltet =
+                !!s.render &&
+                !!s.vorschau &&
+                s.renderFuer !== renderKey(s, modellKey)
               const gewaehlt = s.id === aktiv?.id
               return (
                 <div
@@ -1441,7 +1448,10 @@ export function ShotPlanerBlock({
                           src={bild}
                           alt={s.name}
                           draggable={false}
-                          className="max-h-full max-w-full object-contain"
+                          className={cn(
+                            "max-h-full max-w-full object-contain",
+                            veraltet && "opacity-45 grayscale"
+                          )}
                         />
                       </Fsk18Ergebnis>
                     </div>
@@ -1493,6 +1503,23 @@ export function ShotPlanerBlock({
                   >
                     <Trash2 className="size-3.5" />
                   </button>
+                  {veraltet ? (
+                    <button
+                      type="button"
+                      disabled={disabled || renderLaeuft || !sitzung}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => void blattFertigstellen(s.id)}
+                      title={
+                        sitzung
+                          ? `Kamera geändert – nur Platz ${i + 1} neu rendern und veredeln, dann das Blatt neu setzen`
+                          : "Kamera geändert – zum Neurechnen im Blender-Modell eine Figur wählen"
+                      }
+                      aria-label={`Platz ${i + 1} neu rechnen`}
+                      className="absolute top-1 right-1 flex size-7 items-center justify-center rounded-full bg-emerald-500 text-white shadow transition-colors hover:bg-emerald-400 disabled:opacity-40"
+                    >
+                      <RefreshCw className="size-4" />
+                    </button>
+                  ) : null}
                   <span
                     onPointerDown={(e) => runter(e, s, "groesse")}
                     onPointerMove={bewegen}
