@@ -12511,6 +12511,106 @@ def stoffsim_live(state, stoff):
     return None
 
 
+# --- Shot-Planer „Speed“ (08.12.2026) -------------------------------------------------------------------------
+# Die Figur EINMAL als GLB (blender/modell_aufnahmen.py „glb“: Pose und Modifier angewandt, vereinfacht, ohne
+# Materialien), daneben ein JSON mit unten/oben/vorne und den Zielpunkten – der Browser zeichnet sie mit three.js und
+# stellt die Kamera wie kamera_setzen. Ein eigener Blender auf der CPU (nice, llvmpipe, 4 Kerne – keine Grafikkarte,
+# kein Platz in der Warteschlange), wie die Stoffsimulation. Zwischenspeicher: output/studio/glb/<Hash der Angaben>.
+GLB_OUT = os.path.join(OUTPUT_DIR, "studio", "glb")
+GLB_VERSION = 1  # bei Änderungen am Export hochzählen: alte Dateien gelten dann nicht mehr
+GLB_BEHALTEN = 16  # so viele Figuren bleiben, die ältesten fliegen raus
+glb_jobs = {}  # Schlüssel → {"status": "laeuft" | "fehler", "text", "start"}
+glb_lock = threading.Lock()
+glb_platz = threading.Semaphore(1)  # nur ein Export zugleich
+
+
+def modell_glb(data):
+    """POST /local/modell-glb {pfad, blend, ausblenden, pose, daz_pose, mimik} (wie der Live-Start) → fertig:
+    {"status": "fertig", "glb": URL, "info": URL}; sonst {"status": "laeuft"} – das Studio fragt dann wieder (der
+    Export startet beim ersten Mal) – oder {"status": "fehler", "text"} (beim nächsten Aufruf neuer Versuch)."""
+    _, blend, _ = modell_quelle(data.get("pfad"), data.get("blend"))
+    blend, ersatz_aus = modell_ersatz(blend)
+    if not shutil.which("blender"):
+        raise ValueError("Blender ist auf diesem PC nicht installiert.")
+    auftrag = {"ausblenden": sorted({m for n in (data.get("ausblenden") or []) if isinstance(n, str)
+                                     for m in ersatz_aus.get(n, [n])})[:200],
+               **({"pose": "locker"} if data.get("pose") == "locker" else {}),
+               **({"daz_pose": data["daz_pose"]} if daz_pose_erlaubt(data.get("daz_pose")) else {}),
+               **({"mimik": data["mimik"]} if daz_mimik_erlaubt(data.get("mimik")) else {})}
+    info = os.stat(blend)
+    key = hashlib.sha1(json.dumps([GLB_VERSION, blend, info.st_mtime_ns, info.st_size,
+                                   os.path.getmtime(MODELL_SKRIPT), auftrag], sort_keys=True).encode()).hexdigest()[:20]
+    ordner = os.path.join(GLB_OUT, key)
+    glb, info_json = os.path.join(ordner, "figur.glb"), os.path.join(ordner, "figur.json")
+    if os.path.isfile(glb) and os.path.isfile(info_json):
+        try:
+            os.utime(ordner)  # zuletzt gebraucht: bleibt beim Aufräumen
+        except OSError:
+            pass
+        rel = os.path.relpath(ordner, OUTPUT_DIR)
+        stand = int(os.path.getmtime(glb))
+        return {"status": "fertig", "schluessel": key,
+                "glb": file_url({"subfolder": rel, "filename": "figur.glb"}) + f"?v={stand}",
+                "info": file_url({"subfolder": rel, "filename": "figur.json"}) + f"?v={stand}"}
+    with glb_lock:
+        job = glb_jobs.get(key)
+        if job and job["status"] == "fehler":
+            glb_jobs.pop(key, None)  # der Fehler wird einmal gemeldet, danach ein neuer Versuch
+            return {"status": "fehler", "text": job["text"]}
+        if not job:
+            glb_jobs[key] = {"status": "laeuft", "start": time.time()}
+            threading.Thread(target=glb_rechnen, args=(key, blend, auftrag), daemon=True).start()
+    return {"status": "laeuft", "schluessel": key,
+            "sekunden": round(time.time() - glb_jobs.get(key, {}).get("start", time.time()), 1)}
+
+
+def glb_rechnen(key, blend, auftrag):
+    """Thread: ein CPU-Blender exportiert die Figur; Fehler bleiben ein Hinweis für das Studio."""
+    with glb_platz:
+        ordner = os.path.join(GLB_OUT, key)
+        teil = ordner + ".teil"
+        shutil.rmtree(teil, ignore_errors=True)
+        os.makedirs(teil, exist_ok=True)
+        auftrag_datei = os.path.join(teil, "auftrag.json")
+        write_json(auftrag_datei, dict(auftrag, ziel=os.path.join(teil, "figur.glb"),
+                                       info=os.path.join(teil, "figur.json")))
+        text = None
+        try:
+            env = dict(modell_env(), LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe")
+            with open(os.path.join(teil, "protokoll.txt"), "w") as protokoll:
+                proc = subprocess.run(["nice", "-n", "10", shutil.which("blender"), "-b", blend, "--gpu-backend",
+                                       "opengl", "-t", "4", "--python-exit-code", "1", "--python", MODELL_SKRIPT,
+                                       "--", "glb", auftrag_datei], cwd=teil, env=env, stdin=subprocess.DEVNULL,
+                                      stdout=protokoll, stderr=subprocess.STDOUT, timeout=600)
+            if proc.returncode != 0 or not os.path.isfile(os.path.join(teil, "figur.glb")):
+                with open(os.path.join(teil, "protokoll.txt")) as fh:
+                    zeilen = [z for z in fh.read().splitlines() if z.startswith("FEHLER ")]
+                try:
+                    text = json.loads(zeilen[-1][7:]).get("text") if zeilen else None
+                except ValueError:
+                    text = None
+                text = f"Blender konnte die Figur nicht als 3D-Datei speichern: {text or 'kein Ergebnis'}"[:300]
+            else:
+                shutil.rmtree(ordner, ignore_errors=True)
+                os.replace(teil, ordner)
+        except subprocess.TimeoutExpired:
+            text = "Blender hat zu lange für die 3D-Datei gebraucht (über 10 Minuten)."
+        except (OSError, subprocess.SubprocessError) as err:
+            text = f"Die 3D-Datei ging nicht: {err}"[:300]
+        with glb_lock:
+            if text:
+                glb_jobs[key] = {"status": "fehler", "text": text, "start": time.time()}
+            else:
+                glb_jobs.pop(key, None)
+        try:  # aufräumen: nur die zuletzt gebrauchten Figuren bleiben
+            alle = sorted((os.path.join(GLB_OUT, d) for d in os.listdir(GLB_OUT) if not d.endswith(".teil")),
+                          key=os.path.getmtime, reverse=True)
+            for alt in alle[GLB_BEHALTEN:]:
+                shutil.rmtree(alt, ignore_errors=True)
+        except OSError:
+            pass
+
+
 def live_starten(data):
     _, blend, _ = modell_quelle(data.get("pfad"), data.get("blend"))
     blend, ersatz_aus = modell_ersatz(blend)
@@ -12566,7 +12666,8 @@ def live_bild(sid, data):
         raise ValueError("Die Größe muss aus zwei Zahlen bestehen.")
     if not (64 <= b <= 2048 and 64 <= h <= 2048):
         raise ValueError("Live-Größe: jede Seite 64 bis 2048 Pixel.")
-    licht = data.get("licht") if data.get("licht") in ("stufe1", "stufe2", "stufe3", "stufe4") else "stufe1"
+    # „studio“: das Studiolicht der fertigen Shots (Shot-Planer „Licht“, 08.12.2026)
+    licht = data.get("licht") if data.get("licht") in ("stufe1", "stufe2", "stufe3", "stufe4", "studio") else "stufe1"
     auftrag = {"licht": licht, "aufloesung": [b // 8 * 8, h // 8 * 8],
                "samples": max(1, min(64, int(data.get("samples") or 12))),
                "ansicht": data.get("ansicht") if data.get("ansicht") in LIVE_ANSICHTEN else "textur"}
@@ -14159,6 +14260,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, {"id": enqueue_modell(self.read_body())}))
         if path == "/local/szene-kopie":  # „Blend“-Knopf: die Szene als Kopie bauen und in Blender öffnen
             return self.guarded(lambda: self.send_json(200, szene_kopie_oeffnen(self.read_body())))
+        if path == "/local/modell-glb":  # Shot-Planer „Speed“: die Figur als GLB für three.js
+            return self.guarded(lambda: self.send_json(200, modell_glb(self.read_body())))
         if path == "/local/live":  # Live-Blender: eine Sitzung starten
             return self.guarded(lambda: self.send_json(200, {"id": live_starten(self.read_body())}))
         if len(parts) == 4 and parts[:2] == ["local", "live"] and parts[3] == "bild":

@@ -542,6 +542,11 @@ export function createPlatformClient(options: PlatformClientOptions) {
     async sceneCopyState(): Promise<unknown> {
       return send("GET", "/local/szene-kopie")
     },
+    /** Shot-Planer „Speed“: the figure once as GLB for three.js (CPU Blender, cached). Answers
+        `{ status: "fertig", glb, info }`, `{ status: "laeuft" }` (ask again) or `{ status: "fehler", text }`. */
+    async modelGlb(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/modell-glb", body)
+    },
     async liveStart(body: Record<string, unknown>): Promise<unknown> {
       return send("POST", "/local/live", body)
     },

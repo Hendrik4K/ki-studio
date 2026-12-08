@@ -89,4 +89,109 @@ assert.notEqual(p.renderKey(s0, "m1"), p.renderKey(s0, "m2"))
 assert.notEqual(p.renderKey(s0, "m1"), p.renderKey({ ...s0, format: "1:1" }, "m1"))
 assert.equal(p.shotBild({ vorschau: "/v", render: "/r" }), "/r")
 
+// Speed-Vorschau: dieselbe Kamera wie Blender (kamera_setzen). Werte aus Blender 5.2 gemessen (08.12.2026,
+// Professorin agx-matt.blend, ausblenden Bra_Geo, Pose „locker“): Kamera-Ort, Blickrichtung und senkrechter
+// Bildwinkel aus calc_matrix_camera – alles in Blender-Koordinaten (Z oben).
+const BLENDER = {
+  unten: [-30.245, -11.6623, -2.672],
+  oben: [30.245, 22.459, 170.5084],
+  vorne: [0.0, -1.0, 0.0],
+  ziele: {
+    hand_links: [28.41951, 13.03039, 74.19446],
+    hand_rechts: [-28.41951, 13.03038, 74.19446],
+    fuss_links: [12.7661, 2.98474, -0.43729],
+    fuss_rechts: [-12.76611, 2.98474, -0.43728],
+    haende: [-0.0, 13.03039, 74.19446],
+    fuesse: [-0.0, 2.98474, -0.43729],
+  },
+  faelle: [
+    {
+      shot: { winkel: 0, neigung: 0, rahmen: [0, 1], brennweite: 50 },
+      groesse: [272, 480],
+      position: [-0.0, -263.9933, 83.9182],
+      blick: [-0.0, 1.0, 0.0],
+      fov_y: 39.59775,
+      near: 2.69392,
+      far: 6112.249,
+    },
+    {
+      shot: { winkel: 90, neigung: 0, rahmen: [0, 1], brennweite: 50 },
+      groesse: [272, 480],
+      position: [-269.3917, 5.3984, 83.9182],
+      blick: [1.0, -0.0, 0.0],
+      fov_y: 39.59775,
+      near: 2.69392,
+      far: 6112.249,
+    },
+    {
+      shot: { winkel: 35, neigung: 12, rahmen: [0.84, 1], brennweite: 85 },
+      groesse: [480, 480],
+      position: [-41.1101, -53.313, 171.8886],
+      blick: [0.561043, 0.801252, -0.207912],
+      fov_y: 23.91317,
+      near: 0.73275,
+      far: 6112.249,
+    },
+    {
+      shot: {
+        winkel: 40,
+        neigung: 10,
+        rahmen: [0, 0.14],
+        brennweite: 85,
+        ziel: "hand_rechts",
+      },
+      groesse: [480, 320],
+      position: [-89.2991, -59.523, 90.8947],
+      blick: [0.633022, 0.754407, -0.173648],
+      fov_y: 16.07142,
+      near: 0.96173,
+      far: 6112.249,
+    },
+    {
+      shot: {
+        winkel: 25,
+        neigung: 20,
+        rahmen: [0, 0.16],
+        brennweite: 70,
+        ziel: "fuesse",
+      },
+      groesse: [480, 320],
+      position: [-35.9466, -74.103, 30.5209],
+      blick: [0.397131, 0.851651, -0.34202],
+      fov_y: 19.45516,
+      near: 0.90516,
+      far: 6112.249,
+    },
+    {
+      shot: { winkel: 300, neigung: -30, rahmen: [0.3, 0.7], brennweite: 24 },
+      groesse: [480, 272],
+      position: [68.4572, -34.1254, 38.28],
+      blick: [-0.75, 0.433013, 0.5],
+      fov_y: 46.05099,
+      near: 0.91276,
+      far: 6112.249,
+    },
+  ],
+}
+const info = p.figurInfoLesen({ ...BLENDER, faelle: undefined })
+assert.ok(info)
+assert.equal(p.figurInfoLesen({ unten: [0, 0] }), null)
+assert.deepEqual([...p.zuThree([1, 2, 3])], [1, 3, -2])
+const nah = (a, b, toleranz, was) =>
+  assert.ok(Math.abs(a - b) <= toleranz, `${was}: ${a} statt ${b}`)
+for (const f of BLENDER.faelle) {
+  const kam = p.speedKamera(info, f.shot, f.groesse[0] / f.groesse[1])
+  const ort = p.zuThree(f.position)
+  const was = JSON.stringify(f.shot)
+  for (let i = 0; i < 3; i++) nah(kam.position[i], ort[i], 0.01, `Ort ${was}`)
+  // Blickrichtung: vom Ort zum Ziel, wie die Blender-Kamera (−Z) schaut
+  const d = kam.ziel.map((z, i) => z - kam.position[i])
+  const l = Math.hypot(...d)
+  const blick = p.zuThree(f.blick)
+  for (let i = 0; i < 3; i++) nah(d[i] / l, blick[i], 1e-4, `Blick ${was}`)
+  nah(kam.fov, f.fov_y, 1e-3, `Bildwinkel ${was}`)
+  nah(kam.near, f.near, 1e-3, `Nahebene ${was}`)
+  nah(kam.far, f.far, 0.5, `Fernebene ${was}`)
+}
+
 console.log("shot-planer: alles gut")

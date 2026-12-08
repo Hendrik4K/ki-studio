@@ -1916,6 +1916,105 @@ def live_sitzung(auftrag):
     melden("ENDE")
 
 
+# ---------------------------------------------------------------------------------------------- Speed-Vorschau
+
+GLB_DREIECKE = 140_000  # Ziel: unter ~150k Dreiecke, die Datei unter ~15 MB (der Browser zeichnet sie mit three.js)
+
+
+def glb_export(auftrag):
+    """Shot-Planer „Speed“ (08.12.2026): die sichtbare Figur einmal als GLB, damit der Browser die Kamera mit 60 fps
+    bewegt. Dieselbe Auswahl wie die Live-Sitzung (ausblenden, pose „locker“, daz_pose, mimik), Modifier und Pose
+    angewandt, vereinfacht (Decimate), ohne Materialien, Texturen, Lichter und Kameras – im Browser wird sie Clay.
+    Daneben ein JSON mit allem, was der Browser für dieselbe Kamera wie kamera_setzen braucht: unten, oben, vorne
+    (wie live_sitzung sie misst) und die Weltpunkte der Ziele – in Blender-Koordinaten (Z oben). Das GLB ist Y oben:
+    Blender (x, y, z) → GLB (x, z, −y)."""
+    start = time.time()
+    ausblenden = teile_ausblenden(auftrag.get("ausblenden") or [])
+    unten, oben, vorne = figur_rahmen(ausblenden)
+    if auftrag.get("pose") == "locker":
+        arme_anlegen(vorne)
+        unten, oben, vorne = figur_rahmen(ausblenden)
+    if auftrag.get("daz_pose") and daz_pose_setzen(auftrag["daz_pose"]):
+        unten, oben, vorne = figur_rahmen(ausblenden)
+    mimik_setzen(auftrag.get("mimik"))
+    daz_kleidung_netz()
+    bpy.context.view_layer.update()
+    ziele = {}
+    for name in (*ZIEL_KNOCHEN, *ZIEL_PAARE):
+        punkt = ziel_punkt(name)
+        if punkt is not None:
+            ziele[name] = [round(v, 5) for v in punkt]
+
+    # die Netze, wie sie im Bild stehen (Pose, Modifier, Formen), als neue Objekte ohne Materialien und UVs
+    dg = bpy.context.evaluated_depsgraph_get()
+    sammlung = bpy.data.collections.new("KI-Studio GLB")
+    szene.collection.children.link(sammlung)
+    neu, dreiecke = [], 0
+    for obj in list(szene.objects):
+        if obj.type != "MESH" or not gerendert(obj) or obj.name in ausblenden:
+            continue
+        if rolle(obj) not in ("person", "kleidung", "accessoire"):
+            continue
+        ev = obj.evaluated_get(dg)
+        netz = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=False, depsgraph=dg)
+        if not netz.polygons:
+            bpy.data.meshes.remove(netz)
+            continue
+        netz.transform(ev.matrix_world)
+        netz.materials.clear()
+        while netz.uv_layers:
+            netz.uv_layers.remove(netz.uv_layers[0])
+        while netz.color_attributes:
+            netz.color_attributes.remove(netz.color_attributes[0])
+        teil = bpy.data.objects.new(obj.name, netz)
+        sammlung.objects.link(teil)
+        neu.append(teil)
+        dreiecke += sum(len(p.vertices) - 2 for p in netz.polygons)
+    if not neu:
+        raise RuntimeError("In der Datei ist keine sichtbare Figur zu finden.")
+    anteil = min(1.0, int(auftrag.get("dreiecke") or GLB_DREIECKE) / max(dreiecke, 1))
+    if anteil < 1.0:
+        for teil in neu:
+            mod = teil.modifiers.new("KI-Studio vereinfachen", "DECIMATE")
+            mod.decimate_type = "COLLAPSE"
+            mod.ratio = anteil
+            mod.use_collapse_triangulate = True
+    # nur die neuen Objekte auswählen und exportieren
+    for obj in bpy.context.view_layer.objects:
+        obj.select_set(False)
+    for teil in neu:
+        teil.select_set(True)
+    bpy.context.view_layer.objects.active = neu[0]
+    ziel = auftrag["ziel"]
+    os.makedirs(os.path.dirname(ziel), exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=ziel, export_format="GLB", use_selection=True, export_apply=True,
+                              export_yup=True, export_materials="NONE", export_texcoords=False,
+                              export_normals=True, export_cameras=False, export_lights=False,
+                              export_animations=False, export_skins=False, export_morph=False,
+                              export_extras=False)
+    dg = bpy.context.evaluated_depsgraph_get()
+    fertig = 0
+    for teil in neu:
+        ev = teil.evaluated_get(dg)
+        fertig += sum(len(p.vertices) - 2 for p in ev.data.polygons)
+    info = {
+        "version": 1,
+        # kamera_setzen rechnet in Blender-Koordinaten (Z oben); das GLB ist Y oben: (x, y, z) → (x, z, −y)
+        "achsen": {"blender": "z-oben", "glb": "y-oben", "glb_aus_blender": ["x", "z", "-y"]},
+        "unten": [round(v, 5) for v in unten],
+        "oben": [round(v, 5) for v in oben],
+        "vorne": [round(v, 5) for v in vorne],
+        "ziele": ziele,
+        "dreiecke": fertig,
+        "dreiecke_vorher": dreiecke,
+        "teile": [t.name for t in neu],
+        "sekunden": round(time.time() - start, 1),
+    }
+    with open(auftrag["info"], "w") as fh:
+        json.dump(info, fh, ensure_ascii=False, indent=1)
+    return {**info, "datei": ziel, "mb": round(os.path.getsize(ziel) / 1e6, 2)}
+
+
 if befehl == "pruefen":
     ziel_json, vorschau = argumente[:2]
     liste = objekte()
@@ -1959,6 +2058,15 @@ elif befehl == "rendern":
 elif befehl == "live":
     with open(argumente[0]) as fh:
         live_sitzung(json.load(fh))
+elif befehl == "glb":
+    # Shot-Planer „Speed“ (08.12.2026): Auftrag {ausblenden, pose, daz_pose, mimik, ziel: .glb, info: .json}
+    with open(argumente[0]) as fh:
+        auftrag = json.load(fh)
+    try:
+        melden("ERGEBNIS " + json.dumps(glb_export(auftrag), ensure_ascii=False))
+    except Exception as fehler:  # noqa: BLE001
+        melden("FEHLER " + json.dumps({"text": str(fehler)[:300]}, ensure_ascii=False))
+        raise SystemExit(2)
 elif befehl == "stoffsim":
     # Runde 6 (26.11.2026): die Stoffsimulation allein, auf der CPU, für die Live-Vorschau – Auftrag {daz_pose,
     # ausblenden, stoffsim_werte, ziel}; das Ergebnis (Punkte der simulierten Stücke) kommt als .npz nach "ziel"

@@ -8,6 +8,8 @@
  * der Ecke größer ziehen, roter Mülleimer leert. „Shots rendern“ rendert jeden gefüllten Platz in Blender.
  * Regeln: lib/studio/shot-planer.ts. Das Live-Bild nutzt dieselbe Live-Sitzung der Brücke wie das
  * Licht-Panel (licht-panel.tsx, useLiveBlender) – mit `kamera: { art: "shot", … }`.
+ * „Speed“ (08.12.2026): die Figur einmal als GLB, im Browser mit three.js gezeichnet (speed-vorschau.tsx) – die
+ * Kamera folgt jedem Regler sofort, das Blender-Bild (Clay oder Licht) kommt kurz nach dem Loslassen.
  *
  * TODO (später, nicht jetzt): KI-Verfeinerung der Renders und Ausgabe des fertigen Blatts als Bild.
  */
@@ -32,10 +34,12 @@ import {
 } from "@/generation/actions"
 import {
   endLiveBlender,
+  loadFigurGlb,
   loadLiveBlender,
   orderLiveBlender,
   startLiveBlender,
 } from "@/generation/live-blender-client"
+import { uploadMedia } from "@/generation/upload"
 import {
   LICHT_FORMATE,
   modelHidden,
@@ -54,6 +58,7 @@ import {
   STANDARD_SHOTS,
   WINKEL,
   ZIELE,
+  figurInfoLesen,
   neuerShot,
   pixelGroesse,
   platzGroesse,
@@ -69,12 +74,15 @@ import {
   verhaeltnis,
   zielSetzen,
   zielWahl,
+  type FigurInfo,
   type PlanShot,
   type ShotPlatz,
 } from "@/lib/studio/shot-planer"
+import { AUF_KISTE } from "@/lib/studio/zugang-namen"
 import { cn } from "@/lib/utils"
 
-import { Fsk18Ergebnis } from "./fsk18"
+import { Fsk18Ergebnis, Fsk18Sticker, useFsk18Zu } from "./fsk18"
+import { SpeedVorschau } from "./speed-vorschau"
 import { WeicherRegler } from "./weicher-regler"
 
 /** Live-Bild: lange Seite in Pixeln und Proben (schnell, nur zum Einrichten) */
@@ -140,18 +148,27 @@ type LiveStand = { fuer: string; text?: string; fehler?: string }
  * Live-Bild in Clay: eine Blender-Sitzung bleibt offen, jede Änderung schickt nur die Kamera. Kurz nach
  * der letzten Änderung (LIVE_WARTEN) geht der Auftrag hinaus; ein neuerer ersetzt den älteren.
  */
-function useShotLive(an: boolean, sitzung: Sitzung | null, k: Kamera) {
+function useShotLive(
+  an: boolean,
+  sitzung: Sitzung | null,
+  k: Kamera,
+  /** „Licht“: echte Materialien im Studiolicht statt Clay */
+  licht: boolean,
+  /** „Speed“ gewählt: keine Blender-Bilder bestellen, die Sitzung bleibt aber offen */
+  pausiert: boolean
+) {
   const [bild, setBild] = useState<{ url: string; fuer: string } | null>(null)
   const [stand, setStand] = useState<LiveStand | null>(null)
   const sitzungKey = sitzung ? JSON.stringify(sitzung) : ""
   const auftrag = {
-    ansicht: "clay",
-    licht: "stufe1",
+    ansicht: licht ? "textur" : "clay",
+    licht: licht ? "studio" : "stufe1",
     groesse: pixelGroesse(k.format, LIVE_LANG),
     samples: LIVE_PROBEN,
     kamera: shotKamera(k as PlanShot),
   }
-  const key = an && sitzung ? JSON.stringify([sitzungKey, auftrag]) : ""
+  const key =
+    an && sitzung && !pausiert ? JSON.stringify([sitzungKey, auftrag]) : ""
   const offen = useRef<{ id: string; fuer: string } | null>(null)
   const lauf = useRef<object | null>(null)
 
@@ -276,6 +293,96 @@ function useShotLive(an: boolean, sitzung: Sitzung | null, k: Kamera) {
   }
 }
 
+type FigurStand =
+  | { fuer: string; glb: string; info: FigurInfo }
+  | { fuer: string; laedt: true; text: string }
+  | { fuer: string; fehler: string }
+
+/**
+ * Speed: die Figur als GLB über die Brücke (einmal in Blender auf der CPU exportiert, danach aus dem
+ * Zwischenspeicher sofort) – sobald eine Figur gewählt ist, auch ohne Live-Blender.
+ */
+function useFigurGlb(sitzung: Sitzung | null) {
+  const key = sitzung ? JSON.stringify(sitzung) : ""
+  const [stand, setStand] = useState<FigurStand | null>(null)
+  useEffect(() => {
+    if (!key || !sitzung) return
+    let aus = false
+    void (async () => {
+      const start = Date.now()
+      try {
+        for (;;) {
+          const r = (await loadFigurGlb(sitzung)) as {
+            status?: string
+            glb?: string
+            info?: string
+            text?: string
+            fehler?: string
+          } | null
+          if (aus) return
+          if (r?.status === "fertig" && r.glb && r.info) {
+            const antwort = await fetch(r.info, {
+              credentials: AUF_KISTE ? "include" : "same-origin",
+              cache: "no-store",
+            })
+            const info = figurInfoLesen(
+              antwort.ok ? await antwort.json() : null
+            )
+            if (!info) throw new Error("Die Maße der Figur fehlen.")
+            if (!aus) setStand({ fuer: key, glb: r.glb, info })
+            return
+          }
+          if (r?.status !== "laeuft")
+            throw new Error(
+              r?.text ??
+                r?.fehler ??
+                "Die Brücke kennt die Speed-Vorschau noch nicht (erst nach ihrem Neustart)."
+            )
+          const sek = Math.round((Date.now() - start) / 1000)
+          setStand({
+            fuer: key,
+            laedt: true,
+            text: `Speed: Blender speichert die Figur als 3D-Datei … ${sek} s`,
+          })
+          await warte(1500)
+          if (aus) return
+        }
+      } catch (caught) {
+        if (!aus) setStand({ fuer: key, fehler: meldung(caught) })
+      }
+    })()
+    return () => {
+      aus = true
+    }
+    // die Sitzung ist ihr Schlüssel
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return stand?.fuer === key ? stand : null
+}
+
+/** Ausschnitt-Ansicht: Speed (three.js), Clay oder Licht (beide aus Blender) */
+const ANSICHTEN = [
+  {
+    id: "speed",
+    text: "Speed",
+    titel:
+      "Speed: die Figur in Grau, im Browser gezeichnet – folgt jedem Regler sofort",
+  },
+  {
+    id: "clay",
+    text: "Clay",
+    titel:
+      "Clay: das Bild aus Blender in Grau – kommt kurz nach dem Loslassen eines Reglers",
+  },
+  {
+    id: "licht",
+    text: "Licht",
+    titel:
+      "Licht: das Bild aus Blender mit Stoffen und Studiolicht wie bei „Shots rendern“",
+  },
+] as const
+type Ansicht = (typeof ANSICHTEN)[number]["id"]
+
 export function ShotPlanerBlock({
   block,
   flow,
@@ -330,11 +437,27 @@ export function ShotPlanerBlock({
     },
     [flowId, block.id]
   )
+  // Ausschnitt: Speed / Clay / Licht (Chips beim Darüberfahren); Clay und Licht zeigen Speed, bis Blender so weit ist
+  const [ansicht, setAnsicht] = useState<Ansicht>("clay")
   const live = useShotLive(
     liveAn && !!aktiv,
     sitzung,
-    k ?? kameraVon(STANDARD_SHOTS[0]!)
+    k ?? kameraVon(STANDARD_SHOTS[0]!),
+    ansicht === "licht",
+    ansicht === "speed"
   )
+  const figurGlb = useFigurGlb(sitzung)
+  const speed = figurGlb && "glb" in figurGlb ? figurGlb : null
+  const standbild = useRef<(() => string | null) | null>(null)
+  const [speedStand, setSpeedStand] = useState<{
+    laedt: boolean
+    fehler?: string
+  } | null>(null)
+  const speedZeigen =
+    !!speed && !speedStand?.fehler && (ansicht === "speed" || !live.bild)
+  const blenderBild = ansicht === "speed" ? undefined : live.bild
+  const [speichert, setSpeichert] = useState(false)
+  const fskZu = useFsk18Zu()
 
   const aendern = (teil: Partial<Kamera>) => {
     if (!aktiv || !k) return
@@ -351,9 +474,26 @@ export function ShotPlanerBlock({
     extra: Partial<FlowBlock> = {}
   ) => onPatch({ planShots, ...extra })
 
-  const poseSpeichern = () => {
+  const poseSpeichern = async () => {
     if (!aktiv || !k) return
-    const vorschau = live.bild ?? (geaendert ? undefined : aktiv.vorschau)
+    let vorschau = blenderBild ?? (geaendert ? undefined : aktiv.vorschau)
+    // kein Blender-Bild: ein Standbild aus Speed (hochgeladen wie ein Anhang, sonst als data:-URL)
+    const roh = !vorschau && speed ? standbild.current?.() : null
+    if (roh) {
+      setSpeichert(true)
+      try {
+        const blob = await (await fetch(roh)).blob()
+        vorschau = (
+          await uploadMedia(
+            new File([blob], "speed-standbild.png", { type: "image/png" })
+          )
+        ).url
+      } catch {
+        vorschau = roh
+      } finally {
+        setSpeichert(false)
+      }
+    }
     shotsSpeichern(
       shotAendern(shots, aktiv.id, {
         ...k,
@@ -659,7 +799,7 @@ export function ShotPlanerBlock({
             <div className="flex min-w-0 flex-col gap-2">
               <div className="flex h-[36rem] items-center justify-center">
                 <div
-                  className="relative flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-md border border-white/10 bg-[#3a3936]"
+                  className="group relative flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-md border border-white/10 bg-[#3a3936]"
                   style={{
                     aspectRatio: k
                       ? `${verhaeltnis(k.format)[0]} / ${verhaeltnis(k.format)[1]}`
@@ -676,12 +816,18 @@ export function ShotPlanerBlock({
                         : "auto",
                   }}
                 >
-                  {live.bild || live.altesBild ? (
+                  {!speedZeigen &&
+                  ansicht !== "speed" &&
+                  (live.bild || live.altesBild) ? (
                     <Fsk18Ergebnis klein>
                       {/* eslint-disable-next-line @next/next/no-img-element -- das Live-Bild der Brücke */}
                       <img
                         src={live.bild ?? live.altesBild}
-                        alt="Live-Bild in Clay"
+                        alt={
+                          ansicht === "licht"
+                            ? "Live-Bild mit Studiolicht"
+                            : "Live-Bild in Clay"
+                        }
                         className={cn(
                           "size-full object-contain transition-opacity",
                           !live.bild && "opacity-40"
@@ -689,43 +835,127 @@ export function ShotPlanerBlock({
                       />
                     </Fsk18Ergebnis>
                   ) : null}
-                  <LiveHinweis
-                    sitzung={!!sitzung}
-                    an={liveAn}
-                    hatBild={!!live.bild}
-                    stand={live.stand}
-                  />
+                  {speed && k ? (
+                    // bleibt geladen, auch wenn gerade das Blender-Bild zu sehen ist (sofort wieder da)
+                    <div
+                      className={cn(
+                        "absolute inset-0",
+                        !speedZeigen && "invisible"
+                      )}
+                    >
+                      {/* FSK 18: eine Leinwand lässt sich nicht einpacken (keine eigene Höhe) – Unschärfe und Sticker direkt */}
+                      <SpeedVorschau
+                        glb={speed.glb}
+                        info={speed.info}
+                        kamera={k}
+                        breiteZuHoehe={
+                          pixelGroesse(k.format, LIVE_LANG)[0] /
+                          pixelGroesse(k.format, LIVE_LANG)[1]
+                        }
+                        onStandbild={(holen) => {
+                          standbild.current = holen
+                        }}
+                        onStand={setSpeedStand}
+                        className={cn(
+                          "block size-full transition-[filter] duration-500",
+                          fskZu && "blur-xl brightness-75 saturate-50"
+                        )}
+                      />
+                      {fskZu ? <Fsk18Sticker /> : null}
+                    </div>
+                  ) : null}
+                  {ansicht === "speed" || speedZeigen ? (
+                    <SpeedHinweis
+                      sitzung={!!sitzung}
+                      figur={figurGlb}
+                      stand={speedStand}
+                      blender={
+                        ansicht !== "speed" && live.stand && !live.stand.fehler
+                          ? (live.stand.text ?? "wartet auf Blender")
+                          : null
+                      }
+                    />
+                  ) : (
+                    <LiveHinweis
+                      sitzung={!!sitzung}
+                      an={liveAn}
+                      hatBild={!!live.bild}
+                      stand={live.stand}
+                    />
+                  )}
+                  {sitzung ? (
+                    <div
+                      role="radiogroup"
+                      aria-label="Ansicht im Ausschnitt"
+                      className="absolute inset-x-0 bottom-2 z-20 flex justify-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+                    >
+                      {ANSICHTEN.map((a) => (
+                        <button
+                          key={a.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={ansicht === a.id}
+                          title={a.titel}
+                          onClick={() => {
+                            setAnsicht(a.id)
+                            if (a.id !== "speed") liveWecken()
+                          }}
+                          className={cn(
+                            "rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold backdrop-blur transition-colors",
+                            ansicht === a.id
+                              ? "border-[#EF9F27] bg-[#EF9F27]/85 text-black"
+                              : "border-white/25 bg-black/55 text-zinc-200 hover:bg-black/75"
+                          )}
+                        >
+                          {a.text}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               </div>
-              {aktiv && k ? (
-                <>
-                  <ChipZeile
-                    label="Ziel"
-                    werte={ZIELE.map((z) => ({ wert: z.id, text: z.text }))}
-                    wert={zielWahl(k)}
-                    disabled={disabled}
-                    onWahl={(wahl) => aendern(zielSetzen(wahl))}
-                  />
-                  <FormatZeile
-                    format={k.format}
-                    disabled={disabled}
-                    onFormat={(format) => aendern({ format })}
-                  />
-                </>
-              ) : null}
-              <button
-                type="button"
-                disabled={disabled || !aktiv || (!geaendert && !live.bild)}
-                onClick={poseSpeichern}
-                className={cn(
-                  KNOPF,
-                  "border-[#EF9F27]/60 text-[#ffd79a] hover:bg-[#EF9F27]/15"
-                )}
-                title="Merkt sich die Kamera-Werte und das Live-Bild für diesen Platz"
-              >
-                <Save className="size-3.5" />
-                Pose speichern → Platz {aktivIndex + 1}
-              </button>
+              <div className="flex items-stretch gap-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  {aktiv && k ? (
+                    <>
+                      <ChipZeile
+                        label="Ziel"
+                        werte={ZIELE.map((z) => ({ wert: z.id, text: z.text }))}
+                        wert={zielWahl(k)}
+                        disabled={disabled}
+                        onWahl={(wahl) => aendern(zielSetzen(wahl))}
+                      />
+                      <FormatZeile
+                        format={k.format}
+                        disabled={disabled}
+                        onFormat={(format) => aendern({ format })}
+                      />
+                    </>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  disabled={
+                    disabled ||
+                    !aktiv ||
+                    speichert ||
+                    (!geaendert && !blenderBild && !speed)
+                  }
+                  onClick={() => void poseSpeichern()}
+                  className="flex shrink-0 items-center gap-2.5 rounded-lg border border-[#EF9F27]/60 px-3.5 text-left text-[#ffd79a] transition-colors hover:bg-[#EF9F27]/15 disabled:pointer-events-none disabled:opacity-40"
+                  title={`Merkt sich die Kamera-Werte und das Bild aus Blender für Platz ${aktivIndex + 1} – ohne Blender-Bild ein Standbild aus Speed`}
+                >
+                  {speichert ? (
+                    <Loader2 className="size-6 animate-spin" />
+                  ) : (
+                    <Save className="size-6" />
+                  )}
+                  <span className="flex flex-col text-[13px] leading-tight font-semibold">
+                    <span>Pose</span>
+                    <span>speichern</span>
+                  </span>
+                </button>
+              </div>
             </div>
             <div className="flex min-w-0 flex-col justify-center gap-2 pb-24">
               <span className="text-[18px] font-bold text-foreground">
@@ -1043,6 +1273,53 @@ function LiveHinweis({
       </span>
     )
   return null
+}
+
+/** Was über Speed steht: die 3D-Datei entsteht, ein Fehler – oder dass Blender gerade nachzieht. */
+function SpeedHinweis({
+  sitzung,
+  figur,
+  stand,
+  blender,
+}: {
+  sitzung: boolean
+  figur: FigurStand | null
+  stand: { laedt: boolean; fehler?: string } | null
+  blender: string | null
+}) {
+  if (!sitzung)
+    return (
+      <span className="absolute inset-x-3 text-center text-[12px] text-q-text-secondary">
+        Erst eine Blender-Figur verbinden
+      </span>
+    )
+  const fehler =
+    (figur && "fehler" in figur ? figur.fehler : undefined) ?? stand?.fehler
+  if (fehler)
+    return (
+      <span
+        className="absolute inset-x-3 flex flex-col gap-1 rounded-md bg-black/70 p-2 text-center text-[12px] text-amber-100"
+        title={fehler}
+      >
+        <span>Die Speed-Vorschau klappt gerade nicht.</span>
+        <span className="text-[10.5px] text-amber-100/70">{fehler}</span>
+      </span>
+    )
+  const text =
+    figur && "laedt" in figur
+      ? figur.text
+      : !figur || stand?.laedt
+        ? "Speed: die 3D-Figur wird geladen"
+        : blender
+          ? `Blender: ${blender}`
+          : null
+  if (!text) return null
+  return (
+    <span className="absolute top-2 left-2 z-10 inline-flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] text-zinc-200">
+      <Loader2 className="size-3 shrink-0 animate-spin" />
+      <span className="truncate">{text}</span>
+    </span>
+  )
 }
 
 /** Eine Reihe Chips, einer gewählt – aussehend wie die Zeilen der Lichtstufen. */

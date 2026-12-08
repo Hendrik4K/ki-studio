@@ -13,7 +13,10 @@ import { desktopErlaubt } from "@/lib/studio/zugang-anfrage"
  * und „Blender schaut in die Datei“ hielten sonst z. B. die Personenliste auf. Die Antworten sind
  * dieselben wie bei den alten Actions: bei einem Fehler `{ fehler }`.
  *
- * POST { art: "start" | "bild" | "status" | "ende" | "pruefen", id?, body? }
+ * Shot-Planer „Speed“ (08.12.2026): `art: "glb"` holt die Figur als GLB für three.js (die Brücke
+ * exportiert sie einmal auf der CPU und antwortet bis dahin `{ status: "laeuft" }`).
+ *
+ * POST { art: "start" | "bild" | "status" | "ende" | "pruefen" | "glb", id?, body? }
  */
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -53,6 +56,15 @@ export async function POST(request: Request) {
   const daten = await readBody(request)
   try {
     const art = daten.art
+    if (art === "glb") {
+      if (!(await desktopErlaubt()))
+        throw new Error(
+          "Die Speed-Vorschau geht nur direkt am Bildschirm von kiste."
+        )
+      return antwort(
+        await client.modelGlb(mitKleidungsRegeln(objekt(daten.body)))
+      )
+    }
     if (art === "start" || art === "pruefen") {
       if (!(await desktopErlaubt()))
         throw new Error(

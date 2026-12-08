@@ -34,3 +34,6 @@ export async function endLiveBlender(id: unknown): Promise<unknown> {
     throw new Error(String((r as { fehler: unknown }).fehler))
   return r
 }
+/** Shot-Planer „Speed“: die Figur als GLB – `{ status: "fertig", glb, info }`, `{ status: "laeuft" }`
+    (nochmal fragen), `{ status: "fehler", text }` oder `{ fehler }`. */
+export const loadFigurGlb = (body: unknown) => rufe({ art: "glb", body })

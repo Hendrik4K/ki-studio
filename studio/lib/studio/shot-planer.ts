@@ -246,3 +246,113 @@ export function shotKurz(s: PlanShot): string {
   const ziel = ZIELE.find((z) => z.id === zielWahl(s))?.text ?? ""
   return `${Math.round(s.winkel)}° · ${Math.round(s.brennweite)} mm · ${ziel}`
 }
+
+/* ------------------------------------------------------------------ Speed-Vorschau (three.js) */
+
+export type Vec3 = [number, number, number]
+
+/** Was die Brücke neben der GLB liefert (figur.json aus modell_aufnahmen.py „glb“), Blender-Koordinaten (Z oben). */
+export type FigurInfo = {
+  unten: Vec3
+  oben: Vec3
+  vorne: Vec3
+  ziele: Partial<Record<string, Vec3>>
+}
+
+/** Die Kamera für three.js (Y oben, wie die GLB): Ort, Blickziel, senkrechter Bildwinkel, Nah-/Fernebene. */
+export type SpeedKamera = {
+  position: Vec3
+  ziel: Vec3
+  /** senkrechter Bildwinkel in Grad (PerspectiveCamera.fov) */
+  fov: number
+  near: number
+  far: number
+}
+
+/** Liest figur.json – null, wenn etwas fehlt. */
+export function figurInfoLesen(roh: unknown): FigurInfo | null {
+  const o = roh as Record<string, unknown> | null
+  const vec = (w: unknown): Vec3 | null =>
+    Array.isArray(w) &&
+    w.length === 3 &&
+    w.every((x) => typeof x === "number" && Number.isFinite(x))
+      ? [w[0] as number, w[1] as number, w[2] as number]
+      : null
+  if (!o || typeof o !== "object") return null
+  const unten = vec(o.unten)
+  const oben = vec(o.oben)
+  const vorne = vec(o.vorne)
+  if (!unten || !oben || !vorne) return null
+  const ziele: Partial<Record<string, Vec3>> = {}
+  if (o.ziele && typeof o.ziele === "object")
+    for (const [name, w] of Object.entries(
+      o.ziele as Record<string, unknown>
+    )) {
+      const v = vec(w)
+      if (v) ziele[name] = v
+    }
+  return { unten, oben, vorne, ziele }
+}
+
+/** Blender (x, y, z) → GLB/three.js (x, z, −y) */
+export const zuThree = ([x, y, z]: Vec3): Vec3 => [x, z, -y]
+
+/**
+ * Dieselbe Kamera wie kamera_setzen in blender/modell_aufnahmen.py für `art: "shot"` (winkel, neigung,
+ * rahmen, brennweite, ziel), Sensor 36 mm über die kürzere Seite, umgerechnet für three.js.
+ * `breiteZuHoehe` = Breite / Höhe des Bildes (wie die Live-Größe).
+ */
+export function speedKamera(
+  info: FigurInfo,
+  k: Pick<PlanShot, "winkel" | "neigung" | "rahmen" | "brennweite" | "ziel">,
+  breiteZuHoehe: number
+): SpeedKamera {
+  const { unten, oben, vorne } = info
+  const groesse = oben[2] - unten[2]
+  const [von, bis] = k.rahmen
+  const z0 = unten[2] + von * groesse
+  const z1 = unten[2] + bis * groesse
+  let ziel: Vec3 = [
+    (unten[0] + oben[0]) / 2,
+    (unten[1] + oben[1]) / 2,
+    (z0 + z1) / 2,
+  ]
+  // etwas Luft über dem Kopf und unter den Füßen; mit Ziel bestimmt der Rahmen nur die Größe
+  const spanne = (z1 - z0) * 1.12
+  const punkt = k.ziel ? info.ziele[k.ziel] : undefined
+  if (punkt) ziel = [punkt[0], punkt[1], punkt[2]]
+
+  // halber Bildwinkel über die eingepasste Seite – im Querformat ist die Höhe die kürzere Seite
+  const halb = Math.atan(18 / k.brennweite)
+  const halbHoch =
+    breiteZuHoehe <= 1 ? halb : Math.atan(Math.tan(halb) / breiteZuHoehe)
+  const abstand = spanne / 2 / Math.tan(halbHoch)
+
+  const grad = Math.PI / 180
+  const winkel = (k.winkel || 0) * grad
+  const neigung = Math.max(-89, Math.min(89, k.neigung || 0)) * grad
+  // vorne um die senkrechte Achse gedreht: positiv = zur rechten Seite der Figur
+  const rechts: Vec3 = [vorne[1], -vorne[0], 0]
+  const w: Vec3 = [
+    vorne[0] * Math.cos(winkel) + rechts[0] * Math.sin(winkel),
+    vorne[1] * Math.cos(winkel) + rechts[1] * Math.sin(winkel),
+    vorne[2] * Math.cos(winkel) + rechts[2] * Math.sin(winkel),
+  ]
+  const richtung: Vec3 = [
+    w[0] * Math.cos(neigung),
+    w[1] * Math.cos(neigung),
+    w[2] * Math.cos(neigung) + Math.sin(neigung),
+  ]
+  const ort: Vec3 = [
+    ziel[0] + richtung[0] * abstand,
+    ziel[1] + richtung[1] * abstand,
+    ziel[2] + richtung[2] * abstand,
+  ]
+  return {
+    position: zuThree(ort),
+    ziel: zuThree(ziel),
+    fov: (2 * halbHoch) / grad,
+    near: abstand * 0.01,
+    far: Math.max(abstand * 20, (60 * groesse) / 1.7),
+  }
+}
