@@ -93,6 +93,8 @@ export type StudioView =
   | { kind: "project"; projectId: string }
   /** the local translation of prompts: setting, model, latest translations */
   | { kind: "translation" }
+  /** KI-Vergleiche: model comparisons and portfolio runs from Ergebnisse/KI-Vergleiche */
+  | { kind: "vergleiche" }
   /** Modelltraining: train an own character as a LoRA (model-training.tsx) */
   | { kind: "training" }
   /** Musik: songs with vocals (ACE-Step 1.5) and the songwriter on this PC */

@@ -9,7 +9,7 @@ import {
   Gamepad2,
   Globe,
   Hammer,
-  Languages,
+  GalleryHorizontalEnd,
   Music4,
   Scissors,
   Settings,
@@ -324,12 +324,14 @@ function HomeState({
                 },
               ]
             : []),
+          // Hendrik 08.12.2026: the comparisons get their own page instead of filling Home;
+          // Übersetzung stays in the sidebar
           {
-            view: { kind: "translation" } as const,
-            title: "Übersetzung",
-            text: "Prompts ins Englische",
-            icon: Languages,
-            gradient: "green" as const,
+            view: { kind: "vergleiche" } as const,
+            title: "KI-Vergleiche",
+            text: "Modelle im direkten Vergleich",
+            icon: GalleryHorizontalEnd,
+            gradient: "teal" as const,
           },
           {
             view: { kind: "storage" } as const,
@@ -418,9 +420,6 @@ function HomeState({
             ))}
           </nav>
         )}
-
-        {/* the comparisons and portfolio runs under Ergebnisse/KI-Vergleiche (Hendrik 24.11.2026) */}
-        <KiVergleiche />
 
         <RecentPreview
           items={items}
@@ -918,6 +917,7 @@ const SEITEN = new Set([
   "workspace",
   "project",
   "translation",
+  "vergleiche",
   "training",
   "music",
   "storage",
@@ -2074,6 +2074,11 @@ export function StudioTemplate({
           })()
         ) : view.kind === "claude-konsole" ? null : view.kind === "translation" ? (
           <TranslationPage />
+        ) : view.kind === "vergleiche" ? (
+          // the comparisons and portfolio runs under Ergebnisse/KI-Vergleiche (Hendrik 24.11./08.12.2026)
+          <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 pt-10 pb-16 sm:px-6">
+            <KiVergleiche />
+          </div>
         ) : view.kind === "training" ? (
           <ModelTraining />
         ) : view.kind === "storage" ? (

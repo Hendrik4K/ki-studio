@@ -74,7 +74,14 @@ export function KiVergleiche() {
     return () => document.removeEventListener("visibilitychange", sichtbar)
   }, [laden])
 
-  if (!ordner || ordner.length === 0) return null
+  if (!ordner) return null
+  // own page since 08.12.2026: say so instead of showing nothing
+  if (ordner.length === 0)
+    return (
+      <p className="pt-10 text-q-body-sm-regular text-q-text-secondary">
+        Noch keine Vergleiche in Ergebnisse/KI-Vergleiche (oder die Brücke läuft gerade nicht).
+      </p>
+    )
   const auf = ordner.find((o) => o.name === offen) ?? null
 
   return (
