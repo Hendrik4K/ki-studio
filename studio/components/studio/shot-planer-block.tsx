@@ -16,7 +16,13 @@
  * (POST /local/shot-blatt über die Route /api/live-blender). Ein zweiter Klick rechnet nur geänderte Plätze neu.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import type { PointerEvent as ReactPointerEvent } from "react"
 import {
   CornerDownLeft,
@@ -369,6 +375,23 @@ function useFigurGlb(sitzung: Sitzung | null) {
   return stand?.fuer === key ? stand : null
 }
 
+/** Kann dieser Browser WebGL? Seit Chrome 137 gibt es keinen Software-Ersatz mehr: ohne Grafikbeschleunigung (z. B.
+ * im eingebauten Browser der Claude-App) fehlt WebGL ganz – dann gibt es kein Speed, nur Clay und Licht aus Blender. */
+let webglGeprueft: boolean | undefined
+function webglMoeglich(): boolean {
+  if (webglGeprueft !== undefined) return webglGeprueft
+  try {
+    const c = document.createElement("canvas")
+    const gl = c.getContext("webgl2") ?? c.getContext("webgl")
+    gl?.getExtension("WEBGL_lose_context")?.loseContext()
+    webglGeprueft = !!gl
+  } catch {
+    webglGeprueft = false
+  }
+  return webglGeprueft
+}
+const nieAendern = () => () => {}
+
 /** Ausschnitt-Ansicht: Speed (three.js), Clay oder Licht (beide aus Blender) */
 const ANSICHTEN = [
   {
@@ -447,7 +470,20 @@ export function ShotPlanerBlock({
     [flowId, block.id]
   )
   // Ausschnitt: Speed / Clay / Licht (Chips beim Darüberfahren); Clay und Licht zeigen Speed, bis Blender so weit ist
-  const [ansicht, setAnsicht] = useState<Ansicht>("clay")
+  const [ansichtGewaehlt, setAnsicht] = useState<Ansicht>("clay")
+  const [speedStand, setSpeedStand] = useState<{
+    laedt: boolean
+    fehler?: string
+  } | null>(null)
+  // ohne WebGL oder wenn Speed scheitert: Clay aus Blender statt eines Fehlerkastens, der Speed-Chip ist dann aus
+  const webgl = useSyncExternalStore(nieAendern, webglMoeglich, () => true)
+  const speedKaputt = !webgl
+    ? "Speed geht in diesem Browser nicht (kein WebGL) – Clay zeigt das Bild aus Blender."
+    : speedStand?.fehler
+      ? `Speed klappt gerade nicht (${speedStand.fehler}) – Clay zeigt das Bild aus Blender.`
+      : null
+  const ansicht: Ansicht =
+    ansichtGewaehlt === "speed" && speedKaputt ? "clay" : ansichtGewaehlt
   const live = useShotLive(
     liveAn && !!aktiv,
     sitzung,
@@ -458,12 +494,8 @@ export function ShotPlanerBlock({
   const figurGlb = useFigurGlb(sitzung)
   const speed = figurGlb && "glb" in figurGlb ? figurGlb : null
   const standbild = useRef<(() => string | null) | null>(null)
-  const [speedStand, setSpeedStand] = useState<{
-    laedt: boolean
-    fehler?: string
-  } | null>(null)
   const speedZeigen =
-    !!speed && !speedStand?.fehler && (ansicht === "speed" || !live.bild)
+    !!speed && !speedKaputt && (ansicht === "speed" || !live.bild)
   const blenderBild = ansicht === "speed" ? undefined : live.bild
   const [speichert, setSpeichert] = useState(false)
   const fskZu = useFsk18Zu()
@@ -941,7 +973,7 @@ export function ShotPlanerBlock({
                       />
                     </Fsk18Ergebnis>
                   ) : null}
-                  {speed && k ? (
+                  {speed && k && webgl ? (
                     // bleibt geladen, auch wenn gerade das Blender-Bild zu sehen ist (sofort wieder da)
                     <div
                       className={cn(
@@ -1001,7 +1033,12 @@ export function ShotPlanerBlock({
                           type="button"
                           role="radio"
                           aria-checked={ansicht === a.id}
-                          title={a.titel}
+                          disabled={a.id === "speed" && !!speedKaputt}
+                          title={
+                            a.id === "speed" && speedKaputt
+                              ? speedKaputt
+                              : a.titel
+                          }
                           onClick={() => {
                             setAnsicht(a.id)
                             if (a.id !== "speed") liveWecken()
@@ -1010,7 +1047,8 @@ export function ShotPlanerBlock({
                             "rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold backdrop-blur transition-colors",
                             ansicht === a.id
                               ? "border-[#EF9F27] bg-[#EF9F27]/85 text-black"
-                              : "border-white/25 bg-black/55 text-zinc-200 hover:bg-black/75"
+                              : "border-white/25 bg-black/55 text-zinc-200 hover:bg-black/75",
+                            "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-black/55"
                           )}
                         >
                           {a.text}
