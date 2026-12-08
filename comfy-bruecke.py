@@ -9620,7 +9620,7 @@ def drop_project(project, trash):
     folder = project.get("ablage_ordner")  # Schalter „Ordner“: alle Dateien ausgepackt unter Workflows
     if folder and os.path.isdir(folder) and not os.path.islink(folder):
         to_trash(folder) if trash else shutil.rmtree(folder)
-    for suffix in (".pdf", ".zip", ".png", ".mp4", ".json"):
+    for suffix in (".pdf", ".zip", ".png", ".mp4", "-vergleich.jpg", ".json"):
         path = project_file(project["id"], suffix)
         if os.path.exists(path):
             os.remove(path)
@@ -10101,6 +10101,26 @@ def series_project(data, bilder):
     return {"projekt": stamp, "ablage": project_place(project).replace(os.path.expanduser("~"), "~", 1)}
 
 
+def vergleich_link(folder, own):
+    """08.12.2026 (Hendrik): das fertige Vergleichsbild eines Projektordners („00 Vergleich.jpg“) fürs Studio –
+    ein Klick aufs Projektbild zeigt es groß, bevor man den Ordner öffnet. Die Brücke gibt nur Dateien unter
+    ComfyUI/output aus, daher liegt neben dem Projekt ein harter Link darauf (kein Platz, bei Fehler eine Kopie)."""
+    src = os.path.join(folder, "00 Vergleich.jpg") if folder else None
+    if not src or not os.path.isfile(src):
+        return None
+    try:
+        if not os.path.exists(own) or os.stat(own).st_ino != os.stat(src).st_ino:
+            if os.path.exists(own):
+                os.remove(own)
+            try:
+                os.link(src, own)
+            except OSError:
+                shutil.copy2(src, own)
+    except OSError:
+        return None
+    return pattern_link(own) + f"?v={int(os.path.getmtime(src))}"
+
+
 def list_projects():
     """Die Projekte der Fashion-Werkstatt, neueste zuerst – nur, was unter Ergebnisse noch liegt."""
     out = []
@@ -10118,6 +10138,7 @@ def list_projects():
             continue
         own = lambda suffix: project_file(project["id"], suffix)  # noqa: E731
         out.append({
+            "vergleich": vergleich_link(folder, own("-vergleich.jpg")),
             "id": project["id"], "titel": project.get("titel", ""), "erstellt": project.get("erstellt"),
             "bild": pattern_link(own(".png")) if os.path.exists(own(".png")) else None,
             "pdf": pattern_link(own(".pdf")) if pdf and os.path.exists(own(".pdf")) else None,

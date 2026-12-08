@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils"
 
 import { Fsk18Ergebnis } from "./fsk18"
 import { GenerationTile, type CardAction } from "./generation-card"
+import { ProjektVorschau } from "./projekt-vorschau"
 import { VideoBadge } from "./video-badge"
 import { WaveText } from "./wave-text"
 
@@ -532,6 +533,11 @@ function CoverTile({ project, slideshow }: { project: Project; slideshow: boolea
   const folder = useFashionFlows((s) => s.packen === "ordner")
   const slides = useSlides(project, slideshow)
   const open = () => openFiles(project, folder)
+  // Hendrik 08.12.2026: the picture first shows the comparison sheet big (else the cover), the
+  // folder opens from there – the green head above still opens it at once
+  const [preview, setPreview] = useState(false)
+  const closePreview = useCallback(() => setPreview(false), [])
+  const previewUrl = project.vergleich ?? project.bild
   return (
     <div className="wp-tile relative isolate flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-black ring-1 ring-white/10">
       <button
@@ -549,11 +555,23 @@ function CoverTile({ project, slideshow }: { project: Project; slideshow: boolea
         />
         <button
           type="button"
-          aria-label={`Ordner mit den Dateien öffnen: ${project.titel}`}
-          onClick={open}
+          aria-label={
+            previewUrl
+              ? `Vorschau zeigen: ${project.titel}`
+              : `Ordner mit den Dateien öffnen: ${project.titel}`
+          }
+          onClick={previewUrl ? () => setPreview(true) : open}
           className="absolute inset-0 z-10 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
         />
       </div>
+      {preview && previewUrl ? (
+        <ProjektVorschau
+          url={previewUrl}
+          titel={project.titel}
+          oeffnen={open}
+          schliessen={closePreview}
+        />
+      ) : null}
     </div>
   )
 }

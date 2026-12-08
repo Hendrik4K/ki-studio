@@ -1264,6 +1264,8 @@ export type Project = {
   titel: string
   /** cover of the folder, or the cutting plan when there is no folder */
   bild: string | null
+  /** „00 Vergleich.jpg“ of the folder (Licht-, Brennweiten-, … studio), shown big on a click */
+  vergleich?: string | null
   pdf: string | null
   pdf_name: string | null
   seiten: number
