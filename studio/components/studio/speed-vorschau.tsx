@@ -5,6 +5,9 @@
  * /local/modell-glb), gezeichnet mit three.js – grau wie Ton, einfache Studio-Beleuchtung. Die Kamera
  * steht genau wie in Blender (speedKamera in lib/studio/shot-planer.ts) und folgt jedem Regler sofort.
  * three.js wird nur im Browser geladen (dynamischer Import); beim Verlassen wird alles freigegeben.
+ *
+ * Statt einer Shot-Kamera geht auch eine eigene Rechnung (Blender Studio, gwSpeedKamera in lib/studio/gw-maus.ts):
+ * `kamera` ist dann eine Funktion, die aus den Maßen der Figur die Kamera in deren Koordinaten liefert.
  */
 
 import { useEffect, useLayoutEffect, useRef } from "react"
@@ -14,6 +17,7 @@ import { AUF_KISTE } from "@/lib/studio/zugang-namen"
 import {
   speedKamera,
   zuThree,
+  type SpeedKamera,
   type FigurInfo,
   type PlanShot,
 } from "@/lib/studio/shot-planer"
@@ -29,12 +33,17 @@ type Welt = {
   kamera: THREE.PerspectiveCamera
 }
 
+/** eine Kamera wie im Shot-Planer – oder eine eigene Rechnung aus den Maßen der Figur */
+export type SpeedKameraWahl =
+  | Pick<
+      PlanShot,
+      "winkel" | "neigung" | "rahmen" | "brennweite" | "ziel" | "fahrt"
+    >
+  | ((info: FigurInfo, breiteZuHoehe: number) => SpeedKamera)
+
 type Werte = {
   info: FigurInfo
-  kamera: Pick<
-    PlanShot,
-    "winkel" | "neigung" | "rahmen" | "brennweite" | "ziel" | "fahrt"
-  >
+  kamera: SpeedKameraWahl
   breiteZuHoehe: number
 }
 
@@ -44,7 +53,10 @@ function zeichnen(w: Welt, canvas: HTMLCanvasElement, werte: Werte) {
   const hoehe = Math.max(1, canvas.clientHeight)
   if (canvas.width !== Math.round(breite * w.renderer.getPixelRatio()))
     w.renderer.setSize(breite, hoehe, false)
-  const c = speedKamera(werte.info, werte.kamera, werte.breiteZuHoehe)
+  const c =
+    typeof werte.kamera === "function"
+      ? werte.kamera(werte.info, werte.breiteZuHoehe)
+      : speedKamera(werte.info, werte.kamera, werte.breiteZuHoehe)
   w.kamera.position.set(...c.position)
   w.kamera.up.set(0, 1, 0)
   w.kamera.lookAt(...c.ziel)
@@ -203,23 +215,16 @@ export function SpeedVorschau({
     }
   }, [glb])
 
-  // jede Kamera-Änderung: sofort neu zeichnen
+  // jede Kamera-Änderung: sofort neu zeichnen – verglichen wird, was das Bild ändert (kamera.rahmen ist je
+  // Darstellung ein neues Feld; eine eigene Rechnung über ihr Ergebnis)
+  const kameraKey = JSON.stringify(
+    typeof kamera === "function" ? kamera(info, breiteZuHoehe) : kamera
+  )
   useEffect(() => {
     const canvas = leinwand.current
     if (welt.current && canvas)
-      zeichnen(welt.current, canvas, { info, kamera, breiteZuHoehe })
-    // nur die Werte, die das Bild ändern (kamera.rahmen ist je Darstellung ein neues Feld)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    info,
-    kamera.winkel,
-    kamera.neigung,
-    kamera.rahmen,
-    kamera.brennweite,
-    kamera.fahrt,
-    kamera.ziel,
-    breiteZuHoehe,
-  ])
+      zeichnen(welt.current, canvas, jetzt.current)
+  }, [info, kameraKey, breiteZuHoehe])
 
   return (
     <canvas

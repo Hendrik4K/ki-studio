@@ -7,7 +7,12 @@
  */
 
 import type { GwAuswahl } from "./goldener-workflow"
-import type { BildVersatz } from "./shot-planer"
+import {
+  zuThree,
+  type BildVersatz,
+  type FigurInfo,
+  type SpeedKamera,
+} from "./shot-planer"
 
 export type GwKamera = GwAuswahl["kamera"]
 type Art = "hoehe" | "neigung" | "orbit" | "fahrt"
@@ -194,4 +199,49 @@ export function gwVersatz(
   const s = Math.hypot(b1.x - a1.x, b1.y - a1.y) / Math.max(vorher, 1e-6)
   if (!(s > 0.05 && s < 20)) return null
   return { x: (a1.x - s * a0.x) / seiten, y: a1.y - s * a0.y, s }
+}
+
+/**
+ * Speed im Blender Studio (Hendrik 08.12.2026): die Figur als graue GLB (speed-vorschau.tsx) folgt der Maus sofort,
+ * Blenders Bild nach dem Loslassen. Die GLB liegt in ihren eigenen Koordinaten (Sohle bei `info.unten`); im Studio
+ * steht sie wie in blender/daz/daz_render.py am Ort, um `drehung` Grad gedreht (gegen den Uhrzeigersinn von oben, wie
+ * rotation_euler.z), die Sohle auf `hoehe`. Statt die Figur zu bewegen, wird die Kamera in die Koordinaten der Figur
+ * zurückgerechnet. Schaut sie von selbst auf die Person, zielt sie wie daz_render.py: im Raum je nach Abstand 55–88 %
+ * der Kopfhöhe, sonst 52 %. `seiten` = Breite durch Höhe des Bildes (36 mm über die längere Seite).
+ */
+export function gwSpeedKamera(
+  k: GwKamera,
+  figur: { ort: { x: number; y: number }; drehung: number; hoehe: number; raum: boolean },
+  info: FigurInfo,
+  seiten: number
+): SpeedKamera {
+  const { unten, oben } = info
+  // die Kopfhöhe über der Sohle (Kopf-Knochen ≈ 87 % der Figur)
+  const kopf = 0.87 * (oben[2] - unten[2])
+  const weit = Math.hypot(k.x - figur.ort.x, k.y - figur.ort.y)
+  const anteil = figur.raum
+    ? 0.55 + 0.33 * grenze((4 - weit) / 2.2, 0, 1)
+    : 0.52
+  const ziel = { x: figur.ort.x, y: figur.ort.y, z: figur.hoehe + kopf * anteil }
+  const f = blickRichtung(k, ziel)
+  // Welt → Figur: verschieben, um −drehung drehen, auf die Sohle der GLB setzen
+  const r = bogen(-figur.drehung)
+  const drehen = (x: number, y: number) =>
+    [x * Math.cos(r) - y * Math.sin(r), x * Math.sin(r) + y * Math.cos(r)] as const
+  const [ox, oy] = drehen(k.x - figur.ort.x, k.y - figur.ort.y)
+  const ort: [number, number, number] = [
+    unten[0] + ox,
+    unten[1] + oy,
+    unten[2] + k.z - figur.hoehe,
+  ]
+  const [fx, fy] = drehen(f[0], f[1])
+  const vor: [number, number, number] = [ort[0] + fx, ort[1] + fy, ort[2] + f[2]]
+  const halb = Math.atan(18 / (k.brennweite * Math.max(1, seiten)))
+  return {
+    position: zuThree(ort),
+    ziel: zuThree(vor),
+    fov: (2 * halb * 180) / Math.PI,
+    near: 0.05,
+    far: 200,
+  }
 }

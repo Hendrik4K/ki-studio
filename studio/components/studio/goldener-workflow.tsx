@@ -7,7 +7,7 @@
  * Daten: lib/studio/goldener-workflow.ts, Blender-Skripte: blender/daz/*.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import {
   Aperture,
   Camera,
@@ -72,8 +72,10 @@ import { dazFsk18 } from "./blender-modelle-daz"
 import { HdriWahl } from "./hdri-wahl"
 import { QualitaetsRegler } from "./licht-panel"
 import { RenderArtBaelle, type RenderArt } from "./render-art-baelle"
-import { MAUS_TITEL, NochLeer, useMausSteuerung, versatzStil, verschoben, ZurueckKnopf } from "./maus-kamera"
-import { gwDrehpunkt, gwKameraZiehen, gwKameraZoomen, gwVersatz } from "@/lib/studio/gw-maus"
+import { MAUS_TITEL, NochLeer, useMausSteuerung, useSpeedFigur, versatzStil, verschoben, webglMoeglich, ZurueckKnopf } from "./maus-kamera"
+import { SpeedVorschau } from "./speed-vorschau"
+import type { FigurInfo } from "@/lib/studio/shot-planer"
+import { gwDrehpunkt, gwKameraZiehen, gwKameraZoomen, gwSpeedKamera, gwVersatz } from "@/lib/studio/gw-maus"
 import type { GwKamera } from "@/lib/studio/gw-maus"
 import {
   kiModell,
@@ -1645,6 +1647,15 @@ function Ueberblenden({ zahl: z, className, children }: {
 /** German numbers: a comma, a fixed number of places. */
 const zahl = (n: number, stellen: number) => n.toFixed(stellen).replace(".", ",")
 
+/** for useSyncExternalStore: WebGL does not come and go while the page is open */
+const nieAendern = () => () => {}
+
+/** „16 / 9“ → 1.78 (null: no shape given or unreadable) */
+function seitenZahl(seiten?: string): number | null {
+  const m = /^\s*([\d.]+)\s*\/\s*([\d.]+)\s*$/.exec(seiten ?? "")
+  return m && Number(m[2]) > 0 ? Number(m[1]) / Number(m[2]) : null
+}
+
 function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, bereit, gross, breite = 320, hoehe = 180, zahlen, fsk18, seiten }: {
   vorschau: Vorschau; an: boolean; anderer: boolean
   ansicht: GwAuswahl["ansicht"]; setAnsicht: (a: GwAuswahl["ansicht"]) => void; bereit: boolean
@@ -1690,7 +1701,28 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, bereit, gross, b
   }, [zieht, setze])
   useEffect(() => () => { if (useGwLauf.getState().maus) setze({ maus: false }) }, [setze])
   const [bildSeiten, setBildSeiten] = useState(0)
-  const versatz = an && vorschau.bild && vorschau.kamera && bildSeiten
+  // Hendrik 08.12.2026: Speed – the figure of the Vorlage as grey clay (GLB, speed-vorschau.tsx, as in the
+  // Kleiderschrank) follows the mouse at once, Blender's picture after letting go; without a room Blender puts the
+  // figure at the origin unturned (blender/daz/daz_render.py), in a room at its place
+  const vorlage = useGwVorlage()
+  const drehung = useGoldenerWorkflow((s) => s.auswahl.drehung)
+  const raumId = useGoldenerWorkflow((s) => s.auswahl.raum)
+  const zimmer = useGoldenerWorkflow((s) => !!s.auswahl.zimmer)
+  const raumBereit = useGwLauf((s) => !!s.bib?.raeume.find((r) => r.id === raumId)?.bereit)
+  const imRaum = raumBereit && zimmer
+  const webgl = useSyncExternalStore(nieAendern, webglMoeglich, () => false)
+  const speedFigur = useSpeedFigur(an && bereit && webgl && vorlage?.pfad && vorlage.blend
+    ? { pfad: vorlage.pfad, blend: vorlage.blend, ...(vorlage.dazPose ? { daz_pose: vorlage.dazPose } : {}) }
+    : null)
+  const speed = speedFigur && "glb" in speedFigur ? speedFigur : null
+  const rahmenSeiten = seitenZahl(seiten) ?? breite / Math.max(1, hoehe)
+  const speedKamera = useMemo(() => {
+    const figur = imRaum ? { ort, drehung, hoehe: boden, raum: true } : { ort: { x: 0, y: 0 }, drehung: 0, hoehe: boden, raum: false }
+    return (info: FigurInfo, bzh: number) => gwSpeedKamera(kamera, figur, info, bzh)
+  }, [kamera, imRaum, ort, drehung, boden])
+  const speedZeigen = !!speed && an && bereit
+    && (zieht || (vorschau.kamera ? JSON.stringify(vorschau.kamera) !== JSON.stringify(kamera) : !vorschau.bild))
+  const versatz = an && vorschau.bild && vorschau.kamera && bildSeiten && !speedZeigen
     ? gwVersatz(vorschau.kamera, kamera, drehpunkt, bildSeiten) : null
   // Hendrik 19.11.2026: no label – the switch in the header says it's live. Top left Blender's
   // shading circles (only while the mouse is over the picture; „Jetzt neu zeichnen“ is gone since
@@ -1712,6 +1744,12 @@ function LiveBild({ vorschau, an, anderer, ansicht, setAnsicht, bereit, gross, b
               className={cn("relative h-full w-full object-contain transition-[opacity,filter] duration-300", zu ? "blur-xl brightness-75 saturate-50" : !an && "cursor-zoom-in",
                 (vorschau.laeuft || !an) && "opacity-50")} />
           </>
+        ) : null}
+        {speed ? (
+          // stays loaded while Blender's picture is shown (back at once on the next move)
+          <div className={cn("pointer-events-none absolute inset-0", !speedZeigen && "invisible", zu && "blur-xl brightness-75 saturate-50")}>
+            <SpeedVorschau glb={speed.glb} info={speed.info} kamera={speedKamera} breiteZuHoehe={rahmenSeiten} className="block size-full" />
+          </div>
         ) : null}
         {vorschau.bild && zu ? <Fsk18Sticker /> : null}
         {(!vorschau.bild || !an) && !vorschau.laeuft ? (

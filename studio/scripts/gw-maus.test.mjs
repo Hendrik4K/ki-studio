@@ -17,9 +17,10 @@ const out = ts.transpileModule(readFileSync(root + file, "utf8"), {
   },
 })
 assert.equal(out.diagnostics?.length, 0)
-const context = { exports: {}, require: () => ({}) }
+// aus shot-planer.ts braucht gw-maus.ts nur zuThree: Blender (x, y, z) → three.js (x, z, −y)
+const context = { exports: {}, require: () => ({ zuThree: ([x, y, z]) => [x, z, -y] }) }
 vm.runInNewContext(out.outputText, context, { filename: file })
-const { gwDrehpunkt, gwKameraZiehen, gwKameraZoomen, gwVersatz } = context.exports
+const { gwDrehpunkt, gwKameraZiehen, gwKameraZoomen, gwSpeedKamera, gwVersatz } = context.exports
 
 const nah = (a, b, d = 0.02) =>
   assert.ok(Math.abs(a - b) <= d, `${a} sollte etwa ${b} sein`)
@@ -119,3 +120,33 @@ nah(gwVersatz({ ...vk, aufPerson: true }, { ...vk, aufPerson: true, z: 1.6 }, q,
 assert.equal(gwVersatz(vk, { ...vk, y: -1 }, q, 16 / 9), null)
 
 console.log("gw-maus: alle Prüfungen bestanden")
+
+// Speed im Blender Studio (Hendrik 08.12.2026): die Kamera in den Koordinaten der GLB-Figur
+{
+  const info = { unten: [0.1, 0.2, 0.05], oben: [0.1, 0.2, 1.75], vorne: [0, -1, 0], ziele: {} }
+  const ohneRaum = { ort: { x: 0, y: 0 }, drehung: 0, hoehe: 0, raum: false }
+  const s0 = gwSpeedKamera(k, ohneRaum, info, 4 / 5)
+  // Ort: um die Sohle der GLB verschoben, dann three.js (x, z, −y)
+  nah(s0.position[0], 0.1, 1e-9)
+  nah(s0.position[1], 1.4 + 0.05, 1e-9)
+  nah(s0.position[2], -(0.2 - 2), 1e-9)
+  // schaut von selbst auf 52 % der Kopfhöhe (87 % der Figur): nach vorn (+y) und etwas nach unten
+  const d = s0.ziel.map((z, i) => z - s0.position[i])
+  nah(Math.atan2(d[1], Math.hypot(d[0], d[2])), Math.atan2(0.87 * 1.7 * 0.52 - 1.4, 2), 1e-6)
+  // hochkant: 36 mm über die Höhe – 28 mm → 2·atan(18/28)
+  nah(s0.fov, (2 * Math.atan(18 / 28) * 180) / Math.PI, 1e-6)
+  // quer 16:9: die Höhe ist die kürzere Seite
+  nah(gwSpeedKamera(k, ohneRaum, info, 16 / 9).fov, (2 * Math.atan(18 / (28 * 16 / 9)) * 180) / Math.PI, 1e-6)
+  // im Raum, die Figur bei (1, 1) um 90° gedreht: die Kamera 2 m in −y (Welt) steht 2 m in −x der Figur
+  const imRaum = { ort: { x: 1, y: 1 }, drehung: 90, hoehe: 0.3, raum: true }
+  const s1 = gwSpeedKamera({ ...k, x: 1, y: -1, aufPerson: false, blick: 0 }, imRaum, info, 4 / 5)
+  nah(s1.position[0], 0.1 - 2, 1e-9)
+  nah(s1.position[2], -0.2, 1e-9)
+  nah(s1.position[1], 0.05 + 1.4 - 0.3, 1e-9)
+  // Blick 0° (+y in der Welt) ist in der Figur +x
+  const d1 = s1.ziel.map((z, i) => z - s1.position[i])
+  nah(d1[0], 1, 1e-9)
+  nah(d1[2], 0, 1e-9)
+}
+console.log("gw-maus: Speed-Kamera stimmt")
+
