@@ -1,3 +1,5 @@
+import { VIVIX_TEMPO } from "@/generation/catalog/models/vivix"
+
 /** Vivix-Preise in Credits je Sekunde (1 Credit = 0,003 $), Stand der Doku 08.12.2026 – laut Vivix
     „befristete Black-Friday-Preise“. Vivix rechnet mit ungerundeten Sätzen; der Knopf zeigt gerundet. */
 const JE_SEKUNDE: Record<string, Record<string, number>> = {
@@ -41,4 +43,29 @@ export function vivixKosten(
 /** 10800 → „10.800“, 13.33 → „13,3“ */
 export function credits(wert: number): string {
   return wert.toLocaleString("de-DE", { maximumFractionDigits: wert < 100 ? 1 : 0 })
+}
+
+/** Euro je Dollar für die Euro-Anzeige in der Galerie – fester Näherungswert (wie im Kostenbuch der
+    Claude-Konsole), kein Tageskurs. */
+export const EURO_JE_DOLLAR = 0.86
+const DOLLAR_JE_W_CREDIT = 0.003
+
+/** Ungefähre Kosten eines fertigen Vivix-Videos für die Galerie (Schalter „In Euro“, Hendrik 09.12.2026).
+    W1.2: aus Tempo, Auflösung und Dauer, umgerechnet in Euro (Referenzbilder kennt die Galerie nicht, sie
+    fehlen also). A1: nur A-Credits – was ein A-Credit in Euro kostet, steht nirgends. */
+export function vivixLaufPreis(
+  modelId: string | undefined,
+  settings: Record<string, unknown>
+): string | undefined {
+  const sekunden = Number(settings.duration)
+  if (modelId === "vivix-a1") {
+    const a = a1Kosten(sekunden - A1_ZUSCHLAG_SEKUNDEN)
+    return a === undefined ? undefined : `≈${credits(a)} A`
+  }
+  if (modelId !== "vivix-w1.2") return undefined
+  const modell = VIVIX_TEMPO[String(settings.tempo ?? "Standard")] ?? "vivix-w1.2"
+  const w = vivixKosten(modell, String(settings.resolution ?? "720p"), sekunden, 0)
+  if (w === undefined) return undefined
+  const euro = w * DOLLAR_JE_W_CREDIT * EURO_JE_DOLLAR
+  return `≈${euro.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
 }

@@ -47,6 +47,7 @@ import { useFeedFilter } from "@/generation/stores/feed-filter"
 import { useWatermark, watermarkLabel } from "@/generation/stores/watermark"
 import { useCodeBasis } from "@/generation/stores/code-basis"
 import { useEingabeWahl } from "@/generation/stores/eingabe-wahl"
+import { useEuroAnzeige } from "@/generation/stores/euro-anzeige"
 import {
   currentVocals,
   resumeVocals,
@@ -711,6 +712,7 @@ function FeedState({
   scope,
   toTop,
   onlyMade,
+  schalter,
   locked,
   onClose,
   vorschau,
@@ -732,6 +734,7 @@ function FeedState({
   toTop?: number
   /** the generator's tab: switch to show only what it generated (not the tools' results) */
   onlyMade?: Parameters<typeof UserGenerations>[0]["onlyMade"]
+  schalter?: Parameters<typeof UserGenerations>[0]["schalter"]
   /** shown instead of `title` above the feed */
   heading?: ReactNode
   /** Modell-Vorschau aus dem Modell-Menü (lib/studio/modell-vorschau.ts) */
@@ -794,6 +797,7 @@ function FeedState({
           scope={scope}
           toTop={toTop}
           onlyMade={onlyMade}
+          schalter={schalter}
           vorschau={vorschau}
           filter={filter}
           emptyState={{
@@ -1518,6 +1522,11 @@ export function StudioTemplate({
     [runs.records, workspace, activeTool, onlyMade, codeKind, model.id]
   )
   // Modell-Vorschau: Maus auf dem Stärken-Fächer im Modell-Menü → die eigenen Bilder dieses Modells
+  // die Schalter über der Galerie: Modell-Wasserzeichen und (Vivix) Kosten in Euro
+  const watermarkOn = useWatermark((state) => state.on)
+  const setWatermarkOn = useWatermark((state) => state.setOn)
+  const euroAn = useEuroAnzeige((state) => state.an)
+  const setEuroAn = useEuroAnzeige((state) => state.setAn)
   const vorschauModell = useModellVorschau((state) => state.modelId)
   const vorschauMal = useModellVorschau((state) => state.mal)
   const vorschauZeigen = useModellVorschau((state) => state.zeigen)
@@ -1878,6 +1887,34 @@ export function StudioTemplate({
                         ...ONLY_SWITCH[workspace.surface](codeKind, onlyMade),
                       }
                 }
+                schalter={[
+                  // das Modell-Wasserzeichen auf den Kacheln, auch in den Speichereinstellungen (Hendrik 09.12.2026)
+                  ...(workspace.surface === "image" || workspace.surface === "video"
+                    ? [
+                        {
+                          on: watermarkOn,
+                          onToggle: () => setWatermarkOn(!watermarkOn),
+                          label: "Wasserzeichen",
+                          title: watermarkOn
+                            ? "Gerade mit Modellnamen auf den Kacheln – klicken zum Ausblenden"
+                            : "Klicken: auf jeder Kachel steht, welches Modell sie gemacht hat",
+                        },
+                      ]
+                    : []),
+                  // Vivix-Cloud: was jedes Video ungefähr gekostet hat
+                  ...(workspace.machine === "vivix"
+                    ? [
+                        {
+                          on: euroAn,
+                          onToggle: () => setEuroAn(!euroAn),
+                          label: "In Euro",
+                          title: euroAn
+                            ? "Gerade mit ungefähren Kosten je Video – klicken zum Ausblenden"
+                            : "Klicken: auf jedem Video steht, was es ungefähr gekostet hat (W1.2 in Euro, A1 in A-Credits)",
+                        },
+                      ]
+                    : []),
+                ]}
                 heading={
                   editing ? (
                     editSource ? (
