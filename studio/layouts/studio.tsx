@@ -853,7 +853,12 @@ function FeedState({
             </button>
           </div>
         ) : (
-          <div ref={dockRef} className="w-full max-w-[900px] lg:max-w-[1240px]">
+          <div
+            ref={dockRef}
+            // breiter, solange die Einstellungen sonst in eine zweite Zeile müssten (dock-breite.ts)
+            data-dock-huelle
+            className="w-full max-w-[calc(900px+var(--q-dock-mehr,0px))] lg:max-w-[calc(1240px+var(--q-dock-mehr,0px))]"
+          >
             <StudioPromptBox
               {...dock}
               skin="glass"

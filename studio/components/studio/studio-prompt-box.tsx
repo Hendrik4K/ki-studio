@@ -124,6 +124,7 @@ import { DropGlow } from "./drop-glow"
 import { BritishFlag, GermanFlag, NoFlag } from "./language-flags"
 import { PromptBox, type PromptBoxSurface } from "./prompt-box"
 import { Ticker, tickerSpeedAt } from "./ticker"
+import { useDockBreite } from "./dock-breite"
 import { TransparentPill } from "./transparent-pill"
 import { WaveText } from "./wave-text"
 import { SettingsDialog, settingLabel } from "./settings-dialog"
@@ -453,6 +454,7 @@ export function PillSelect({
   label,
   header,
   popupClassName,
+  triggerClassName,
   side,
   switchKey,
   switchGroup,
@@ -483,6 +485,8 @@ export function PillSelect({
   header?: ReactNode
   /** e.g. a wider list when the options carry an extra line (Vocals) */
   popupClassName?: string
+  /** e.g. a pill as wide as the Generate button (Vivix-Tempo) */
+  triggerClassName?: string
   /** where the list opens; "top" where the pill sits high on the page (Vocals), like the dock's */
   side?: "top" | "bottom"
   /** the AI model it stands for: when it changes, the old name slides out to the left, the
@@ -537,6 +541,7 @@ export function PillSelect({
       <SelectTrigger
         bare
         aria-label={label}
+        className={triggerClassName}
         render={
           <PromptBox.Pill
             start={
@@ -2089,6 +2094,8 @@ export function StudioPromptBox({
   // field (Hendrik 21.11.2026): measured, as the settings wrap on narrow windows.
   const lightFieldRef = useRef<HTMLDivElement>(null)
   const generateColumnRef = useRef<HTMLDivElement>(null)
+  // erst breiter, dann zweite Zeile: die Einstellungen unter dem Prompt (dock-breite.ts)
+  const actionsRef = useDockBreite()
   useLayoutEffect(() => {
     const light = lightFieldRef.current
     const column = generateColumnRef.current
@@ -2674,7 +2681,7 @@ export function StudioPromptBox({
           </p>
         ) : null}
         {notice}
-        <PromptBox.Actions className="flex-wrap">
+        <PromptBox.Actions ref={actionsRef} className="flex-wrap">
           <ReferencePicker
             {...{ model, inputMode, media, onMediaAdd, library }}
             hidden={stripShown}
@@ -2702,9 +2709,12 @@ export function StudioPromptBox({
                 value: entry.id,
                 label: name,
                 suffix,
+                // Vivix: die Seite heißt schon Vivix-Cloud – im Dock nur „Vivix W1.2“ (Hendrik 09.12.2026)
                 selectedLabel: entry.tool?.engine
                   ? `${entry.tool.engine} (${entry.info?.runsOn === "labor" ? "Labor" : "lokal"})`
-                  : entry.label,
+                  : entry.info?.runsOn === "vivix"
+                    ? name
+                    : entry.label,
                 description: entry.info?.unavailable ?? modelDescription(entry),
                 extra: <CapabilityBubbles model={entry} />,
                 aside: <StaerkenFaecher modelId={entry.id} />,

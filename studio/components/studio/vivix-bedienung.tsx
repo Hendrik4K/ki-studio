@@ -351,28 +351,37 @@ export function VivixTempo({
     vivixKosten(VIVIX_TEMPO[name]!, aufloesung, sekunden, referenzen)
   const jetzt = preis(stufe)
   return (
-    <div className="flex w-[var(--q-prompt-box-generate-width)] justify-center pt-1.5">
+    // so breit wie Generate, die Liste ebenso (Hendrik 09.12.2026): zu lange Zeilen enden mit „…“ und laufen
+    // beim Darüberfahren langsam durch
+    <div className="flex w-[var(--q-prompt-box-generate-width)] pt-1.5">
       <PillSelect
         label="Tempo"
         start={<Gauge />}
         side="top"
-        popupClassName="w-80"
+        triggerClassName="w-full [&>.q-prompt-box-pill-label]:flex-1 [&>.q-prompt-box-pill-label]:text-left"
+        popupClassName="w-[var(--anchor-width)] min-w-[var(--anchor-width)] max-w-none"
         value={stufe}
         onValueChange={onChange}
         options={STUFEN.map((name) => {
           const kosten = preis(name)
           const unterschied =
             kosten === undefined || jetzt === undefined ? 0 : kosten - jetzt
+          // die Liste ist nur so breit wie Generate: oben der Name, darunter Preis, Unterschied und Tempo
+          const text = [
+            kosten === undefined ? undefined : sterne(kosten),
+            name === stufe
+              ? "eingestellt"
+              : `${unterschied > 0 ? "+" : "−"}${credits(Math.abs(unterschied))} ✦ zu jetzt`,
+            STUFE_TEXT[name],
+          ]
+            .filter(Boolean)
+            .join(" · ")
           return {
             value: name,
             label: name,
-            suffix: kosten === undefined ? undefined : sterne(kosten),
             selectedLabel: name,
-            description:
-              STUFE_TEXT[name] +
-              (name === stufe
-                ? " · eingestellt"
-                : ` · ${unterschied > 0 ? "+" : "−"}${credits(Math.abs(unterschied))} ✦ zu jetzt`),
+            description: text,
+            hoverText: text,
           }
         })}
       />
