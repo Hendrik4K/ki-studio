@@ -1832,16 +1832,15 @@ def live_sitzung(auftrag):
                 raise ValueError("Größe außerhalb von 64 bis 2048 Pixeln")
             szene.render.resolution_x, szene.render.resolution_y = aufl
             samples = max(1, min(256, int(befehl_.get("samples") or 12)))
-            # gemessen 19.11. (Warteschlange, DAZ-HD): Cycles 16–24 s je Bild, EEVEE 7 s – Live rendert mit EEVEE
-            # (Lampen, Wand und Welt bleiben dieselben), nur „Fein“ (ab 32 Samples) mit Cycles.
-            # Kleiderschrank/Shot-Planer (mit "kamera", 08.12.2026): immer Cycles – EEVEE und Workbench bauen in
+            # Live rendert immer mit Cycles (08.12.2026, alle Studios mit Live-Blender): EEVEE und Workbench bauen in
             # Blender vor JEDEM Bild Szene und Unterteilung der Figur auf dem Prozessor neu (~10 s, auch auf der
-            # Grafikkarte); Cycles mit Persistent Data behält die Figur auf der Karte, nur die Kamera kommt neu
-            # (gemessen Eight 400×500: EEVEE/Workbench 10,4–11 s, Cycles 32 Samples 2,5–2,9 s je Bild)
+            # Grafikkarte); Cycles mit Persistent Data behält die Figur auf der Karte, nur Kamera/Lampen kommen neu
+            # (gemessen Eight 400×500: EEVEE/Workbench 10,4–11 s, Cycles 4 Samples 1 s, 32 Samples 2,5–3,5 s).
+            # Früher (19.11.) war Cycles 16–24 s – da wurde render.engine je Bild neu gesetzt (engine_setzen).
             wahl = befehl_.get("kamera") if isinstance(befehl_.get("kamera"), dict) else None
-            engine = "CYCLES" if samples >= 32 or wahl else "BLENDER_EEVEE"
+            engine = "CYCLES"
             ansicht_wunsch = befehl_.get("ansicht")
-            if wahl and ansicht_wunsch == "grau":  # „Schnell“: grau wie Ton, aber in Cycles (statt Workbench)
+            if ansicht_wunsch == "grau":  # Kleiderschrank „Schnell“: grau wie Ton, in Cycles (statt Workbench)
                 ansicht_wunsch = "clay"
             for mod, voll in multires:
                 stufe_ = voll if samples >= 32 else min(voll, 2)
@@ -1928,7 +1927,7 @@ def live_sitzung(auftrag):
             melden("BILD " + json.dumps({"nummer": nummer, "datei": ziel, "sekunden": round(time.time() - start, 2),
                                          **({"hinweis": hinweis} if hinweis else {})}))
             # die Lampen einzeln – nur wenn sich mehr als die Helligkeit geändert hat (die rechnet das Studio)
-            if befehl_.get("teile") and engine == "BLENDER_EEVEE" and befehl_.get("ansicht") in (None, "textur", "clay"):
+            if befehl_.get("teile") and befehl_.get("ansicht") in (None, "textur", "clay"):
                 fuer = json.dumps([licht, aufl, samples, befehl_.get("ansicht"),
                                    {r: {k: v for k, v in w.items() if k != "hell"}
                                     for r, w in (befehl_.get("lichter") or {}).items()}], sort_keys=True)
