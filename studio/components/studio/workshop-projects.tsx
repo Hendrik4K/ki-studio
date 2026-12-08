@@ -807,14 +807,17 @@ export function ProjectResult({
   project,
   onDelete,
   onShowAll,
+  breite = 340,
 }: {
   project: Project
   onDelete: (id: string) => void
   /** „Alle Projekte“ at the bottom of the card: the projects page in place of the canvas */
   onShowAll?: () => void
+  /** width in px – the Charakter-Sheet shows it twice as big (Hendrik 08.12.2026) */
+  breite?: number
 }) {
   return (
-    <div className="flex w-[340px] flex-col gap-3 rounded-2xl border border-primary/40 bg-[#141414]/95 p-3 shadow-[0_0_24px_-6px_color-mix(in_oklab,var(--primary)_45%,transparent)]">
+    <div style={{ width: breite }} className="flex flex-col gap-3 rounded-2xl border border-primary/40 bg-[#141414]/95 p-3 shadow-[0_0_24px_-6px_color-mix(in_oklab,var(--primary)_45%,transparent)]">
       {/* only "Ergebnis" (its letters lift now and then) and how many files – name, date and
           kind are in the tooltip */}
       {/* Hendrik 22.11.2026 (Runde 2, Punkt 16): „Ergebnis“ big and heavy like the page's title

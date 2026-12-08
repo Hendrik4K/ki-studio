@@ -5289,6 +5289,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     (a, b) => (!a || b.x > a.x ? b : a),
     undefined
   )
+  // Charakter-Sheet: the result box twice as big – the 16:9 sheet is readable (Hendrik 08.12.2026)
+  const resultBreite = active === "charakter-sheet" ? 680 : 340
   const resultAt = {
     x: Math.max(
       0,
@@ -5310,12 +5312,12 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
   }, [result])
   const width = Math.max(
     ...flow.blocks.map((b) => b.x + blockWidth(b, flow) + 160),
-    result ? resultAt.x + 300 + 40 : 0,
+    result ? resultAt.x + resultBreite + 40 : 0,
     900
   )
   const height = Math.max(
     ...flow.blocks.map((b) => b.y + 420),
-    result ? resultAt.y + 320 : 0,
+    result ? resultAt.y + resultBreite - 20 : 0,
     600
   )
   // how far the blocks and the result really reach (their height is only known on screen):
@@ -5826,6 +5828,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                         project={result}
                         onDelete={(id) => void removeProject(id)}
                         onShowAll={openProjects}
+                        breite={resultBreite}
                       />
                     </Fsk18Bereich.Provider>
                   </div>
