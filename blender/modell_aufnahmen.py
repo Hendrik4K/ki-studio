@@ -1343,6 +1343,14 @@ def ansicht_setzen(ansicht):
         szene.display.shading.light = "FLAT"
         szene.display.shading.color_type = "TEXTURE"
         return "Workbench (ohne Licht)"
+    if ansicht == "grau":  # Kleiderschrank „Schnell“ (08.12.2026): grau schattiert ohne Stoffe, Workbench
+        szene.render.engine = "BLENDER_WORKBENCH"
+        schatten = szene.display.shading
+        schatten.light, schatten.color_type = "STUDIO", "SINGLE"
+        schatten.single_color = (0.62, 0.6, 0.58)
+        schatten.show_cavity = schatten.show_shadows = False
+        szene.display.render_aa = "FXAA"
+        return "Workbench (grau)"
     if ansicht not in ("clay", "mesh"):
         bpy.context.view_layer.material_override = None
         return None

@@ -55,6 +55,8 @@ export const NAH_MODI: {
   name: string
   groesse: [number, number]
   samples: number
+  /** "grau": grey without fabrics (Workbench), else as it is */
+  ansicht?: "grau"
   titel: string
 }[] = [
   {
@@ -62,7 +64,9 @@ export const NAH_MODI: {
     name: "Schnell",
     groesse: [400, 500],
     samples: 4,
-    titel: "EEVEE mit wenigen Durchgängen – ein paar Sekunden",
+    ansicht: "grau",
+    titel:
+      "Grau ohne Stoffe und Farben – nur Form und Faltenwurf, am schnellsten (etwa 10-mal schneller als mit Stoff)",
   },
   {
     id: "normal",
@@ -833,11 +837,14 @@ export function useNahbild({
   figur,
   wahl,
   stoff,
+  warten = false,
 }: {
   an: boolean
   figur: { pfad: string; blend: string; dazPose?: string } | null
   wahl: NahWahl | null
   stoff: Record<string, DazStoff> | undefined
+  /** the mouse is moving the camera and Speed shows it: Blender gets the picture only after letting go */
+  warten?: boolean
 }): NahStand {
   const sitzungAuftrag =
     an && figur?.blend
@@ -853,7 +860,7 @@ export function useNahbild({
     sitzungAuftrag && wahl
       ? {
           licht: "stufe3",
-          ansicht: "textur",
+          ansicht: modus.ansicht ?? "textur",
           groesse: modus.groesse,
           samples: modus.samples,
           kamera:
@@ -951,7 +958,7 @@ export function useNahbild({
   }
 
   useEffect(() => {
-    if (!sitzungAuftrag || !bestellung || bild?.fuer === key) return
+    if (!sitzungAuftrag || !bestellung || bild?.fuer === key || warten) return
     if (lauf.current?.fuer === key) return
     const auftrag = sitzungAuftrag
     const fuer = sitzungKey
@@ -1051,7 +1058,7 @@ export function useNahbild({
     return () => window.clearTimeout(t)
     // the order is its key
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [key, warten])
 
   // the simulation runs on after the picture is shown: ask the bridge now and then until it is done
   useEffect(() => {
@@ -1220,7 +1227,7 @@ export function NahBild({
       ) : null}
 
       {/* the render mode, always there */}
-      <div className="absolute top-2 left-2 flex overflow-hidden rounded-md border border-white/15 bg-black/70 text-[10px] backdrop-blur-sm">
+      <div className="absolute top-2 left-2 flex h-7 overflow-hidden rounded-md border border-white/15 bg-black/70 text-[11px] backdrop-blur-sm">
         {NAH_MODI.map((m) => (
           <button
             key={m.id}
@@ -1229,7 +1236,7 @@ export function NahBild({
             onClick={() => onModus(m.id)}
             title={m.titel}
             className={cn(
-              "px-1.5 py-0.5 transition-colors",
+              "flex items-center px-2 transition-colors",
               modus === m.id
                 ? "bg-[#f5b56a] font-bold text-black"
                 : "text-white/75 hover:bg-white/10 hover:text-white"

@@ -189,12 +189,12 @@ export function ZurueckKnopf({
       title={title}
       onClick={onClick}
       className={cn(
-        "absolute top-2 right-2 z-20 inline-flex animate-in items-center gap-1 rounded-md border border-white/20 bg-black/60 px-2 py-1 text-[11.5px] font-semibold text-zinc-100 backdrop-blur transition-colors duration-200 fade-in hover:bg-black/80",
+        "absolute top-2 right-2 z-20 inline-flex size-7 animate-in items-center justify-center rounded-md border border-red-300/40 bg-red-600/90 text-white shadow-md backdrop-blur transition-colors duration-200 fade-in hover:bg-red-500 disabled:opacity-50",
         className
       )}
     >
-      <RotateCcw className="size-3.5" />
-      Zurück
+      <RotateCcw className="size-[18px]" strokeWidth={2.5} />
+      <span className="sr-only">{title}</span>
     </button>
   )
 }

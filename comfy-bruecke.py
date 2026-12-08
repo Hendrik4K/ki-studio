@@ -13080,7 +13080,7 @@ def szene_kopie_laufen(blender, blend, ziel, auftrag):
 # Auftrag der Warteschlange und gibt die Karte frei: sobald ein anderer Auftrag wartet (sofort), nach
 # LIVE_LEERLAUF Sekunden ohne Änderung oder wenn das Studio sie beendet. Danach startet das Studio bei Bedarf eine neue.
 LIVE_LEERLAUF = 300  # 60 s waren zu kurz: wer das Bild ansieht und überlegt, wartete danach wieder auf den Start
-LIVE_ANSICHTEN = ("textur", "clay", "mesh", "flach")
+LIVE_ANSICHTEN = ("textur", "clay", "mesh", "flach", "grau")
 live_sitzungen = {}
 
 
