@@ -262,22 +262,33 @@ MODELLE = {
         download=[("Modell", 7.3), ("Text-Encoder", 9.4), ("VAE", 0.7)],
         # gemessen 04.12. (19 Läufe über die Brücke, bis 2 MP): Spitze 15,0 GB auf der ganzen Karte, Desktop ~1,4 GB
         vram=14,
-        # Startbild (Hendrik 04.12.: Qwens Stärke = durchsichtig): Schalter „Transparent“, 1:1, 2 MP, Seed 20261204,
-        # Prompt genau so gesendet (die Brücke übersetzt Qwen-Bilder nicht); 48 s vom Abschicken bis fertig (warm).
-        # qwenimage21_00131_ (erster 2-MP-Lauf, 56 s) ist pixelgleich – darauf wurde die Mütze gerechnet.
-        prompt="Ein niedlicher Cartoon-Drache als Sticker",
-        bild=("qwenimage21_00145_.png", 48, 8),
+        # Startbild (Hendrik 09.12.: statt Drache, Auswahl mir überlassen): der Astronaut, der in Schritt 6e als erste
+        # Ebene in den fremden Planeten fliegt. Schalter „Transparent“, 3:4, 1 MP, Seed 20261204, Prompt genau so
+        # gesendet (die Brücke übersetzt Qwen-Bilder nicht); 28 s vom Abschicken bis fertig (warm, 09.12.).
+        prompt="Ein Astronaut in einem schlichten, rein weißen Raumanzug ganz ohne Aufnäher, ganze Figur, seitlich, "
+               "geht nach rechts",
+        bild=("qwenimage21_00194_.png", 28, 8),
         menues=[("Modell", ["Qwen-Image 2.1 Turbo", "FLUX 3 Klein", "Z-Image Turbo"], 0, "Modell wählen"),
-                # Format bleibt 1:1 (Studio-Standard) – ohne eigene Pille, sonst verdeckt GENERATE „Transparent“
-                ("Qualität", ["1 MP", "2 MP"], 1, "1 MP"),
+                # Format ohne eigene Pille, sonst verdeckt GENERATE „Transparent“
+                ("Qualität", ["1 MP", "2 MP"], 0, "1 MP"),
                 ("Transparent", ["Normal", "Transparent"], 1, "Normal")],
-        # Schritt 6t: drei weitere Sticker (2 MP, transparent, je ein Lauf am 04.12.), danach wechselt der Hintergrund
-        transparent=dict(
+        # Schritt 6e (Hendrik 09.12.): Film-Einstellungen aus Ebenen. Hintergrund normal (16:9), Ebenen transparent,
+        # alles 1 MP, Seed 20261204, echte Zeiten vom Abschicken bis fertig (09.12., Brücke, warm).
+        # Ebene: (Datei, Name, Sekunden, (Mitte x, Unterkante y, Höhe – Anteile des Filmbilds[, Helligkeit]))
+        ebenen=dict(
             titel="Transparent mit Qwen-Image 2.1 Turbo", gruen="Transparent",
-            bilder=[("qwenimage21_00132_.png", "Glas Limonade", 54),
-                    ("qwenimage21_00133_.png", "Pusteblume", 52),
-                    ("qwenimage21_00134_.png", "Rakete „LOKAL“", 54)],
-            gruende=[LIME, "qwenimage21_00067_.png"]),          # nach dem Schachbrett: Lime, Bergsee-Gemälde, zurück
+            shots=[dict(name="Sci-Fi: fremder Planet", grund=("qwenimage21_00189_.png", 29),
+                        # Staub (qwenimage21_00192_) war im Bild kaum zu sehen → weggelassen
+                        ebenen=[("qwenimage21_00194_.png", "Astronaut", 28, (.45, .93, .55))]),
+                   dict(name="Film noir: Gasse bei Nacht", grund=("qwenimage21_00184_.png", 31),
+                        ebenen=[("qwenimage21_00160_.png", "Dampf", 28, (.33, .99, .72)),
+                                ("qwenimage21_00185_.png", "Detektiv", 28, (.60, .98, .62))]),
+                   dict(name="Sommerabend: Wiese im Gegenlicht", grund=("qwenimage21_00188_.png", 26),
+                        ebenen=[("qwenimage21_00176_.png", "Pusteblume", 32, (.28, 1.08, .95)),
+                                ("qwenimage21_00162_.png", "Seifenblase", 30, (.68, .80, .62))]),
+                   dict(name="Gruselnacht: Vollmond", grund=("qwenimage21_00186_.png", 27),
+                        ebenen=[("qwenimage21_00193_.png", "Fledermäuse", 28, (.60, .50, .30)),
+                                ("qwenimage21_00174_.png", "Kahler Baum", 33, (.22, 1.04, 1.0, .42))])]),
         # Schritt 6q: drei echte Bearbeitungen (Bild bearbeiten, KI-Modell Qwen-Image 2.1 Turbo, 1 MP, 04.12.)
         # (Quelle, Ergebnis, Befehl, Sekunden vom Abschicken bis fertig)
         bearbeiten3=dict(
@@ -300,7 +311,7 @@ MODELLE = {
                     ("qwenimage21_00117_.png", "Skizze", 30)],
             waende="modelle/qwenimage21-waende.json",
             waende_titel="Eigene Ergebnisse mit Qwen-Image 2.1 Turbo", waende_gruen="Eigene Ergebnisse"),
-        szenen=["titel", "download", "grafik", "prompt", "rechnen", "transparent", "bearbeiten3", "tafeln", "waende"],
+        szenen=["titel", "download", "grafik", "prompt", "rechnen", "ebenen", "bearbeiten3", "tafeln", "waende"],
     ),
 }
 KEY = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in MODELLE else "flux3"
@@ -533,6 +544,9 @@ def nur(szene, ziel):
         if M.get("transparent"):
             D.transparent = [Ergebnis(datei, hoch=True) for datei, _, _ in M["transparent"]["bilder"]]
             NEUE_SZENEN["transparent"] = (szene_transparent, tr_dauer())
+        if M.get("ebenen"):
+            eb_laden()
+            NEUE_SZENEN["ebenen"] = (szene_ebenen, eb_dauer())
         if M.get("bearbeiten3"):
             D.bearbeiten3 = [Bearbeitung(Ergebnis(q, hoch=True), Ergebnis(e, hoch=True))
                              for q, e, _, _ in M["bearbeiten3"]["liste"]]
@@ -2011,6 +2025,179 @@ def szene_transparent(bild, s, t, T):
         else:
             k = rahmen7(tr_bild(i, s), text_, 1, zeit=(sek, 1.0, sek))
         setze(bild, k, plaetze[i], Y_R7, 1, a_leer)
+
+
+# ---------- 6e Ebenen (Qwen-Image 2.1, Hendrik 09.12.: „wie Greenscreen, Ebenen sinnvoll platzieren“): je Einstellung
+# erst der leere Hintergrund (Vorher), dann fliegen die durchsichtigen Ebenen einzeln von links ins Bild, am Ende steht
+# die fertige Einstellung (Nachher). Alle Ebenen echte Qwen-Läufe (Hintergrund normal, Ebenen transparent, 1 MP);
+# eingesetzt wird nur mit Position und Größe (dunkle Szenen: Ebene etwas abgedunkelt), wie in jedem Bildprogramm.
+EB_W, EB_H = 640, 360                     # Filmbild 16:9
+EB_KB, EB_KH = 176, 118                   # Ebenen-Karte links
+EB_LUECKE = 46
+EB_X = MITTE + (EB_KB + EB_LUECKE) / 2    # Mitte Filmbild
+EB_KX = EB_X - EB_W / 2 - EB_LUECKE - EB_KB / 2
+EB_Y = 304
+EB_START = 0.2
+EB_WECHSEL, EB_VORHER = 0.45, 0.75        # Hintergrund weich wechseln, dann steht er kurz allein
+EB_KARTE, EB_FLUG, EB_PAUSE = 0.3, 0.75, 0.2
+EB_NACHHER = 1.3
+
+
+def eb_kopf():
+    V = M["ebenen"]
+    return kopf_dauer(V["titel"], V["gruen"])
+
+
+def eb_takt(e):
+    return EB_WECHSEL + EB_VORHER + len(e["ebenen"]) * (EB_KARTE + EB_FLUG + EB_PAUSE) + EB_NACHHER
+
+
+def eb_dauer():
+    return eb_kopf() + EB_START + sum(eb_takt(e) for e in M["ebenen"]["shots"]) + ST_AUS
+
+
+def eb_laden():
+    """je Einstellung: Hintergrund (RGB, Filmbild-Größe ×S) und Ebenen (RGBA, auf ihren Inhalt beschnitten,
+    schon auf Zielgröße), dazu die Zielposition im Filmbild"""
+    from PIL import ImageEnhance
+    D.ebenen = []
+    for e in M["ebenen"]["shots"]:
+        bg = Image.open(os.path.join(STUDIO, e["grund"][0])).convert("RGB").resize((EB_W * S, EB_H * S), Image.LANCZOS)
+        lagen = []
+        for datei, _, _, (cx, unten, hoehe, *hell) in e["ebenen"]:
+            m = Image.open(os.path.join(STUDIO, datei)).convert("RGBA")
+            m = m.crop(m.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox())
+            if hell:
+                al = m.getchannel("A")
+                rgb = ImageEnhance.Brightness(m.convert("RGB")).enhance(hell[0])
+                rgb = Image.merge("RGB", [c.point(lambda v, k=k: int(v * k)) for c, k in zip(rgb.split(), (0.85, 0.92, 1.1))])
+                m = rgb.convert("RGBA"); m.putalpha(al)
+            h = round(EB_H * S * hoehe); w = round(m.width * h / m.height)
+            m = m.resize((w, h), Image.LANCZOS)
+            lagen.append((m, EB_W * S * cx - w / 2, EB_H * S * unten - h))      # Bild, x, y im Filmbild (×S)
+        D.ebenen.append((bg, lagen))
+
+
+def eb_filmbild(nr, n_drin):
+    """Hintergrund mit den ersten n_drin Ebenen, auf das Filmbild beschnitten"""
+    bg, lagen = D.ebenen[nr]
+    g = bg.convert("RGBA")
+    for m, x, y in lagen[:n_drin]:
+        e = Image.new("RGBA", g.size, (0, 0, 0, 0)); e.paste(m, (int(x), int(y)), m)
+        g = Image.alpha_composite(g, e)
+    return g
+
+
+def eb_karte(m, name, sek, hervor):
+    """Ebenen-Karte: Schachbrett mit der Ebene, darunter Name und echte Zeit"""
+    k = Image.new("RGBA", (EB_KB * S, (EB_KH + 30) * S), (0, 0, 0, 0))
+    feld = schachbrett(EB_KB * S, EB_KH * S, 11 * S).convert("RGBA")
+    d0 = m.copy(); d0.thumbnail(((EB_KB - 16) * S, (EB_KH - 14) * S), Image.LANCZOS)
+    feld.alpha_composite(d0, ((feld.width - d0.width) // 2, (feld.height - d0.height) // 2))
+    k.paste(feld, (0, 0), runde_ecken(feld, 10 * S))
+    d = ImageDraw.Draw(k)
+    d.rounded_rectangle([0, 0, EB_KB * S - 1, EB_KH * S - 1], radius=10 * S, outline=mix(RAND, LIME, hervor),
+                        width=int(2 * S))
+    f = font(15, "Bold")
+    txt = f"{name} · {sek} s"
+    d.text(((EB_KB * S - f.getlength(txt)) / 2, (EB_KH + 7) * S), txt, font=f, fill=mix(GRAU, TEXT, hervor))
+    return k
+
+
+def eb_schild(text_, farbe):
+    f = font(15, "Bold")
+    b = f.getlength(text_) + 22 * S
+    k = Image.new("RGBA", (int(b), 28 * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(k)
+    d.rounded_rectangle([0, 0, k.width - 1, k.height - 1], radius=14 * S, fill=(16, 17, 19, 215))
+    d.text((11 * S, 5 * S), text_, font=f, fill=farbe)
+    return k
+
+
+def szene_ebenen(bild, s, t, T):
+    V = M["ebenen"]
+    dauer = eb_dauer()
+    aus = 1 - ease_in((s - (dauer - ST_AUS)) / ST_AUS)
+    ueberschrift(bild, V["titel"], aus, s, gruen=V["gruen"])
+    weg = ease_io(s / 0.5)                    # Grafikkarte und Startbild aus Schritt 5 blenden aus
+    if weg < 1:
+        sek = M["bild"][1]
+        kg = karte_grafik(t, tempo=0.3, vram_f=1.0, luefter=None)
+        setze(bild, kg, X_GPU4B - 60 * weg, CY, GPU_SK4, 1 - weg)
+        ke = karte_ergebnis(D.bild, 1, 1, sek, zeit=(sek, 1), rahmen=1)
+        setze(bild, ke, MITTE, CY, 1 - 0.1 * weg, 1 - weg)
+    r = s - eb_kopf() - EB_START
+    if r < 0:
+        return
+    shots = V["shots"]
+    nr = 0
+    while nr < len(shots) - 1 and r >= eb_takt(shots[nr]):
+        r -= eb_takt(shots[nr]); nr += 1
+    e = shots[nr]
+    n = len(e["ebenen"])
+    a = clamp((s - eb_kopf() - EB_START) / 0.4) * aus
+    # Ablauf in dieser Einstellung
+    r_eb = r - EB_WECHSEL - EB_VORHER          # ab hier kommen die Ebenen
+    schritt = EB_KARTE + EB_FLUG + EB_PAUSE
+    drin = 0 if r_eb < 0 else min(n, int((r_eb + EB_PAUSE) // schritt))
+    flug_i, flug_p = None, 0.0
+    if 0 <= r_eb < n * schritt:
+        j = int(r_eb // schritt); u = r_eb - j * schritt
+        if EB_KARTE <= u < EB_KARTE + EB_FLUG:
+            flug_i, flug_p = j, ease_io((u - EB_KARTE) / EB_FLUG)
+        drin = j if u < EB_KARTE + EB_FLUG else j + 1
+    film = eb_filmbild(nr, drin)
+    if nr > 0 and r < EB_WECHSEL:              # weich aus der fertigen vorigen Einstellung in den neuen Hintergrund
+        alt = eb_filmbild(nr - 1, len(shots[nr - 1]["ebenen"]))
+        film = Image.blend(alt, film, ease_io(r / EB_WECHSEL))
+    rahmen = Image.new("RGBA", film.size, (0, 0, 0, 0))
+    rahmen.paste(film, (0, 0), runde_ecken(film, 14 * S))
+    setze(bild, rahmen, EB_X, EB_Y, 1, a)
+    # Name der Einstellung und Vorher/Nachher-Schild
+    fertig = drin >= n
+    f = font(20, "Bold")
+    titel = Image.new("RGBA", (int(f.getlength(e["name"])) + 8 * S, 32 * S), (0, 0, 0, 0))
+    ImageDraw.Draw(titel).text((4 * S, 3 * S), e["name"], font=f, fill=TEXT)
+    a_t = a * (ease_io(r / EB_WECHSEL) if nr > 0 else 1)
+    setze(bild, titel, EB_X - EB_W / 2 + titel.width / S / 2 - 4, EB_Y - EB_H / 2 - 20, 1, a_t)
+    schild = eb_schild("Nachher" if fertig else "Vorher", LIME if fertig else ROT)
+    setze(bild, schild, EB_X - EB_W / 2 + 14 + schild.width / S / 2, EB_Y - EB_H / 2 + 26, 1, a)
+    grund_txt = f"Hintergrund · normal · {e['grund'][1]} s"
+    fz = font(15, "Bold")
+    gt = Image.new("RGBA", (int(fz.getlength(grund_txt)) + 8 * S, 26 * S), (0, 0, 0, 0))
+    ImageDraw.Draw(gt).text((4 * S, 3 * S), grund_txt, font=fz, fill=GRAU)
+    setze(bild, gt, EB_X + EB_W / 2 - gt.width / S / 2 + 4, EB_Y + EB_H / 2 + 18, 1, a_t)
+    # Ebenen-Karten links (untereinander mittig), die aktuelle leuchtet; die fliegende Ebene von der Karte ins Bild
+    hoch = EB_KH + 30 + 22
+    y0 = EB_Y - (n * hoch - 22) / 2 + (EB_KH + 30) / 2
+    for j, (datei, name, sek, _) in enumerate(e["ebenen"]):
+        st = EB_WECHSEL + EB_VORHER + j * schritt
+        ein = clamp((r - st) / EB_KARTE)
+        if ein <= 0:
+            continue
+        hervor = 1.0 if (flug_i == j or (j == drin - 1 and not fertig)) else 0.35
+        m = D.ebenen[nr][1][j][0]
+        setze(bild, eb_karte(m, name, sek, hervor), EB_KX, y0 + j * hoch, 0.96 + 0.04 * ease_out(ein), a * ease_out(ein))
+    if flug_i is not None:
+        m, x, y = D.ebenen[nr][1][flug_i]
+        kx, ky = EB_KX, y0 + flug_i * hoch - 15             # Mitte des Schachbretts der Karte
+        k_sk = min((EB_KB - 16) * S / m.width, (EB_KH - 14) * S / m.height)
+        zx = EB_X - EB_W / 2 + (x + m.width / 2) / S
+        zy = EB_Y - EB_H / 2 + (y + m.height / 2) / S
+        cx, cy = kx + (zx - kx) * flug_p, ky + (zy - ky) * flug_p - 40 * math.sin(math.pi * flug_p)
+        sk = k_sk + (1 - k_sk) * flug_p
+        mm = m.resize((max(1, int(m.width * sk)), max(1, int(m.height * sk))), Image.LANCZOS)
+        ebene = Image.new("RGBA", bild.size, (0, 0, 0, 0))
+        ebene.paste(mm, (int(cx * S - mm.width / 2), int(cy * S - mm.height / 2)), mm)
+        # was beim Landen über den Rand des Filmbilds ragt, blendet weich aus
+        maske = Image.new("L", bild.size, int(255 * (1 - flug_p) ** 2))
+        ImageDraw.Draw(maske).rounded_rectangle([(EB_X - EB_W / 2) * S, (EB_Y - EB_H / 2) * S,
+                                                 (EB_X + EB_W / 2) * S - 1, (EB_Y + EB_H / 2) * S - 1],
+                                                radius=14 * S, fill=255)
+        al = Image.fromarray((np.asarray(ebene.getchannel("A"), np.uint16) * np.asarray(maske, np.uint16) // 255
+                              * a).astype(np.uint8))
+        ebene.putalpha(al)
+        bild.alpha_composite(ebene)
 
 
 # ---------- 6q Bearbeiten (Qwen-Image 2.1): drei Ausgangsbilder stehen da; unter jedem wird der Befehl getippt,

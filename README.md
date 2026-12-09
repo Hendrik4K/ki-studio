@@ -1268,15 +1268,17 @@ lights, ultra sharp, no logo.
 <summary><b>🪄 Qwen-Image 2.1 Turbo</b> · Qwen (Alibaba) · transparente Bilder und Bearbeiten · 14 GB VRAM</summary>
 <br>
 
-<p align="center"><img src="docs/demos/modelle/qwen-image-2-1-turbo.gif" width="100%" alt="Qwen-Image 2.1 Turbo: Download, Grafikkarte, Prompt mit Schalter Transparent, ein Drache als Sticker auf dem Schachbrett, drei weitere Sticker vor wechselndem Hintergrund, drei Bearbeitungen (Mondnacht, rote Mütze, neuer Text), 10 Themen und 50 eigene Ergebnisse auf der Bilderwand"></p>
+<p align="center"><img src="docs/demos/modelle/qwen-image-2-1-turbo.gif" width="100%" alt="Qwen-Image 2.1 Turbo: Download, Grafikkarte, Prompt mit Schalter Transparent, ein Astronaut auf dem Schachbrett, vier Film-Einstellungen aus durchsichtigen Ebenen (fremder Planet, Gasse bei Nacht, Wiese im Gegenlicht, Vollmondnacht), drei Bearbeitungen (Mondnacht, rote Mütze, neuer Text), 10 Themen und 50 eigene Ergebnisse auf der Bilderwand"></p>
 
 **Qwen-Image 2.1** kommt vom Qwen-Team von Alibaba und erschien am 20. September 2026, die schnelle **Turbo**-Fassung am 9. Oktober 2026. Einen technischen Bericht mit Autorenliste gibt es dazu bisher nicht. Die Turbo-Fassung ist in 8 Schritten fertig.
 
-Das Besondere: **Ein einziges Modell erzeugt und bearbeitet.** Und es kann Bilder mit **durchsichtigem Hintergrund** (RGBA) direkt aus Text malen, zum Beispiel Sticker, Logos oder Freisteller für Collagen. Halbdurchsichtiges wie Glas oder Drachenflügel bleibt dabei halbdurchsichtig. Im KI-Studio schaltest du das mit der Pille „Transparent“ ein, bearbeitet wird über „Bild bearbeiten“ mit dem KI-Modell „Qwen-Image 2.1 Turbo“.
+Das Besondere: **Ein einziges Modell erzeugt und bearbeitet.** Und es kann Bilder mit **durchsichtigem Hintergrund** (RGBA) direkt aus Text malen, zum Beispiel Sticker, Logos oder Freisteller für Collagen. Weiches wie Rauch, Seifenblasen oder feine Härchen bleibt dabei halbdurchsichtig. Glas wurde in unseren Tests dagegen eher milchig und deckend. Im KI-Studio schaltest du das mit der Pille „Transparent“ ein, bearbeitet wird über „Bild bearbeiten“ mit dem KI-Modell „Qwen-Image 2.1 Turbo“.
 
 Es hat **7 Milliarden Parameter**. Das kann man sich vorstellen wie 7 Milliarden kleine Regler, die beim Training so lange gedreht wurden, bis das Modell weiß, wo ein Motiv aufhört und der Hintergrund anfängt.
 
 Damit du dieselben Bilder auf deiner Grafikkarte erzeugen kannst, brauchst du **14 GB VRAM** (gemessene Spitze bei 19 Läufen bis 2 MP, bei 1 MP meist 9 bis 11 GB). Für den Download braucht dein PC **17,4 GB** freien Platz (Modell 7,3 · Text-Encoder 9,4 · VAE 0,7).
+
+**Wofür das gut ist:** Wie beim Greenscreen im Film. Hintergrund und Figuren entstehen getrennt und werden als Ebenen übereinandergelegt. Im GIF oben sind alle Ebenen echte Qwen-Bilder (Hintergrund normal, Figuren und Effekte transparent, je 26 bis 33 s in 1 MP). Zusammengesetzt wurde nur mit Position und Größe, wie in jedem Bildprogramm.
 
 **Tempo:** typisch 30 s je Bild (1 MP, Median aus 10 Bildern), ein transparenter Sticker in 2 MP in 48 s. Bearbeiten in 1 MP: 90 bis 92 s.
 

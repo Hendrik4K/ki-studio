@@ -1268,15 +1268,17 @@ lights, ultra sharp, no logo.
 <summary><b>🪄 Qwen-Image 2.1 Turbo</b> · Qwen (Alibaba) · transparent images and editing · 14 GB VRAM</summary>
 <br>
 
-<p align="center"><img src="docs/demos/modelle/qwen-image-2-1-turbo.gif" width="100%" alt="Qwen-Image 2.1 Turbo: download, graphics card, prompt with the Transparent switch, a dragon sticker on the checkerboard, three more stickers in front of changing backgrounds, three edits (moonlit night, red hat, new text), 10 topics and 50 own results on the image wall"></p>
+<p align="center"><img src="docs/demos/modelle/qwen-image-2-1-turbo.gif" width="100%" alt="Qwen-Image 2.1 Turbo: download, graphics card, prompt with the Transparent switch, an astronaut on the checkerboard, four film shots built from transparent layers (alien planet, alley at night, backlit meadow, full-moon night), three edits (moonlit night, red hat, new text), 10 topics and 50 own results on the image wall"></p>
 
 **Qwen-Image 2.1** comes from Alibaba's Qwen team and was released on 20 September 2026, the fast **Turbo** version on 9 October 2026. There is no technical report with an author list yet. The Turbo version is done in 8 steps.
 
-What makes it special: **one single model both generates and edits.** And it can paint images with a **transparent background** (RGBA) straight from text, for example stickers, logos or cut-outs for collages. Semi-transparent things like glass or dragon wings stay semi-transparent. In KI-Studio you switch this on with the “Transparent” pill; editing works through “Bild bearbeiten” (edit image) with the AI model “Qwen-Image 2.1 Turbo”.
+What makes it special: **one single model both generates and edits.** And it can paint images with a **transparent background** (RGBA) straight from text, for example stickers, logos or cut-outs for collages. Soft things like smoke, soap bubbles or fine fluff stay semi-transparent. Glass, on the other hand, came out rather milky and opaque in our tests. In KI-Studio you switch this on with the “Transparent” pill; editing works through “Bild bearbeiten” (edit image) with the AI model “Qwen-Image 2.1 Turbo”.
 
 It has **7 billion parameters**. Think of them as 7 billion tiny dials that were turned during training until the model knew where a subject ends and the background begins.
 
 To create the same images on your own graphics card you need **14 GB of VRAM** (measured peak over 19 runs up to 2 MP; at 1 MP usually 9 to 11 GB). Your PC needs **17.4 GB** of free space for the download (model 7.3 · text encoder 9.4 · VAE 0.7).
+
+**What it is good for:** like a green screen in film. Background and figures are made separately and stacked as layers. In the GIF above every layer is a real Qwen image (background normal, figures and effects transparent, 26 to 33 s each at 1 MP). They were put together only by position and size, as in any image editor.
 
 **Speed:** typically 30 s per image (1 MP, median of 10 images), a transparent 2 MP sticker in 48 s. Editing at 1 MP: 90 to 92 s.
 

@@ -13,7 +13,7 @@ kommt das, was dieses Modell besonders macht. Sonst sehen drei Bildmodelle hinte
 | `krea2` | `modelle/krea2-turbo.gif` | `tafeln`, `waende` | Fotorealismus, viele Themen | 15 |
 | `zimage` | `modelle/z-image-turbo.gif` | `tafeln`, `waende` | Schrift im Bild (Startbild), viele Themen | 15 |
 | `trellis2` | `modelle/trellis-2.gif` | `modelle3d` | Foto → 3D-Modell, eigene Modelle | 15 |
-| `qwen21` | `modelle/qwen-image-2-1-turbo.gif` | `transparent`, `bearbeiten3`, `tafeln`, `waende` | transparente Bilder (RGBA) und Bearbeiten | 15 |
+| `qwen21` | `modelle/qwen-image-2-1-turbo.gif` | `ebenen`, `bearbeiten3`, `tafeln`, `waende` | transparente Bilder (RGBA) und Bearbeiten | 15 |
 
 ## Ablauf (Szenen in `demo_modell.py`, Name für `--nur`)
 
@@ -30,6 +30,7 @@ kommt das, was dieses Modell besonders macht. Sonst sehen drei Bildmodelle hinte
 | 9 | `tafeln` | Für Bildmodelle ohne Bearbeiten (Krea 2, Z-Image). Karte und erstes Bild blenden aus, „Alles mit …“ ploppt auf. Links eine Liste grauer Tafeln (2 Spalten, bleibt eine allein, wird sie doppelt breit), die nacheinander ihr Thema zeigen; rechts klappt dazu das große Bild um, darunter fest die echten Sekunden. Einträge: `vielfalt.bilder` (Datei, Thema, Sekunden). | ✅ Krea, Z-Image |
 | 10 | `waende` | Überschrift „Eigene Ergebnisse mit …“ (grün: „Eigene Ergebnisse“). Bilderwand mit 30 Plätzen, die Bilder klappen **Kachel für Kachel, Zeile für Zeile von links oben** ein, dann die nächsten 30 darüber, bis alle durch sind. Liste: JSON-Datei mit Dateinamen (`modelle/<modell>-waende.json`). Danach alles ausblenden → Schleife zum Titel. | ✅ FLUX, Krea, Z-Image |
 | 12 | `transparent` | Nur Qwen-Image 2.1. „Transparent mit …“ ploppt auf, drei Sticker entstehen wie bei `staerken` auf dem **Studio-Schachbrett**. Danach wischt der Hintergrund hinter allen drei leicht versetzt von links nach rechts weiter: Lime → Foto → zurück zum Schachbrett (`transparent.gruende`). So sieht man, dass der Hintergrund wirklich fehlt und Glas halbdurchsichtig bleibt. | ✅ Qwen |
+| 14 | `ebenen` | Qwen-Image 2.1 seit 09.12. (statt `transparent`, Hendrik: „wie Greenscreen, Ebenen sinnvoll platzieren“). „Transparent mit …“ ploppt auf. Je **Film-Einstellung**: links die Ebenen-Karten (Schachbrett, Name, echte Sekunden), rechts das 16:9-Filmbild. Erst steht der leere Hintergrund (Schild „Vorher“, rot), dann fliegen die Ebenen einzeln von ihrer Karte ins Bild (was über den Rand ragt, blendet weich aus), am Ende „Nachher“ (Lime). Weicher Wechsel zur nächsten Einstellung. Unter dem Bild: „Hintergrund · normal · N s“. Liste: `ebenen.shots` (`name`, `grund` = (Datei, s), `ebenen` = (Datei, Name, s, (Mitte x, Unterkante y, Höhe[, Helligkeit]))). Hintergrund normal 16:9, Ebenen transparent; eingesetzt nur mit Position/Größe (dunkle Szene: Ebene abdunkeln). Nur Motive zeigen, bei denen die Ebene sichtbar etwas bringt (Staub war zu schwach → weggelassen). | ✅ Qwen |
 | 13 | `bearbeiten3` | „Bearbeiten mit …“ ploppt auf, drei **Ausgangsbilder** blenden ein. Unter jedem wird der Befehl getippt, dann wird nur der geänderte Teil grob und wieder scharf (`Bearbeitung`), Klapptafel mit den echten Sekunden. Liste: `bearbeiten3.liste` (Quelle, Ergebnis, Befehl, Sekunden). | ✅ Qwen |
 | 11 | `modelle3d` | Nur TRELLIS.2. „Eigene 3D-Modelle mit …“ ploppt auf. Links Namenstafeln, die nacheinander umklappen (aktuelle mit grünem Rand). In der Mitte dreht sich das Modell und wird dabei von groben Blöcken scharf (`M3_SCHAERFE`), darunter die echte Rechenzeit und Qualität aus dem json-Eintrag. Rechts klappt das Foto, aus dem es entstand, mit Punkt-Linie zum Modell. Liste: `modelle3d.liste`. | ✅ TRELLIS |
 
@@ -86,7 +87,8 @@ Ausführliche Beschreibung in Hendriks Worten: Drehbuch in den gemeinsamen Notiz
 - Nur zeigen, was das Modell wirklich kann. Beispiel: „Hintergrund entfernen“ macht BiRefNet, nicht FLUX.
   Kann das **Studio** etwas zusätzlich (z. B. „Bild als Vorlage“ bei Krea 2 und Z-Image), steht das im README-Text
   ausdrücklich als Studio-Funktion und erst, nachdem es mit echten Läufen geprüft ist. Im GIF wird es nicht als Stärke des Modells gezeigt.
-- Öffentliches Repo: keine echten Personen, keine Marken-Nachbauten, keine privaten Daten.
+- Öffentliches Repo: keine echten Personen, keine Marken-Nachbauten, keine privaten Daten. Auch nicht nebenbei: Qwen malt auf Turnschuhe gern ein echtes Markenzeichen und auf Raumanzüge Flaggen-Aufnäher (auch mit „ohne Logo“) – jedes Bild ansehen, sonst neu rechnen oder weglassen.
+- Vorher/Nachher nur, wo es gemessen stimmt (09.12.: „normal + Hintergrund entfernen“ war bei Glas, Feuer und Leuchten besser als Qwen transparent – solche Vergleiche nicht zeigen).
 
 ## Neues Modell hinzufügen
 
@@ -97,7 +99,7 @@ Ausführliche Beschreibung in Hendriks Worten: Drehbuch in den gemeinsamen Notiz
      `werkzeuge8` (nur Echtes, sonst Szene weglassen) und `waende_eigen` (`waende`, `waende_titel`, `waende_gruen`).
    - **Nur Bilder** (Vorlage `zimage` oder `krea2`): `vielfalt` mit `titel`, `gruen`, `bilder` (Datei, Thema, Sekunden),
      `waende`, `waende_titel`, `waende_gruen`.
-   - **Transparent und Bearbeiten** (Vorlage `qwen21`): `transparent` (`titel`, `gruen`, `bilder`, `gruende`) und
+   - **Transparent und Bearbeiten** (Vorlage `qwen21`): `ebenen` (`titel`, `gruen`, `shots`; älter: `transparent` mit `bilder`, `gruende`) und
      `bearbeiten3` (`titel`, `gruen`, `liste`), danach wie „Nur Bilder“. Höchstens 4 Menüs; passt eine Pille nicht
      neben GENERATE, das unveränderte Menü weglassen (Qwen: kein Format, bleibt 1:1).
    - **3D** (Vorlage `trellis2`): `foto`, `foto_zeile`, `fest`, `drehung` (id aus `output/studio/3d/`) und `modelle3d.liste`
@@ -107,7 +109,7 @@ Ausführliche Beschreibung in Hendriks Worten: Drehbuch in den gemeinsamen Notiz
 3. Szenen einzeln prüfen (Hendrik nimmt Schritt für Schritt ab): `python3 -I docs/demos/demo_modell.py <modell> ziel.gif --nur titel,download,grafik`.
 4. Ganzes GIF bauen: `python3 -I docs/demos/demo_modell.py <modell> docs/demos/modelle/<name>.gif --fps 15`
    (FLUX wurde mit 10 fps gebaut). GIF 1050 px breit, 256 Farben – mit 128 wirkten Haut und Glitzer zerstückelt.
-   Die fünf fertigen GIFs sind 8,8–11,8 MB groß (Stand 04.12.2026). Für Farbtests `--bilder <ordner>` behält die Einzelbilder.
+   Die fünf fertigen GIFs sind 8,8–12,1 MB groß (Stand 09.12.2026). Für Farbtests `--bilder <ordner>` behält die Einzelbilder.
 5. README-Block (`<details>` je Modell, Deutsch und Englisch): GIF oben, dann ein kurzer Steckbrief in ganzen Sätzen
    (wer, wann, wie groß, VRAM, Download, Tempo, Lizenz, Links) und eine aufklappbare Galerie
    „Die besten Bilder mit Prompt“: Tabelle mit Bild (45 %) links, rechts fetter Titel, Prompt als ```text-Block
