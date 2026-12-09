@@ -22,7 +22,7 @@ export ROCPROFILER_REGISTER_ENABLED=0
 #     lief, desto öfter (zuletzt 5 von 5). Ohne: 10 von 10 heil, gleicher Seed = gleiches Bild; dafür etwa
 #     ein Drittel langsamer. ComfyUI 0.43 warnt, dass der Schalter „bald entfernt“ wird – nach einem Update
 #     prüfen, ob er noch angenommen wird (sonst startet ComfyUI nicht) und Z-Image mit 2 MP gegentesten:
-#     python3 -I ~/ki-studio/modelltest.py nachher
+#     (das Testskript modelltest.py ist entfernt, steht aber im git-Verlauf vor 0dd936a)
 #   --cache-ram 16: Bildtest 7.11.: Linux hat ComfyUI wegen vollem Arbeitsspeicher beendet (ComfyUI hielt 28 GB
 #     Modelle im RAM, dazu liefen andere Programme). ComfyUI gibt seinen Zwischenspeicher nach jedem Rechenschritt
 #     frei, sobald weniger als so viele GB RAM frei sind – Vorgabe wären 6 GB (10 %), jetzt 16 GB Abstand.
