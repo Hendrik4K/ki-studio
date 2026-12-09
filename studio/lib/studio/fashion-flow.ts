@@ -957,34 +957,6 @@ export type ModelShot = {
   licht: ModelLight
 }
 
-/** Every angle × distance × height × light – one picture each, in this order. */
-export function modelShots(choice: ModelChoice): ModelShot[] {
-  const shots: ModelShot[] = []
-  for (const licht of choice.lichter?.length ? choice.lichter : ["studio" as const])
-    for (const abstand of choice.abstaende?.length ? choice.abstaende : ["ganz" as const])
-      for (const hoehe of choice.hoehen?.length ? choice.hoehen : ["auge" as const])
-        for (const winkel of choice.winkel?.length ? choice.winkel : [0])
-          shots.push({ winkel, hoehe, abstand, licht })
-  return shots
-}
-
-/** What the renders depend on – changed, the next run renders anew; the same, the pictures stay. */
-export function modelKey(choice: ModelChoice): string {
-  return JSON.stringify([
-    choice.pfad,
-    choice.blend ?? choice.pruefung?.blend,
-    modelHidden(choice),
-    modelShots(choice),
-    ...(choice.pose ? [choice.pose] : []),
-    ...(choice.dazPose ? [choice.dazPose] : []),
-    ...(choice.mimik ? [{ mimik: choice.mimik }] : []),
-    ...(choice.farben ? [choice.farben] : []),
-    choice.hintergrund ?? "grau",
-    choice.format ?? "4:5",
-    choice.qualitaet ?? "schnell",
-  ])
-}
-
 /** How a Shots line becomes a camera: the words that count (German and English). The first rule that
     matches wins – a close-up of a button is a detail, not a full shot. */
 const SHOT_DISTANCE: [ModelDistance, RegExp][] = [
@@ -1511,7 +1483,7 @@ export type FlowBlock = {
     pattern?: PatternResult
     mappe?: FolderResult
     kleidung3d?: Garment3dResult
-    /** Blender-Modell: the renders, and what they were made from (see modelKey) */
+    /** Blender-Modell: the renders, and what they were made from (modellKey: each block builds it itself) */
     modell?: ModelRenderResult
     modellKey?: string
     /** Shots: the photo of the whole figure every other shot takes the person from */

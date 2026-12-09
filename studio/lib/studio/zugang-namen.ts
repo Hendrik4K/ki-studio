@@ -14,8 +14,7 @@ export const ROLLE_HEADER = "x-ki-rolle"
 
 /** Studio auf dem Labor-PC kiste (im Build festgelegt). */
 export const AUF_KISTE = process.env.NEXT_PUBLIC_KI_STANDORT === "ki-kiste"
-/** So erreicht man die Studios: das auf kiste über den Tunnel, das auf Hendriks PC direkt. */
-export const KISTE_STUDIO = "http://127.0.0.2:3100"
+/** So erreicht man das Studio auf Hendriks PC direkt. */
 export const PC_STUDIO = "http://127.0.0.1:3000"
 
 export function istRolle(wert: string | null | undefined): wert is Rolle {

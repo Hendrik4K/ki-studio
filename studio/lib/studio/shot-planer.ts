@@ -53,8 +53,6 @@ export const NEIGUNG = { min: -45, max: 60 } as const
 export const BRENNWEITE = { min: 24, max: 200 } as const
 /** kleinste Größe eines Platzes auf dem Blatt (Anteil) */
 export const PLATZ_MIN = 0.04
-/** das Blatt */
-export const BLATT_FORMAT: [number, number] = [16, 9]
 export const BLATT_FARBE = "#CECCC8"
 export const RAHMEN_FARBE = "#EF9F27"
 /** höchstens so viele Plätze */
@@ -518,12 +516,6 @@ export function blattShots(shots: PlanShot[], figur: string) {
         ...(gilt && s.frei ? { frei: s.frei } : {}),
       }
     })
-}
-
-/** Kurz in Worten, für die Liste: „0° · 50 mm · ganze Figur“. */
-export function shotKurz(s: PlanShot): string {
-  const ziel = ZIELE.find((z) => z.id === zielWahl(s))?.text ?? ""
-  return `${Math.round(s.winkel)}° · ${Math.round(s.brennweite)} mm · ${ziel}`
 }
 
 /* ------------------------------------------------------------------ Speed-Vorschau (three.js) */

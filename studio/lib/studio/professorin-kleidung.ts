@@ -11,7 +11,6 @@
  */
 
 export const PROF_JACKE = "Jacket_Geo"
-export const PROF_BLUSE = "Blouse_Geo"
 export const PROF_HOSE = "Pants_Geo"
 export const PROF_OBERTEIL = "Bra_Geo"
 export const PROF_UNTERTEIL = "Panty_Geo"

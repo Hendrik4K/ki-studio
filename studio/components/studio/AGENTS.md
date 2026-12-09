@@ -19,7 +19,7 @@ rückwärtskompatibel erweitern. Wo welcher Bereich liegt: `../../../ARCHITEKTUR
   Knöpfe = `CardActions` (höchstens 3 sichtbar, der Rest im ⋯-Menü).
 - **`UserGenerations`** ist die einzige Ergebnis-Galerie; `gallery/` ist ihr Innenleben – nicht direkt importieren.
 - **`ScreenEmptyState`** für jeden leeren Bildschirm.
-- **`ProjectCreateModal`, `ProjectActions`** (`project-dialogs.tsx`) für alles rund um Projekte.
+- **`ProjectActions`** (`project-dialogs.tsx`) für alles rund um Projekte.
 - **FSK-18-Schutz**: jede neue Bildanzeige mit `Fsk18` / `Fsk18Ergebnis` (`fsk18.tsx`).
 - **Regler**: `ZonenRegler` (`zonen-regler.tsx`, farbige Bereiche wie „Realismus der Figur“) und `PunkteLeiste`
   (`punkte-leiste.tsx`, Stufen wie Brennweite/Blende).

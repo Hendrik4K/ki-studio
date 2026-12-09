@@ -137,14 +137,6 @@ export async function cancelGeneration(data: unknown) {
   await createPlatformClient(await readStatusCredentials()).cancel(requestId!)
 }
 
-export async function deleteGenerationFiles(data: unknown) {
-  const urls = asObject(data, "Ungültige Löschanfrage").urls
-  if (!Array.isArray(urls) || urls.some((url) => typeof url !== "string"))
-    throw new Error("Ungültige Dateiadressen")
-  if (urls.length === 0) return
-  await createPlatformClient(await readCredentials()).deleteFiles(urls)
-}
-
 export async function loadStudioState(): Promise<unknown> {
   return (await localClient()).state()
 }

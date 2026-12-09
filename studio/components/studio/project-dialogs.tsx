@@ -109,27 +109,6 @@ function NameDialog({
   )
 }
 
-export function ProjectCreateModal({
-  trigger,
-  onCreate,
-}: {
-  trigger: ReactElement
-  onCreate: (name: string) => void | Promise<void>
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <NameDialog
-      trigger={trigger}
-      open={open}
-      onOpenChange={setOpen}
-      title="Neues Projekt"
-      description="Fasse Generationen unter einem Namen zusammen."
-      submitLabel="Anlegen"
-      onSubmit={onCreate}
-    />
-  )
-}
-
 /** What the menu and its questions say – a project by default, a workshop entry with its own. */
 export type ActionTexts = {
   renameTitle: string

@@ -505,10 +505,6 @@ export function createPlatformClient(options: PlatformClientOptions) {
     async modelCheck(body: Record<string, unknown>): Promise<unknown> {
       return send("POST", "/local/modell-pruefen", body)
     },
-    /** a folder dragged in: the browser gives no path – the bridge looks for the .blend by name and size */
-    async modelFind(body: Record<string, unknown>): Promise<unknown> {
-      return send("POST", "/local/modell-suchen", body)
-    },
     /** the collection "Blender-Modelle" on the Desktop: `{ ordner, modelle: [{ name, ordner, blend }] }`;
         `{ oeffnen: true }` shows the folder in the file manager */
     async modelLibrary(body: Record<string, unknown>): Promise<unknown> {
@@ -605,14 +601,10 @@ export function createPlatformClient(options: PlatformClientOptions) {
         ? send("POST", `/labor/${command}`, {})
         : send("GET", "/labor/status")
     },
-    /** Local bridge only: removes generated files when their project is deleted. */
     /** Local bridge only: an uploaded reference into the trash (and its copy under
         Ergebnisse/KI-Arbeitsmaterial). */
     async deleteUpload(url: string): Promise<unknown> {
       return send("POST", "/local/upload/delete", { url })
-    },
-    async deleteFiles(urls: string[]): Promise<void> {
-      await send("POST", "/files/delete", { urls })
     },
     /** Queued requests only; the platform answers 202 and the status turns "canceled". */
     async cancel(requestId: string): Promise<void> {

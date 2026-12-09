@@ -15,8 +15,6 @@ function referenzKosten(anzahl: number): number {
   return 5 + Math.max(0, anzahl - 5) * 5
 }
 
-export type VivixKonto = "W" | "A"
-
 /** A1 (Avatar) in A-Credits je Sekunde Video – nicht dokumentiert, gemessen am 08.12.2026:
     ein Clip mit 3,9 s Ton (4,1 s Video) kostete 9,99 A. Das Video ist etwas länger als der Ton. */
 export const A1_JE_SEKUNDE = 2.44

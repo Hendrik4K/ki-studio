@@ -17,8 +17,6 @@ export const FELDER = [
   { id: "schuhe", titel: "Schuhe" },
 ] as const
 
-export type FeldId = (typeof FELDER)[number]["id"]
-
 /** Character Sheet Pro (Hendrik 26.11.2026): these four always; the rest are the figure's own details
     (d1 … d4) that Gemma finds on the start picture – not every figure has rings or visible shoes. */
 export const FESTE_FELDER = FELDER.slice(0, 4)
@@ -33,7 +31,6 @@ export const VORLAGEN = [
   "Comic",
   "Aquarell-Skizze",
 ] as const
-export type Vorlage = (typeof VORLAGEN)[number]
 
 /** What every start picture needs so the fields can copy from it (learned in the tests of 19.11.2026:
     what the start picture lacks, the fields invent – e.g. hidden hands get rings). */
