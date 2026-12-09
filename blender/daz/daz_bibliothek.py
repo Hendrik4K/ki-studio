@@ -29,12 +29,16 @@ TYP = re.compile(rb'"type"\s*:\s*"([a-z_]+)"')
 # Seit 09.12.2026 (Hendrik): Bikini, G9 Base Bra und Base Briefs (FSK18_TEILE) werden mit „fsk18“ markiert statt
 # weggelassen – das Studio zeigt sie nur bei ausgeschaltetem FSK-18-Schutz, mit festem Schutz (kiste, Professor-Fassung)
 # schickt der Server sie gar nicht erst (app/api/goldener-workflow).
-FSK18_TEILE = ("bikini", "/g9 base bra", "base briefs")
+FSK18_TEILE = ("bikini", "/g9 base bra", "base briefs",
+               # Genesis 8 (09.12.2026), genauso: BH, Slip und Herren-Slip der Basic Wear, dazu das Set „Basic Wear 01“
+               "/basic wear bra", "/basic wear panties", "/basic wear briefs", "/basic wear 01.duf")
 TABU = ("anatomical", "/anatomy/", "gens", "nipple",
         # durchsichtige Material-Varianten („Opacity“) und „!Full Load“-Sets (alle Teile auf einmal) nicht anbieten
         "opacity", "!full load",
         # dForce-Physik-Testszenen (Fahne, Tuch, Ventilator) sind keine Räume (09.12.2026)
-        "/scenes/dforce starter essentials/")
+        "/scenes/dforce starter essentials/",
+        # Genesis 8 (09.12.2026): Strähnen-Haar-Beispiele (Mohawk) baut der Importer nicht als Netz; Waffen-Posen
+        "strand-based hair samples", "/props/")
 # Teilposen und gespiegelte Posen bleiben in der Liste, aber in eigenen Gruppen
 POSEN_GRUPPEN = [("Space Valkyrie Poses/Base Feminine", "Ganzkörper"), ("01 Full Body", "Ganzkörper"), ("02 Top", "Oberkörper"), ("03 Bottom", "Unterkörper"),
                  ("Arm", "Arme"), ("Leg", "Beine"), ("Head and Neck", "Kopf"), ("Feet", "Füße"), ("Eyes", "Augen"),
@@ -227,14 +231,29 @@ def raum_daten(name):
     return None
 
 
+def familie(rel):
+    """„g8f“/„g8m“ für Teile von Genesis 8 Female/Male (People/Genesis 8 Female|Male/…), sonst „g9“ (09.12.2026).
+    Kleidung und Haare passen nur auf Figuren derselben Familie (bei Genesis 8 sind Frau und Mann getrennte Figuren),
+    Posen auf jede Figur derselben Generation – das Studio zeigt nur die passenden."""
+    m = re.search(r"(^|/)People/Genesis 8 (Female|Male)/", rel or "")
+    return ("g8f" if m.group(2) == "Female" else "g8m") if m else "g9"
+
+
+# Grundfiguren von Genesis 8 (09.12.2026): nur die 8.1-Fassungen – die alten 8.0 sehen gleich aus
+G8_GRUNDFIGUREN = {"People/Genesis 8 Female/Genesis 8.1 Basic Female.duf": ("Genesis 8.1 Frau (Grundfigur)", "w"),
+                   "People/Genesis 8 Male/Genesis 8.1 Basic Male.duf": ("Genesis 8.1 Mann (Grundfigur)", "m")}
+
+
 def lesen(wurzel):
     wurzel = os.path.abspath(os.path.expanduser(wurzel))
     funde = {k: [] for k in ("figuren", "formen", "kleidung", "haare", "posen", "raeume")}
     varianten = {}  # Ordner eines Produkts → Farb-/Material-Presets
     for ordner, _unter, dateien in os.walk(wurzel):
         rel_ordner = os.path.relpath(ordner, wurzel).replace(os.sep, "/")
-        # Genesis 3/8 passt nicht auf Genesis 9 (Lauren Hair G3 schwebt neben dem Kopf, 20.11.2026) – nicht anbieten
-        if "Genesis 8" in rel_ordner or "Genesis 3" in rel_ordner or "Genesis 9 Toon" in rel_ordner \
+        # Genesis 3 passt nicht (Lauren Hair G3 schwebt neben dem Kopf, 20.11.2026) – nicht anbieten. Genesis 8 seit
+        # 09.12.2026 als eigene Familie (Feld „familie“, nur mit Genesis-8-Figuren); Genesis 8.1 Toon/Mimic u. Ä. nicht
+        if "Genesis 3" in rel_ordner or "Genesis 9 Toon" in rel_ordner \
+                or ("Genesis 8" in rel_ordner and not re.match(r"People/Genesis 8 (Female|Male)(/|$)", rel_ordner)) \
                 or rel_ordner.startswith(("data", "Runtime")):
             continue
         for datei in sorted(dateien):
@@ -248,14 +267,26 @@ def lesen(wurzel):
             eintrag = {"id": rel, "name": schoen(datei[:-4]), "ordner": wurzel, "bild": bild_von(pfad)}
             if any(t in klein for t in FSK18_TEILE):
                 eintrag["fsk18"] = True
+            if familie(rel) != "g9":
+                eintrag["familie"] = familie(rel)
             teile = rel.split("/")
             if "/characters/" in klein:
+                # Genesis-8-Charaktere (Millarose) bringen ihre Haut nur als eigenes Material-Preset mit, das der
+                # Importer nicht anlegt – sie rendern durchsichtig (09.12.2026). Bis das gelöst ist: nur die Grundfiguren
+                if familie(rel) != "g9":
+                    continue
                 if len(teile) == 4 and typ_von(pfad) in ("character", "figure", "scene_subset", "scene"):
-                    funde["figuren"].append({**eintrag, "geschlecht": geschlecht_von(pfad)})
+                    # Genesis 8 hat getrennte Figuren für Frau und Mann – der Ordner sagt es
+                    g8 = re.match(r"People/Genesis 8 (Female|Male)/", rel)
+                    funde["figuren"].append({**eintrag, "geschlecht": ("w" if g8.group(1) == "Female" else "m") if g8
+                                             else geschlecht_von(pfad)})
                 elif "/materials/" in klein or "/iray/" in klein:
                     varianten.setdefault("/".join(teile[:5]), []).append(eintrag)
             elif rel == "People/Genesis 9/Genesis 9.duf":
                 funde["figuren"].append({**eintrag, "name": "Genesis 9 (Grundfigur)"})
+            elif rel in G8_GRUNDFIGUREN:
+                name, geschlecht = G8_GRUNDFIGUREN[rel]
+                funde["figuren"].append({**eintrag, "name": name, "geschlecht": geschlecht})
             elif "/clothing/" in klein or "/hair/" in klein:
                 art = "haare" if "/hair/" in klein else "kleidung"
                 typ = typ_von(pfad)

@@ -319,6 +319,26 @@ def anatomie_teile(figur_rel):
     return []
 
 
+# Genesis 8 (09.12.2026): Make-up, Augenfarben, Brauen, Kopf- und Körperformen, Mimik, HD und Anatomie dieses Studios
+# sind für Genesis 9 gebaut (andere UV-Karten, Knochen und Formen) – bei einer Genesis-8-Figur fallen sie weg. Kleidung,
+# Haare und Posen der anderen Familie auch (das Studio bietet sie gar nicht erst an; alte Entwürfe könnten sie noch haben).
+NUR_GENESIS9 = ("augen", "brauen", "grundierung", "rouge", "lidschatten", "lippen", "makeup", "lidstrich", "brauenform",
+                "kopf", "koerper", "feinregler", "anatomie", "mimik", "hd")
+
+
+def genesis8_angleichen(auftrag):
+    from daz_bibliothek import familie
+    fam = familie(auftrag.get("figur"))
+    for feld in ("kleidung", "haar"):
+        if isinstance(auftrag.get(feld), list):
+            auftrag[feld] = [x for x in auftrag[feld] if familie(x) == fam]
+    if auftrag.get("pose") and familie(str(auftrag["pose"]))[:2] != fam[:2]:  # Posen: G8F-Posen auch für G8M
+        auftrag.pop("pose")
+    if fam != "g9":
+        for feld in NUR_GENESIS9:
+            auftrag.pop(feld, None)
+
+
 def rezept_von(auftrag):
     """Das Rezept für daz_figur.py – mit den Kniffen, die bekannte Kombinationen brauchen."""
     kleidung = list(auftrag.get("kleidung") or [])
@@ -340,8 +360,8 @@ def rezept_von(auftrag):
     farbe = auftrag.get("haarfarbe")
     if farbe and rezept["haar"]:
         rezept["haarfarbe"] = farbe
-        brauen = BRAUEN % BRAUEN_FARBE.get(farbe, "Brown")
-        if os.path.isfile(os.path.join(INHALT, brauen)):
+        brauen = BRAUEN % BRAUEN_FARBE.get(farbe, "Brown")  # Brauen-Material von Genesis 9
+        if os.path.isfile(os.path.join(INHALT, brauen)) and "/Genesis 8 " not in auftrag["figur"]:
             rezept["material_ersatz"] = {"Eyebrows_Primary": brauen, "Eyebrows_Secondary": brauen}
     if auftrag.get("anatomie") is True and auftrag.get("bedeckung_frei") is True:
         teile = anatomie_teile(auftrag["figur"])
@@ -410,6 +430,7 @@ def main():
     try:
         if not a.get("figur"):
             raise RuntimeError("Bitte zuerst eine Person wählen.")
+        genesis8_angleichen(a)
         # FSK-18-Schutz (20.11.2026): nur wenn das Studio-Backend es erlaubt (Hendriks PC), darf Kleidung fehlen –
         # die Bilder deckt dann das Studio ab. Auf kiste und in der Fassung für den Professor bleibt es Pflicht.
         frei = a.get("bedeckung_frei") is True

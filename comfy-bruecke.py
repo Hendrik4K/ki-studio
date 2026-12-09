@@ -12623,7 +12623,9 @@ DAZ_BIBLIOTHEK = os.path.realpath(os.path.join(STUDIO_DIR, "Bibliothek", "DAZ"))
 DAZ_POSEN = {
     "Genesis 9": [("Grundposen", "People/Genesis 9/Poses/Daz Originals/Base Poses/Base Feminine"),
                   ("Karate", "People/Genesis 9/Poses/Zeddicuss/Z Mixed Martial Arts/01 Full Body")],
-    "Genesis 8": [("Karate", "People/Genesis 8 Female/Poses/Zeddicuss/Z Mixed Martial Arts/01 Full Body")],
+    # 09.12.2026: Genesis-8-Grundfiguren im Kleiderschrank – dazu die Base Poses der G8 Starter Essentials
+    "Genesis 8": [("Grundposen", "People/Genesis 8 Female/Poses/Base Poses"),
+                  ("Karate", "People/Genesis 8 Female/Poses/Zeddicuss/Z Mixed Martial Arts/01 Full Body")],
 }
 DAZ_POSEN_BILDER = os.path.join(OUTPUT_DIR, "studio", "daz-posen")
 
