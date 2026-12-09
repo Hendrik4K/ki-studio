@@ -192,6 +192,8 @@ export function ClaudeKonsole({
   const field = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const bottom = useRef<HTMLDivElement>(null)
+  // Nur mitscrollen, wenn man schon unten ist – wer hochscrollt, um zu lesen, bleibt dort.
+  const amEnde = useRef(true)
   const recorder = useRef<MediaRecorder | null>(null)
   const audio = useRef<AudioContext | null>(null)
   const meter = useRef<number | null>(null)
@@ -407,7 +409,7 @@ export function ClaudeKonsole({
   }, [ordner, vorschauNeu])
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "nearest", behavior: "instant" })
+    if (amEnde.current) bottom.current?.scrollIntoView({ block: "nearest", behavior: "instant" })
   }, [beitraege])
 
   const action = async (run: () => Promise<void>) => {
@@ -422,6 +424,7 @@ export function ClaudeKonsole({
     }
   }
   const clearBeitraege = () => {
+    amEnde.current = true
     for (const beitrag of beitraege)
       for (const image of beitrag.bilder ?? []) {
         URL.revokeObjectURL(image.url)
@@ -488,6 +491,7 @@ export function ClaudeKonsole({
     })
     index.current = 0
     latestSeenJob.current = started.id
+    amEnde.current = true
     setBeitraege((before) => [
       ...before,
       { id: started.id, frage: text, events: [], bilder: mitBildern.map(image => ({ url: image.url, name: image.file.name })) },
@@ -1011,7 +1015,16 @@ export function ClaudeKonsole({
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto" role="log" aria-label="Chatverlauf" aria-live="polite">
+        <div
+          className="min-h-0 flex-1 overflow-y-auto"
+          role="log"
+          aria-label="Chatverlauf"
+          aria-live="polite"
+          onScroll={(event) => {
+            const el = event.currentTarget
+            amEnde.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+          }}
+        >
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-7 px-6 pt-4 pb-10">
             {!beitraege.length && (
               <div className="py-20 text-center">
