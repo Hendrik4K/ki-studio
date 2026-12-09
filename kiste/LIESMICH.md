@@ -100,6 +100,15 @@ wenn kiste gerade nichts rechnet. Die letzten drei Fassungen bleiben. Die Skript
 venv und die Modelle nicht. Timer: `ki-kiste-abgleich.timer` (stündlich,
 nur wenn sich HEAD geändert hat). Vor einem Commit: `--quelle <vorbereiteter Ordner>`.
 
+**Eine Quelle (seit 09.12.2026, Hendriks Ja):** GitHub `main` ist der einzige Code-Stand. Der Timer ist auf dem PC
+eingerichtet (`systemctl --user link kiste/systemd-hier/ki-kiste-abgleich.{service,timer}`, Timer aktiv).
+- Der Kiste-Chat baut keine eigenen Fassungen mehr und schaltet `current` nicht selbst um. Code-Änderungen auf kiste
+  committet er im Repo `~/Desktop/AI Coding/KI-Studio-Portfolio/ki-studio` und gibt sie per Git weiter (Push auf einen
+  Zweig `kiste/<thema>` oder Bundle in `notizen/von-kiste/`). Der PC führt sie mit `git merge` zusammen, nie per
+  Cherry-Pick oder Abschreiben (sonst entstehen doppelte Commits und die Linien laufen auseinander).
+- Vor eigener Arbeit zieht der Kiste-Chat sein Repo auf `origin/main` nach (`git pull --ff-only`).
+- Live-Änderungen auf kiste (Brücke, Dienste) erst committen, sonst überschreibt der nächste Abgleich sie.
+
 ## Nützlich
 
 ```bash
