@@ -342,7 +342,7 @@ import {
   RecentProjects,
   useProjects,
 } from "./workshop-projects"
-import { VORLAGE_GENAU_PROMPT } from "@/lib/studio/prompt-texte"
+import { VORLAGE_GENAU_PROMPT, TRY_ON, SCENE_DEFAULT, CLIP_DEFAULT, STUFEN_TEXT, LICHT_TEXT } from "@/lib/studio/prompt-texte"
 
 /**
  * Fashion-Werkstatt: building blocks on a canvas, joined by dotted links that one draws from
@@ -535,18 +535,6 @@ const inLage = (lagen: PortLagen | undefined, id: string, i: number) =>
 const ausLage = (lagen: PortLagen | undefined) =>
   lagen?.["@aus"] ?? lagen?.modell ?? portY(0)
 
-const TRY_ON =
-  "The person from image 1 puts on the garment from image 2. Reproduce it faithfully – same cut, " +
-  "length, color, fabric, pattern, print and details – fitted naturally to the body with realistic " +
-  "folds; a short jacket stays short. It replaces only the garment it takes the place of, " +
-  "completely: where that one was longer, show the person's own trousers or legs continuing " +
-  "naturally – no leftover pieces of it. The person's trousers, shoes and every other piece of " +
-  "clothing stay exactly as in image 1, in their own colors. Keep the face, hair, body, pose, " +
-  "lighting and background of image 1."
-
-const SCENE_DEFAULT = "Helles Fotostudio, weicher Schatten, Werbefoto"
-const CLIP_DEFAULT =
-  "Die Person bewegt sich leicht und lächelt, ruhige Kamerafahrt"
 const CLIP_MODEL = "local-wan-2.2-5b"
 
 /** "9:16", "16:9" or "1:1" – whichever fits the picture (the clip keeps its shape). */
@@ -8852,32 +8840,6 @@ const NAEHE_HINT: Record<Naehe, string> = {
 
 /** Krea 2's prompt for every view (German like the user's words – the bridge translates it). */
 const KREA_BASE = VORLAGE_GENAU_PROMPT
-
-/** Lichtstufen: each stage's light as words for the AI – it must keep it, not light anew. The words
-    follow Blender's set-up (lichtstufe() in blender/modell_aufnahmen.py): key about 45° from the side
-    and above, fill from the other side at about 3 : 1, a strip light behind on the shadow side, a
-    spot on the dark grey wall. */
-const STUFEN_TEXT = [
-  "Das Licht genau wie in der Vorlage: nur ein einziges Führungslicht von vorne seitlich oben, etwa 45 Grad, die andere Gesichtshälfte liegt in tiefem Schatten, kein Aufheller, dunkler Hintergrund.",
-  "Das Licht genau wie in der Vorlage: ein Führungslicht von vorne seitlich oben und ein großes, weiches Aufhelllicht von der anderen Seite, das die Schatten auf etwa ein Drittel der Helligkeit aufhellt, dunkelgrauer Hintergrund.",
-  "Das Licht genau wie in der Vorlage: Führungslicht und Aufhelllicht, dazu ein schmales Streiflicht schräg von hinten oben, das eine helle Kante an Haaren, Wange und Schulter zeichnet, dunkelgrauer Hintergrund.",
-  "Das Licht genau wie in der Vorlage: Führungslicht, Aufhelllicht und Streiflicht, dazu ein Hintergrundlicht, das auf der grauen Wand hinter Kopf und Schultern einen hellen Schein macht.",
-]
-
-/** The light as words for Krea 2 (FLUX gets the bridge's VEREDELN_LICHT); "wie 3D": keep it. */
-const LICHT_TEXT: Record<Licht, string> = {
-  "wie 3D": "Das Licht genau wie in der Vorlage.",
-  Führungslicht:
-    "Licht: ein weiches Hauptlicht von vorne seitlich, tiefe natürliche Schatten auf der anderen Seite.",
-  Studio:
-    "Studiolicht: ein weiches Hauptlicht von vorne seitlich und ein Aufheller von der Seite, der die Schatten sanft aufhellt.",
-  "Studio + Reflex":
-    "Studiolicht: weiches Hauptlicht von vorne seitlich, Aufheller von der Seite, ein Reflexlicht von hinten, das Haare, Schultern und Kanten umrandet, und ein eigenes Licht auf dem Hintergrund.",
-  Tageslicht:
-    "Licht: weiches natürliches Tageslicht von einem großen Fenster an der Seite, sanfte Schatten.",
-  Kamerablitz:
-    "Licht: direkter Kamerablitz von vorne, hartes Licht, klare Schatten direkt hinter der Person.",
-}
 
 const WEG_LABEL: Record<Weg, string> = {
   flux: "FLUX + Vorlagen",

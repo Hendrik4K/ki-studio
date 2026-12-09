@@ -60,7 +60,7 @@ import {
   kiWerteVon,
   modellFelder,
 } from "@/lib/studio/modell-werte"
-import { VORLAGE_GENAU_PROMPT } from "@/lib/studio/prompt-texte"
+import { VORLAGE_GENAU_PROMPT, LICHT_PROMPT, KREA_ECHT } from "@/lib/studio/prompt-texte"
 
 /** The name of the AI that made a block's photos (from result.kiKey) – older results did not say
     which FLUX Klein it was. */
@@ -74,12 +74,6 @@ export function lichtKiName(kiKey?: string): string {
   }
   return "FLUX Klein"
 }
-
-/** The words the AI gets for every light stage, before the stage's own light (STUFEN_TEXT in
-    fashion-workshop.tsx) – photo words, so the figure looks like a real person. The block can change
-    it and set it back. */
-export const LICHT_PROMPT =
-  "Fotorealistisches Studioporträt einer echten Person, aufgenommen mit einer Vollformatkamera und 85-mm-Objektiv bei Blende 4. Echte Haut mit sichtbaren Poren, feinen Härchen und kleinen natürlichen Unebenheiten, keine glatte Puppenhaut. Echte Haare mit einzelnen Strähnen, echter Stoff mit sichtbarer Webstruktur, klare feuchte Augen mit Glanzlicht. Dunkelgraue Studiowand."
 
 /** The Lichtstufen' standard words for an AI: FLUX.2 Klein its photo words (Runde 6), the others LICHT_PROMPT. */
 export function lichtPromptStandard(ki: LichtKi): string {
@@ -115,8 +109,6 @@ export const BLENDER_ORANGE = "#e87d0d"
     photographed human – pose, framing, clothes and the light's direction stay, the 3D look goes.
     Tests: Tests von Claude, 20.11.2026. */
 const KREA_NAH = VORLAGE_GENAU_PROMPT
-const KREA_ECHT =
-  "Echtes Foto eines echten Menschen, kein 3D-Render, keine Computergrafik, keine Puppe. Dieselbe Person in derselben Pose, derselbe Bildausschnitt, dieselbe Kleidung, dieselben Accessoires und dieselbe Frisur wie in der Vorlage – aber mit echter Haut mit Poren und feinen Härchen, echten Haaren mit einzelnen Strähnen und lebendigen Augen."
 /** from this „Realismus“ on, Krea paints the person anew (KREA_ECHT, 16 steps) */
 const KREA_ECHT_AB = 0.6
 

@@ -85,6 +85,7 @@ import {
 } from "./licht-stufen-block"
 import { ModellEinstellungen } from "./modell-einstellungen"
 import { PromptFeld } from "./prompt-feld"
+import { GW_PROMPT } from "@/lib/studio/prompt-texte"
 
 /**
  * The "Goldener Workflow" as blocks on the canvas (Hendrik 19.11.2026): Blender-Modell (a Vorlage of
@@ -840,10 +841,6 @@ function GwLicht({ bib, block }: { bib: GwBibliothek; block: FlowBlock }) {
     </div>
   )
 }
-
-/** The words the Render's AI gets when its prompt field is left as it is (the bridge translates them). */
-const GW_PROMPT =
-  "Fotorealistisches Foto genau dieser Szene: dieselbe Person, dieselbe Pose, dieselbe Kleidung, derselbe Raum und derselbe Blickwinkel. Echte Haut mit Poren, echte Haare mit einzelnen Strähnen, echter Stoff mit sichtbarer Struktur, feine Einzelheiten."
 
 /** „Realismus“ of the Render's AI while the block has none (like the old „Fotorealismus“, 40 %). */
 const GW_REALISMUS = 0.4
