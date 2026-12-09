@@ -1528,6 +1528,8 @@ export function StudioTemplate({
   const setWatermarkOn = useWatermark((state) => state.setOn)
   const euroAn = useEuroAnzeige((state) => state.an)
   const setEuroAn = useEuroAnzeige((state) => state.setAn)
+  // KI-Kiste: in der Code-Fläche umschalten zwischen „Neue Seite“ (Code-Modelle) und der Website-Werkstatt (Ordner)
+  const [websiteOrdner, setWebsiteOrdner] = useState(false)
   const vorschauModell = useModellVorschau((state) => state.modelId)
   const vorschauMal = useModellVorschau((state) => state.mal)
   const vorschauZeigen = useModellVorschau((state) => state.zeigen)
@@ -1850,9 +1852,26 @@ export function StudioTemplate({
           />
         ) : workspace?.surface === "code" &&
           workspace.machine === "local" &&
-          !AUF_KISTE ? (
-          // Code on this PC: the Code-Werkstatt (a website folder, reviewed and changed by a small local model)
-          <CodeWerkstatt />
+          (!AUF_KISTE || websiteOrdner) ? (
+          // Code on this PC: the Code-Werkstatt (a website folder, reviewed and changed by a small local model).
+          // Auf kiste nur über den Schalter „Website-Ordner“, sonst bleibt dort die Code-Fläche mit den Code-Modellen.
+          AUF_KISTE ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div className="flex justify-end px-6 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setWebsiteOrdner(false)}
+                  className="rounded-full border border-white/10 px-3 py-1 text-q-body-sm-regular text-q-text-secondary hover:bg-white/8 hover:text-foreground"
+                  title="Zurück zur Code-Fläche: neue Seite mit einem Code-Modell"
+                >
+                  ← Neue Seite (Code-Modelle)
+                </button>
+              </div>
+              <CodeWerkstatt />
+            </div>
+          ) : (
+            <CodeWerkstatt />
+          )
         ) : workspace ? (
           (() => {
             const machineTitle = MACHINES.find(
@@ -1899,6 +1918,17 @@ export function StudioTemplate({
                           title: watermarkOn
                             ? "Gerade mit Modellnamen auf den Kacheln – klicken zum Ausblenden"
                             : "Klicken: auf jeder Kachel steht, welches Modell sie gemacht hat",
+                        },
+                      ]
+                    : []),
+                  // KI-Kiste: die Website-Werkstatt (Ordner prüfen und ändern) neben der Code-Fläche
+                  ...(AUF_KISTE && workspace.surface === "code" && workspace.machine === "local"
+                    ? [
+                        {
+                          on: false,
+                          onToggle: () => setWebsiteOrdner(true),
+                          label: "Website-Ordner",
+                          title: "Klicken: Website-Werkstatt – einen Website-Ordner mit einem Code-Modell prüfen und ändern",
                         },
                       ]
                     : []),
