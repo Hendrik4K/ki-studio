@@ -54,6 +54,8 @@ import {
 import type { BlenderVorlage, VorlageDaz } from "@/lib/studio/blender-vorlagen"
 import {
   GW_STANDARD,
+  gwBibFuerFigur,
+  gwFamilie,
   gwFigurAuftrag,
   gwStandardFarben,
   gwTestmotiv,
@@ -610,14 +612,24 @@ export function BlenderModelle() {
       useItemZahlen.getState().setze(gewaehltId, teileVon(check).length)
   }, [check, gewaehltId])
   const itemZahlen = useItemZahlen((s) => s.je)
-  const dazItems = bib
-    ? bib.kleidung.filter((k) => !istSet(k, bib.kleidung)).length +
-      bib.haare.length
-    : null
+  // the items a DAZ figure can wear: those of its own family (Genesis 8 or 9, 09.12.2026)
+  const dazItems = (figur: string) => {
+    if (!bib) return null
+    const b = gwBibFuerFigur(bib, figur)
+    return b.kleidung.filter((k) => !istSet(k, b.kleidung)).length + b.haare.length
+  }
   const itemsVon = (id: string) =>
-    id.startsWith(DAZ) ? dazItems : (itemZahlen[id] ?? null)
-  // DAZ figures of the library are Genesis 9
-  const posenFigur = check?.daz ?? (istDaz ? "Genesis 9" : undefined)
+    id.startsWith(DAZ)
+      ? dazItems(id.slice(DAZ.length))
+      : (itemZahlen[id] ?? null)
+  // DAZ figures of the library are Genesis 9 – or Genesis 8 (09.12.2026): the bridge has poses for both
+  const posenFigur =
+    check?.daz ??
+    (istDaz
+      ? gwFamilie(gewaehlt?.id.slice(DAZ.length)) !== "g9"
+        ? "Genesis 8"
+        : "Genesis 9"
+      : undefined)
   useEffect(() => {
     const figur = posenFigur
     if (!figur) return
@@ -680,6 +692,15 @@ export function BlenderModelle() {
       : standard
         ? entwurfVon(standard)
         : null
+
+  // Genesis 8 (09.12.2026): the open figure sees only the clothes, hair and poses of its own family; the looks
+  // (make-up, eyes, brows) and the Body Transformer are built for Genesis 9 and stay hidden
+  const entwurfFigur = entwurf?.daz?.figur
+  const istG8 = istDaz && gwFamilie(entwurfFigur) !== "g9"
+  const bibF = useMemo(
+    () => (bib ? gwBibFuerFigur(bib, entwurfFigur) : null),
+    [bib, entwurfFigur]
+  )
 
   const gespeichert = vorlagen.find((v) => v.id === entwurf?.id)
   const geaendert =
@@ -1944,7 +1965,7 @@ export function BlenderModelle() {
               </label>
               {/* Runde 5, Punkt 4 (Hendrik 26.11.2026): height, legs and upper body belong to the whole figure –
                   a fold-out right under „Name“, „Angezogen“ below it */}
-              {istDaz && entwurf.daz ? (
+              {istDaz && entwurf.daz && !istG8 ? (
                 <div className="mt-1">
                   <BodyTransformer
                     wert={entwurf.daz}
@@ -1959,7 +1980,7 @@ export function BlenderModelle() {
                   <div className="absolute inset-0">
                     <StoffMenue
                       fuellen
-                      bib={bib}
+                      bib={bibF ?? bib}
                       wert={entwurf.daz}
                       onChange={(daz) => setEntwurf({ ...entwurf, daz })}
                       offen={offenesTeil}
@@ -1978,7 +1999,7 @@ export function BlenderModelle() {
                 bib ? (
                   <>
                     <DazAnziehen
-                      bib={bib}
+                      bib={bibF ?? bib}
                       wert={entwurf.daz}
                       onChange={(daz) => setEntwurf({ ...entwurf, daz })}
                       onHover={kleidHover}
@@ -2080,7 +2101,17 @@ export function BlenderModelle() {
 
             {/* Aussehen: its own section under the clothes, with a face preview on the left – like
                     the standard pose below (Hendrik 20.11.2026) */}
-            {istDaz && entwurf.daz && bib ? (
+            {istG8 ? (
+              <div className="mt-3 flex w-full flex-col gap-1 border-t border-white/8 pt-4">
+                <span className="flex h-10 items-center text-[24px] leading-none font-black tracking-wide text-[#f0a050] uppercase">
+                  Aussehen
+                </span>
+                <span className="text-[12px] text-q-text-secondary">
+                  Make-up, Augen, Brauen und Körperformen gibt es nur für Genesis-9-Figuren. Diese
+                  Genesis-8-Figur trägt ihr eigenes Aussehen.
+                </span>
+              </div>
+            ) : istDaz && entwurf.daz && bib ? (
               <div className="mt-3 flex w-full gap-4 border-t border-white/8 pt-4">
                 <div className="flex w-72 shrink-0 flex-col">
                   {/* title and face stay top left while the looks scroll (Hendrik 21.11.2026) */}

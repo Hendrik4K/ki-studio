@@ -24,6 +24,10 @@ export type GwEintrag = {
   hd?: string
   /** bikini, base bra, base briefs (09.12.2026): offered only while the FSK-18 protection is off */
   fsk18?: boolean
+  /** Genesis 8 (09.12.2026): figures, clothes, hair and poses of Genesis 8 Female/Male carry "g8f"/"g8m" –
+      clothes and hair fit only the same family, poses any Genesis 8 figure (daz_bibliothek.familie); without it
+      an entry is Genesis 9 */
+  familie?: "g8f" | "g8m"
   /** a piece of clothing: its suggested layer 0–4 (daz_bibliothek.schicht_vorschlag) – 0 underwear,
       1 tight, 2 normal, 3 over it, 4 outside/accessories */
   schicht?: number
@@ -89,6 +93,32 @@ export type GwBibliothek = {
   posen: GwEintrag[]
   raeume: GwRaum[]
   ordner: string[]
+}
+
+/** Genesis 8 (09.12.2026): the DAZ family of a library path – "g8f"/"g8m" under People/Genesis 8 Female|Male,
+    else "g9" (like daz_bibliothek.familie) */
+export const gwFamilie = (
+  id: string | null | undefined
+): "g8f" | "g8m" | "g9" => {
+  const m = id?.match(/(^|\/)People\/Genesis 8 (Female|Male)\//)
+  return m ? (m[2] === "Female" ? "g8f" : "g8m") : "g9"
+}
+
+/** The library as one figure sees it: only the clothes and hair of its own family (Genesis 8 Female, Genesis 8
+    Male or Genesis 9) and the poses of its generation. */
+export function gwBibFuerFigur(
+  bib: GwBibliothek,
+  figur: string | null | undefined
+): GwBibliothek {
+  const fam = gwFamilie(figur)
+  const passt = (e: GwEintrag) => (e.familie ?? "g9") === fam
+  const generation = (e: GwEintrag) => (e.familie ?? "g9").slice(0, 2) === fam.slice(0, 2)
+  return {
+    ...bib,
+    kleidung: bib.kleidung.filter(passt),
+    haare: bib.haare.filter(passt),
+    posen: bib.posen.filter(generation),
+  }
 }
 
 export const GW_HAARFARBEN = [

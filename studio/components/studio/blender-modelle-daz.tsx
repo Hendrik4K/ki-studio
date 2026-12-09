@@ -1865,18 +1865,22 @@ function SchichtBand({
 }
 
 /** Runde 5c W6: a DAZ figure of the library is a Genesis 9 character when its file lies under People/Genesis 9
-    (daz_bibliothek.py offers no Genesis 3/8 and no Genesis 9 Toon) */
+    (daz_bibliothek.py offers no Genesis 3 and no Genesis 9 Toon; Genesis 8 since 09.12.2026, see istGenesis8) */
 export const istGenesis9 = (figur: string | undefined | null) =>
   !!figur && /(^|\/)People\/Genesis 9\//.test(figur)
 
-/** the small grey „Genesis 9“ mark beside a title */
-export function Genesis9Marke() {
+/** Genesis 8 (09.12.2026): the base figures under People/Genesis 8 Female|Male */
+export const istGenesis8 = (figur: string | undefined | null) =>
+  !!figur && /(^|\/)People\/Genesis 8 (Female|Male)\//.test(figur)
+
+/** the small grey „Genesis 9“ (or „Genesis 8“) mark beside a title */
+export function Genesis9Marke({ generation = 9 }: { generation?: 8 | 9 }) {
   return (
     <span
-      title="Ein Genesis-9-Charakter (DAZ) – Kleidung, Haare und Posen für Genesis 9 passen"
+      title={`Ein Genesis-${generation}-Charakter (DAZ) – Kleidung, Haare und Posen für Genesis ${generation} passen`}
       className="shrink-0 rounded-full border border-white/15 bg-white/[0.04] px-2 py-0.5 text-[11px] leading-none font-semibold whitespace-nowrap text-q-text-secondary"
     >
-      Genesis 9
+      Genesis {generation}
     </span>
   )
 }
@@ -2710,7 +2714,11 @@ export function DazAnziehen({
           </span>
         )}
         {/* Runde 5c W6: the library's figures under People/Genesis 9 are Genesis 9 characters */}
-        {istGenesis9(wert.figur) ? <Genesis9Marke /> : null}
+        {istGenesis9(wert.figur) ? (
+          <Genesis9Marke />
+        ) : istGenesis8(wert.figur) ? (
+          <Genesis9Marke generation={8} />
+        ) : null}
       </div>
 
       {/* the strip: styles of the piece just clicked */}

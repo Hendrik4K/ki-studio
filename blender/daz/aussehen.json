@@ -1,5 +1,5 @@
 {
- "_hinweis": "Auswahl für das Aussehen der DAZ-Figuren (Genesis 9). Wird beim Figurbau fest eingebacken (daz_figur.py). Lippen, Make-up und Lidstrich liegen übereinander (Reihenfolge: Make-up, Lippen, Lidstrich); „preset“ darf eine Liste sein (ein Set aus mehreren Presets). Eight-Einträge aus dem Eight-Paket (Chrryt), Amelia-Einträge aus der Amelia 9 HD Makeup Collection (DAZ-Layered-Image, Genesis-9-Grund-UV – passt auf Eight). Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/DAZ/Inhalte. K4 (21.11.2026): „bild“ = Vorschaubild unter Bibliothek/DAZ/Vorschau/aussehen; „brauenform“ = Brauen-Stil (ersetzt die Brauen der Figur); „naegel“ = Nagellack-Farben (id = #rrggbb); „feinregler“ = Regler fürs Aussehen (bereich lippen/naegel/haut), id → Wert, fest eingebacken (daz_feinregler.py). Kleiderschrank 22.11.2026: Make-up in Einzelteilen – „grundierung“, „rouge“, „lidschatten“ (je eine Wahl, Reihenfolge der Schichten: Grundierung, Rouge, Lidschatten, Make-up, Lippen, Lidstrich); „makeup“ (die Komplett-Sets) bleibt nur für ältere Vorlagen. „lidstrich“ darf auch eine eigene Farbe „#rrggbb“ sein (die Maske des schwarzen Eight-Lidstrichs in dieser Farbe). Alle Figuren der Bibliothek nutzen dieselbe Genesis-9-UV „Base Multi UDIM“ – alle Einträge passen auf jede Figur.",
+ "_hinweis": "Auswahl für das Aussehen der DAZ-Figuren (Genesis 9). Wird beim Figurbau fest eingebacken (daz_figur.py). Lippen, Make-up und Lidstrich liegen übereinander (Reihenfolge: Make-up, Lippen, Lidstrich); „preset“ darf eine Liste sein (ein Set aus mehreren Presets). Eight-Einträge aus dem Eight-Paket (Chrryt), Amelia-Einträge aus der Amelia 9 HD Makeup Collection, Snow-Queen-Einträge („sq…“, 09.12.2026) aus der Snow Queen LIE Makeup Collection – nur die Teile 01–05, 06–10 sind dieselben für die blaue Haut der Snow Queen (DAZ-Layered-Image, Genesis-9-Grund-UV – passt auf Eight). Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/DAZ/Inhalte. K4 (21.11.2026): „bild“ = Vorschaubild unter Bibliothek/DAZ/Vorschau/aussehen; „brauenform“ = Brauen-Stil (ersetzt die Brauen der Figur); „naegel“ = Nagellack-Farben (id = #rrggbb); „feinregler“ = Regler fürs Aussehen (bereich lippen/naegel/haut), id → Wert, fest eingebacken (daz_feinregler.py). Kleiderschrank 22.11.2026: Make-up in Einzelteilen – „grundierung“, „rouge“, „lidschatten“ (je eine Wahl, Reihenfolge der Schichten: Grundierung, Rouge, Lidschatten, Make-up, Lippen, Lidstrich); „makeup“ (die Komplett-Sets) bleibt nur für ältere Vorlagen. „lidstrich“ darf auch eine eigene Farbe „#rrggbb“ sein (die Maske des schwarzen Eight-Lidstrichs in dieser Farbe). Alle Figuren der Bibliothek nutzen dieselbe Genesis-9-UV „Base Multi UDIM“ – alle Einträge passen auf jede Figur.",
  "brauen": [
   {
    "id": "schwarz",
@@ -141,6 +141,41 @@
     "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Lips-Glossy.duf"
    ],
    "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-ame05.jpg"
+  },
+  {
+   "id": "sq01",
+   "name": "Snow Queen 01 – Beere-Mauve",
+   "farbe": "#8a5a62",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 01 Lips.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-sq01.jpg"
+  },
+  {
+   "id": "sq02",
+   "name": "Snow Queen 02 – dunkles Mauve",
+   "farbe": "#7a5a62",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 02 Lips.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-sq02.jpg"
+  },
+  {
+   "id": "sq03",
+   "name": "Snow Queen 03 – Nude",
+   "farbe": "#9a6a66",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 03 Lips.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-sq03.jpg"
+  },
+  {
+   "id": "sq04",
+   "name": "Snow Queen 04 – Koralle",
+   "farbe": "#c0645e",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 04 Lips.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-sq04.jpg"
+  },
+  {
+   "id": "sq05",
+   "name": "Snow Queen 05 – Lila",
+   "farbe": "#8d86d6",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 05 Lips.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/lippen-sq05.jpg"
   }
  ],
  "makeup": [
@@ -366,6 +401,12 @@
    "name": "Amelia 05 – 35 %",
    "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Foundation.duf",
    "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-05-grundierung.jpg"
+  },
+  {
+   "id": "sq01grund",
+   "name": "Snow Queen – deckend",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 01 Foundation.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/snowqueen-grundierung.jpg"
   }
  ],
  "rouge": [
@@ -398,6 +439,24 @@
    "name": "Amelia 05 – Schattierung",
    "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Blush.duf",
    "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-05-rouge.jpg"
+  },
+  {
+   "id": "sq01rouge",
+   "name": "Snow Queen 01 – natürlich",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 01 Blush.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/snowqueen-01-rouge.jpg"
+  },
+  {
+   "id": "sq02rouge",
+   "name": "Snow Queen 02 – rosé",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 02 Blush.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/snowqueen-02-rouge.jpg"
+  },
+  {
+   "id": "sq04rouge",
+   "name": "Snow Queen 04 – rosé zart",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 04 Blush.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/snowqueen-04-rouge.jpg"
   }
  ],
  "lidschatten": [
@@ -424,6 +483,30 @@
    "name": "Amelia 05 – zart braun",
    "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 05 Eyeshadow.duf",
    "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/amelia-05-lidschatten.jpg"
+  },
+  {
+   "id": "sq01lid",
+   "name": "Snow Queen 01 – zart braun",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 01 Eyeshadow.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/snowqueen-01-lidschatten.jpg"
+  },
+  {
+   "id": "sq02lid",
+   "name": "Snow Queen 02 – rauchig dunkel",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 02 Eyeshadow.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/snowqueen-02-lidschatten.jpg"
+  },
+  {
+   "id": "sq03lid",
+   "name": "Snow Queen 03 – gold-schwarz, dramatisch",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 03 Eyeshadow.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/snowqueen-03-lidschatten.jpg"
+  },
+  {
+   "id": "sq04lid",
+   "name": "Snow Queen 04 – silber schimmernd",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 04 Eyeshadow.duf",
+   "bild": "/home/hendrik/ki-studio/Bibliothek/DAZ/Vorschau/aussehen/snowqueen-04-lidschatten.jpg"
   }
  ],
  "lidstrich": [
@@ -450,6 +533,12 @@
    "name": "Amelia 04 – schwarzbraun",
    "farbe": "#2a1f1e",
    "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/Amelia 9 Makeup/Amelia 9 MU 04 Eyeliner.duf"
+  },
+  {
+   "id": "sq02",
+   "name": "Snow Queen 02 – schwarz geschwungen",
+   "farbe": "#1a1414",
+   "preset": "data/Daz 3D/Genesis 9/Base/Tools/Script Loads/SnowQueen 9 Makeup/SnowQueen 9 MU 02 Eyeliner.duf"
   }
  ],
  "kopf": [
