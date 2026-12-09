@@ -1672,7 +1672,6 @@ def ltx25_flf_workflow(workflow, body, on_labor, start, width, height, fps):
 # die neue Szene (gleiche Person, harter Schnitt); „Personenbild“ – jeder Abschnitt beginnt mit dem Personenbild.
 # Wie bei der Bilderkette ist jeder Abschnitt ein eigener ComfyUI-Auftrag mit frisch geladenem Modell.
 STORYBOARD_MAX, STORYBOARD_MAX_SECONDS = 8, 60
-STORYBOARD_UEBERGAENGE = ("Fortlaufend", "Neue Szene", "Personenbild")
 STORYBOARD_SZENE = ("Show exactly the same person as in image 1 – same face, hair, body shape and clothing – in a new "
                     "scene: {prompt}. Photorealistic cinematic film still, natural light, the person clearly visible.")
 
@@ -6455,7 +6454,7 @@ def auto_candidates():
     """Neue Modelldateien: [(Pfad, liegt im Eingangsordner?)]. Was die Brücke schon kennt, zählt nicht."""
     known = set(KNOWN_MODELS)
     found = []
-    for surface, inbox in AUTO_INBOX.items():
+    for inbox in AUTO_INBOX.values():
         if os.path.isdir(inbox):
             for name in os.listdir(inbox):
                 path = os.path.join(inbox, name)
@@ -12874,7 +12873,7 @@ def modell_ersatz(blend):
 def enqueue_modell(data):
     """Aufnahmen rendern: data = {pfad, blend, aufnahmen: [{winkel, hoehe, abstand, licht}], hintergrund,
     ausblenden: [Objektnamen], format: "4:5"|"2:3"|"1:1"|"16:9", qualitaet: "schnell"|"fein"}."""
-    ordner, blend, _ = modell_quelle(data.get("pfad"), data.get("blend"))
+    _, blend, _ = modell_quelle(data.get("pfad"), data.get("blend"))
     blend, ersatz_aus = modell_ersatz(blend)
     aufnahmen = modell_aufnahmen_lesen(data)
     lang = 1280 if data.get("qualitaet") != "fein" else 1536

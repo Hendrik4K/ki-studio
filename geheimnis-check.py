@@ -101,7 +101,6 @@ def pruefe(pfad, daten, eigene):
     if VERBOTENE_NAMEN.search(pfad):
         treffer.append((0, "verbotener Dateiname"))
     binaer = b"\x00" in daten[:8000]
-    zeilen_start = None
 
     def zeile(pos):
         return daten.count(b"\n", 0, pos) + 1
