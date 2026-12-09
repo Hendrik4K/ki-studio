@@ -1268,7 +1268,7 @@ lights, ultra sharp, no logo.
 <summary><b>🪄 Qwen-Image 2.1 Turbo</b> · Qwen (Alibaba) · transparent images and editing · 14 GB VRAM</summary>
 <br>
 
-<p align="center"><img src="docs/demos/modelle/qwen-image-2-1-turbo.gif" width="100%" alt="Qwen-Image 2.1 Turbo: download, graphics card, prompt with the Transparent switch, an astronaut on the checkerboard, four film shots built from transparent layers (alien planet, alley at night, backlit meadow, full-moon night), three edits (moonlit night, red hat, new text), 10 topics and 50 own results on the image wall"></p>
+<p align="center"><img src="docs/demos/modelle/qwen-image-2-1-turbo.gif" width="100%" alt="Qwen-Image 2.1 Turbo: download, graphics card, prompt with the Transparent switch, an astronaut on the checkerboard, four film shots built from transparent layers (moon landing in the front yard, alley at night, child with soap bubbles moving from a car park into a wheat field, beach at sunset), three edits (moonlit night, woman with a red hat, new text), 10 topics and 50 own results on the image wall"></p>
 
 **Qwen-Image 2.1** comes from Alibaba's Qwen team and was released on 20 September 2026, the fast **Turbo** version on 9 October 2026. There is no technical report with an author list yet. The Turbo version is done in 8 steps.
 
@@ -1278,7 +1278,9 @@ It has **7 billion parameters**. Think of them as 7 billion tiny dials that were
 
 To create the same images on your own graphics card you need **14 GB of VRAM** (measured peak over 19 runs up to 2 MP; at 1 MP usually 9 to 11 GB). Your PC needs **17.4 GB** of free space for the download (model 7.3 · text encoder 9.4 · VAE 0.7).
 
-**What it is good for:** like a green screen in film. Background and figures are made separately and stacked as layers. In the GIF above every layer is a real Qwen image (background normal, figures and effects transparent, 26 to 33 s each at 1 MP). They were put together only by position and size, as in any image editor.
+**What it is good for:** like a green screen in film. Background and figures are made separately and stacked as layers. In the GIF above every layer is a real Qwen image (background normal, figures and effects transparent, 28 to 39 s each at 1 MP). They were put together only by position and size, as in any image editor. Because the figure is its own layer, you simply swap the background: the child first blows its soap bubbles in a car park, then in a wheat field.
+
+**What it cannot do:** cut out a finished photo. In our test only the sky became transparent; ground and house stayed. Changing clothes did not work either: in five tries, “Bild bearbeiten” (edit image) did not turn the man in the sweater (the “before” of the moon landing in the GIF) into an astronaut. So Qwen painted the astronaut fresh in the same pose. For cutting out, KI-Studio has the “Hintergrund entfernen” (remove background) tool.
 
 **Speed:** typically 30 s per image (1 MP, median of 10 images), a transparent 2 MP sticker in 48 s. Editing at 1 MP: 90 to 92 s.
 

@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import demo_gif as dg   # noqa: E402
 from demo_gif import (W, H, S, ORANGE, TEXT, GRAU, LIME, RAND, clamp, ease_out, ease_in, ease_back,  # noqa: E402
                       ease_io, mix, font, karte, setze, punkte, umbruch, runde_ecken)
-from PIL import Image, ImageDraw, ImageFilter  # noqa: E402
+from PIL import Image, ImageDraw, ImageFilter, ImageOps  # noqa: E402
 
 FPS = int(sys.argv[sys.argv.index("--fps") + 1]) if "--fps" in sys.argv else 10
 STUDIO = os.path.join(dg.AUSGABE, "studio")
@@ -262,39 +262,41 @@ MODELLE = {
         download=[("Modell", 7.3), ("Text-Encoder", 9.4), ("VAE", 0.7)],
         # gemessen 04.12. (19 Läufe über die Brücke, bis 2 MP): Spitze 15,0 GB auf der ganzen Karte, Desktop ~1,4 GB
         vram=14,
-        # Startbild (Hendrik 09.12.: statt Drache, Auswahl mir überlassen): der Astronaut, der in Schritt 6e als erste
-        # Ebene in den fremden Planeten fliegt. Schalter „Transparent“, 3:4, 1 MP, Seed 20261204, Prompt genau so
-        # gesendet (die Brücke übersetzt Qwen-Bilder nicht); 28 s vom Abschicken bis fertig (warm, 09.12.).
-        prompt="Ein Astronaut in einem schlichten, rein weißen Raumanzug ganz ohne Aufnäher, ganze Figur, seitlich, "
-               "geht nach rechts",
-        bild=("qwenimage21_00194_.png", 28, 8),
+        # Startbild (Hendrik 09.12.): der Astronaut, der in Schritt 6e auf dem Mond landet. Schalter „Transparent“, 3:4,
+        # 1 MP, Seed 20261204, Prompt genau so gesendet (die Brücke übersetzt Qwen-Bilder nicht); 33 s (warm, 09.12.).
+        prompt="Ein Astronaut in einem schlichten weißen Raumanzug ohne Aufnäher, mit Helm und goldenem Visier, steht "
+               "aufrecht rechts neben einer Fahnenstange mit einer schlichten hellgrünen Fahne, hält die Stange mit einer "
+               "Hand und hält die andere Hand grüßend an den Helm, ganze Figur, von der Seite leicht schräg",
+        bild=("qwenimage21_00208_.png", 33, 8),
         menues=[("Modell", ["Qwen-Image 2.1 Turbo", "FLUX 3 Klein", "Z-Image Turbo"], 0, "Modell wählen"),
                 # Format ohne eigene Pille, sonst verdeckt GENERATE „Transparent“
                 ("Qualität", ["1 MP", "2 MP"], 0, "1 MP"),
                 ("Transparent", ["Normal", "Transparent"], 1, "Normal")],
-        # Schritt 6e (Hendrik 09.12.): Film-Einstellungen aus Ebenen. Hintergrund normal (16:9), Ebenen transparent,
-        # alles 1 MP, Seed 20261204, echte Zeiten vom Abschicken bis fertig (09.12., Brücke, warm).
-        # Ebene: (Datei, Name, Sekunden, (Mitte x, Unterkante y, Höhe – Anteile des Filmbilds[, Helligkeit]))
+        # Schritt 6e (Hendrik 09.12.): Film-Einstellungen aus Ebenen, alles nur Qwen (kein Studio-Werkzeug). Hintergrund
+        # normal, Ebenen transparent, 1 MP, Seed 20261204, echte Zeiten vom Abschicken bis fertig (09.12., Brücke, warm).
+        # Ebene: (Datei, Name, Sekunden, (Mitte x, Unterkante y, Höhe – Anteile des Filmbilds[, Helligkeit[, Farbe]]))
+        # vorlage = Foto vorher (Hochformat, im Filmbild mittig); tausch = neuer Hintergrund, wenn die Ebenen drin sind.
+        # Qwen kann fertige Fotos nicht freistellen und zog dem Mann keinen Raumanzug an (5 Versuche, 09.12.): darum malt
+        # Qwen den Astronauten in derselben Pose neu, und das Kind entsteht gleich transparent.
         ebenen=dict(
             titel="Transparent mit Qwen-Image 2.1 Turbo", gruen="Transparent",
-            shots=[dict(name="Sci-Fi: fremder Planet", grund=("qwenimage21_00189_.png", 29),
-                        # Staub (qwenimage21_00192_) war im Bild kaum zu sehen → weggelassen
-                        ebenen=[("qwenimage21_00194_.png", "Astronaut", 28, (.45, .93, .55))]),
+            shots=[dict(name="Mondlandung im Vorgarten", vorlage=("qwenimage21_00195_.png", "Foto · normal", 28),
+                        grund=("qwenimage21_00197_.png", 34),
+                        ebenen=[("qwenimage21_00208_.png", "Astronaut", 33, (.52, .95, .80))]),
                    dict(name="Film noir: Gasse bei Nacht", grund=("qwenimage21_00184_.png", 31),
                         ebenen=[("qwenimage21_00160_.png", "Dampf", 28, (.33, .99, .72)),
                                 ("qwenimage21_00185_.png", "Detektiv", 28, (.60, .98, .62))]),
-                   dict(name="Sommerabend: Wiese im Gegenlicht", grund=("qwenimage21_00188_.png", 26),
-                        ebenen=[("qwenimage21_00176_.png", "Pusteblume", 32, (.28, 1.08, .95)),
-                                ("qwenimage21_00162_.png", "Seifenblase", 30, (.68, .80, .62))]),
-                   dict(name="Gruselnacht: Vollmond", grund=("qwenimage21_00186_.png", 27),
-                        ebenen=[("qwenimage21_00193_.png", "Fledermäuse", 28, (.60, .50, .30)),
-                                ("qwenimage21_00174_.png", "Kahler Baum", 33, (.22, 1.04, 1.0, .42))])]),
-        # Schritt 6q: drei echte Bearbeitungen (Bild bearbeiten, KI-Modell Qwen-Image 2.1 Turbo, 1 MP, 04.12.)
-        # (Quelle, Ergebnis, Befehl, Sekunden vom Abschicken bis fertig)
+                   dict(name="Seifenblasen: vom Parkplatz ins Kornfeld", grund=("qwenimage21_00210_.png", 34),
+                        ebenen=[("qwenimage21_00209_.png", "Kind mit Blasen", 39, (.5, 1.0, .92))],
+                        tausch=("qwenimage21_00199_.png", "Kornfeld", 33)),
+                   dict(name="Strand bei Sonnenuntergang", grund=("qwenimage21_00200_.png", 32),
+                        ebenen=[("qwenimage21_00211_.png", "Möwen", 28, (.56, .56, .40)),
+                                ("qwenimage21_00201_.png", "Muscheln", 33, (.30, 1.0, .30, .62, (1.08, .86, .72)))])]),
         bearbeiten3=dict(
             titel="Bearbeiten mit Qwen-Image 2.1 Turbo", gruen="Bearbeiten",
             liste=[("krea2_00556_.png", "bearbeiten_00073_.png", "Mach Nacht daraus", 92),
-                   ("qwenimage21_00131_.png", "bearbeiten_00074_.png", "Rote Mütze auf", 92),
+                   # Hendrik 09.12.: Frau statt Drache (Porträt Qwen 1 MP, Mütze 91 s vom Abschicken bis fertig)
+                   ("qwenimage21_00206_.png", "bearbeiten_00077_.png", "Rote Mütze auf", 91),
                    ("qwenimage21_00049_.png", "bearbeiten_00075_.png", "Text: MORGENROT", 90)]),
         # Hendriks 10 Themenbilder (Auswahlseite, seine Reihenfolge); Sekunden = gleicher Prompt + Seed am 04.12.
         vielfalt=dict(
@@ -2039,7 +2041,9 @@ EB_KX = EB_X - EB_W / 2 - EB_LUECKE - EB_KB / 2
 EB_Y = 304
 EB_START = 0.2
 EB_WECHSEL, EB_VORHER = 0.45, 0.75        # Hintergrund weich wechseln, dann steht er kurz allein
+EB_VORLAGE, EB_VORLAGE_AUS = 1.5, 0.55    # Foto vorher stehen lassen, dann weich in den neuen Hintergrund
 EB_KARTE, EB_FLUG, EB_PAUSE = 0.3, 0.75, 0.2
+EB_TAUSCH_PAUSE, EB_TAUSCH = 0.5, 0.8     # Hintergrund tauschen, wenn alle Ebenen drin sind
 EB_NACHHER = 1.3
 
 
@@ -2048,52 +2052,82 @@ def eb_kopf():
     return kopf_dauer(V["titel"], V["gruen"])
 
 
+def eb_zeiten(e):
+    """Zeitpunkte in einer Einstellung (ab ihrem Beginn): leerer Hintergrund steht, Ebenen beginnen, Tausch, Ende"""
+    z = {"grund": EB_WECHSEL + ((EB_VORLAGE + EB_VORLAGE_AUS) if e.get("vorlage") else 0)}
+    z["ebenen"] = z["grund"] + EB_VORHER
+    z["tausch"] = z["ebenen"] + len(e["ebenen"]) * (EB_KARTE + EB_FLUG + EB_PAUSE) + EB_TAUSCH_PAUSE
+    z["ende"] = (z["tausch"] + EB_TAUSCH if e.get("tausch") else z["tausch"] - EB_TAUSCH_PAUSE) + EB_NACHHER
+    return z
+
+
 def eb_takt(e):
-    return EB_WECHSEL + EB_VORHER + len(e["ebenen"]) * (EB_KARTE + EB_FLUG + EB_PAUSE) + EB_NACHHER
+    return eb_zeiten(e)["ende"]
 
 
 def eb_dauer():
     return eb_kopf() + EB_START + sum(eb_takt(e) for e in M["ebenen"]["shots"]) + ST_AUS
 
 
+def eb_grund(datei):
+    return Image.open(os.path.join(STUDIO, datei)).convert("RGB").resize((EB_W * S, EB_H * S), Image.LANCZOS)
+
+
 def eb_laden():
-    """je Einstellung: Hintergrund (RGB, Filmbild-Größe ×S) und Ebenen (RGBA, auf ihren Inhalt beschnitten,
-    schon auf Zielgröße), dazu die Zielposition im Filmbild"""
-    from PIL import ImageEnhance
+    """je Einstellung: Hintergrund (Filmbild-Größe ×S), Ebenen (RGBA, auf ihren Inhalt beschnitten, schon auf
+    Zielgröße) mit Zielposition, dazu Foto vorher (Hochformat mittig auf unscharfem, dunklem Grund) und Tausch-Grund"""
+    from PIL import ImageEnhance, ImageFilter
     D.ebenen = []
     for e in M["ebenen"]["shots"]:
-        bg = Image.open(os.path.join(STUDIO, e["grund"][0])).convert("RGB").resize((EB_W * S, EB_H * S), Image.LANCZOS)
+        bg = eb_grund(e["grund"][0])
         lagen = []
         for datei, _, _, (cx, unten, hoehe, *hell) in e["ebenen"]:
             m = Image.open(os.path.join(STUDIO, datei)).convert("RGBA")
             m = m.crop(m.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox())
-            if hell:
+            if hell:                          # an das Licht der Szene anpassen: dunkler und leicht eingefärbt
                 al = m.getchannel("A")
                 rgb = ImageEnhance.Brightness(m.convert("RGB")).enhance(hell[0])
-                rgb = Image.merge("RGB", [c.point(lambda v, k=k: int(v * k)) for c, k in zip(rgb.split(), (0.85, 0.92, 1.1))])
+                farbe = hell[1] if len(hell) > 1 else (0.85, 0.92, 1.1)
+                rgb = Image.merge("RGB", [c.point(lambda v, k=k: min(255, int(v * k))) for c, k in zip(rgb.split(), farbe)])
                 m = rgb.convert("RGBA"); m.putalpha(al)
             h = round(EB_H * S * hoehe); w = round(m.width * h / m.height)
             m = m.resize((w, h), Image.LANCZOS)
             lagen.append((m, EB_W * S * cx - w / 2, EB_H * S * unten - h))      # Bild, x, y im Filmbild (×S)
-        D.ebenen.append((bg, lagen))
+        vorlage = None
+        if e.get("vorlage"):
+            foto = Image.open(os.path.join(STUDIO, e["vorlage"][0])).convert("RGB")
+            vorlage = ImageEnhance.Brightness(
+                eb_grund(e["vorlage"][0]).filter(ImageFilter.GaussianBlur(18 * S))).enhance(0.45)
+            fw = round(foto.width * EB_H * S / foto.height)
+            vorlage.paste(foto.resize((fw, EB_H * S), Image.LANCZOS), ((EB_W * S - fw) // 2, 0))
+        tausch = eb_grund(e["tausch"][0]) if e.get("tausch") else None
+        D.ebenen.append(dict(bg=bg, lagen=lagen, vorlage=vorlage, tausch=tausch))
 
 
-def eb_filmbild(nr, n_drin):
-    """Hintergrund mit den ersten n_drin Ebenen, auf das Filmbild beschnitten"""
-    bg, lagen = D.ebenen[nr]
-    g = bg.convert("RGBA")
-    for m, x, y in lagen[:n_drin]:
+def eb_filmbild(nr, n_drin, grund=None):
+    """Hintergrund mit den ersten n_drin Ebenen"""
+    E = D.ebenen[nr]
+    g = (grund or E["bg"]).convert("RGBA")
+    for m, x, y in E["lagen"][:n_drin]:
         e = Image.new("RGBA", g.size, (0, 0, 0, 0)); e.paste(m, (int(x), int(y)), m)
         g = Image.alpha_composite(g, e)
     return g
 
 
-def eb_karte(m, name, sek, hervor):
-    """Ebenen-Karte: Schachbrett mit der Ebene, darunter Name und echte Zeit"""
+def eb_ende(nr):
+    E = D.ebenen[nr]
+    return eb_filmbild(nr, len(E["lagen"]), E["tausch"])
+
+
+def eb_karte(m, name, sek, hervor, deckend=False):
+    """Ebenen-Karte: Schachbrett mit der Ebene (deckend: Bild füllt die Karte), darunter Name und echte Zeit"""
     k = Image.new("RGBA", (EB_KB * S, (EB_KH + 30) * S), (0, 0, 0, 0))
     feld = schachbrett(EB_KB * S, EB_KH * S, 11 * S).convert("RGBA")
-    d0 = m.copy(); d0.thumbnail(((EB_KB - 16) * S, (EB_KH - 14) * S), Image.LANCZOS)
-    feld.alpha_composite(d0, ((feld.width - d0.width) // 2, (feld.height - d0.height) // 2))
+    if deckend:
+        feld = ImageOps.fit(m.convert("RGBA"), feld.size, Image.LANCZOS)
+    else:
+        d0 = m.copy(); d0.thumbnail(((EB_KB - 16) * S, (EB_KH - 14) * S), Image.LANCZOS)
+        feld.alpha_composite(d0, ((feld.width - d0.width) // 2, (feld.height - d0.height) // 2))
     k.paste(feld, (0, 0), runde_ecken(feld, 10 * S))
     d = ImageDraw.Draw(k)
     d.rounded_rectangle([0, 0, EB_KB * S - 1, EB_KH * S - 1], radius=10 * S, outline=mix(RAND, LIME, hervor),
@@ -2112,6 +2146,13 @@ def eb_schild(text_, farbe):
     d.rounded_rectangle([0, 0, k.width - 1, k.height - 1], radius=14 * S, fill=(16, 17, 19, 215))
     d.text((11 * S, 5 * S), text_, font=f, fill=farbe)
     return k
+
+
+def eb_zeile(text_, farbe, gr=15):
+    fz = font(gr, "Bold")
+    gt = Image.new("RGBA", (int(fz.getlength(text_)) + 8 * S, (gr + 11) * S), (0, 0, 0, 0))
+    ImageDraw.Draw(gt).text((4 * S, 3 * S), text_, font=fz, fill=farbe)
+    return gt
 
 
 def szene_ebenen(bild, s, t, T):
@@ -2133,11 +2174,11 @@ def szene_ebenen(bild, s, t, T):
     nr = 0
     while nr < len(shots) - 1 and r >= eb_takt(shots[nr]):
         r -= eb_takt(shots[nr]); nr += 1
-    e = shots[nr]
+    e, E, z = shots[nr], D.ebenen[nr], eb_zeiten(shots[nr])
     n = len(e["ebenen"])
     a = clamp((s - eb_kopf() - EB_START) / 0.4) * aus
     # Ablauf in dieser Einstellung
-    r_eb = r - EB_WECHSEL - EB_VORHER          # ab hier kommen die Ebenen
+    r_eb = r - z["ebenen"]
     schritt = EB_KARTE + EB_FLUG + EB_PAUSE
     drin = 0 if r_eb < 0 else min(n, int((r_eb + EB_PAUSE) // schritt))
     flug_i, flug_p = None, 0.0
@@ -2146,40 +2187,53 @@ def szene_ebenen(bild, s, t, T):
         if EB_KARTE <= u < EB_KARTE + EB_FLUG:
             flug_i, flug_p = j, ease_io((u - EB_KARTE) / EB_FLUG)
         drin = j if u < EB_KARTE + EB_FLUG else j + 1
-    film = eb_filmbild(nr, drin)
-    if nr > 0 and r < EB_WECHSEL:              # weich aus der fertigen vorigen Einstellung in den neuen Hintergrund
-        alt = eb_filmbild(nr - 1, len(shots[nr - 1]["ebenen"]))
-        film = Image.blend(alt, film, ease_io(r / EB_WECHSEL))
+    tausch_p = ease_io((r - z["tausch"]) / EB_TAUSCH) if e.get("tausch") else 0
+    vorlage_p = None                           # 1 = Foto vorher voll zu sehen
+    if E["vorlage"] is not None and r < z["grund"]:
+        vorlage_p = 1 - ease_io((r - (z["grund"] - EB_VORLAGE_AUS)) / EB_VORLAGE_AUS)
+    if vorlage_p == 1:
+        film = E["vorlage"].convert("RGBA")
+    else:
+        film = eb_filmbild(nr, drin)
+        if vorlage_p is not None:
+            film = Image.blend(E["vorlage"].convert("RGBA"), film, 1 - vorlage_p)
+        if tausch_p > 0:
+            film = Image.blend(film, eb_ende(nr), tausch_p)
+    if nr > 0 and r < EB_WECHSEL:              # weich aus der fertigen vorigen Einstellung in die neue
+        film = Image.blend(eb_ende(nr - 1), film, ease_io(r / EB_WECHSEL))
     rahmen = Image.new("RGBA", film.size, (0, 0, 0, 0))
     rahmen.paste(film, (0, 0), runde_ecken(film, 14 * S))
     setze(bild, rahmen, EB_X, EB_Y, 1, a)
-    # Name der Einstellung und Vorher/Nachher-Schild
-    fertig = drin >= n
-    f = font(20, "Bold")
-    titel = Image.new("RGBA", (int(f.getlength(e["name"])) + 8 * S, 32 * S), (0, 0, 0, 0))
-    ImageDraw.Draw(titel).text((4 * S, 3 * S), e["name"], font=f, fill=TEXT)
+    # Name der Einstellung, Vorher/Nachher-Schild, Zeile unter dem Bild
+    fertig = drin >= n and (not e.get("tausch") or tausch_p >= 1)
     a_t = a * (ease_io(r / EB_WECHSEL) if nr > 0 else 1)
+    titel = eb_zeile(e["name"], TEXT, 20)
     setze(bild, titel, EB_X - EB_W / 2 + titel.width / S / 2 - 4, EB_Y - EB_H / 2 - 20, 1, a_t)
     schild = eb_schild("Nachher" if fertig else "Vorher", LIME if fertig else ROT)
     setze(bild, schild, EB_X - EB_W / 2 + 14 + schild.width / S / 2, EB_Y - EB_H / 2 + 26, 1, a)
-    grund_txt = f"Hintergrund · normal · {e['grund'][1]} s"
-    fz = font(15, "Bold")
-    gt = Image.new("RGBA", (int(fz.getlength(grund_txt)) + 8 * S, 26 * S), (0, 0, 0, 0))
-    ImageDraw.Draw(gt).text((4 * S, 3 * S), grund_txt, font=fz, fill=GRAU)
+    if vorlage_p is not None and vorlage_p > 0.5:
+        unten = f"{e['vorlage'][1]} · {e['vorlage'][2]} s"
+    elif tausch_p > 0.5:
+        unten = f"Neuer Hintergrund · normal · {e['tausch'][2]} s"
+    else:
+        unten = f"Hintergrund · normal · {e['grund'][1]} s"
+    gt = eb_zeile(unten, GRAU)
     setze(bild, gt, EB_X + EB_W / 2 - gt.width / S / 2 + 4, EB_Y + EB_H / 2 + 18, 1, a_t)
-    # Ebenen-Karten links (untereinander mittig), die aktuelle leuchtet; die fliegende Ebene von der Karte ins Bild
+    # Karten links (untereinander mittig): Ebenen, beim Tausch dazu der neue Hintergrund; die aktuelle leuchtet
+    karten = [(E["lagen"][j][0], name, sek, z["ebenen"] + j * schritt, flug_i == j or (j == drin - 1 and not fertig
+              and not tausch_p), False) for j, (_, name, sek, _) in enumerate(e["ebenen"])]
+    if e.get("tausch"):
+        karten.append((E["tausch"], e["tausch"][1], e["tausch"][2], z["tausch"] - EB_KARTE, 0 < tausch_p < 1, True))
     hoch = EB_KH + 30 + 22
-    y0 = EB_Y - (n * hoch - 22) / 2 + (EB_KH + 30) / 2
-    for j, (datei, name, sek, _) in enumerate(e["ebenen"]):
-        st = EB_WECHSEL + EB_VORHER + j * schritt
+    y0 = EB_Y - (len(karten) * hoch - 22) / 2 + (EB_KH + 30) / 2
+    for j, (m, name, sek, st, an, deckend) in enumerate(karten):
         ein = clamp((r - st) / EB_KARTE)
         if ein <= 0:
             continue
-        hervor = 1.0 if (flug_i == j or (j == drin - 1 and not fertig)) else 0.35
-        m = D.ebenen[nr][1][j][0]
-        setze(bild, eb_karte(m, name, sek, hervor), EB_KX, y0 + j * hoch, 0.96 + 0.04 * ease_out(ein), a * ease_out(ein))
+        k = eb_karte(m, name, sek, 1.0 if an else 0.35, deckend)
+        setze(bild, k, EB_KX, y0 + j * hoch, 0.96 + 0.04 * ease_out(ein), a * ease_out(ein))
     if flug_i is not None:
-        m, x, y = D.ebenen[nr][1][flug_i]
+        m, x, y = E["lagen"][flug_i]
         kx, ky = EB_KX, y0 + flug_i * hoch - 15             # Mitte des Schachbretts der Karte
         k_sk = min((EB_KB - 16) * S / m.width, (EB_KH - 14) * S / m.height)
         zx = EB_X - EB_W / 2 + (x + m.width / 2) / S

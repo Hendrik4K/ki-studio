@@ -1268,7 +1268,7 @@ lights, ultra sharp, no logo.
 <summary><b>🪄 Qwen-Image 2.1 Turbo</b> · Qwen (Alibaba) · transparente Bilder und Bearbeiten · 14 GB VRAM</summary>
 <br>
 
-<p align="center"><img src="docs/demos/modelle/qwen-image-2-1-turbo.gif" width="100%" alt="Qwen-Image 2.1 Turbo: Download, Grafikkarte, Prompt mit Schalter Transparent, ein Astronaut auf dem Schachbrett, vier Film-Einstellungen aus durchsichtigen Ebenen (fremder Planet, Gasse bei Nacht, Wiese im Gegenlicht, Vollmondnacht), drei Bearbeitungen (Mondnacht, rote Mütze, neuer Text), 10 Themen und 50 eigene Ergebnisse auf der Bilderwand"></p>
+<p align="center"><img src="docs/demos/modelle/qwen-image-2-1-turbo.gif" width="100%" alt="Qwen-Image 2.1 Turbo: Download, Grafikkarte, Prompt mit Schalter Transparent, ein Astronaut auf dem Schachbrett, vier Film-Einstellungen aus durchsichtigen Ebenen (Mondlandung im Vorgarten, Gasse bei Nacht, Kind mit Seifenblasen vom Parkplatz ins Kornfeld, Strand bei Sonnenuntergang), drei Bearbeitungen (Mondnacht, Frau mit roter Mütze, neuer Text), 10 Themen und 50 eigene Ergebnisse auf der Bilderwand"></p>
 
 **Qwen-Image 2.1** kommt vom Qwen-Team von Alibaba und erschien am 20. September 2026, die schnelle **Turbo**-Fassung am 9. Oktober 2026. Einen technischen Bericht mit Autorenliste gibt es dazu bisher nicht. Die Turbo-Fassung ist in 8 Schritten fertig.
 
@@ -1278,7 +1278,9 @@ Es hat **7 Milliarden Parameter**. Das kann man sich vorstellen wie 7 Milliarden
 
 Damit du dieselben Bilder auf deiner Grafikkarte erzeugen kannst, brauchst du **14 GB VRAM** (gemessene Spitze bei 19 Läufen bis 2 MP, bei 1 MP meist 9 bis 11 GB). Für den Download braucht dein PC **17,4 GB** freien Platz (Modell 7,3 · Text-Encoder 9,4 · VAE 0,7).
 
-**Wofür das gut ist:** Wie beim Greenscreen im Film. Hintergrund und Figuren entstehen getrennt und werden als Ebenen übereinandergelegt. Im GIF oben sind alle Ebenen echte Qwen-Bilder (Hintergrund normal, Figuren und Effekte transparent, je 26 bis 33 s in 1 MP). Zusammengesetzt wurde nur mit Position und Größe, wie in jedem Bildprogramm.
+**Wofür das gut ist:** Wie beim Greenscreen im Film. Hintergrund und Figuren entstehen getrennt und werden als Ebenen übereinandergelegt. Im GIF oben sind alle Ebenen echte Qwen-Bilder (Hintergrund normal, Figuren und Effekte transparent, je 28 bis 39 s in 1 MP). Zusammengesetzt wurde nur mit Position und Größe, wie in jedem Bildprogramm. Weil die Figur ihre eigene Ebene ist, tauscht man den Hintergrund einfach aus: Das Kind pustet seine Seifenblasen erst auf dem Parkplatz, dann im Kornfeld.
+
+**Was es nicht kann:** Ein fertiges Foto freistellen. Im Test wurde dabei nur der Himmel durchsichtig, Boden und Haus blieben. Auch umziehen klappte nicht: Den Mann im Pulli (im GIF das „Vorher“ der Mondlandung) machte „Bild bearbeiten“ in fünf Versuchen nicht zum Astronauten. Den Astronauten hat Qwen darum in derselben Pose neu gemalt. Zum Freistellen gibt es im Studio das Werkzeug „Hintergrund entfernen“.
 
 **Tempo:** typisch 30 s je Bild (1 MP, Median aus 10 Bildern), ein transparenter Sticker in 2 MP in 48 s. Bearbeiten in 1 MP: 90 bis 92 s.
 
