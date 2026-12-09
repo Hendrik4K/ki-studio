@@ -343,6 +343,7 @@ import {
   useProjects,
 } from "./workshop-projects"
 import { VORLAGE_GENAU_PROMPT, TRY_ON, SCENE_DEFAULT, CLIP_DEFAULT, STUFEN_TEXT, LICHT_TEXT } from "@/lib/studio/prompt-texte"
+import { MODELL_KREA_2, MODELL_FLUX2_KLEIN, MODELL_WAN_5B, TOOL_CHARAKTER, TOOL_CHARAKTERKACHEL } from "@/lib/studio/modell-ids"
 
 /**
  * Fashion-Werkstatt: building blocks on a canvas, joined by dotted links that one draws from
@@ -535,7 +536,7 @@ const inLage = (lagen: PortLagen | undefined, id: string, i: number) =>
 const ausLage = (lagen: PortLagen | undefined) =>
   lagen?.["@aus"] ?? lagen?.modell ?? portY(0)
 
-const CLIP_MODEL = "local-wan-2.2-5b"
+const CLIP_MODEL = MODELL_WAN_5B
 
 /** "9:16", "16:9" or "1:1" – whichever fits the picture (the clip keeps its shape). */
 function aspectOf(url: string): Promise<string> {
@@ -2130,7 +2131,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       })
       return generate(
         block.id,
-        "local-krea-2",
+        MODELL_KREA_2,
         { source: [{ id: url, url, role: "source", kind: "image" }] },
         `${KREA_BASE} ${text}.`,
         true,
@@ -2152,7 +2153,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         done.push(
           await generate(
             block.id,
-            "local-krea-2",
+            MODELL_KREA_2,
             {
               source: [
                 {
@@ -2217,7 +2218,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         done.push(
           await generate(
             block.id,
-            "local-krea-2",
+            MODELL_KREA_2,
             {
               source: [
                 {
@@ -2449,7 +2450,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         krea
           ? await generate(
               block.id,
-              "local-krea-2",
+              MODELL_KREA_2,
               { source: [{ id: scharf, url: scharf, role: "source", kind: "image" }] },
               `${KREA_BASE} Krass inszenierter, fotorealistischer Mode-Shot mit echtem Licht, echter Haut, echten Haaren und echtem Stoff. ${text}.`,
               true,
@@ -2672,7 +2673,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             (einFoto ??
             (await generate(
               block.id,
-              "local-krea-2",
+              MODELL_KREA_2,
               {
                 source: [
                   { id: quelle, url: quelle, role: "source", kind: "image" },
@@ -3006,7 +3007,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           ki === "krea"
             ? await generate(
                 block.id,
-                "local-krea-2",
+                MODELL_KREA_2,
                 {
                   source: [
                     { id: raw[i], url: raw[i], role: "source", kind: "image" },
@@ -3097,7 +3098,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       done.push(
         await generate(
           block.id,
-          "local-krea-2",
+          MODELL_KREA_2,
           { source: [{ id: raw[i], url: raw[i], role: "source", kind: "image" }] },
           worte,
           true,
@@ -3176,7 +3177,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     patchBlock(active, block.id, { progress: "FLUX.2 Klein malt das Sheet" })
     const url = await generate(
       block.id,
-      "local-tool-charakter",
+      TOOL_CHARAKTER,
       {
         reference: references.map((u): MediaItem => ({
           id: u,
@@ -3295,7 +3296,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             : ""
         felder[f.id] = await generate(
           block.id,
-          "local-flux2-klein-4b",
+          MODELL_FLUX2_KLEIN,
           { reference: vorlagen(refs) },
           [
             // Runde 6: Hendrik's own words in «…» – the bridge translates only those
@@ -3320,7 +3321,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       const nr = amBlatt.indexOf(f.id)
       felder[f.id] = await generate(
         block.id,
-        "local-tool-charakterkachel",
+        TOOL_CHARAKTERKACHEL,
         { reference: vorlagen(bilder) },
         // Runde 5b V6: the field's own words go after its text (the bridge appends the prompt)
         f.motiv
@@ -3434,7 +3435,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       patchBlock(active, block.id, { progress: "ändert das Ambiente" })
       references[at] = await generate(
         block.id,
-        "local-flux2-klein-4b",
+        MODELL_FLUX2_KLEIN,
         { reference: [item(references[at])] },
         `Ändere das Bild @Bild1: ${change}. Der Ort, seine Gegenstände und die Perspektive bleiben sonst genau gleich.`,
         true,
@@ -3474,7 +3475,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
           })
           puppets[pose] = await generate(
             block.id,
-            "local-flux2-klein-4b",
+            MODELL_FLUX2_KLEIN,
             { reference: [item(pose)] },
             POSE_PUPPE_PROMPT,
             true,
@@ -3496,7 +3497,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       done.push(
         await generate(
           block.id,
-          "local-flux2-klein-4b",
+          MODELL_FLUX2_KLEIN,
           { reference: pictures.map(item) },
           [
             ...sentences,
@@ -3559,7 +3560,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
       done.push(
         await generate(
           block.id,
-          "local-krea-2",
+          MODELL_KREA_2,
           {
             source: [
               { id: views[i], url: views[i], role: "source", kind: "image" },
@@ -3947,7 +3948,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         const vorlagen = figur ? (block.referenzen ?? []).slice(0, 4) : []
         const url = await generate(
           block.id,
-          figur ? "local-flux2-klein-4b" : "local-krea-2",
+          figur ? MODELL_FLUX2_KLEIN : MODELL_KREA_2,
           vorlagen.length
             ? {
                 reference: vorlagen.map(

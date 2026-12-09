@@ -61,6 +61,7 @@ import {
   modellFelder,
 } from "@/lib/studio/modell-werte"
 import { VORLAGE_GENAU_PROMPT, LICHT_PROMPT, KREA_ECHT } from "@/lib/studio/prompt-texte"
+import { MODELL_KREA_2, TOOL_VEREDELN } from "@/lib/studio/modell-ids"
 
 /** The name of the AI that made a block's photos (from result.kiKey) – older results did not say
     which FLUX Klein it was. */
@@ -184,7 +185,7 @@ export function kiModell(
 ) {
   const krea = ki === "krea"
   const model = MODELS.find(
-    (m) => m.id === (krea ? "local-krea-2" : "local-tool-veredeln")
+    (m) => m.id === (krea ? MODELL_KREA_2 : TOOL_VEREDELN)
   )
   // FLUX 3 Klein keeps its 8 … 24 steps on the card (the catalog's „veredeln“ allows 2 … 24 for
   // FLUX.2 Klein since Runde 5d)

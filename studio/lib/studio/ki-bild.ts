@@ -3,6 +3,7 @@ import type { ModelEntry } from "@/generation/catalog"
 
 import type { FlowBlock } from "./fashion-flow"
 import type { PromptHilfeKey } from "./prompt-hilfe"
+import { MODELL_FLUX2_KLEIN } from "./modell-ids"
 
 /**
  * Baustein „KI-Bild mit Archiv“ (AI Studio, Hendrik 21.11.2026): a picture model paints a Person,
@@ -37,7 +38,7 @@ export type KiBildEintrag = {
 export const KI_BILD_ARCHIV_MAX = 12
 
 /** FLUX 3 Klein: takes up to four Referenzbilder (@Bild1 … @Bild4) */
-export const KI_BILD_STANDARD_MODELL = "local-flux2-klein-4b"
+export const KI_BILD_STANDARD_MODELL = MODELL_FLUX2_KLEIN
 
 export const KI_BILD_ARTEN: Record<
   KiBildArt,

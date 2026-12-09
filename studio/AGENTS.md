@@ -19,7 +19,7 @@ Einstieg für neue Sitzungen: `../HANDOFF.md`. Offene Aufräum-Vorschläge: `../
 - `generation/` – Verbindung zur Brücke: Server-Actions `actions.ts`, HTTP-Kunde `platform.ts`, Routen-Helfer
   `local-route.ts`, Modellkatalog `catalog/`, kleine Zustands-Speicher `stores/`.
 - `lib/studio/` – Logik ohne Oberfläche (Abläufe der Leinwand `fashion-flow.ts`, Shots, Licht, Kamera, Verlauf,
-  Projekte), dazu die gemeinsamen Helfer `helfer.ts` und die festen Prompts `prompt-texte.ts`.
+  Projekte), dazu die gemeinsamen Helfer `helfer.ts`, die festen Prompts `prompt-texte.ts` und die Modell-Kennungen `modell-ids.ts`.
 - `lib/server/` – Code nur für den Server (Herkunftsprüfung `herkunft.ts`, Claude-Konsole).
 
 ## Grenzen, die bleiben müssen

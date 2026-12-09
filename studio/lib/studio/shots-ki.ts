@@ -17,6 +17,7 @@ import {
 } from "./fashion-flow"
 import { KI_BILD_STANDARD_MODELL } from "./ki-bild"
 import { gueltigeWerte, kiWerteVon, modellFelder } from "./modell-werte"
+import { MODELL_KREA_2, TOOL_VEREDELN } from "./modell-ids"
 
 /**
  * Shots im AI Studio, Schritt 2 (Hendrik 21.11.2026): die Weiche „Blender-Modell | AI-Modell“.
@@ -183,7 +184,7 @@ export function shotsModell(block: Pick<FlowBlock, "shotsModell" | "shotsKi">) {
   const art = shotsModellArt(block)
   const ki = shotsKi(block)
   const krea = art === "blender" && ki === "krea"
-  const id = art === "ki" ? SHOTS_KI_MODELL : krea ? "local-krea-2" : "local-tool-veredeln"
+  const id = art === "ki" ? SHOTS_KI_MODELL : krea ? MODELL_KREA_2 : TOOL_VEREDELN
   const model = MODELS.find((m) => m.id === id)
   // FLUX.2 Klein is distilled: few steps (as in the Lichtstufen)
   const felder: Record<string, SettingField> | undefined =

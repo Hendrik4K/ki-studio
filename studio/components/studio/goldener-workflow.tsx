@@ -86,6 +86,7 @@ import {
 import { ModellEinstellungen } from "./modell-einstellungen"
 import { PromptFeld } from "./prompt-feld"
 import { GW_PROMPT } from "@/lib/studio/prompt-texte"
+import { MODELL_KREA_2, TOOL_VEREDELN } from "@/lib/studio/modell-ids"
 
 /**
  * The "Goldener Workflow" as blocks on the canvas (Hendrik 19.11.2026): Blender-Modell (a Vorlage of
@@ -955,21 +956,21 @@ async function kiFoto(url: string, a: GwAuswahl, block: FlowBlock): Promise<stri
   const foto =
     ki === "krea"
       ? await kiAuftragLaufen({
-          model: "local-krea-2",
+          model: MODELL_KREA_2,
           prompt: { text: `${krea.basis} ${prompt}` },
           media: quelle,
           settings: {
-            ...start("local-krea-2"), strength: krea.staerke, steps: krea.schritte, ...werte,
+            ...start(MODELL_KREA_2), strength: krea.staerke, steps: krea.schritte, ...werte,
             aspectRatio: a.render.format, resolution: `${mp} MP`,
           },
           translate: true,
         } as GenerationPlane, LICHT_KIS[ki].name)
       : await kiAuftragLaufen({
-          model: "local-tool-veredeln",
+          model: TOOL_VEREDELN,
           prompt: { text: prompt },
           media: quelle,
           settings: {
-            ...start("local-tool-veredeln"), naehe: naeheOfRealismus(realismus) ?? "nah", licht: "wie 3D",
+            ...start(TOOL_VEREDELN), naehe: naeheOfRealismus(realismus) ?? "nah", licht: "wie 3D",
             ...fluxVeredeln(ki, "normal"), ...werte, resolution: `${mp} MP`,
           },
           translate: true,
