@@ -31,13 +31,6 @@ export type SettingField =
   /** Seed (Hendrik 04.12.2026): eine feste ganze Zahl oder −1 = Zufall – `components/studio/seed-feld.tsx` */
   | { type: "seed"; default: number }
 
-export type PlatformPaths = {
-  text?: string
-  image?: string
-  firstLast?: string
-  reference?: string
-}
-
 /** Platform request: model path (appended to HF_API_BASE_URL) and JSON body. */
 export type PlatformRequest = { path: string; body: Record<string, unknown> }
 
@@ -54,9 +47,7 @@ export type ModelEntry = {
       Dauer als Schieberegler – Hendrik 08.12.2026): gelten immer, ohne Häkchen, und stehen
       nicht in „Alle Einstellungen“. */
   dockFixed?: string[]
-  /** Submit paths when the shared mapper is enough. Soul, Kling 3, and Seedance keep custom maps. */
-  paths?: PlatformPaths
-  /** Custom mapper; wins over `paths`. */
+  /** Maps a request to the bridge's path and body. Required in practice: without it `toPlatform` throws (no shared mapper any more). */
   toPlatform?: (plane: GenerationPlane) => PlatformRequest
   /** Brand file name in /public/model-icons (without .svg). */
   icon?: string

@@ -52,7 +52,7 @@ export function kindOf(file: File): AssetKind {
   return mediaKindFromMime(file.type)
 }
 
-/** Record a reference only after the Higgsfield storage upload succeeds. */
+/** Record a reference only after the upload to the bridge succeeds. */
 export async function uploadAsset(file: File): Promise<AssetLibraryItem> {
   const { url } = await uploadMedia(file)
   const item: AssetLibraryItem = {

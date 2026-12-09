@@ -176,7 +176,6 @@ export type {
   MediaRole,
   ModelEntry,
   ModelInfo,
-  PlatformPaths,
   PlatformRequest,
   Surface,
 } from "./types"
