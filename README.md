@@ -1839,7 +1839,7 @@ Lies zuerst WIEDERHERSTELLEN.md und MODELLE.md aus dem Repo. Prüfe zuerst nur u
 4. Schlag mir einen kleinen Anfang vor: ein Bildmodell (z. B. FLUX.2 Klein 4B) mit Text-Encoder und VAE.
    Nenne Größe und offizielle Quelle jeder Datei aus umgebungen/modelle-quellen.tsv, lade erst nach
    meinem OK und prüfe danach die SHA-256-Summe.
-5. Baue die Oberfläche (studio/.env.example nach studio/.env.local kopieren, pnpm install, pnpm build).
+5. Baue die Oberfläche (studio/.env.local wie in WIEDERHERSTELLEN.md anlegen, pnpm install, pnpm build).
 6. Starte alles mit ki-studio-start.sh und sag mir, wie ich das Studio im Browser öffne.
 Fasse keine anderen Ordner an und lade nichts aus inoffiziellen Quellen.
 ```

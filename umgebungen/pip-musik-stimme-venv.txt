@@ -1,4 +1,4 @@
-# musik/stimme-venv · Python 3.14.8
+# musik/stimme-venv · Python 3.14.10
 absl-py==2.5.1
 annotated-doc==0.0.5
 anyio==4.16.0
@@ -94,7 +94,6 @@ rocm-sdk-libraries==10.0.0
 safetensors==0.8.0
 scikit-learn==1.9.1
 scipy==1.18.0
-setuptools==84.2.1
 shellingham==1.5.4
 soundfile==0.14.0
 soupsieve==4.0.1

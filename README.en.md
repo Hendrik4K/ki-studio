@@ -1839,7 +1839,7 @@ First read WIEDERHERSTELLEN.md and MODELLE.md from the repo (they are in German)
 4. Suggest a small start: one image model (e.g. FLUX.2 Klein 4B) with text encoder and VAE.
    Name the size and official source of each file from umgebungen/modelle-quellen.tsv, only download after
    my OK and verify the SHA-256 checksum afterwards.
-5. Build the interface (copy studio/.env.example to studio/.env.local, pnpm install, pnpm build).
+5. Build the interface (create studio/.env.local as described in WIEDERHERSTELLEN.md, pnpm install, pnpm build).
 6. Start everything with ki-studio-start.sh and tell me how to open the studio in the browser.
 Don't touch any other folders and don't download anything from unofficial sources.
 ```
