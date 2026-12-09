@@ -7,6 +7,7 @@ import path from "node:path"
 import { NextResponse } from "next/server"
 
 import { failure, readBody } from "@/generation/local-route"
+import { anatomieErlaubt } from "@/lib/server/fsk18-figur"
 import { fremd } from "@/lib/server/herkunft"
 
 /**
@@ -503,8 +504,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     const stand = path.join(ARBEIT, `${id}.stand.json`)
     await fs.writeFile(
       auftragDatei,
-      // bedeckung_frei: only the server decides (never taken from the browser)
-      JSON.stringify({ ...auswahl, art, ausgabe: bild, bedeckung_frei: !SCHUTZ_FEST })
+      // bedeckung_frei and anatomie: only the server decides (never taken from the auswahl) – anatomie: the
+      // FSK-18 switch is off (its cookie, lib/server/fsk18-figur.ts), never with the protection fixed
+      JSON.stringify({
+        ...auswahl,
+        art,
+        ausgabe: bild,
+        bedeckung_frei: !SCHUTZ_FEST,
+        anatomie: await anatomieErlaubt(),
+      })
     )
     const kind = spawn(
       "python3",

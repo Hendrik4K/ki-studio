@@ -5,6 +5,7 @@ import {
   istProfessorinDatei,
   profAusblenden,
 } from "@/lib/studio/professorin-kleidung"
+import { anatomieFigurPruefen } from "@/lib/server/fsk18-figur"
 import { desktopErlaubt } from "@/lib/studio/zugang-anfrage"
 
 /**
@@ -29,8 +30,10 @@ export const dynamic = "force-dynamic"
 const SCHUTZ_FEST =
   Boolean(process.env.KI_ZUGANG) || process.env.KI_SCHUTZ_FEST === "1"
 
-/** Die Professorin: was sie weglässt, folgt ihren Regeln, bevor Blender es bekommt (wie actions.ts) */
-function mitKleidungsRegeln(body: Record<string, unknown>) {
+/** Die Professorin: was sie weglässt, folgt ihren Regeln, bevor Blender es bekommt (wie actions.ts).
+    FSK-18 (09.12.2026): eine Figur mit Anatomie-Teilen nur bei ausgeschaltetem Schutz. */
+async function mitKleidungsRegeln(body: Record<string, unknown>) {
+  await anatomieFigurPruefen(body.blend)
   if (!istProfessorinDatei(body.blend) || !Array.isArray(body.ausblenden))
     return body
   const liste = body.ausblenden.filter(
@@ -66,7 +69,7 @@ export async function POST(request: Request) {
           "Die Speed-Vorschau geht nur direkt am Bildschirm von kiste."
         )
       return antwort(
-        await client.modelGlb(mitKleidungsRegeln(objekt(daten.body)))
+        await client.modelGlb(await mitKleidungsRegeln(objekt(daten.body)))
       )
     }
     if (art === "start" || art === "pruefen") {
@@ -76,7 +79,7 @@ export async function POST(request: Request) {
         )
       return antwort(
         art === "start"
-          ? await client.liveStart(mitKleidungsRegeln(objekt(daten.body)))
+          ? await client.liveStart(await mitKleidungsRegeln(objekt(daten.body)))
           : await client.modelCheck(objekt(daten.body))
       )
     }

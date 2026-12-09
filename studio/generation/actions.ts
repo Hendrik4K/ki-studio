@@ -28,6 +28,7 @@ import { createPlatformClient } from "./platform"
 import { statusFault } from "./status-fault"
 import type { StatusResult } from "./platform"
 import { toPlatform } from "./to-platform"
+import { anatomieFigurPruefen } from "../lib/server/fsk18-figur"
 import { desktopErlaubt } from "../lib/studio/zugang-anfrage"
 import {
   istProfessorinDatei,
@@ -678,9 +679,11 @@ const SCHUTZ_FEST =
 /** Die Professorin (21.11.2026): what she leaves out follows her rules before Blender gets it – the
     bikini bottom stays, the bikini top or the jacket stays, with the protection fixed also jacket and
     trousers (lib/studio/professorin-kleidung.ts). Blender keeps to the same rules again. */
-function mitKleidungsRegeln(
+async function mitKleidungsRegeln(
   body: Record<string, unknown>
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
+  // FSK-18 (09.12.2026): a figure with anatomy parts only while the protection is off
+  await anatomieFigurPruefen(body.blend)
   if (!istProfessorinDatei(body.blend) || !Array.isArray(body.ausblenden))
     return body
   const liste = body.ausblenden.filter(
@@ -730,7 +733,7 @@ export async function chooseBlenderModelFolder(
 export async function startBlenderModel(body: unknown): Promise<unknown> {
   return said(async () => {
     await nurVorOrt()
-    return (await localClient()).modelRender(mitKleidungsRegeln(bodyOf(body)))
+    return (await localClient()).modelRender(await mitKleidungsRegeln(bodyOf(body)))
   })
 }
 
@@ -754,7 +757,7 @@ export async function cancelBlenderModel(id: unknown): Promise<unknown> {
 export async function openSceneCopy(body: unknown): Promise<unknown> {
   return said(async () => {
     await nurVorOrt()
-    return (await localClient()).sceneCopyOpen(mitKleidungsRegeln(bodyOf(body)))
+    return (await localClient()).sceneCopyOpen(await mitKleidungsRegeln(bodyOf(body)))
   })
 }
 

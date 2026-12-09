@@ -53,7 +53,8 @@ BOOT_FIX = "data/Chrryt/Number 08 Outfit/CHT Number 08 Body/Morphs/Chrryt/Number
 KERN = ("figur", "kleidung", "haar", "haarfarbe", "kleidung_farbe", "augen", "naegel",  # was eine gebaute Figur ausmacht
         "brauen", "lippen", "makeup", "lidstrich", "kopf", "koerper", "schichten", "abstand_mm", "stoff",
         "brauenform", "feinregler",  # K4 (21.11.2026): Brauen-Stil, Feinregler (daz_feinregler.py)
-        "grundierung", "rouge", "lidschatten")  # 22.11.2026: Make-up in Einzelteilen
+        "grundierung", "rouge", "lidschatten",  # 22.11.2026: Make-up in Einzelteilen
+        "anatomie")  # 09.12.2026: Anatomie-Teile bei ausgeschaltetem FSK-18-Schutz (anatomie_teile)
 AUSSEHEN = os.path.join(HIER, "aussehen.json")
 START = time.time()
 
@@ -240,6 +241,84 @@ def schichten_von(auftrag, kleidung):
     return fertig
 
 
+# FSK-18-Schutz aus (09.12.2026, Hendrik): die Figur bekommt ihre Anatomie-Teile (Geografts von Genesis 9), soweit die
+# Bibliothek sie hat – erst die eigenen der Figur (Eight: „CHT Eight 9 Anatomical Elements Female“), sonst die
+# allgemeinen von DAZ („Genesis 9 Anatomical Elements …“), passend zur Grundform. Ein Teil zählt nur, wenn auch seine
+# Geometrie (data/…/*.dsf) da ist – sonst bleibt die Figur glatt und dieselbe Datei wie mit Schutz. Mit Schutz (und
+# immer in der Professor-Fassung und auf kiste) kommt nichts davon ins Rezept. Gebaute Figuren mit Anatomie heißen
+# „…-a18.blend“ (auch „…-a18-HD.blend“): das Studio gibt sie bei eingeschaltetem Schutz nicht heraus.
+ANATOMIE = "People/Genesis 9/Anatomy"
+ANATOMIE_MARKE = "-a18"
+
+
+def bibliothek_datei(rel):
+    """Relativer DAZ-Pfad (auch „/data/Daz%203D/…“) → echte Datei, Groß-/Kleinschreibung egal; None, wenn sie fehlt."""
+    from urllib.parse import unquote
+    pfad = os.path.realpath(INHALT)
+    for teil in [t for t in unquote(rel).replace("\\", "/").split("/") if t]:
+        if teil == "..":
+            return None
+        try:
+            treffer = [e for e in os.listdir(pfad) if e.lower() == teil.lower()]
+        except OSError:
+            return None
+        if not treffer:
+            return None
+        pfad = os.path.join(pfad, teil if teil in treffer else treffer[0])
+    return pfad if os.path.isfile(pfad) else None
+
+
+def duf_lesen(pfad):
+    import gzip
+    try:
+        with open(pfad, "rb") as fh:
+            roh = fh.read()
+        return json.loads(gzip.decompress(roh) if roh[:2] == b"\x1f\x8b" else roh)
+    except (OSError, ValueError):
+        return None
+
+
+def geometrie_da(duf):
+    """Hat die Bibliothek die Geometrie, die die .duf lädt? (Formen, UV-Sätze und Texturen zählen nicht.)"""
+    daten = duf_lesen(duf)
+    if not isinstance(daten, dict):
+        return False
+    urls = {str(n.get("url", "")).split("#")[0] for n in daten.get("scene", {}).get("nodes", []) if isinstance(n, dict)}
+    netze = [u for u in urls if u.lower().startswith("/data/") and u.lower().endswith(".dsf")]
+    return bool(netze) and all(bibliothek_datei(u) for u in netze)
+
+
+def anatomie_teile(figur_rel):
+    """Die Anatomie-.duf für diese Figur (relativ zur Bibliothek) – [] wenn keine vollständig da ist."""
+    figur = bibliothek_datei(figur_rel)
+    wurzel = os.path.join(INHALT, ANATOMIE)
+    if not figur or not os.path.isdir(wurzel):
+        return []
+    from daz_bibliothek import geschlecht_von
+    geschlecht = geschlecht_von(figur)
+    stamm = os.path.basename(figur)[:-4].lower()
+    for weg in (" feminine", " masculine", " for genesis 9"):
+        stamm = stamm.replace(weg, "")
+    kandidaten = []
+    for ort, unter, dateien in os.walk(wurzel):
+        unter[:] = [u for u in unter if u.lower() != "materials"]  # Material-Presets sind keine Teile
+        kandidaten += [os.path.join(ort, d) for d in sorted(dateien)
+                       if d.lower().endswith(".duf") and "anatomical elements" in d.lower()]
+
+    def passt(pfad):
+        name = os.path.basename(pfad).lower()
+        art = "w" if "female" in name or "feminine" in name else "m" if "male" in name or "masculine" in name else ""
+        return not geschlecht or not art or art == geschlecht
+
+    eigene = [k for k in kandidaten if os.path.basename(k).lower().startswith(stamm + " ") and passt(k)]
+    allgemein = [k for k in kandidaten if os.path.basename(k).lower().startswith("genesis 9 ") and passt(k)]
+    for gruppe in (eigene, allgemein):
+        da = [k for k in gruppe if geometrie_da(k)]
+        if da:
+            return [os.path.relpath(k, INHALT).replace(os.sep, "/") for k in da]
+    return []
+
+
 def rezept_von(auftrag):
     """Das Rezept für daz_figur.py – mit den Kniffen, die bekannte Kombinationen brauchen."""
     kleidung = list(auftrag.get("kleidung") or [])
@@ -264,6 +343,10 @@ def rezept_von(auftrag):
         brauen = BRAUEN % BRAUEN_FARBE.get(farbe, "Brown")
         if os.path.isfile(os.path.join(INHALT, brauen)):
             rezept["material_ersatz"] = {"Eyebrows_Primary": brauen, "Eyebrows_Secondary": brauen}
+    if auftrag.get("anatomie") is True and auftrag.get("bedeckung_frei") is True:
+        teile = anatomie_teile(auftrag["figur"])
+        if teile:
+            rezept["anatomie"] = teile
     hose = any("Number 08 Body" in k or "Number 08 Outfit" in k for k in kleidung)
     if hose and any("Bootooth" in k for k in kleidung) and os.path.isfile(os.path.join(INHALT, BOOT_FIX)):
         rezept["zusatzformen"] = [{"objekt": "CHT Number 08 Body", "datei": BOOT_FIX, "wert": 1}]  # Hose in die Stiefel
@@ -284,7 +367,8 @@ def figur_datei(auftrag, stand_datei, protokoll):
                 return os.path.join(BLENDER, datei[:-12] + ".blend")
             if basis is None and json.dumps({k: alt.get(k) for k in KERN if k != "stoff"}, sort_keys=True) == ohne_stoff:
                 basis = os.path.join(BLENDER, datei[:-12] + ".blend")
-    name = "gw-" + "".join(c for c in rezept["name"] if c.isalnum())[:24] + "-" + hashlib.sha1(kern.encode()).hexdigest()[:8]
+    name = "gw-" + "".join(c for c in rezept["name"] if c.isalnum())[:24] + "-" + hashlib.sha1(kern.encode()).hexdigest()[:8] \
+        + (ANATOMIE_MARKE if rezept.get("anatomie") else "")
     ziel = os.path.join(BLENDER, name + ".blend")
     rezept_pfad = os.path.join(BLENDER, name + ".rezept.json")
     with open(rezept_pfad, "w", encoding="utf-8") as fh:
