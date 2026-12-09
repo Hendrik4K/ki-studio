@@ -3453,12 +3453,14 @@ SHOT_MISCHUNG_NAH_REF = ("Image 2 is only a face reference: give the person in i
 SHOT_MISCHUNG_STOFF = ("The suit is real tailored matte wool fabric with a fine woven pinstripe texture, natural soft "
                        "folds and creases at elbows, waist and knees, realistic seams and stitching, no plastic or "
                        "satin sheen. ")
-# Ausschnitte als Anteile (links, oben, rechts, unten) – getestet an 1024er-Bildern
-SHOT_MISCHUNG_REF_ENG = (0.24, 0.02, 0.76, 0.70)           # Fotomodell-Gesicht für Gesicht 35°, Kette, Hand
-SHOT_MISCHUNG_REF_SEHRENG = (0.29, 0.04, 0.71, 0.64)       # … für „Gesicht vorne“ (auf 700 px), Haar bis Kinn (09.12.2026)
-SHOT_MISCHUNG_VORNE_RENDER = (0.0, 0.0, 1.0, 1.0)  # „Gesicht vorne“: Render ganz (schon eng), auf 1024 px
-SHOT_MISCHUNG_VORNE_FREI = (0.10, 0.0, 0.90, 1.0)          # … danach freigestellt: Kopf mit Kinn und Hals
-SHOT_MISCHUNG_VORNE_AUSBLENDEN = (0.84, 0.97)              # … Schultern weich ausblenden (Anteile der Höhe, 09.12.2026)
+# Gesichter von der Seite: die Blender-Haare zeigen sonst eine harte Kante am Ansatz (09.12.2026, zusammen mit Nähe „locker“)
+SHOT_MISCHUNG_HAAR = ("Her hair is real human hair, smoothly combed back into a neat ponytail, soft natural fine strands, "
+                      "a clean natural hairline, no visible hair edge, no spiky or stubbly strands. ")
+# Ränder um den gefundenen Kopf (Anteile von Kopfbreite bzw. -höhe): seitlich, oben, unten – Hendrik 09.12.2026:
+# keine festen Ausschnitte mehr, damit es auch mit verschobener Kamera passt
+SHOT_MISCHUNG_REF_SEHRENG = (0.0, 0.0, 0.06)   # Fotomodell-Gesicht für „Gesicht vorne“: Haar bis Kinn
+SHOT_MISCHUNG_REF_ENG = (0.1, 0.03, 0.18)      # … für Gesicht 35°
+SHOT_MISCHUNG_VORNE_FREI = (0.15, 0.0, 0.35)   # „Gesicht vorne“ freigestellt: Kopf mit Hals, ab dem Hals ausgeblendet
 SHOT_MISCHUNG_LISTE = os.path.join(OUTPUT_DIR, "studio", "shot-mischung.json")  # Bilder, die schon Mischung sind
 
 
@@ -3508,6 +3510,49 @@ def shot_ausschnitt(pfad, kasten, name, breite=None, ausblenden=None):
     return ziel
 
 
+def kopf_kasten(pfad):
+    """Kopf in einem freigestellten Bild als Anteile (links, oben, rechts, hals): oben der Scheitel, unten die
+    schmalste Stelle des Umrisses unter dem Kinn (vor den Schultern). Ohne Gesichtserkenner, nur über die Breite
+    des Umrisses je Zeile – trägt für Fotomodell und „Gesicht vorne“, wo die Figur ungefähr von vorne steht."""
+    from PIL import Image
+    with Image.open(pfad) as im:
+        maske = im.getchannel("A").point(lambda v: 255 if v > 128 else 0)
+    w, h = maske.size
+    px = maske.load()
+    zeilen = []
+    for y in range(h):
+        xs = [x for x in range(0, w, 2) if px[x, y]]
+        zeilen.append((xs[0], xs[-1]) if xs else None)
+    oben = next((y for y, z in enumerate(zeilen) if z), None)
+    if oben is None:
+        return None
+    breit, hals, enge = 0, None, None
+    for y in range(oben, h):
+        if not zeilen[y]:
+            continue
+        b = zeilen[y][1] - zeilen[y][0]
+        if enge is None:
+            if b > breit:
+                breit = b
+            elif b < 0.75 * breit and y - oben > 0.5 * breit:  # unter dem Kinn wird der Umriss schmal
+                enge, hals = b, y
+        elif b < enge:
+            enge, hals = b, y
+        elif b > 1.1 * breit:  # Schultern
+            break
+    kopf = sorted((z[0] + z[1]) / 2 for z in zeilen[oben:hals or h] if z)
+    mitte = kopf[len(kopf) // 2]
+    return ((mitte - breit / 2) / w, oben / h, (mitte + breit / 2) / w, (hals or h) / h)
+
+
+def kopf_rahmen(kopf, rand):
+    """Ausschnitt um den Kopf (Anteile) mit Rand (seitlich, oben, unten) in Anteilen der Kopfbreite bzw. -höhe."""
+    links, oben, rechts, hals = kopf
+    b, hoehe = rechts - links, hals - oben
+    return (max(0.0, links - rand[0] * b), max(0.0, oben - rand[1] * hoehe),
+            min(1.0, rechts + rand[0] * b), min(1.0, hals + rand[2] * hoehe))
+
+
 def shot_mischung_prompt(s, vorne):
     """Englischer Text eines Platzes in der Mischung."""
     if vorne:
@@ -3519,6 +3564,8 @@ def shot_mischung_prompt(s, vorne):
         return vorspann + SHOT_MISCHUNG_GANZ_REF + SHOT_MISCHUNG_STOFF + SHOT_MISCHUNG_FIGUR
     if s["art"] == "fuesse":
         return vorspann + SHOT_MISCHUNG_GANZ_REF + SHOT_MISCHUNG_FIGUR
+    if s["art"] == "gesicht":
+        return vorspann + SHOT_MISCHUNG_HAAR + SHOT_MISCHUNG_NAH_REF + SHOT_MISCHUNG_FIGUR
     return vorspann + SHOT_MISCHUNG_NAH_REF + SHOT_MISCHUNG_FIGUR
 
 
@@ -3682,8 +3729,17 @@ def run_shot_blatt(job, shots, figur, titel):
                 if not voll:
                     state["status"] = "canceled"
                     return
-                modell = {"voll": voll, "eng": shot_ausschnitt(voll, SHOT_MISCHUNG_REF_ENG, "fotomodell-eng"),
-                          "sehreng": shot_ausschnitt(voll, SHOT_MISCHUNG_REF_SEHRENG, "fotomodell-sehreng", 700)}
+                state["schritt"] = "Fotomodell: Kopf suchen …"
+                umriss = comfy_run_file(job, cutout_workflow({"source_image_url": pattern_link(voll)}, False),
+                                        "Fotomodell freistellen")
+                if not umriss:
+                    state["status"] = "canceled"
+                    return
+                kopf = kopf_kasten(umriss) or (0.3, 0.05, 0.7, 0.6)
+                modell = {"voll": voll,
+                          "eng": shot_ausschnitt(voll, kopf_rahmen(kopf, SHOT_MISCHUNG_REF_ENG), "fotomodell-eng"),
+                          "sehreng": shot_ausschnitt(voll, kopf_rahmen(kopf, SHOT_MISCHUNG_REF_SEHRENG),
+                                                     "fotomodell-sehreng", 700)}
                 if job["id"] in canceled:
                     state["status"] = "canceled"
                     return
@@ -3696,10 +3752,14 @@ def run_shot_blatt(job, shots, figur, titel):
                         # der Shot-Planer rendert „Gesicht vorne“ schon eng um den Kopf (Rahmen 84–100 %); nur
                         # auf 1024 px bringen – ein zweiter Zuschnitt ließ nur Stirn und Augen übrig (08.12.2026)
                         veredeln["source_image_url"] = pattern_link(shot_ausschnitt(
-                            s["bild"], SHOT_MISCHUNG_VORNE_RENDER, "gesicht-vorne-eng", 1024))
+                            s["bild"], (0.0, 0.0, 1.0, 1.0), "gesicht-vorne-eng", 1024))
+                    # Gesichter bekommen den Kopf des Fotomodells, alles andere das ganze Bild – Kette und Hand
+                    # sehen dort auch Anhänger und Haut (09.12.2026)
                     ref = (modell["sehreng"] if ist_vorne else
-                           modell["voll"] if s["art"] in ("ganz", "fuesse") else modell["eng"])
+                           modell["eng"] if s["art"] == "gesicht" else modell["voll"])
                     veredeln["reference_image_urls"] = [pattern_link(ref)]
+                    if s["art"] == "gesicht" and not ist_vorne:
+                        veredeln["naehe"] = "locker"  # etwas weiter weg vom Render: keine Haarkante, keine Kieferfalte
                 ki = comfy_run_file(job, edit_workflow("veredeln", veredeln, False), f"{s['name']} veredeln")
                 if not ki:
                     state["status"] = "canceled"
@@ -3718,9 +3778,10 @@ def run_shot_blatt(job, shots, figur, titel):
                 if not frei:
                     state["status"] = "canceled"
                     return
-                if ist_vorne:  # Kopf mit weich ausgeblendetem Hals
-                    frei = shot_ausschnitt(frei, SHOT_MISCHUNG_VORNE_FREI, "gesicht-vorne-frei",
-                                           ausblenden=SHOT_MISCHUNG_VORNE_AUSBLENDEN)
+                kopf = kopf_kasten(frei) if ist_vorne else None
+                if kopf:  # Kopf mit weich ausgeblendetem Hals
+                    kasten = kopf_rahmen(kopf, SHOT_MISCHUNG_VORNE_FREI)
+                    frei = shot_ausschnitt(frei, kasten, "gesicht-vorne-frei", ausblenden=(kopf[3], kasten[3]))
                 s["frei"] = frei
             protokoll.append((s, prompt, englisch))
         state["schritt"] = "setzt das Blatt zusammen …"
