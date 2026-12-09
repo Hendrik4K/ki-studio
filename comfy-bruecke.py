@@ -7990,7 +7990,9 @@ def life_sign():
 
 kiste_gestartet = {"zeit": 0.0}
 # so viel Grafikspeicher brauchen die großen Modelle auf kiste (GB, mit etwas Luft)
-KISTE_BEDARF_GB = {"labor/flux2-dev": 38, "labor/wan-2.2-14b": 30, "labor/ltx-2.5": 34, "labor/minimax-h3": 44,
+# MiniMax H3: 40 statt 44 (09.12.2026, Hendriks Ja) – gemessen ~41 GB Spitze, ComfyUI lagert aus; mit 44 + 1,5 GB Luft
+# startete H3 auf der 45-GB-Karte nie, sobald andere 0,8 GB belegen.
+KISTE_BEDARF_GB = {"labor/flux2-dev": 38, "labor/wan-2.2-14b": 30, "labor/ltx-2.5": 34, "labor/minimax-h3": 40,
                    # gemessen 21.11.2026: Video freistellen (BiRefNet) 8,3 GB, Schärfer (SeedVR2, 5 s → 1080p) 24 GB
                    "labor/tool/video-freistellen": 10, "labor/tool/schaerfer": 26}
 
