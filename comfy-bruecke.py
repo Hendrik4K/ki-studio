@@ -4899,6 +4899,12 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
+def ffprobe_dauer(path):
+    """Länge einer Ton-/Videodatei in Sekunden als Text (leer, wenn ffprobe sie nicht lesen kann)."""
+    return subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                          capture_output=True, text=True).stdout.strip()
+
+
 # Fashion-Werkstatt: die Abläufe (Seitenleiste, Bausteine, Verbindungen, Einstellungen) liegen hier im KI-Studio,
 # nicht im Browser – so sieht jeder Browser und jedes Fenster dieselben. Das Studio schickt den ganzen Stand.
 ABLAEUFE_FILE = os.path.join(STUDIO_DIR, "werkstatt-ablaeufe.json")
@@ -10501,8 +10507,7 @@ def run_vocals(request_id, options):
             os.remove(fertig)
             state.update(status="canceled", schritt="abgebrochen")
             return
-        info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
-                               fertig], capture_output=True, text=True).stdout.strip()
+        info = ffprobe_dauer(fertig)
         os.makedirs(kind_folder("vocals"), exist_ok=True)
         ablage = os.path.join(kind_folder("vocals"), f"{stamp[:16].replace('_', ' ')} {vocals_title(options['text'])}.wav")
         ablage = publish(fertig, ablage)
@@ -11254,8 +11259,7 @@ def run_musik(request_id, song):
         if request_id in canceled:
             os.remove(path)
             raise MusikAbbruch()
-        info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
-                              capture_output=True, text=True).stdout.strip()
+        info = ffprobe_dauer(path)
         entry = {"id": stamp, "erstellt": time.time(), "gruppe": song["gruppe"], "version": song["version"],
                  "titel": song["titel"], "prompt": song["prompt"], "stil": song["stil"],
                  "lyrics": "" if song["instrumental"] else str(planned.get("lyrics") or lyrics),
@@ -11841,8 +11845,7 @@ def musik_tool(*args, timeout=900):
 def media_add(path, name, kind, source="", parent=""):
     """Datei gehört jetzt dem Studio (liegt schon unter MUSIK_MEDIA)."""
     media_id = os.path.splitext(os.path.basename(path))[0]
-    info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
-                          capture_output=True, text=True).stdout.strip()
+    info = ffprobe_dauer(path)
     entry = {"id": media_id, "name": safe_name(name, 80) or "Medium", "art": kind, "sekunden": round(float(info or 0), 3),
              "quelle": source, "eltern": parent, "erstellt": time.time()}
     write_json(os.path.join(MUSIK_MEDIA, f"{media_id}.json"), entry)
@@ -12022,8 +12025,7 @@ def studio_export(data):
                            path], capture_output=True, text=True, timeout=600)
     if done.returncode != 0:
         raise ValueError("Die Abmischung ließ sich nicht speichern.")
-    info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
-                          capture_output=True, text=True).stdout.strip()
+    info = ffprobe_dauer(path)
     daten = project.get("daten", {})
     entry = {"id": stamp, "erstellt": time.time(), "gruppe": uuid.uuid4().hex[:12], "version": "",
              "titel": safe_name(data.get("titel"), 80) or project["name"], "prompt": "",
@@ -12178,8 +12180,7 @@ def run_take(request_id, beat, song, name):
         wav = os.path.join(work, "beat.wav")
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", beat, "-ac", "2", "-ar", "48000", wav], check=True,
                        capture_output=True, timeout=300)
-        seconds = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
-                                        wav], capture_output=True, text=True).stdout.strip() or 0)
+        seconds = float(ffprobe_dauer(wav) or 0)
         measured = musik_tool("tempo", wav, str(song["bpm"] or 0))
         song.update(bpm=int(round(measured["bpm"])), sekunden=int(min(max(seconds, 10), MUSIK_MAX_SECONDS)),
                     seed=random.randint(0, 2 ** 31 - 1), gruppe="", version="", titel="", ordner="")
