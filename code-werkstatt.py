@@ -82,6 +82,14 @@ MODELLE = [
     {"name": "gpt-oss:20b", "titel": "gpt-oss 20B", "gb": 13, "ctx": 32768, "zeichen": 70_000, "stufen": True,
      "bedarf_gb": 14.5,
      "info": "OpenAI, größer und passt nur knapp in die Karte – daher mit kleinerem Gedächtnis."},
+    # KI-Kiste (W7900, 48 GB): die dort installierten Code-Modelle. Hinten angehängt, damit am PC alles bleibt, wie es
+    # war; auf kiste ist keins der oberen installiert, dort ist das erste hiervon der Standard.
+    {"name": "qwen3.6:27b-coding", "titel": "Qwen3.6 27B Coding", "gb": 17.4, "ctx": 32768, "zeichen": 90_000,
+     "bedarf_gb": 22, "info": "Alibaba, Allround-Modell mit Coding-Schwerpunkt (27,3 Mrd.). Auf der KI-Kiste."},
+    {"name": "qwen3-coder:30b", "titel": "Qwen3-Coder 30B", "gb": 18.6, "ctx": 32768, "zeichen": 90_000,
+     "bedarf_gb": 23, "info": "Alibaba, reines Code-Modell, schnell (30,5 Mrd., 3,3 aktiv). Auf der KI-Kiste."},
+    {"name": "gemma4:26b-a4b", "titel": "Gemma 4 26B", "gb": 18.7, "ctx": 32768, "zeichen": 90_000,
+     "bedarf_gb": 23, "info": "Google, Experten-Aufbau (25,2 Mrd., ca. 4 aktiv). Auf der KI-Kiste."},
 ]
 
 CFG = {"ollama": "http://127.0.0.1:11434", "ergebnisse": os.path.expanduser("~/ki-studio/Ergebnisse"),

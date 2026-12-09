@@ -45,7 +45,7 @@ else
     # Code ohne Daten, immer aus dem committeten Stand: Studio, Brücke, Hilfsordner, ComfyUI-Erweiterung, kiste-Skripte
     Q="$ARBEIT/quelle"
     mkdir -p "$Q"
-    TEILE="studio comfy-bruecke.py app-symbole blender ordner-symbole.py comfyui-erweiterung kiste kleidung3d"
+    TEILE="studio comfy-bruecke.py code-werkstatt.py app-symbole blender ordner-symbole.py comfyui-erweiterung kiste kleidung3d"
     # Modelltraining: nur, wenn es committet ist (venv, Modelle und Trainingsdaten sind nie im Repo)
     git -C "$REPO" ls-files --error-unmatch modelltraining/training.py >/dev/null 2>&1 && TEILE="$TEILE modelltraining"
     git -C "$REPO" archive HEAD $TEILE | tar -x -C "$Q"
@@ -90,6 +90,8 @@ python3 -m py_compile "$Q/comfy-bruecke.py"
 grep -q 'KI_KISTE = STANDORT == "ki-kiste"' "$Q/comfy-bruecke.py" \
     || { log "Die Brücke in der Quelle kennt das Profil ki-kiste nicht – nichts umgeschaltet"; exit 1; }
 scp -q "$Q/comfy-bruecke.py" "$KISTE:ki-studio/comfy-bruecke.py"
+# Website-Werkstatt (Bereich Code → „Website-Ordner“): die Brücke lädt sie seit 09.12.2026 auch auf ki-kiste
+if [ -f "$Q/code-werkstatt.py" ]; then python3 -m py_compile "$Q/code-werkstatt.py" && scp -q "$Q/code-werkstatt.py" "$KISTE:ki-studio/code-werkstatt.py"; fi
 # augen.json/aussehen.json tragen auf kiste die Pfade des Kontos hendrik4k – nicht mit den PC-Pfaden überschreiben
 rsync -a --exclude daz/augen.json --exclude daz/aussehen.json --exclude __pycache__ \
     "$Q/app-symbole" "$Q/blender" "$Q/ordner-symbole.py" "$KISTE:ki-studio/"

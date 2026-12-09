@@ -4682,10 +4682,11 @@ def submit_code(model_path, body):
 
 
 # --- Code-Werkstatt (Bereich „Code“): Website-Ordner mit einem kleinen Code-Modell prüfen und ändern. Eigene Datei
-# code-werkstatt.py, damit hier wenig dazukommt; an kiste fehlt sie (kiste-abgleich.sh kopiert nur diese Datei).
+# code-werkstatt.py, damit hier wenig dazukommt. Auf der KI-Kiste (ki-kiste) seit 09.12.2026 auch (Hendriks Ja),
+# nur der Labor-Standort „kiste“ hat sie nicht.
 def _code_werkstatt_laden():
     pfad = os.path.join(STUDIO_DIR, "code-werkstatt.py")
-    if ON_KISTE or KI_KISTE or not os.path.isfile(pfad):
+    if ON_KISTE or not os.path.isfile(pfad):
         return None
     import importlib.util
     spec = importlib.util.spec_from_file_location("code_werkstatt", pfad)
