@@ -32,7 +32,9 @@ TYP = re.compile(rb'"type"\s*:\s*"([a-z_]+)"')
 FSK18_TEILE = ("bikini", "/g9 base bra", "base briefs")
 TABU = ("anatomical", "/anatomy/", "gens", "nipple",
         # durchsichtige Material-Varianten („Opacity“) und „!Full Load“-Sets (alle Teile auf einmal) nicht anbieten
-        "opacity", "!full load")
+        "opacity", "!full load",
+        # dForce-Physik-Testszenen (Fahne, Tuch, Ventilator) sind keine Räume (09.12.2026)
+        "/scenes/dforce starter essentials/")
 # Teilposen und gespiegelte Posen bleiben in der Liste, aber in eigenen Gruppen
 POSEN_GRUPPEN = [("Space Valkyrie Poses/Base Feminine", "Ganzkörper"), ("01 Full Body", "Ganzkörper"), ("02 Top", "Oberkörper"), ("03 Bottom", "Unterkörper"),
                  ("Arm", "Arme"), ("Leg", "Beine"), ("Head and Neck", "Kopf"), ("Feet", "Füße"), ("Eyes", "Augen"),
