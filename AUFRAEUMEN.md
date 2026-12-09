@@ -188,3 +188,18 @@ Größtes Hindernis für KI-Helfer: Sie müssen riesige Dateien lesen und verlie
    beim nächsten Stand mit aktualisieren und auf `ARCHITEKTUR.md` verweisen.
 3. **`docs/fehlersuche-2026-11-08*`** ist ein alter Bericht (erwähnt z. B. SDXL) – als „historisch“ markieren
    oder nach `docs/archiv/`.
+
+---
+
+## Zweiter Durchgang (09.12.2026) – erledigt
+
+Gemacht im getrennten Zweig `aufraeumen-2026-12`, geprüft (tsc, eslint, Tests, py_compile) und nach `main` übernommen. Gesamt etwa 500 Zeilen weniger.
+
+- Oberfläche: toter Code raus (u. a. `ui/label.tsx`, `ui/tabs.tsx`, Server-Action `deleteGenerationFiles`, `platform.modelFind`/`deleteFiles`, `mappers.ts` mit `paths`).
+- A1 erledigt: feste Prompts nach `lib/studio/prompt-texte.ts`. A2 erledigt: Modell-Kennungen in `lib/studio/modell-ids.ts` (nur die Dateien mit Fashion-Werkstatt, Goldener Workflow, Lichtstufen, Shots, KI-Bild; die großen Tabellen `modell-merkmale.ts` u. a. blieben).
+- Doppelte Helfer zusammengelegt in `lib/studio/helfer.ts` (`fehlerText`, `grenze`, `andereAudiosPausieren`, `warte`).
+- Brücke: Wege `/local/modell-suchen` und `/files/delete` entfernt (kein Aufrufer mehr), `ffprobe_dauer()` statt 5 Kopien, `download-fortschritt.py`, `labor-check.sh`, `bildtest.py`, `modelltest.py`, `videotest.py` entfernt (Hendriks Ja, 09.12.).
+- Bewusst nicht angefasst: Code-Werkstatt (wird getestet), Claude-Konsole, `next.config.ts`, `package.json`, Lock-Datei.
+- Veraltet in diesem Text oben: D3 (`label`/`tabs` sind weg) und D5 (`modelFind` ist weg).
+
+Noch offen (Hendrik entscheidet): `no-models.tsx` mit Higgsfield-Befehlen; Meldungstexte zur entfernten Schlüssel-Eingabe in `app/api/upload/route.ts` und `generation/local-route.ts`; Wort „Higgsfield-Cloud“ in `studio-prompt-box.tsx`/`types.ts`; `local/qwen-image-2512`, `/labor/start|stop` und SDXL-Eintrag in `KNOWN_MODELS`; Aufteilung der Brücke (15.400 Zeilen), Vorschlag steht im Bericht des Python-Helfers (Reihenfolge: Prompts/Daten, Vocals, Musik, Vivix, Blender-Modell, zuletzt Warteschlange und Handler; Risiko hoch, braucht Neustart und Probeläufe).
