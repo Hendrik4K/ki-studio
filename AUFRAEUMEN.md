@@ -172,8 +172,8 @@ Größtes Hindernis für KI-Helfer: Sie müssen riesige Dateien lesen und verlie
    `select` sind shadcn-Grundbausteine – stören nicht, können bei Bedarf weg.
 4. **`KNOWN_MODELS["sd_xl_base_1.0.safetensors"]`** in der Brücke zeigt SDXL noch in der Modellübersicht,
    obwohl es keinen Ablauf mehr gibt – Anzeige-Änderung, darum nicht hier gemacht.
-5. **Platform-Methode `modelFind`** (in `generation/platform.ts`) und der Brückenweg `/local/modell-suchen`
-   hatten nur den entfernten Aufrufer `findBlenderModel` – prüfen, ob noch jemand den Weg braucht.
+5. ~~Brückenweg `/local/modell-suchen`~~ – 09.12.2026 aus der Brücke entfernt (kein Aufrufer mehr, ebenso
+   `/files/delete`). Übrig in `studio/generation/platform.ts`: die Methode `modelFind`, die niemand aufruft – kann dort weg.
 6. **Ausfuhren ohne Nutzer außerhalb ihrer Datei** (~90 Stück, z. B. viele Typen und Helfer in
    `fashion-flow.ts`, `licht-stufen-block.tsx`, `blender-model-block.tsx`): das `export` ist überflüssig,
    der Code wird in der Datei aber benutzt. Kleiner Gewinn an Klarheit, viel Diff – nur nebenbei mitnehmen.

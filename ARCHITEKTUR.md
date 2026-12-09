@@ -118,12 +118,12 @@ Die Weiche ist `Handler.do_GET` / `do_POST` (lange `if path == …`-Ketten; fest
 | `/local/fabric`, `/local/mappe`, `/local/anprobe-text`, `/local/ansichten`, `/local/charakter-details`, `/local/beschreiben`, `/local/vorschlag`, `/local/prompt-verbessern` | Gemma-Textaufträge (warten auf die Antwort) |
 | `/local/zuschneiden`, `/local/erweitern`, `/local/show`, `/local/sammelordner`, `/local/charakter-blatt`, `/local/licht-uebertragen` | Bilder bearbeiten / zusammensetzen |
 | `/local/projekte`, `/local/projekt`, `/local/werkstatt-ablaeufe` | Projekte und Abläufe speichern |
-| `/local/pattern`, `/local/kleidung3d[-aktion]`, `/local/modell`, `/local/modell-pruefen`, `/local/modell-suchen`, `/local/modell-sammlung`, `/local/modell-ordner-waehlen`, `/local/daz-posen` | Fashion und Blender-Modelle |
+| `/local/pattern`, `/local/kleidung3d[-aktion]`, `/local/modell`, `/local/modell-pruefen`, `/local/modell-sammlung`, `/local/modell-ordner-waehlen`, `/local/daz-posen` | Fashion und Blender-Modelle |
 | `/local/vocals[-aktion]`, `/local/vocals/texte[-aktion]`, `/local/musik…` | Vocals und Musik |
 | `/local/3d[-aktion]`, `/local/blender/chat`, `/local/blender-aktion`, `/local/szene-kopie`, `/local/live`, `/local/live/<id>/bild`, `/local/live/<id>/ende` | 3D, Blender, Live-Blender |
 | `/local/modelltraining`, `/local/website/<aktion>` | Modelltraining, Code-Werkstatt |
 | `/local/workflow`, `/local/workflow/save`, `/local/workflow/zuletzt`, `/local/models/open` | Workflow-Vorschau, ComfyUI-Rohform |
-| `/local/upload/delete`, `/files/delete`, `/files/generate-upload-url` | Uploads |
+| `/local/upload/delete`, `/files/generate-upload-url` | Uploads |
 | `/labor/start`, `/labor/stop` | Labor-PC |
 
 **PUT** `/uploads/<ticket>` (Datei hochladen), **OPTIONS** (CORS-Vorabfrage dafür).

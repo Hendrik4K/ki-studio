@@ -4870,21 +4870,6 @@ def delete_upload(url):
     return {"geloescht": to_trash(path)}
 
 
-def delete_files(body):
-    """Erzeugte Dateien eines gelöschten Projekts in den Papierkorb – nur innerhalb von ComfyUI/output."""
-    prefix = f"http://{HOST}:{PORT}/files/"
-    deleted = 0
-    for url in body.get("urls") or []:
-        if not isinstance(url, str) or not url.startswith(prefix):
-            continue
-        full = os.path.realpath(os.path.join(OUTPUT_DIR, unquote(urlparse(url).path)[len("/files/"):]))
-        if full.startswith(OUTPUT_DIR + os.sep) and os.path.isfile(full) and to_trash(full):
-            deleted += 1
-            code_jobs.pop(os.path.splitext(os.path.basename(full))[0], None)
-    print(f"[bruecke] {deleted} Datei(en) in den Papierkorb verschoben", flush=True)
-    return deleted
-
-
 # --- Projekte und Verlauf zentral, Ergebnis-Ordner ---------------------------------------
 
 KIND_DIRS = {"image": "KI-Bilder", "video": "KI-Videos", "code": "KI-Code", "3d": "KI-3D",
@@ -12575,41 +12560,6 @@ def modell_pruefen(data):
             "vorschau": file_url({"subfolder": rel, "filename": "vorschau.png"}) + f"?v={schluessel}"}
 
 
-def modell_suchen(data):
-    """Ein Ordner wurde ins Studio gezogen: der Browser verrät den Pfad nicht, nur Namen und Größen der Dateien.
-    Hier wird die .blend mit genau diesem Namen und dieser Größe im Benutzerordner gesucht (höchstens 15 s)."""
-    name = os.path.basename(str(data.get("name") or ""))
-    groesse = data.get("groesse")
-    if not name.lower().endswith(".blend") or not isinstance(groesse, int):
-        raise ValueError("Im gezogenen Ordner liegt keine Blender-Datei (.blend).")
-    home = os.path.expanduser("~")
-    bevorzugt = [os.path.join(home, d) for d in ("Desktop", "Schreibtisch", "Downloads", "Dokumente", "Documents",
-                                                 "Bilder", "Pictures")]
-    ende = time.time() + 15
-    treffer = []
-    for wurzel_start in [d for d in bevorzugt if os.path.isdir(d)] + [home]:
-        for wurzel, ordner, dateien in os.walk(wurzel_start):
-            ordner[:] = [d for d in ordner if not d.startswith(".") and d not in
-                         ("node_modules", "venv", "ComfyUI", "KI-Modelle", "__pycache__", "warp-cache")
-                         and os.path.join(wurzel, d) not in bevorzugt]
-            if wurzel.count(os.sep) - home.count(os.sep) > 8:
-                ordner[:] = []
-            if name in dateien:
-                pfad = os.path.join(wurzel, name)
-                try:
-                    if os.path.getsize(pfad) == groesse and pfad not in treffer:
-                        treffer.append(pfad)
-                except OSError:
-                    pass
-            if time.time() > ende:
-                break
-        if treffer or time.time() > ende:
-            break
-    if not treffer:
-        raise ValueError(f"„{name}“ ist im Benutzerordner nicht zu finden – bitte „Ordner wählen …“ nehmen.")
-    return {"pfad": os.path.dirname(treffer[0]), "blend": name, "mehrere": len(treffer) > 1}
-
-
 # die 3D-Bibliothek des Studios (nie im Repo): Personen, Kleidung, Räume, Animationen – auf dem Desktop liegt
 # eine Verknüpfung „Blender“ dorthin. Der Baustein „Blender-Modell“ bietet die Personen an.
 BLENDER_BIBLIOTHEK = os.path.join(STUDIO_DIR, "Bibliothek", "Blender")
@@ -15139,8 +15089,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, save_ablaeufe(self.read_body(), length)))
         if path == "/local/modell-pruefen":
             return self.guarded(lambda: self.send_json(200, modell_pruefen(self.read_body())))
-        if path == "/local/modell-suchen":
-            return self.guarded(lambda: self.send_json(200, modell_suchen(self.read_body())))
         if path == "/local/daz-posen":
             return self.guarded(lambda: self.send_json(200, daz_posen(self.read_body())))
         if path == "/local/modell-sammlung":
@@ -15189,8 +15137,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.text_job(suggest_description))
         if path == "/local/prompt-verbessern":
             return self.guarded(lambda: self.text_job(improve_prompt))
-        if path == "/files/delete":
-            return self.guarded(lambda: self.send_json(200, {"deleted": delete_files(self.read_body())}))
         if path == "/files/generate-upload-url":
             return self.guarded(lambda: self.send_json(200, create_upload(self.read_body())))
         if path in ("/labor/start", "/labor/stop"):
