@@ -5,7 +5,9 @@ Aufrufe (an kiste selbst):
   einrichten               Zugangsschlüssel anlegen (einmalig, nur für hendrik4k lesbar)
   start                    Studio-Dienste starten und warten, bis sie bereit sind
   status                   Zustand als JSON: Dienste, Ports, Fernsitzung, Zuschauerfenster
-  einmal <rolle>           Einmal-Code (60 s gültig) für fern | zuschauer | vor-ort
+  einmal <rolle>           Einmal-Code (60 s gültig) für fern | zuschauer | vor-ort | video01
+  karte                    nur der Zustand der Grafikkarte als JSON (frei / belegt / KI_User-Tag)
+  abholen <unix-zeit>      neue Ergebnisse von Video 01 als tar auf stdout (Bilder/<name>, Videos/<name>)
   zuschauer start|stop|status
                            Zuschauerfenster auf dem Bildschirm von kiste (folgt der Fernansicht)
   vor-ort                  Studio hier am Bildschirm öffnen (Desktop-Starter „KI-Studio“)
@@ -13,6 +15,12 @@ Aufrufe (an kiste selbst):
 Von Hendriks PC kommt nur der eingeschränkte Schlüssel ~/.ssh/kiste_studio_dienst an. In
 ~/.ssh/authorized_keys steht für ihn command="… --ssh": dann sind nur „start“, „status“ und
 „einmal fern“ erlaubt, keine Shell. Weiterleiten darf er nur 127.0.0.2:3100 und 127.0.0.2:8199.
+
+Das Windows-Konto „Video01“ auf ipmmvideo (Schlüssel Video01@ipmmvideo) bekommt command="… --ssh-video01".
+Der Starter dort (C:/Users/Public/KI-Studio/KI-Studio.ps1) ruft dieselben Befehle wie Hendriks PC: „start“,
+„status“ (hier gekürzt: Dienste, Ports, Karte) und „einmal fern“ – das ergibt hier einen Code für die Rolle
+video01 (erstellen und ansehen, eigene Ergebnisse unter „…/Video 01/“). Zusätzlich „karte“, „einmal video01“ und
+„abholen <unix-zeit>“: Der Windows-Rechner holt damit seine eigenen Ergebnisse (nur die Ordner „Video 01“) ab.
 
 Sicherheit (kiste ist ein Mehrbenutzer-PC, Ports auf 127.0.0.x erreicht jedes Konto):
 - Der Schlüssel in ~/.config/ki-studio/zugang verlässt kiste nie. Browser bekommen nur ein
@@ -25,10 +33,12 @@ import hmac
 import json
 import os
 import secrets
+import stat
 import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import time
 
 HOME = os.path.expanduser("~")
@@ -47,11 +57,17 @@ PROFIL =os.path.join(HOME, ".local", "share", "ki-studio", "zuschauer-profil")
 HOST = "127.0.0.2"
 WEB, BRUECKE, COMFY, OLLAMA = 3100, 8199, 8191, 11435
 STUDIO = f"http://{HOST}:{WEB}"
-ROLLEN = ("fern", "zuschauer", "vor-ort")
+ROLLEN = ("fern", "zuschauer", "vor-ort", "video01")
 EINMAL_SEKUNDEN = 60
 ZUSCHAUER_UNIT = "ki-studio-zuschauer"
 DIENSTE = ("ki-studio-web", "ki-studio-bruecke", "ki-comfyui", "ki-ollama")
 SSH_ERLAUBT = {("start",), ("status",), ("einmal", "fern")}
+SSH_VIDEO01_ERLAUBT = {("start",), ("status",), ("karte",), ("einmal", "fern"), ("einmal", "video01")}
+# GPU-Regel (wie kiste/portfolio-auto/gemeinsam.py): 24-h-Rhythmus ab 03.12.2026, Wechsel 10:00 Uhr
+FREMDES_KONTO = "KI_User"
+RHYTHMUS_START = (2026, 12, 3)
+WECHSEL_STUNDE = 10
+WECHSEL_PUFFER_MIN = 15
 
 
 def fehler(text, code=1):
@@ -314,6 +330,18 @@ def vor_ort():
 
 # ---------- Zustand ----------
 
+def status_video01():
+    """Gekürzter Zustand für Video 01: ob das Studio läuft und wie die Karte steht – keine Anwesenheit, kein Verlauf
+    der Fernansicht, keine offenen Türen."""
+    print(json.dumps({
+        "ok": True,
+        "dienste": {d: aktiv(d) for d in DIENSTE},
+        "ports": {str(p): port_zustand(p) for p in (WEB, BRUECKE, COMFY, OLLAMA)},
+        "karte": karte(),
+        "zeit": int(time.time()),
+    }, ensure_ascii=False))
+
+
 def status():
     try:
         with open(FERN) as fh:
@@ -341,8 +369,161 @@ def status():
         "zuschauer": zuschauer_status(),
         "gpu_verlauf": verlauf,
         "anwesenheit": anwesenheit,
+        "karte": karte(),
         "zeit": int(time.time()),
     }, ensure_ascii=False))
+
+
+# ---------- Video 01: eigene Ergebnisse abholen ----------
+# Die Brücke spiegelt die Ergebnisse von Video 01 nach <Bereich>/Video 01/ (harte Links, siehe comfy-bruecke.py
+# result_paths). „abholen <zeit>“ schickt davon die oberste Ebene als tar: Bilder/<name> und Videos/<name>.
+# Neue Ergebnisse heißen zuerst „JJJJ-MM-TT HH-MM …“ und bekommen ihren Namen später im Hintergrund. Solche
+# Dateien warten bis zu 15 min, damit Windows nicht beide Namen bekommt; ihre Zeit zählt dann ab der Freigabe.
+ERGEBNISSE = os.path.join(HOME, "ki-studio", "Ergebnisse")
+EINSTELLUNGEN = os.path.join(HOME, "ki-studio", "einstellungen.json")
+VIDEO01_ORDNER = "Video 01"
+ABHOLEN_BEREICHE = (("image", "KI-Bilder", "Bilder"), ("video", "KI-Videos", "Videos"))
+ABHOLEN_GRENZE = 4 * 1024 ** 3  # Bytes je Aufruf; die ältesten zuerst
+ABHOLEN_NAMENS_WARTEN = 15 * 60
+ABHOLEN_AUSLASSEN = (".json", ".tmp", ".part")
+
+
+def _video01_ordner():
+    try:
+        with open(EINSTELLUNGEN, encoding="utf-8") as fh:
+            orte = json.load(fh).get("speicherorte") or {}
+    except (OSError, ValueError, AttributeError):
+        orte = {}
+    for art, standard, ziel in ABHOLEN_BEREICHE:
+        ort = orte.get(art) if isinstance(orte, dict) else None
+        haupt = ort if isinstance(ort, str) and os.path.isabs(ort) else os.path.join(ERGEBNISSE, standard)
+        yield os.path.join(haupt, VIDEO01_ORDNER), ziel
+
+
+def _behelfsname(name):
+    """„2026-12-09 10-15 …“: noch nicht benannt (siehe comfy-bruecke.py result_paths)."""
+    return len(name) > 17 and name[4] == "-" and name[7] == "-" and name[10] == " " and name[13] == "-" \
+        and (name[:4] + name[5:7] + name[8:10] + name[11:13] + name[14:16]).isdigit()
+
+
+def abholen(seit):
+    jetzt = time.time()
+    kandidaten = []
+    for ordner, ziel in _video01_ordner():
+        try:
+            eintraege = list(os.scandir(ordner))
+        except OSError:
+            continue  # noch kein Ergebnis von Video 01 in diesem Bereich
+        for e in eintraege:
+            name = e.name
+            if name.startswith(".") or name.lower().endswith(ABHOLEN_AUSLASSEN) or "/" in name or "\\" in name:
+                continue
+            try:
+                st = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue  # keine Ordner, keine Verknüpfungen
+            zeit = max(st.st_mtime, st.st_ctime)  # ctime: wann der Name hier angelegt wurde
+            if _behelfsname(name):
+                if jetzt - st.st_ctime < ABHOLEN_NAMENS_WARTEN:
+                    continue
+                zeit = st.st_ctime + ABHOLEN_NAMENS_WARTEN
+            if zeit > seit:
+                kandidaten.append((zeit, e.path, f"{ziel}/{name}"))
+    kandidaten.sort()
+    summe, weiter_ab = 0, None
+    out = sys.stdout.buffer
+    with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT, encoding="utf-8") as tar:
+        for zeit, pfad, arcname in kandidaten:
+            try:
+                fh = open(pfad, "rb")
+            except OSError:
+                continue
+            with fh:
+                st = os.fstat(fh.fileno())
+                if summe and summe + st.st_size > ABHOLEN_GRENZE:
+                    weiter_ab = int(zeit) - 1
+                    break
+                info = tarfile.TarInfo(arcname)
+                info.size, info.mtime, info.mode = st.st_size, int(st.st_mtime), 0o644
+                info.uid = info.gid = 0
+                info.uname = info.gname = ""
+                tar.addfile(info, fh)
+                summe += st.st_size
+    out.flush()
+    if weiter_ab is not None:  # Grenze erreicht: Windows holt den Rest mit „abholen <weiter_ab>“
+        print(f"weiter-ab {weiter_ab}", file=sys.stderr)
+
+
+# ---------- Grafikkarte: frei oder belegt? ----------
+
+def hendriks_tag(jetzt=None):
+    """(True/False, Minuten bis zum nächsten Wechsel) – wie hendriks_tag() in gemeinsam.py."""
+    import datetime as dt
+    jetzt = jetzt or dt.datetime.now()
+    bezug = jetzt - dt.timedelta(hours=WECHSEL_STUNDE)
+    n = (bezug.date() - dt.date(*RHYTHMUS_START)).days
+    naechster = dt.datetime.combine(bezug.date() + dt.timedelta(days=1), dt.time(WECHSEL_STUNDE))
+    return (n >= 0 and n % 2 == 0), int((naechster - jetzt).total_seconds() // 60)
+
+
+def fremde_gpu_gb():
+    """Grafikspeicher (GB) der Prozesse von KI_User und ob er überhaupt einen GPU-Prozess hat (nur Metadaten)."""
+    import glob
+    gb, da = 0.0, False
+    for d in glob.glob("/sys/class/kfd/kfd/proc/*"):
+        pid = os.path.basename(d)
+        r = subprocess.run(["ps", "-o", "user:32=", "-p", pid], capture_output=True, text=True, timeout=5)
+        if r.stdout.strip() != FREMDES_KONTO:
+            continue
+        da = True
+        for f in glob.glob(d + "/vram_*"):
+            try:
+                with open(f) as fh:
+                    gb += int(fh.read().strip() or 0) / 2**30
+            except (OSError, ValueError):
+                pass
+    return round(gb, 1), da
+
+
+TESTFREIGABE = os.path.join(CACHE, "video01-testfreigabe")  # enthält eine Unix-Zeit; höchstens 30 min gültig
+
+
+def testfreigabe_bis():
+    """Ablaufzeit einer von Hendrik erlaubten Testfreigabe für Video 01 an KI_Users Tag, sonst None."""
+    try:
+        with open(TESTFREIGABE) as fh:
+            bis = int(fh.read().strip())
+    except (OSError, ValueError):
+        return None
+    jetzt = time.time()
+    return bis if jetzt < bis <= jetzt + 30 * 60 + 60 else None
+
+
+def karte():
+    """{"frei": bool, "text": …, "grund": tag|ki_user|wechsel|None, "bis": Unix-Zeit des Wechsels}.
+    Aufträge von Video 01 starten nur, wenn frei – nie an KI_Users Tag und nie neben einem KI_User-Prozess."""
+    meins, rest = hendriks_tag()
+    bis = (int(time.time()) + rest * 60 + 59) // 60 * 60  # volle Minute des Wechsels (10:00)
+    um = time.strftime("%d.%m. %H:%M", time.localtime(bis))
+    gb, da = fremde_gpu_gb()
+    test_bis = testfreigabe_bis()
+    if not meins and test_bis and not (da and gb >= 1):  # von Hendrik erlaubter kurzer Testlauf, läuft von selbst ab
+        um_t = time.strftime("%H:%M", time.localtime(test_bis))
+        return {"frei": True, "grund": "test", "bis": test_bis, "ki_user_gb": gb,
+                "text": f"Testfreigabe bis {um_t} (KI_User rechnet nicht) – nur leichte Modelle."}
+    if not meins:
+        return {"frei": False, "grund": "tag", "bis": bis, "ki_user_gb": gb,
+                "text": f"KI_User-Tag bis {um} – die Karte gehört KI_User. Aufträge warten bis dahin."}
+    if da and gb >= 1:
+        return {"frei": False, "grund": "ki_user", "bis": None, "ki_user_gb": gb,
+                "text": f"Karte belegt – KI_User rechnet ({gb} GB). Aufträge warten, bis er fertig ist."}
+    if rest < WECHSEL_PUFFER_MIN:
+        return {"frei": False, "grund": "wechsel", "bis": bis, "ki_user_gb": gb,
+                "text": f"Um {um} wechselt die Karte zu KI_User – jetzt startet nichts Neues mehr."}
+    return {"frei": True, "grund": None, "bis": bis, "ki_user_gb": gb,
+            "text": f"Karte frei (Hendriks Tag bis {um})."}
 
 
 def ausfuehren(args):
@@ -352,8 +533,15 @@ def ausfuehren(args):
         start()
     elif args == ["status"]:
         status()
+    elif len(args) == 2 and args[0] == "abholen":
+        if not args[1].isdigit():
+            print("abholen braucht eine Unix-Zeit in Sekunden (Ganzzahl).", file=sys.stderr)
+            sys.exit(2)
+        abholen(int(args[1]))
+    elif args == ["karte"]:
+        print(json.dumps({"ok": True, "karte": karte(), "zeit": int(time.time())}, ensure_ascii=False))
     elif len(args) == 2 and args[0] == "einmal":
-        if args[1] == "fern":  # nur wenn das Studio wirklich unseres ist
+        if args[1] in ("fern", "video01"):  # nur wenn das Studio wirklich unseres ist
             ports_pruefen(WEB, BRUECKE)
             if port_zustand(WEB) != "unser" or port_zustand(BRUECKE) != "unser":
                 fehler("Das Studio läuft nicht – erst „start“.")
@@ -381,4 +569,16 @@ if __name__ == "__main__":
         if gewuenscht not in SSH_ERLAUBT:
             fehler("Über diesen Schlüssel nicht erlaubt.", code=3)
         argv = list(gewuenscht)
+    elif argv[:1] == ["--ssh-video01"]:  # erzwungener Befehl des Schlüssels von Video 01
+        gewuenscht = tuple(os.environ.get("SSH_ORIGINAL_COMMAND", "").split())
+        if len(gewuenscht) == 2 and gewuenscht[0] == "abholen" and gewuenscht[1].isdigit():
+            abholen(int(gewuenscht[1]))  # nur dieser Schlüssel, nur die Ordner „Video 01“
+            sys.exit(0)
+        if gewuenscht not in SSH_VIDEO01_ERLAUBT:
+            fehler("Über diesen Schlüssel nicht erlaubt.", code=3)
+        if gewuenscht == ("status",):
+            status_video01()
+            sys.exit(0)
+        # der Starter auf Windows fragt wie Hendriks PC nach „einmal fern“ – dieser Schlüssel bekommt video01
+        argv = ["einmal", "video01"] if gewuenscht[0] == "einmal" else list(gewuenscht)
     ausfuehren(argv)

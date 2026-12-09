@@ -22,13 +22,17 @@ export const dynamic = "force-dynamic"
 const SKRIPT = path.join(os.homedir(), "ki-studio", "kiste", "kiste-verbindung")
 const DIENST = path.join(os.homedir(), ".local", "bin", "ki-studio-dienst")
 
-/** Auf kiste: „ki-studio-dienst status“ hier ausführen, verpackt wie die Antwort auf Hendriks PC. */
-function aufKisteStatus(): Promise<NextResponse> {
+/** Auf kiste: „ki-studio-dienst status“ hier ausführen, verpackt wie die Antwort auf Hendriks PC.
+    Video 01 bekommt nur Kurve und Kartenzustand (keine Anwesenheit, Dienste, offenen Türen). */
+function aufKisteStatus(nurKarte = false): Promise<NextResponse> {
   return new Promise((resolve) => {
     execFile(DIENST, ["status"], { timeout: 20_000 }, (_fehler, stdout) => {
       const zeile = String(stdout).trim().split("\n").pop() ?? ""
       try {
-        const kiste = JSON.parse(zeile) as Record<string, unknown>
+        const alles = JSON.parse(zeile) as Record<string, unknown>
+        const kiste = nurKarte
+          ? { gpu_verlauf: alles.gpu_verlauf, karte: alles.karte, zeit: alles.zeit }
+          : alles
         resolve(NextResponse.json({ ok: true, erreichbar: true, kiste }))
       } catch {
         resolve(NextResponse.json({ ok: false, fehler: "Kein Zustand von ki-studio-dienst" }, { status: 502 }))
@@ -74,9 +78,9 @@ function erlaubt(request: Request): NextResponse | null {
 export async function GET(request: Request) {
   if (AUF_KISTE) {
     const rolle = await anfrageRolle()
-    if (rolle !== "fern" && rolle !== "vor-ort")
+    if (rolle !== "fern" && rolle !== "vor-ort" && rolle !== "video01")
       return NextResponse.json({ ok: false, fehler: "Kein Zugang" }, { status: 403 })
-    return aufKisteStatus()
+    return aufKisteStatus(rolle === "video01")
   }
   return erlaubt(request) ?? ausfuehren(["status"], 25_000)
 }

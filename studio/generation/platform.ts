@@ -48,6 +48,8 @@ export type StatusResult =
 export type PlatformClientOptions = {
   apiKey: string
   baseUrl: string
+  /** kiste: die vom Proxy geprüfte Rolle – die Brücke erlaubt video01 nur Bilder/Videos und eigene Ergebnisse */
+  rolle?: string | null
   fetch?: typeof fetch
 }
 
@@ -70,6 +72,7 @@ export function createPlatformClient(options: PlatformClientOptions) {
       method,
       headers: {
         Authorization: auth,
+        ...(options.rolle ? { "X-KI-Rolle": options.rolle } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server"
 
 import { decodeCredentials, PLATFORM_KEY_COOKIE } from "./credentials"
 import { createPlatformClient, PlatformError } from "./platform"
+import { anfrageRolle } from "../lib/studio/zugang-anfrage"
 
 /**
  * Bridge calls as routes instead of server actions: Next runs server actions one at a time per
@@ -35,7 +36,11 @@ export async function routeClient(
       401,
       "Es fehlt der Schlüssel – in der Seitenleiste unten eintragen."
     )
-  return createPlatformClient({ ...credentials, baseUrl })
+  return createPlatformClient({
+    ...credentials,
+    baseUrl,
+    rolle: await anfrageRolle(),
+  })
 }
 
 /** The bridge's own reason (it answers in German) with its status – "Abgebrochen." stays 400. */

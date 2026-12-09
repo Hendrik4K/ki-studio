@@ -25,5 +25,5 @@ export function useRolle(): Rolle | null {
 export function istFernansicht(): boolean {
   if (typeof document === "undefined") return false
   const rolle = leseRolle()
-  return rolle === "fern" || rolle === "zuschauer"
+  return rolle === "fern" || rolle === "zuschauer" || rolle === "video01"
 }
