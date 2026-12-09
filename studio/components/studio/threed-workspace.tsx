@@ -66,6 +66,7 @@ import {
 } from "./studio-prompt-box"
 import { ToolPills } from "./tool-bar"
 import { useDropTarget } from "./tool-stage"
+import { fehlerText } from "@/lib/studio/helfer"
 
 /**
  * 3D on this PC: "Bild zu 3D" builds a textured object (GLB) from one image with TRELLIS.2,
@@ -400,7 +401,7 @@ function MakeThreeD({
       dauer: length,
       uv_aufraeumen: art === "objekt" && uvAfter,
       drehung: art === "objekt" && turn,
-    }).catch((caught: unknown) => setError(message(caught)))
+    }).catch((caught: unknown) => setError(fehlerText(caught)))
   }
 
   const act = (
@@ -423,7 +424,7 @@ function MakeThreeD({
   for (const j of jobs) if (j.uv) uvJobs[j.uv] = j
   const tidy = (result: Result) => {
     clearError()
-    tidyThreeD(result.id).catch((caught: unknown) => setError(message(caught)))
+    tidyThreeD(result.id).catch((caught: unknown) => setError(fehlerText(caught)))
   }
 
   // "Mehrere auswählen" right of the title: clicks pick results instead of using them
@@ -1477,10 +1478,6 @@ function IconButton({
   )
 }
 
-function message(caught: unknown) {
-  return caught instanceof Error ? caught.message : String(caught)
-}
-
 /** Blender's connection and – with a project – its chat and scene, asked again and again:
     quicker while a step runs, otherwise just enough to notice a Blender that came or went. */
 function useBlenderState(projekt?: string) {
@@ -1492,7 +1489,7 @@ function useBlenderState(projekt?: string) {
         setState(value as BlenderState)
         setError(null)
       })
-      .catch((caught: unknown) => setError(message(caught)))
+      .catch((caught: unknown) => setError(fehlerText(caught)))
   }, [projekt])
   const working = state?.laeuft ?? false
   useEffect(() => {
@@ -1560,12 +1557,12 @@ function TextToThreeD({
       })
       .catch((caught: unknown) => {
         onDiscardProject(id)
-        setError(message(caught))
+        setError(fehlerText(caught))
       })
   }
   const action = (aktion: "starten" | "addon") =>
     void blenderAction(aktion).catch((caught: unknown) =>
-      setError(message(caught))
+      setError(fehlerText(caught))
     )
 
   return (
@@ -1676,7 +1673,7 @@ function SceneProject({ projekt }: { projekt: { id: string; name: string } }) {
     setError(null)
     blenderAction("oeffnen", projekt.id)
       .then(refresh)
-      .catch((caught: unknown) => setError(message(caught)))
+      .catch((caught: unknown) => setError(fehlerText(caught)))
       .finally(() => setOpening(false))
   }, [projekt.id, refresh])
   // on the way in, once: Blender shows this project's scene
@@ -1704,12 +1701,12 @@ function SceneProject({ projekt }: { projekt: { id: string; name: string } }) {
         setText("")
         refresh()
       })
-      .catch((caught: unknown) => setError(message(caught)))
+      .catch((caught: unknown) => setError(fehlerText(caught)))
   }
   const action = (aktion: "starten" | "addon" | "abbrechen" | "zeigen") =>
     void blenderAction(aktion, projekt.id)
       .then(refresh)
-      .catch((caught: unknown) => setError(message(caught)))
+      .catch((caught: unknown) => setError(fehlerText(caught)))
 
   return (
     <>

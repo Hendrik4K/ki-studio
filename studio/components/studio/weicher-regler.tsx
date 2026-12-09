@@ -20,14 +20,12 @@ import type {
 } from "react"
 
 import { cn } from "@/lib/utils"
+import { grenze } from "@/lib/studio/helfer"
 
 /** Blau steht im Shooting nur für die Kamera */
 export const KAMERA_BLAU = "#38bdf8"
 /** Weiß für die Person */
 export const PERSON_WEISS = "#f1f1ee"
-
-const grenze = (w: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, w))
 
 /** Ein Wert, der weich zu seinem Ziel gleitet (pro Bild ein Stück des Rests). */
 function useGleiten(wert: number, onZiel: (w: number) => void) {

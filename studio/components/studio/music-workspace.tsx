@@ -7,7 +7,7 @@
  */
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react"
-import type { ReactNode, SyntheticEvent } from "react"
+import type { ReactNode } from "react"
 import {
   ClipboardCopy,
   Dices,
@@ -68,6 +68,8 @@ import { SelectionBar, SelectMark, SelectToggle } from "./selection-bar"
 import { PillSelect } from "./studio-prompt-box"
 import { ToolPills, type ToolPill } from "./tool-bar"
 import { useDropTarget } from "./tool-stage"
+import { fehlerText } from "@/lib/studio/helfer"
+import { andereAudiosPausieren } from "@/lib/studio/helfer"
 
 /**
  * Musik: songs with vocals on this PC. ACE-Step 1.5 (acestep.cpp on the RX 7800 XT) makes each
@@ -158,9 +160,6 @@ function seconds(value: number) {
     : `${Math.floor(value / 60)}:${String(Math.round(value % 60)).padStart(2, "0")} min`
 }
 
-const errorText = (caught: unknown) =>
-  caught instanceof Error ? caught.message : String(caught)
-
 /** "German Rap, Aggressive" → the song's name when it has no title. */
 export function songTitle(song: Song) {
   return (
@@ -213,7 +212,7 @@ export function MusicWorkspace({
     try {
       setLibrary((await listMusic()) as Library)
     } catch (caught) {
-      setError(errorText(caught))
+      setError(fehlerText(caught))
     }
   }, [])
 
@@ -296,14 +295,14 @@ export function MusicWorkspace({
         await downloadMedia(answer.url, answer.name)
       } else await downloadMedia(song.url, song.name)
     } catch (caught) {
-      setError(errorText(caught))
+      setError(fehlerText(caught))
     }
   }
 
   const act = (song: Song, aktion: string, extra: Record<string, unknown> = {}) =>
     musicAction(song.id, aktion, extra)
       .then(() => refresh())
-      .catch((caught: unknown) => setError(errorText(caught)))
+      .catch((caught: unknown) => setError(fehlerText(caught)))
 
   const remove = (song: Song) => {
     setLibrary((lib) => lib && { ...lib, songs: lib.songs.filter((s) => s.id !== song.id) })
@@ -356,7 +355,7 @@ export function MusicWorkspace({
         const { ids } = answer as { ids: string[] }
         for (const id of ids) watchMusic(id, "song", base.titel || base.prompt || base.stil)
       })
-      .catch((caught: unknown) => setError(errorText(caught)))
+      .catch((caught: unknown) => setError(fehlerText(caught)))
   }
 
   const reuse = (song: Song) => {
@@ -382,7 +381,7 @@ export function MusicWorkspace({
         setVoiceId((answer as Voice).id)
         return refresh()
       })
-      .catch((caught: unknown) => setError(errorText(caught)))
+      .catch((caught: unknown) => setError(fehlerText(caught)))
 
   const analyse = (item: AssetLibraryItem, hum: MelodyShape | null) =>
     startMusicAnalysis({ datei_url: item.src })
@@ -391,7 +390,7 @@ export function MusicWorkspace({
         setAnalysis({ id, hum })
         watchMusic(id, "analyse", hum ? "Melodie" : item.name)
       })
-      .catch((caught: unknown) => setError(errorText(caught)))
+      .catch((caught: unknown) => setError(fehlerText(caught)))
 
   const fromFile = (file: File) => {
     if (!/^(audio|video)\//.test(file.type) && !/\.(wav|mp3|flac|m4a|ogg|opus|webm|mp4)$/i.test(file.name)) {
@@ -401,7 +400,7 @@ export function MusicWorkspace({
     setError("")
     upload(file)
       .then((item) => analyse(item, null))
-      .catch((caught: unknown) => setError(errorText(caught)))
+      .catch((caught: unknown) => setError(fehlerText(caught)))
   }
 
   const drop = useDropTarget(
@@ -542,7 +541,7 @@ export function MusicWorkspace({
                   if (body.aktion === "umbenennen") setFolder(String(body.neu))
                   if (body.aktion === "loeschen") setFolder("")
                 })
-                .catch((caught: unknown) => setError(errorText(caught)))
+                .catch((caught: unknown) => setError(fehlerText(caught)))
             }
             path={library?.pfad ?? "~/ki-studio/Ergebnisse/KI-Musik"}
           />
@@ -641,7 +640,7 @@ export function MusicWorkspace({
                       setError("")
                       upload(file)
                         .then((item) => analyse(item, shape))
-                        .catch((caught: unknown) => setError(errorText(caught)))
+                        .catch((caught: unknown) => setError(fehlerText(caught)))
                     }}
                   />
                   <FileButton busy={!!analysis} onFile={fromFile} />
@@ -750,7 +749,7 @@ export function MusicWorkspace({
                             onRemove={(id) =>
                               deleteMusicVoice(id)
                                 .then(() => refresh())
-                                .catch((caught: unknown) => setError(errorText(caught)))
+                                .catch((caught: unknown) => setError(fehlerText(caught)))
                             }
                           />
                         ) : null}
@@ -1040,13 +1039,6 @@ function PendingSong({ job, progress, onStop }: { job: MusicJob; progress: numbe
   )
 }
 
-/** Only one song plays at a time: starting one pauses the others. */
-function pauseOthers(event: SyntheticEvent<HTMLAudioElement>) {
-  document.querySelectorAll("audio").forEach((audio) => {
-    if (audio !== event.currentTarget) audio.pause()
-  })
-}
-
 const ROW_BUTTON =
   "flex size-8 items-center justify-center rounded-full text-q-text-secondary hover:bg-white/10 hover:text-foreground"
 
@@ -1127,7 +1119,7 @@ function SongRow({
         controls
         controlsList="nodownload noplaybackrate"
         preload="metadata"
-        onPlay={pauseOthers}
+        onPlay={andereAudiosPausieren}
         className="h-9 w-full sm:w-80"
       />
       {picking ? (

@@ -14,7 +14,7 @@ import {
   useRef,
   useState,
 } from "react"
-import type { ReactNode, SyntheticEvent } from "react"
+import type { ReactNode } from "react"
 import {
   AudioLines,
   ClipboardCopy,
@@ -84,6 +84,7 @@ import { FadeScroll } from "./fade-scroll"
 import { SpeechToText } from "./speech-to-text"
 import { ToolPills, type ToolPill } from "./tool-bar"
 import { useDropTarget } from "./tool-stage"
+import { andereAudiosPausieren } from "@/lib/studio/helfer"
 
 /**
  * Vocals: text to speech on this PC with Qwen3-TTS. "Sprache erzeugen" shapes a voice from a
@@ -1413,7 +1414,7 @@ function TakePicker({
             controls
             controlsList="nodownload noplaybackrate"
             preload="metadata"
-            onPlay={pauseOthers}
+            onPlay={andereAudiosPausieren}
             className="h-9 w-56 shrink-0"
           />
         </div>
@@ -2336,7 +2337,7 @@ function SampleField({
               <audio
                 src={sample.url}
                 controls
-                onPlay={pauseOthers}
+                onPlay={andereAudiosPausieren}
                 className="h-9 min-w-56 flex-1"
               />
               <button
@@ -2524,7 +2525,7 @@ function SampleField({
                         controlsList="nodownload noplaybackrate"
                         // only the header: the length shows at once, without playing first
                         preload="metadata"
-                        onPlay={pauseOthers}
+                        onPlay={andereAudiosPausieren}
                         className="h-9 min-w-56 flex-1"
                       />
                       <span className="flex shrink-0 items-center">
@@ -2772,13 +2773,6 @@ function speakerName(recording: Recording) {
   return recording.modell === "chatterbox" ? "Chatterbox" : "Qwen3-TTS"
 }
 
-/** Only one recording plays at a time: starting one pauses the others. */
-function pauseOthers(event: SyntheticEvent<HTMLAudioElement>) {
-  document.querySelectorAll("audio").forEach((audio) => {
-    if (audio !== event.currentTarget) audio.pause()
-  })
-}
-
 /** Below a recording whose "i" was clicked: everything it was made with. */
 function RecordingDetails({
   recording,
@@ -2957,7 +2951,7 @@ function RecordingRow({
         controlsList="nodownload noplaybackrate"
         // only the header: the length shows at once, without playing first
         preload="metadata"
-        onPlay={pauseOthers}
+        onPlay={andereAudiosPausieren}
         className="h-9 w-full sm:w-80"
       />
       {picking ? (

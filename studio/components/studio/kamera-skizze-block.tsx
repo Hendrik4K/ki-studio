@@ -54,6 +54,7 @@ import {
   PERSON_WEISS,
   WeicherRegler,
 } from "./weicher-regler"
+import { grenze } from "@/lib/studio/helfer"
 
 const BREITE = 720
 const HOEHE = 405
@@ -66,9 +67,6 @@ const LINIE = "rgba(255,255,255,0.16)"
 const WAND = "rgba(255,255,255,0.42)"
 /** der scharfe Bereich im Plan: hell, nicht blau (Blau ist nur die Kamera) */
 const SCHARF = "rgba(255,255,255,0.13)"
-
-const grenze = (w: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, w))
 
 /** die Kameras des Bausteins (mindestens eine) */
 export function kamerasVon(

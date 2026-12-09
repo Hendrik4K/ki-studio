@@ -28,6 +28,7 @@ import {
 } from "@/generation/modelltraining"
 import { uploadMedia } from "@/generation/upload"
 import { cn } from "@/lib/utils"
+import { fehlerText } from "@/lib/studio/helfer"
 
 /**
  * Eigene Modelle (Seitenleiste, view.kind "training"): oben die Übersicht aller trainierten Modelle mit Dauer, Datum,
@@ -150,10 +151,6 @@ const PHASE_LABEL: Record<Phase, string> = {
   fehler: "Fehler",
 }
 
-function message(caught: unknown) {
-  return caught instanceof Error ? caught.message : String(caught)
-}
-
 const CURVE_LABEL: Record<CurveHint["urteil"], string> = {
   lernt: "lernt noch",
   eingependelt: "eingependelt",
@@ -196,7 +193,7 @@ export function ModelTraining() {
       else setDetail(null)
       setError(null)
     } catch (caught) {
-      setError(message(caught))
+      setError(fehlerText(caught))
     }
   }, [selected])
 
@@ -221,7 +218,7 @@ export function ModelTraining() {
       await refresh()
       return result
     } catch (caught) {
-      setError(message(caught))
+      setError(fehlerText(caught))
       return null
     } finally {
       setBusy(null)
@@ -437,7 +434,7 @@ function TrainingDetail({
         setUploading({ done: urls.length, all: pictures.length })
       }
     } catch (caught) {
-      onError(message(caught))
+      onError(fehlerText(caught))
     }
     setUploading(null)
     if (urls.length) {

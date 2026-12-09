@@ -105,6 +105,7 @@ import { cn } from "@/lib/utils"
 import { Fsk18Ergebnis, Fsk18Sticker, useFsk18Zu } from "./fsk18"
 import { SpeedVorschau } from "./speed-vorschau"
 import { WeicherRegler } from "./weicher-regler"
+import { warte } from "@/lib/studio/helfer"
 
 /** Live-Bild: lange Seite in Pixeln und Proben (schnell, nur zum Einrichten) */
 const LIVE_LANG = 480
@@ -144,7 +145,6 @@ const CHIP_AUS = "font-medium text-zinc-300 hover:text-foreground"
 const KNOPF =
   "inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/12 px-3 py-1.5 text-[12.5px] font-medium text-foreground transition-colors hover:bg-white/10 disabled:pointer-events-none disabled:opacity-40"
 
-const warte = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const meldung = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** Die Live-Sitzung der Brücke für diese Figur: was die Sitzung ausmacht (wie im Licht-Panel). */

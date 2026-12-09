@@ -10,6 +10,7 @@ import {
 } from "@/generation/actions"
 import { isStatusFault, unknownToBridge } from "@/generation/status-fault"
 import { browserStorage } from "@/generation/stores/browser-storage"
+import { fehlerText } from "./helfer"
 
 export type ThreeDArt = "objekt" | "bewegung"
 
@@ -83,10 +84,6 @@ const misses = new Map<string, number>()
 const asking = new Set<string>()
 let timer: number | undefined
 
-function message(caught: unknown) {
-  return caught instanceof Error ? caught.message : String(caught)
-}
-
 function patch(id: string, change: Partial<ThreeDJob>) {
   useThreeDJobs.setState((state) => ({
     jobs: state.jobs.map((j) => (j.id === id ? { ...j, ...change } : j)),
@@ -143,7 +140,7 @@ function poll() {
         }))
       })
       // the studio itself out of reach (restarting)
-      .catch((caught: unknown) => missed(id, message(caught)))
+      .catch((caught: unknown) => missed(id, fehlerText(caught)))
       .finally(() => asking.delete(id))
   }
 }
@@ -231,13 +228,13 @@ export function stopThreeD(id: string) {
   if (!job || job.abbruch) return
   patch(id, { abbruch: true })
   cancelThreeD(id).catch((caught: unknown) => {
-    if (unknownToBridge(message(caught)))
+    if (unknownToBridge(fehlerText(caught)))
       return end({ ...job, status: "canceled" })
     patch(id, { abbruch: false })
     useThreeDJobs.setState((state) => ({
       meldung: {
         ...state.meldung,
-        [job.art]: `Abbrechen hat nicht geklappt: ${message(caught)}`,
+        [job.art]: `Abbrechen hat nicht geklappt: ${fehlerText(caught)}`,
       },
     }))
   })
