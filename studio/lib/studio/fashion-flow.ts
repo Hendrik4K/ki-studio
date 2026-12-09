@@ -16,6 +16,7 @@ import type { ReiheId } from "./studio-reihen"
 import type { KiBildArt, KiBildEintrag } from "./ki-bild"
 import type { ShotPose, ShotsModellArt, ShotsPoseArt } from "./shots-ki"
 import type { KameraStand } from "./kamera-skizze"
+import type { PlanShot } from "./shot-planer"
 
 /**
  * Fashion-Werkstatt: small workflows made of building blocks ("Bausteine") joined by dotted
@@ -97,6 +98,9 @@ export type BlockKind =
   | "chfigur"
   | "chfelder"
   | "chblatt"
+  // Shot-Planer (Hendrik 08.12.2026): die Plätze eines 16:9-Blatts mit Kamera je Platz, an der Blender-Figur
+  // (lib/studio/shot-planer.ts)
+  | "chshots"
   // AI Studio (Hendrik 21.11.2026): a picture model paints a Person, Kleidung, a Gegenstand or a
   // Hintergrund – the big picture plus an archive of twelve (see lib/studio/ki-bild.ts)
   | "kibild"
@@ -324,7 +328,7 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
     output: "modell",
     ki: ["Blender", "die Figur als 3D-Puppe – keine KI"],
     links: [{ label: "Blender", url: "https://www.blender.org/" }],
-    only: ["lichtstudio", "goldener", ...STUDIO_PRESETS],
+    only: ["lichtstudio", "goldener", "charakter", ...STUDIO_PRESETS],
   },
   gwpose: {
     title: "Pose",
@@ -395,6 +399,14 @@ export const BLOCKS: Record<BlockKind, BlockSpec> = {
     inputs: [{ id: "felder", label: "Nahaufnahmen", type: "bilder" }],
     output: "bild",
     ki: ["Zusammensetzen", "Blatt + Ordner – keine KI"],
+    only: ["charakter"],
+  },
+  chshots: {
+    title: "Shot-Planer",
+    hint: "Plant das Charakter-Blatt (16:9) mit der Blender-Figur. Links „Kamera“: Drehung, Höhe, Ausschnitt, Brennweite, Ziel und Format des gewählten Platzes. In der Mitte die Shot-Liste – ein Klick wählt einen Platz. Rechts das Live-Bild in Clay (grau, nur Form und Licht); „Pose speichern“ merkt sich Kamera und Bild für den Platz. Unten das Blatt: Plätze mit der Maus verschieben, an der Ecke rechts unten größer ziehen, der rote Mülleimer leert einen Platz (ein freier Platz verschwindet). „Shots rendern“ rendert jeden gefüllten Platz fein in Blender.",
+    inputs: [{ id: "modell", label: "Modell", type: "modell" }],
+    ki: ["Blender", "Live-Bild in Clay und fertige Renders – keine KI"],
+    links: [{ label: "Blender", url: "https://www.blender.org/" }],
     only: ["charakter"],
   },
   shots: {
@@ -663,6 +675,7 @@ export const BLOCK_ORDER: BlockKind[] = [
   "chfigur",
   "chfelder",
   "chblatt",
+  "chshots",
 ]
 
 /** Blocks no recipe uses any more: out of the palette, but kept – saved flows (e.g. „Webshop →
@@ -1251,6 +1264,8 @@ export type Project = {
   titel: string
   /** cover of the folder, or the cutting plan when there is no folder */
   bild: string | null
+  /** „00 Vergleich.jpg“ of the folder (Licht-, Brennweiten-, … studio), shown big on a click */
+  vergleich?: string | null
   pdf: string | null
   pdf_name: string | null
   seiten: number
@@ -1476,6 +1491,13 @@ export type FlowBlock = {
       Hände, Kleidung, Schuhe) – and which start picture they belong to */
   details?: { id: string; titel: string; motiv: string }[]
   detailsVon?: string
+  /** Shot-Planer (08.12.2026): die Plätze des Blatts mit Kamera, Lage und Bildern (lib/studio/shot-planer.ts) –
+      nicht gesetzt: die acht Standard-Plätze; und der gewählte Platz (seine id) */
+  planShots?: PlanShot[]
+  planAktiv?: string
+  /** Shot-Planer „Blatt fertigstellen“: die Figur in Worten (geht in jeden Prompt) und das zuletzt fertige Blatt (URL) */
+  planFigur?: string
+  planBlatt?: string
   /** Nahaufnahmen: a field rolled anew with the dice keeps its own random value */
   feldSeeds?: Record<string, number>
   /** Nahaufnahmen (Runde 5b V6): own words per field – they go with the field's text to the AI */
@@ -1908,6 +1930,30 @@ function link(from: string, to: string, port: string): FlowLink {
   return { id: `${from}>${to}.${port}`, from, to, port }
 }
 
+/** Shot-Planer im Character Sheet Pro: die Blender-Figur und der Planer, eine Zeile unter den Fotos. */
+const SHOT_MODELL_ID = "shotmodell"
+const SHOT_PLANER_ID = "shotplaner"
+const SHOT_ZEILE_Y = 1150
+function shotPlanerBloecke(y = SHOT_ZEILE_Y): FlowBlock[] {
+  return [
+    block(SHOT_MODELL_ID, "blendermodell", 0, y),
+    block(SHOT_PLANER_ID, "chshots", 0, y, { x: 24 + 304 + 96 }),
+  ]
+}
+
+/** Ein gespeichertes Character Sheet Pro ohne Shot-Planer bekommt ihn (Version 27): eine eigene Zeile
+    unter allem, was schon da ist – der Weg über Fotos bleibt, wie er war. */
+export function withShotPlaner(flow: Flow): Flow {
+  if (flow.blocks.some((b) => b.kind === "chshots")) return flow
+  if (flow.blocks.some((b) => b.id === SHOT_MODELL_ID || b.id === SHOT_PLANER_ID)) return flow
+  const y = Math.max(SHOT_ZEILE_Y, ...flow.blocks.map((b) => b.y + 1100))
+  return {
+    ...flow,
+    blocks: [...flow.blocks, ...shotPlanerBloecke(y)],
+    links: [...flow.links, link(SHOT_MODELL_ID, SHOT_PLANER_ID, "modell")],
+  }
+}
+
 export function presetFlow(id: FlowPreset | undefined): Flow {
   if (id === "schneiderei")
     return {
@@ -2108,8 +2154,14 @@ export function presetFlow(id: FlowPreset | undefined): Flow {
         block("figur", "chfigur", 0, 24, { quelle: "fotos" }),
         block("felder", "chfelder", 0, 24, { x: 24 + 272 + 96 }),
         block("blatt", "chblatt", 0, 24, { x: 24 + 272 + 96 + 440 + 96 }),
+        // darunter, eigene Zeile: die Blender-Figur und der Shot-Planer (Hendrik 08.12.2026)
+        ...shotPlanerBloecke(),
       ],
-      links: [link("figur", "felder", "figur"), link("felder", "blatt", "felder")],
+      links: [
+        link("figur", "felder", "figur"),
+        link("felder", "blatt", "felder"),
+        link(SHOT_MODELL_ID, SHOT_PLANER_ID, "modell"),
+      ],
     }
   if (id === "lichtstudio")
     return {
@@ -2639,7 +2691,9 @@ export const useFashionFlows = create<FlowState>()(
       // 25: „Shooting“ on top of the workflows (Hendrik 02.12.2026, see SHOOTING_ENTRY)
       // 26: „Kamera & Schärfe“ zeigt zwei Shots nebeneinander und ist 480 px breiter – die Bausteine
       //     rechts daneben rücken mit (Hendrik 03.12.2026)
-      version: 26,
+      // 27: Character Sheet Pro bekommt eine Zeile mit Blender-Figur und Shot-Planer (Hendrik 08.12.2026,
+      //     see withShotPlaner)
+      version: 27,
       migrate: (stored, version) => {
         const state = stored as Partial<FlowState>
         try {
@@ -2812,6 +2866,14 @@ export const useFashionFlows = create<FlowState>()(
                   for (const b of rechts) b.x += 480
               }
             }
+          if (version < 27 && state?.flows) {
+            const charakter = new Set([
+              CHARAKTER_ID,
+              ...(state.entries ?? []).filter((e) => e.preset === "charakter").map((e) => e.id),
+            ])
+            for (const [key, flow] of Object.entries(state.flows))
+              if (charakter.has(key) && flow?.blocks) state.flows[key] = withShotPlaner(flow)
+          }
           // 20: the Position block is gone – the Kamera block links straight into the light
           const gw20 = state.flows?.[GOLDEN_ENTRY.id]
           if (version < 20 && gw20?.blocks && gw20.links) {

@@ -545,6 +545,23 @@ export function createPlatformClient(options: PlatformClientOptions) {
     async sceneCopyState(): Promise<unknown> {
       return send("GET", "/local/szene-kopie")
     },
+    /** Shot-Planer „Speed“: the figure once as GLB for three.js (CPU Blender, cached). Answers
+        `{ status: "fertig", glb, info }`, `{ status: "laeuft" }` (ask again) or `{ status: "fehler", text }`. */
+    async modelGlb(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/modell-glb", body)
+    },
+    /** Shot-Planer „Blatt fertigstellen“: ein Auftrag in der Warteschlange – je Platz veredeln (und freistellen),
+        dann das 16:9-Blatt. `{ shots, figur, titel }` → `{ request_id }`; der Stand roh aus /requests/<id>/status
+        (`schritt` beim Rechnen, fertig `url` und `felder: {id, ki, frei}[]`), Abbrechen über /requests/<id>/cancel. */
+    async shotSheet(body: Record<string, unknown>): Promise<unknown> {
+      return send("POST", "/local/shot-blatt", body)
+    },
+    async shotSheetStatus(id: string): Promise<unknown> {
+      return send("GET", `/requests/${encodeURIComponent(id)}/status`)
+    },
+    async cancelShotSheet(id: string): Promise<unknown> {
+      return send("POST", `/requests/${encodeURIComponent(id)}/cancel`, {})
+    },
     async liveStart(body: Record<string, unknown>): Promise<unknown> {
       return send("POST", "/local/live", body)
     },

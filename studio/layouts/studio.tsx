@@ -9,7 +9,7 @@ import {
   Gamepad2,
   Globe,
   Hammer,
-  Languages,
+  GalleryHorizontalEnd,
   Music4,
   Scissors,
   Settings,
@@ -46,6 +46,9 @@ import { useAblaufReihe, useWorkshopRun } from "@/lib/studio/fashion-flow"
 import { useFeedFilter } from "@/generation/stores/feed-filter"
 import { useWatermark, watermarkLabel } from "@/generation/stores/watermark"
 import { useCodeBasis } from "@/generation/stores/code-basis"
+import { useEingabeWahl } from "@/generation/stores/eingabe-wahl"
+import { useEuroAnzeige } from "@/generation/stores/euro-anzeige"
+import { EuroKaufKnopf } from "@/components/studio/euro-kauf"
 import {
   currentVocals,
   resumeVocals,
@@ -91,7 +94,6 @@ import { ModellGalerie } from "@/components/studio/modell-galerie"
 import type { GalleryItem } from "@/components/studio/gallery/gallery-types"
 import {
   clearTranslationHistory,
-  deleteGenerationFiles,
   loadAutoModels,
   previewWorkflow,
   saveCurrentWorkflow,
@@ -324,12 +326,14 @@ function HomeState({
                 },
               ]
             : []),
+          // Hendrik 08.12.2026: the comparisons get their own page instead of filling Home;
+          // Übersetzung stays in the sidebar
           {
-            view: { kind: "translation" } as const,
-            title: "Übersetzung",
-            text: "Prompts ins Englische",
-            icon: Languages,
-            gradient: "green" as const,
+            view: { kind: "vergleiche" } as const,
+            title: "KI-Vergleiche",
+            text: "Modelle im direkten Vergleich",
+            icon: GalleryHorizontalEnd,
+            gradient: "teal" as const,
           },
           {
             view: { kind: "storage" } as const,
@@ -418,9 +422,6 @@ function HomeState({
             ))}
           </nav>
         )}
-
-        {/* the comparisons and portfolio runs under Ergebnisse/KI-Vergleiche (Hendrik 24.11.2026) */}
-        <KiVergleiche />
 
         <RecentPreview
           items={items}
@@ -712,6 +713,7 @@ function FeedState({
   scope,
   toTop,
   onlyMade,
+  schalter,
   locked,
   onClose,
   vorschau,
@@ -733,6 +735,7 @@ function FeedState({
   toTop?: number
   /** the generator's tab: switch to show only what it generated (not the tools' results) */
   onlyMade?: Parameters<typeof UserGenerations>[0]["onlyMade"]
+  schalter?: Parameters<typeof UserGenerations>[0]["schalter"]
   /** shown instead of `title` above the feed */
   heading?: ReactNode
   /** Modell-Vorschau aus dem Modell-Menü (lib/studio/modell-vorschau.ts) */
@@ -795,6 +798,7 @@ function FeedState({
           scope={scope}
           toTop={toTop}
           onlyMade={onlyMade}
+          schalter={schalter}
           vorschau={vorschau}
           filter={filter}
           emptyState={{
@@ -854,7 +858,12 @@ function FeedState({
             </button>
           </div>
         ) : (
-          <div ref={dockRef} className="w-full max-w-[900px] lg:max-w-[1240px]">
+          <div
+            ref={dockRef}
+            // breiter, solange die Einstellungen sonst in eine zweite Zeile müssten (dock-breite.ts)
+            data-dock-huelle
+            className="w-full max-w-[calc(900px+var(--q-dock-mehr,0px))] lg:max-w-[calc(1240px+var(--q-dock-mehr,0px))]"
+          >
             <StudioPromptBox
               {...dock}
               skin="glass"
@@ -918,6 +927,7 @@ const SEITEN = new Set([
   "workspace",
   "project",
   "translation",
+  "vergleiche",
   "training",
   "music",
   "storage",
@@ -1091,7 +1101,9 @@ export function StudioTemplate({
     () => settingsByModel[model.id] ?? {},
     [settingsByModel, model.id]
   )
-  const inputMode = inferInputMode(model, media)
+  // Vivix W1.2: „Start-/Endbild“ oder „Referenzen“, wie im Dock gewählt (solange kein Bild drin ist)
+  const eingabeWahl = useEingabeWahl((state) => state.gewaehlt)
+  const inputMode = inferInputMode(model, media, eingabeWahl[model.id])
   // Only ticked settings apply ("Workflow & Einstellungen"); the rest run at the default.
   const shownSettings = useShownSettings(model)
   const appliedSettings = useMemo(() => {
@@ -1428,34 +1440,6 @@ export function StudioTemplate({
       </div>
     ) : null
 
-  // Deleting a project removes its runs and their files, so nothing is left behind.
-  const handleDeleteProject = async (projectId: string) => {
-    const owned = runs.records.filter((r) => r.projectId === projectId)
-    const stopped = await Promise.all(
-      owned.filter((r) => r.status === "running").map((r) => runs.cancel(r.id))
-    )
-    // a job that could not be stopped keeps computing: the project stays (the dock tells why)
-    if (stopped.includes(false)) return
-    try {
-      await deleteGenerationFiles({ urls: owned.flatMap((r) => r.urls) })
-    } catch (caught) {
-      setLocalError(caught instanceof Error ? caught.message : String(caught))
-      return
-    }
-    for (const record of owned) runs.remove(record.id)
-    projectsStore.remove(projectId)
-    if (view.kind === "project" && view.projectId === projectId)
-      setView({ kind: "all" })
-  }
-
-  // "Auflösen": only the project goes – its runs and files stay and show in Bild, Video, Code and
-  // All Generations (the feeds go by area, not by project)
-  const handleDissolveProject = (projectId: string) => {
-    projectsStore.remove(projectId)
-    if (view.kind === "project" && view.projectId === projectId)
-      setView({ kind: "all" })
-  }
-
   const handleCancel = useCallback(() => {
     if (!dockBusy || canceling) return
     setCanceling(true)
@@ -1518,6 +1502,8 @@ export function StudioTemplate({
                 !r.werkstatt &&
                 r.surface === workspace.surface &&
                 machineOf(r.modelId) === workspace.machine &&
+                // Vivix: „Video W1.2“ und „Avatar A1“ zeigen je nur ihre eigenen Videos (Hendrik 08.12.2026)
+                (workspace.machine !== "vivix" || r.modelId === model.id) &&
                 // A tool's tab shows only what that tool made; "Bild erzeugen" and "Bild
                 // bearbeiten" (pick any picture to edit) show everything.
                 (!activeTool ||
@@ -1534,9 +1520,14 @@ export function StudioTemplate({
             )
             .flatMap(runToGalleryItems)
         : [],
-    [runs.records, workspace, activeTool, onlyMade, codeKind]
+    [runs.records, workspace, activeTool, onlyMade, codeKind, model.id]
   )
   // Modell-Vorschau: Maus auf dem Stärken-Fächer im Modell-Menü → die eigenen Bilder dieses Modells
+  // die Schalter über der Galerie: Modell-Wasserzeichen und (Vivix) Kosten in Euro
+  const watermarkOn = useWatermark((state) => state.on)
+  const setWatermarkOn = useWatermark((state) => state.setOn)
+  const euroAn = useEuroAnzeige((state) => state.an)
+  const setEuroAn = useEuroAnzeige((state) => state.setAn)
   const vorschauModell = useModellVorschau((state) => state.modelId)
   const vorschauMal = useModellVorschau((state) => state.mal)
   const vorschauZeigen = useModellVorschau((state) => state.zeigen)
@@ -1700,7 +1691,10 @@ export function StudioTemplate({
           setActiveModel(edit.id)
         }
       }
-      const roles = inputRoles(target, inferInputMode(target, media))
+      const roles = inputRoles(
+        target,
+        inferInputMode(target, media, eingabeWahl[target.id])
+      )
       let next = target.id === model.id ? media : []
       try {
         for (const item of selection) {
@@ -1729,6 +1723,10 @@ export function StudioTemplate({
     onMediaRemove: (id) => {
       setLocalError(null)
       setMedia((current) => current.filter((item) => item.id !== id))
+    },
+    onMediaChange: (update) => {
+      setLocalError(null)
+      setMedia(update)
     },
     onMediaRoleChange: (id, role) => {
       try {
@@ -1808,15 +1806,6 @@ export function StudioTemplate({
         }
         view={view}
         onViewChange={setView}
-        projects={projects}
-        onCreateProject={(name) =>
-          setView({ kind: "project", projectId: projectsStore.create(name).id })
-        }
-        onRenameProject={(id, name) => projectsStore.rename(id, name)}
-        onPinProject={(id, pinned) => projectsStore.setPinned(id, pinned)}
-        onHideProject={(id, hidden) => projectsStore.setHidden(id, hidden)}
-        onDissolveProject={handleDissolveProject}
-        onDeleteProject={handleDeleteProject}
         collapsed={collapsed}
         onCollapsedChange={setCollapsed}
         busy={busy}
@@ -1899,6 +1888,36 @@ export function StudioTemplate({
                         ...ONLY_SWITCH[workspace.surface](codeKind, onlyMade),
                       }
                 }
+                schalter={[
+                  // das Modell-Wasserzeichen auf den Kacheln, auch in den Speichereinstellungen (Hendrik 09.12.2026)
+                  ...(workspace.surface === "image" || workspace.surface === "video"
+                    ? [
+                        {
+                          on: watermarkOn,
+                          onToggle: () => setWatermarkOn(!watermarkOn),
+                          label: "Wasserzeichen",
+                          title: watermarkOn
+                            ? "Gerade mit Modellnamen auf den Kacheln – klicken zum Ausblenden"
+                            : "Klicken: auf jeder Kachel steht, welches Modell sie gemacht hat",
+                        },
+                      ]
+                    : []),
+                  // Vivix-Cloud: was jedes Video ungefähr gekostet hat
+                  ...(workspace.machine === "vivix"
+                    ? [
+                        {
+                          on: euroAn,
+                          onToggle: () => setEuroAn(!euroAn),
+                          label: "In Euro",
+                          title: euroAn
+                            ? "Gerade mit ungefähren Kosten je Video – klicken zum Ausblenden"
+                            : "Klicken: auf jedem Video steht, was es ungefähr in Euro gekostet hat",
+                          // daneben: was der letzte Kauf gekostet hat – daraus der Preis je Credit
+                          extra: euroAn ? <EuroKaufKnopf /> : null,
+                        },
+                      ]
+                    : []),
+                ]}
                 heading={
                   editing ? (
                     editSource ? (
@@ -2074,6 +2093,11 @@ export function StudioTemplate({
           })()
         ) : view.kind === "claude-konsole" ? null : view.kind === "translation" ? (
           <TranslationPage />
+        ) : view.kind === "vergleiche" ? (
+          // the comparisons and portfolio runs under Ergebnisse/KI-Vergleiche (Hendrik 24.11./08.12.2026)
+          <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 pt-10 pb-16 sm:px-6">
+            <KiVergleiche />
+          </div>
         ) : view.kind === "training" ? (
           <ModelTraining />
         ) : view.kind === "storage" ? (

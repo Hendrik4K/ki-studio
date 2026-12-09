@@ -28,6 +28,7 @@ import { createPlatformClient } from "./platform"
 import { statusFault } from "./status-fault"
 import type { StatusResult } from "./platform"
 import { toPlatform } from "./to-platform"
+import { anatomieFigurPruefen } from "../lib/server/fsk18-figur"
 import { anfrageRolle, desktopErlaubt } from "../lib/studio/zugang-anfrage"
 import {
   istProfessorinDatei,
@@ -256,7 +257,12 @@ export async function projectAction(
   aktion: unknown,
   datei: unknown
 ): Promise<unknown> {
-  if (aktion === "zeigen" || aktion === "auspacken" || aktion === "oeffnen")
+  if (
+    aktion === "zeigen" ||
+    aktion === "auspacken" ||
+    aktion === "oeffnen" ||
+    aktion === "markieren"
+  )
     await nurVorOrt()
   if (typeof id !== "string" || !/^[0-9_-]{19}$/.test(id)) {
     throw new Error("Ungültiges Projekt")
@@ -267,6 +273,7 @@ export async function projectAction(
     aktion !== "loeschen" &&
     aktion !== "auspacken" &&
     aktion !== "oeffnen" &&
+    aktion !== "markieren" &&
     aktion !== "herunterladen"
   ) {
     throw new Error("Ungültige Aktion")
@@ -672,9 +679,11 @@ const SCHUTZ_FEST =
 /** Die Professorin (21.11.2026): what she leaves out follows her rules before Blender gets it – the
     bikini bottom stays, the bikini top or the jacket stays, with the protection fixed also jacket and
     trousers (lib/studio/professorin-kleidung.ts). Blender keeps to the same rules again. */
-function mitKleidungsRegeln(
+async function mitKleidungsRegeln(
   body: Record<string, unknown>
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
+  // FSK-18 (09.12.2026): a figure with anatomy parts only while the protection is off
+  await anatomieFigurPruefen(body.blend)
   if (!istProfessorinDatei(body.blend) || !Array.isArray(body.ausblenden))
     return body
   const liste = body.ausblenden.filter(
@@ -690,13 +699,6 @@ async function said(work: () => Promise<unknown>): Promise<unknown> {
   } catch (caught) {
     return { fehler: caught instanceof Error ? caught.message : String(caught) }
   }
-}
-
-export async function checkBlenderModel(body: unknown): Promise<unknown> {
-  return said(async () => {
-    await nurVorOrt()
-    return (await localClient()).modelCheck(bodyOf(body))
-  })
 }
 
 /** The collection "Blender-Modelle" on the Desktop – every model in it; `oeffnen` shows the folder. */
@@ -731,7 +733,7 @@ export async function chooseBlenderModelFolder(
 export async function startBlenderModel(body: unknown): Promise<unknown> {
   return said(async () => {
     await nurVorOrt()
-    return (await localClient()).modelRender(mitKleidungsRegeln(bodyOf(body)))
+    return (await localClient()).modelRender(await mitKleidungsRegeln(bodyOf(body)))
   })
 }
 
@@ -755,7 +757,7 @@ export async function cancelBlenderModel(id: unknown): Promise<unknown> {
 export async function openSceneCopy(body: unknown): Promise<unknown> {
   return said(async () => {
     await nurVorOrt()
-    return (await localClient()).sceneCopyOpen(mitKleidungsRegeln(bodyOf(body)))
+    return (await localClient()).sceneCopyOpen(await mitKleidungsRegeln(bodyOf(body)))
   })
 }
 
@@ -763,35 +765,8 @@ export async function loadSceneCopyState(): Promise<unknown> {
   return said(async () => (await localClient()).sceneCopyState())
 }
 
-/** Live-Blender (Licht-Studio): one Blender stays open while the switch is on – see the bridge. */
-export async function startLiveBlender(body: unknown): Promise<unknown> {
-  return said(async () => {
-    await nurVorOrt()
-    return (await localClient()).liveStart(mitKleidungsRegeln(bodyOf(body)))
-  })
-}
-
-export async function orderLiveBlender(
-  id: unknown,
-  body: unknown
-): Promise<unknown> {
-  return said(async () => {
-    if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
-    return (await localClient()).liveBild(id, bodyOf(body))
-  })
-}
-
-export async function loadLiveBlender(id: unknown): Promise<unknown> {
-  return said(async () => {
-    if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
-    return (await localClient()).liveStatus(id)
-  })
-}
-
-export async function endLiveBlender(id: unknown): Promise<unknown> {
-  if (typeof id !== "string" || !id) throw new Error("Ungültige ID")
-  return (await localClient()).liveEnde(id)
-}
+// Live-Blender und das Prüfen einer Datei laufen seit 08.12.2026 über app/api/live-blender (Route statt
+// Server-Action, sonst stauen sie die anderen Actions des Fensters) – generation/live-blender-client.ts
 
 export async function loadToolPrompts(): Promise<unknown> {
   return (await localClient()).toolPrompts()

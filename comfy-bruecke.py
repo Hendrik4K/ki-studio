@@ -481,10 +481,314 @@ def chain_status(request_id):
             return {"request_id": request_id, "status": "canceled"}
         return {"request_id": request_id, "status": "queued", "position": (place or 0) + 1}
     if state["status"] == "completed":
+        if state.get("art") == "shot-blatt":  # Shot-Planer: das Blatt und je Platz die KI-Bilder
+            return {"request_id": request_id, "status": "completed", "url": state["url"],
+                    "images": [{"url": state["url"]}], "felder": state.get("felder") or [],
+                    "projekt": state.get("projekt"), "ablage": state.get("ablage")}
         return {"request_id": request_id, "status": "completed", "video": {"url": state["url"]}}
     if state["status"] == "failed":
         return {"request_id": request_id, "status": "failed", "error": {"detail": state.get("fehler")}}
-    return {"request_id": request_id, "status": state["status"]}
+    return {"request_id": request_id, "status": state["status"],
+            **({"schritt": state["schritt"]} if state.get("schritt") else {})}
+
+
+# --- Vivix (Cloud-API, Hendrik 08.12.2026) ---------------------------------------------------------------------
+# Rechnet NICHT auf diesem PC: die Brücke lädt Start-/End-/Referenzbilder zu Vivix hoch, gibt den Auftrag ab, fragt
+# nach und holt das fertige MP4 nach output/studio. Kostet echtes Guthaben (W-Credits für W1.2, A-Credits für A1).
+# Der Schlüssel liegt nur in ~/.config/ki-studio/vivix-api-key (0600), nie im Repo, nie in einer Antwort.
+VIVIX_API = "https://api.vivix.ai"
+VIVIX_SCHLUESSEL = os.path.join(os.path.expanduser("~"), ".config", "ki-studio", "vivix-api-key")
+VIVIX_W_MODELLE = ("vivix-w1.2", "vivix-w1.2-auto", "vivix-w1.2-fast", "vivix-w1.2-ultrafast")
+VIVIX_FORMATE = ("16:9", "9:16", "1:1", "4:3", "3:4")
+vivix_jobs = {}  # Kennung im Studio → Stand (wie chain_jobs)
+vivix_guthaben_cache = {"zeit": 0.0, "wert": None}
+
+
+def vivix_schluessel():
+    try:
+        fd = os.open(VIVIX_SCHLUESSEL, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return ""
+    with os.fdopen(fd) as fh:
+        return fh.read().strip()
+
+
+class VivixFehler(ValueError):
+    def __init__(self, text, code=None):
+        super().__init__(text)
+        self.code = code
+
+
+def vivix_anfrage(methode, pfad, daten=None, roh=None, typ=None, zeit=60):
+    schluessel = vivix_schluessel()
+    if not schluessel:
+        raise VivixFehler("Kein Vivix-Schlüssel: bitte in ~/.config/ki-studio/vivix-api-key ablegen.")
+    kopf = {"Authorization": f"Bearer {schluessel}", "User-Agent": "ki-studio", "Accept": "application/json"}
+    if daten is not None:
+        roh, typ = json.dumps(daten).encode(), "application/json"
+    if typ:
+        kopf["Content-Type"] = typ
+    anfrage = urllib.request.Request(VIVIX_API + pfad, data=roh, headers=kopf, method=methode)
+    try:
+        with urllib.request.urlopen(anfrage, timeout=zeit) as antwort:
+            inhalt = json.loads(antwort.read() or b"{}")
+    except urllib.error.HTTPError as err:
+        try:
+            inhalt = json.loads(err.read() or b"{}")
+        except ValueError:
+            inhalt = {}
+        if not inhalt.get("code"):
+            raise VivixFehler(f"Vivix antwortet mit HTTP {err.code}.") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as err:
+        raise VivixFehler(f"Vivix ist nicht erreichbar: {err}") from None
+    if inhalt.get("code") not in (0, None):
+        code = inhalt.get("code")
+        hinweis = {10003: "Der Vivix-Schlüssel ist ungültig.", 10005: "Das Vivix-Guthaben reicht nicht.",
+                   10004: "Das Vivix-Guthaben reicht nicht.", 10008: "Zu viele Anfragen – gleich nochmal.",
+                   30001: "Vivix hat den Inhalt abgelehnt (Moderation).",
+                   30009: "Vivix hat den Inhalt abgelehnt (gesperrter Inhalt).",
+                   30006: "Zu viele Vivix-Aufträge gleichzeitig.", 30008: "Vivix ist gerade ausgelastet.",
+                   20004: "Vivix lehnt die Einstellungen ab"}.get(code, "Vivix-Fehler")
+        raise VivixFehler(f"{hinweis} ({code}: {str(inhalt.get('message') or '')[:200]})", code)
+    return inhalt.get("data") or {}
+
+
+def vivix_abgeben(stand, pfad, anfrage):
+    """Auftrag abgeben; sind alle Vivix-Plätze belegt (30006, Test 08.12.: nur wenige Aufträge gleichzeitig) oder
+    ist Vivix ausgelastet, wartet der Auftrag bis zu 20 Minuten auf einen freien Platz statt zu scheitern."""
+    while True:
+        try:
+            return vivix_anfrage("POST", pfad, anfrage)
+        except VivixFehler as err:
+            if err.code not in (30006, 30008, 10008) or time.time() - stand["start"] > 1200:
+                raise
+        if stand.get("id") in canceled:
+            raise VivixFehler("Abgebrochen, bevor Vivix den Auftrag angenommen hat (kein Guthaben verbraucht).")
+        stand["schritt"] = "Wartet auf einen freien Vivix-Platz"
+        time.sleep(15)
+
+
+def vivix_guthaben(frisch=False):
+    """Für den Generieren-Knopf: ob ein Schlüssel da ist und was auf beiden Konten liegt (10 s zwischengespeichert)."""
+    if not vivix_schluessel():
+        return {"schluessel": False}
+    jetzt = time.time()
+    if not frisch and vivix_guthaben_cache["wert"] and jetzt - vivix_guthaben_cache["zeit"] < 10:
+        return vivix_guthaben_cache["wert"]
+    try:
+        daten = vivix_anfrage("GET", "/v1/balance", zeit=15)
+    except VivixFehler as err:
+        return {"schluessel": True, "fehler": str(err)}
+    wert = {"schluessel": True, **{str(b.get("scope")): b.get("available") for b in daten.get("balances") or []}}
+    vivix_guthaben_cache.update(zeit=jetzt, wert=wert)
+    return wert
+
+
+def vivix_schluessel_aendern(daten):
+    """Rechner-Menü (Hendrik 08.12.2026): Vivix-Schlüssel löschen oder neu eintragen. Ein neuer Schlüssel wird erst
+    bei Vivix geprüft und nur behalten, wenn Vivix ihn kennt. Der Schlüssel geht nie zurück ans Studio."""
+    if ON_KISTE:
+        raise ValueError("Den Vivix-Schlüssel gibt es nur auf dem PC.")
+    vivix_guthaben_cache.update(zeit=0.0, wert=None)
+    if daten.get("loeschen") is True:
+        try:
+            os.unlink(VIVIX_SCHLUESSEL)
+        except FileNotFoundError:
+            pass
+        return {"schluessel": False}
+    neu = str(daten.get("schluessel") or "").strip()
+    if not 20 <= len(neu) <= 300 or any(not 32 < ord(z) < 127 for z in neu):
+        raise ValueError("Das sieht nicht wie ein Vivix-Schlüssel aus (nur Buchstaben, Ziffern und Zeichen, "
+                         "keine Leerzeichen).")
+    if vivix_schluessel():
+        raise ValueError("Es ist schon ein Vivix-Schlüssel eingetragen. Bitte erst den alten löschen.")
+    os.makedirs(os.path.dirname(VIVIX_SCHLUESSEL), mode=0o700, exist_ok=True)
+    zwischen = VIVIX_SCHLUESSEL + ".neu"
+    try:
+        os.unlink(zwischen)
+    except FileNotFoundError:
+        pass
+    fd = os.open(zwischen, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(neu + "\n")
+    os.replace(zwischen, VIVIX_SCHLUESSEL)
+    stand = vivix_guthaben(frisch=True)
+    if "(10003:" in str(stand.get("fehler") or ""):
+        os.unlink(VIVIX_SCHLUESSEL)
+        vivix_guthaben_cache.update(zeit=0.0, wert=None)
+        raise ValueError("Vivix kennt diesen Schlüssel nicht. Es wurde nichts gespeichert.")
+    return stand
+
+
+def vivix_hochladen(url, art="images"):
+    """Eine Datei der Brücke (…/files/…) zu Vivix hochladen; zurück kommt die öffentliche Vivix-Adresse."""
+    pfad = url_to_path(url)
+    if not pfad:
+        raise VivixFehler("Ein Bild für Vivix liegt nicht im Studio (nur hochgeladene oder erzeugte Dateien).")
+    grenze = uuid.uuid4().hex
+    typ = mimetypes.guess_type(pfad)[0] or "application/octet-stream"
+    if art == "audios" and typ != "audio/mpeg":  # A1 nimmt nur MP3 (WAV: Fehler 20008 „unsupported media type“)
+        fertig = subprocess.run(["ffmpeg", "-v", "error", "-i", pfad, "-vn", "-ac", "1", "-ar", "44100", "-b:a", "128k",
+                                 "-f", "mp3", "-"], capture_output=True, timeout=300)
+        if fertig.returncode != 0 or not fertig.stdout:
+            raise VivixFehler("Die Tonspur ließ sich nicht in MP3 umwandeln: " + fertig.stderr.decode(errors="replace")[-200:])
+        inhalt, typ, pfad = fertig.stdout, "audio/mpeg", os.path.splitext(pfad)[0] + ".mp3"
+    else:
+        with open(pfad, "rb") as fh:
+            inhalt = fh.read()
+    roh = (f"--{grenze}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{os.path.basename(pfad)}\"\r\n"
+           f"Content-Type: {typ}\r\n\r\n").encode() + inhalt + f"\r\n--{grenze}--\r\n".encode()
+    daten = vivix_anfrage("POST", f"/v1/files/{art}", roh=roh, typ=f"multipart/form-data; boundary={grenze}", zeit=120)
+    if not daten.get("url"):
+        raise VivixFehler("Vivix hat beim Hochladen keine Adresse zurückgegeben.")
+    return daten["url"]
+
+
+def vivix_video_holen(quelle, name):
+    os.makedirs(os.path.join(OUTPUT_DIR, "studio"), exist_ok=True)
+    ziel = os.path.join(OUTPUT_DIR, "studio", f"{name}_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{uuid.uuid4().hex[:6]}.mp4")  # mehrere fertig in derselben Sekunde
+    if ".m3u8" in urlparse(quelle).path:  # Wiedergabe-Liste (A1): ffmpeg setzt sie zu einem MP4 zusammen
+        # Vivix meldet „fertig“ oft, bevor die Liste abrufbar ist (404): bis zu 3 Minuten weiter versuchen
+        for _ in range(36):
+            fertig = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", quelle, "-c", "copy", ziel],
+                                    capture_output=True, text=True, timeout=600)
+            if fertig.returncode == 0 or "404" not in fertig.stderr:
+                break
+            time.sleep(5)
+        if fertig.returncode != 0:
+            raise VivixFehler("Das Video von Vivix ließ sich nicht abholen: " + fertig.stderr[-200:])
+    else:
+        anfrage = urllib.request.Request(quelle, headers={"User-Agent": "ki-studio"})
+        with urllib.request.urlopen(anfrage, timeout=300) as antwort, open(ziel, "wb") as fh:
+            shutil.copyfileobj(antwort, fh)
+    return ziel
+
+
+def vivix_w_auftrag(body):
+    """W1.2: Text, Start-/Endbild oder Referenzbilder → Video (5–15 s)."""
+    modell = str(body.get("modell") or "vivix-w1.2")
+    if modell not in VIVIX_W_MODELLE:
+        raise ValueError(f"Unbekanntes Vivix-Modell „{modell}“.")
+    prompt = str(body.get("prompt") or "").strip()
+    if not prompt:
+        raise ValueError("Bitte beschreibe das Video.")
+    dauer = int(body.get("duration") or 5)
+    if not 5 <= dauer <= 15:
+        raise ValueError("Vivix macht Videos von 5 bis 15 Sekunden.")
+    aufloesung = str(body.get("resolution") or "720p")
+    if aufloesung not in ("720p", "1080p", "1440p"):
+        raise ValueError("Vivix kann 720p, 1080p oder 1440p (2K).")
+    seitenverhaeltnis = str(body.get("aspect_ratio") or "16:9")
+    if seitenverhaeltnis not in VIVIX_FORMATE:
+        raise ValueError("Vivix kann die Formate 16:9, 9:16, 1:1, 4:3 und 3:4.")
+    referenzen = [u for u in body.get("reference_image_urls") or [] if u][:8]
+    rahmen = [body.get("start_image_url"), body.get("end_image_url")]
+    if referenzen and any(rahmen):
+        raise ValueError("Vivix kann Start-/Endbild und Referenzbilder nicht zusammen – bitte eins von beiden.")
+
+    def lauf(stand):
+        auftrag = {"prompt": prompt, "duration": dauer, "aspect_ratio": seitenverhaeltnis, "resolution": aufloesung,
+                   "output_format": "mp4"}
+        if any(rahmen) or referenzen:
+            stand["schritt"] = "Bilder zu Vivix hochladen"
+        if rahmen[0]:
+            auftrag["first_frame_image"] = vivix_hochladen(rahmen[0])
+        if rahmen[1]:
+            auftrag["last_frame_image"] = vivix_hochladen(rahmen[1])
+        if referenzen:
+            auftrag["ref_images"] = [{"url": vivix_hochladen(u)} for u in referenzen]
+        anfrage = {"model": modell, "jobs": [auftrag]}
+        if body.get("seed") not in (None, "", -1):
+            anfrage["seed"] = int(body["seed"])
+        if body.get("pe_mode") == "enhanced":
+            anfrage["pe_mode"] = "enhanced"
+        stand["schritt"] = "Auftrag bei Vivix abgeben"
+        job_id = (vivix_abgeben(stand, "/v1/videos/jobs", anfrage).get("results") or [{}])[0].get("job_id")
+        if not job_id:
+            raise VivixFehler("Vivix hat keine Auftragsnummer zurückgegeben.")
+        stand["schritt"] = "Vivix rechnet"
+        return lambda: vivix_anfrage("GET", f"/v1/videos/jobs/{job_id}", zeit=30), "video_url", ("succeeded",)
+    return vivix_starten(lauf, "vivix_w12")
+
+
+def vivix_a_auftrag(body):
+    """A1: ein Startbild spricht zu einer Tonspur (Avatar-Video, 720p oder 480p) – zahlt mit A-Credits."""
+    if not body.get("start_image_url"):
+        raise ValueError("A1 braucht ein Startbild (das Gesicht, das spricht).")
+    if not body.get("audio_url"):
+        raise ValueError("A1 braucht eine Tonspur (Sprache), zu der das Gesicht spricht.")
+    aufloesung = str(body.get("resolution") or "720p")
+    if aufloesung not in ("720p", "480p"):
+        raise ValueError("A1 kann 720p oder 480p.")
+
+    def lauf(stand):
+        stand["schritt"] = "Bild und Ton zu Vivix hochladen"
+        anfrage = {"model": "vivix-a1", "prompt": str(body.get("prompt") or "").strip(),
+                   "first_frame_image": vivix_hochladen(body["start_image_url"]),
+                   "audio": vivix_hochladen(body["audio_url"], "audios"),
+                   "resolution": aufloesung, "video_ratio": str(body.get("aspect_ratio") or "16:9")}
+        stand["schritt"] = "Auftrag bei Vivix abgeben"
+        daten = vivix_abgeben(stand, "/v1/videos/generations", anfrage)
+        if daten.get("error_code"):
+            raise VivixFehler(f"Vivix lehnt den Auftrag ab ({daten.get('error_code')}: {daten.get('message')})")
+        video_id = daten.get("video_id")
+        if not video_id:
+            raise VivixFehler("Vivix hat keine Auftragsnummer zurückgegeben.")
+        stand["schritt"] = "Vivix rechnet"
+
+        def nachfragen():
+            antwort = vivix_anfrage("GET", f"/v1/videos/generations/{video_id}", zeit=30)
+            return (antwort.get("items") or [antwort])[0]
+        return nachfragen, "playback_url", ("succeeded", "ready")
+    return vivix_starten(lauf, "vivix_a1")
+
+
+def vivix_starten(lauf, name):
+    """Läuft neben der Grafikkarten-Warteschlange (Vivix rechnet in der Cloud) in einem eigenen Faden."""
+    request_id = str(uuid.uuid4())
+    stand = vivix_jobs[request_id] = {"id": request_id, "status": "in_progress", "schritt": "Vivix vorbereiten",
+                                      "start": time.time()}
+
+    def faden():
+        try:
+            nachfragen, feld, fertig = lauf(stand)
+            while True:
+                if request_id in canceled:  # Vivix kennt kein Abbrechen: das Guthaben ist schon belegt
+                    stand["status"] = "canceled"
+                    return
+                antwort = nachfragen()
+                zustand = antwort.get("status")
+                if zustand in fertig and antwort.get(feld):
+                    stand["schritt"] = "Video abholen"
+                    stand.update(status="completed", url=pattern_link(vivix_video_holen(antwort[feld], name)))
+                    vivix_guthaben_cache["zeit"] = 0.0
+                    print(f"[bruecke] Vivix {request_id} fertig nach {time.time() - stand['start']:.0f} s", flush=True)
+                    return
+                if zustand in ("failed", "timeout"):
+                    fehler = antwort.get("error") or antwort.get("watch_error") or {}
+                    text = fehler.get("message") if isinstance(fehler, dict) else str(fehler)
+                    raise VivixFehler(f"Vivix konnte das Video nicht machen: {text or zustand}")
+                if time.time() - stand["start"] > 2700:  # bis 20 min Platz suchen + 25 min rechnen
+                    raise VivixFehler("Vivix hat nach 45 Minuten noch kein Video geliefert.")
+                time.sleep(4)
+        except Exception as err:  # noqa: BLE001 – der Auftrag scheitert, die Brücke läuft weiter
+            stand.update(status="failed", fehler=str(err)[:500])
+            vivix_guthaben_cache["zeit"] = 0.0
+            print(f"[bruecke] Vivix {request_id} gescheitert: {err}", flush=True)
+
+    threading.Thread(target=faden, daemon=True).start()
+    return request_id
+
+
+def vivix_status(request_id):
+    stand = vivix_jobs.get(request_id)
+    if stand is None:
+        return None
+    if stand["status"] == "completed":
+        return {"request_id": request_id, "status": "completed", "video": {"url": stand["url"]}}
+    if stand["status"] == "failed":
+        return {"request_id": request_id, "status": "failed", "error": {"detail": stand.get("fehler")}}
+    return {"request_id": request_id, "status": stand["status"], "schritt": stand.get("schritt")}
 
 
 # Welcher Lader welche Modellordner anbietet – so prüft die Brücke die Dateien auf dem Labor-PC
@@ -792,13 +1096,13 @@ def qwen21_resolution(body):
 
 
 def input_has_alpha(name):
-    """Hat das hochgeladene Bild (ComfyUI/input) wirklich durchsichtige Stellen?"""
+    """Hat das hochgeladene Bild (ComfyUI/input) wirklich durchsichtige Stellen? Alpha 250–255 zählt als deckend (altes deckendes RGBA-PNG)."""
     try:
         from PIL import Image
         with Image.open(os.path.join(COMFY_DIR, "input", name)) as im:
             if im.mode not in ("RGBA", "LA", "PA") and not (im.mode == "P" and "transparency" in im.info):
                 return False
-            return im.convert("RGBA").getextrema()[3][0] < 255
+            return im.convert("RGBA").getextrema()[3][0] < 250
     except (OSError, ValueError):
         return False
 
@@ -3163,6 +3467,475 @@ def charakter_blatt_ablegen(data):
     return {"url": pattern_link(ziel), "projekt": project.get("id"), "ablage": project_place(project)}
 
 
+# Shot-Planer „Blatt fertigstellen“ (Hendrik 08.12.2026): aus den Blender-Renders der Plätze das fertige 16:9-Blatt –
+# wie Hendrik es einmal von Hand gebaut und abgenommen hat. Je Platz: „3D-Ansicht veredeln“ (s2 fotorealistisch, fester
+# Seed, 1 MP), ganze Figur und Gesicht danach freigestellt (BiRefNet), Details bleiben rechteckige Kacheln. Dann auf
+# der Blattfarbe zusammengesetzt (shot_blatt_zeichnen) und abgelegt wie charakter_blatt_ablegen. Ein Auftrag in der
+# Warteschlange (POST /local/shot-blatt, Stand über /requests/<id>/status, Abbrechen über /requests/<id>/cancel).
+SHOT_BLATT_GROESSE = (3840, 2160)
+SHOT_BLATT_FARBE = (0xCE, 0xCC, 0xC8)  # BLATT_FARBE in studio/lib/studio/shot-planer.ts
+SHOT_BLATT_SEED = 424242
+SHOT_BLATT_SEKUNDEN = 50  # grob je Platz: veredeln und freistellen
+SHOT_BLATT_ART_TEXT = {
+    "ganz": "Ganzkörperaufnahme der Figur.",
+    "gesicht": "Nahaufnahme, Porträt mit natürlicher Hautstruktur und echten Augen hinter einer eventuellen Brille, "
+               "keine Spiegelungen in Brillengläsern.",
+    "hand": "Nahaufnahme der Hand mit natürlicher Hautstruktur.",
+    "fuesse": "Nahaufnahme der Füße und Schuhe.",
+    "detail": "Nahaufnahme: {name}.",
+}
+SHOT_BLATT_REST = "Heller grauer Studiohintergrund, weiches Studiolicht, fotorealistisch."
+SHOT_BLATT_FREI = ("ganz", "gesicht")  # diese Arten werden freigestellt, die übrigen bleiben Kacheln
+SHOT_BLATT_SCHRIFT = "/usr/share/fonts/google-noto/NotoSans-SemiBold.ttf"
+SHOT_BLATT_SCHRIFT_PX = 34
+SHOT_BLATT_TEXT_FARBE = (70, 70, 68)
+SHOT_BLATT_KACHEL_RAND = (240, 240, 238)
+SHOT_BLATT_MAX = 16
+
+
+def shot_blatt_prompt(art, name, figur):
+    """Der Text an „veredeln“: Art-Vorspann, die Figur, der feste Rest."""
+    vorspann = SHOT_BLATT_ART_TEXT.get(art, SHOT_BLATT_ART_TEXT["detail"]).replace("{name}", name or "Detail")
+    figur = re.sub(r"\s+", " ", str(figur or "")).strip()
+    if figur and figur[-1] not in ".!?":
+        figur += "."
+    return " ".join(t for t in (vorspann, f"Zur Figur: {figur}" if figur else "", SHOT_BLATT_REST) if t)
+
+
+# Mischung für die Professorin (Hendrik 08.12.2026, Vergleich „2026-12-08 Blatt Mischung + Stoff-Satz + Gesicht
+# ausgeblendet“ unter Ergebnisse/KI-Vergleiche/Charakter-Sheet): erst ein Fotomodell (s3 aus „Gesicht vorne“), dann
+# jeder Platz s2 auf dem Render mit dem Fotomodell als Bild 2. FLUX übernimmt den Bildausschnitt der Referenz – darum
+# bei Nahaufnahmen nur das eng beschnittene Gesicht des Fotomodells. Texte fest auf Englisch (so getestet), ohne
+# Übersetzung. Gilt nur, wenn der Blatt-Titel (Blend-Name) eines der Wörter enthält; sonst bleibt alles wie bisher.
+SHOT_MISCHUNG_TITEL = ("professorin", "professionalgirl")
+SHOT_MISCHUNG_FIGUR = (
+    "Regarding the figure: a young woman of 28 with fresh, smooth, even, youthful skin, soft full cheeks, bright clear "
+    "eyes and light natural makeup, dark brown hair tied strictly into a ponytail, narrow oval black glasses, small dark "
+    "stud earrings, a black and gray wide-striped pantsuit, a white top, a thin dark cord necklace with a brown, "
+    "copper-colored S-shaped pendant, flat black patent leather shoes. Light gray studio background, soft studio "
+    "lighting, photorealistic.")
+SHOT_MISCHUNG_ART = {
+    "ganz": "Full-body shot of the figure. ",
+    "gesicht": "Close-up portrait with natural skin texture and real eyes behind any glasses, no reflections in the "
+               "lenses. ",
+    "hand": "Close-up of the hand with natural skin texture. ",
+    "fuesse": "Close-up of the feet and shoes. ",
+    "detail": "Close-up: {name}. ",
+}
+SHOT_MISCHUNG_DETAIL = {"kette": "necklace", "halskette": "necklace", "ohrring": "earring", "brille": "glasses"}
+SHOT_MISCHUNG_NAH_VORNE = ("Extreme close-up portrait of the face only, from chin to hairline, with natural skin "
+                           "texture and real eyes behind the glasses, no reflections in the lenses. ")
+SHOT_MISCHUNG_GANZ_REF = ("Image 2 shows the face of this person as a real photograph: give the character exactly this "
+                          "face, skin and identity. ")
+SHOT_MISCHUNG_NAH_REF = ("Image 2 is only a face reference: give the person in image 1 exactly this face and identity, "
+                         "but keep the view, framing and pose of image 1. ")
+SHOT_MISCHUNG_STOFF = ("The suit is real tailored matte wool fabric with a fine woven pinstripe texture, natural soft "
+                       "folds and creases at elbows, waist and knees, realistic seams and stitching, no plastic or "
+                       "satin sheen. ")
+# Gesichter von der Seite: die Blender-Haare zeigen sonst eine harte Kante am Ansatz (09.12.2026, zusammen mit Nähe „locker“)
+SHOT_MISCHUNG_HAAR = ("Her hair is real human hair, smoothly combed back into a neat ponytail, soft natural fine strands, "
+                      "a clean natural hairline, no visible hair edge, no spiky or stubbly strands. ")
+# Ränder um den gefundenen Kopf (Anteile von Kopfbreite bzw. -höhe): seitlich, oben, unten – Hendrik 09.12.2026:
+# keine festen Ausschnitte mehr, damit es auch mit verschobener Kamera passt
+SHOT_MISCHUNG_REF_SEHRENG = (0.0, 0.0, 0.06)   # Fotomodell-Gesicht für „Gesicht vorne“: Haar bis Kinn
+SHOT_MISCHUNG_REF_ENG = (0.1, 0.03, 0.18)      # … für Gesicht 35°
+SHOT_MISCHUNG_VORNE_FREI = (0.15, 0.0, 0.35)   # „Gesicht vorne“ freigestellt: Kopf mit Hals, ab dem Hals ausgeblendet
+SHOT_MISCHUNG_REF_HALS = (0.35, 0.15, 0.9)     # für die Kette: seitlich, über und unter dem Hals – mit dem ganzen Bild
+                                               # übernahm die KI dessen Porträt-Ausschnitt (Test 09.12.2026)
+SHOT_MISCHUNG_LISTE = os.path.join(OUTPUT_DIR, "studio", "shot-mischung.json")  # Bilder, die schon Mischung sind
+
+
+def shot_mischung_an(titel):
+    return any(w in str(titel or "").lower() for w in SHOT_MISCHUNG_TITEL)
+
+
+def shot_mischung_bekannt():
+    try:
+        with open(SHOT_MISCHUNG_LISTE) as fh:
+            return set(json.load(fh))
+    except (OSError, ValueError):
+        return set()
+
+
+def shot_mischung_merken(*pfade):
+    liste = shot_mischung_bekannt() | {os.path.realpath(p) for p in pfade if p}
+    os.makedirs(os.path.dirname(SHOT_MISCHUNG_LISTE), exist_ok=True)
+    with open(SHOT_MISCHUNG_LISTE, "w") as fh:
+        json.dump(sorted(liste)[-2000:], fh)
+
+
+def shot_ausschnitt(pfad, kasten, name, breite=None, ausblenden=None):
+    """Ausschnitt (Anteile) eines Bilds als neue Datei unter output/studio; breite: danach auf diese Breite skaliert.
+    ausblenden=(von, bis): Alpha ab „von“ (Anteil der Originalhöhe) weich bis „bis“ auf null (smoothstep)."""
+    from PIL import Image
+    with Image.open(pfad) as im:
+        bild = im.convert("RGBA") if ausblenden else im.convert("RGB")
+    w, h = bild.size
+    if ausblenden:
+        von, bis = ausblenden[0] * h, ausblenden[1] * h
+        werte = []
+        for y in range(h):
+            t = min(max((y - von) / max(bis - von, 1), 0.0), 1.0)
+            werte.append(round(255 * (1 - t * t * (3 - 2 * t))))
+        verlauf = Image.new("L", (1, h))
+        verlauf.putdata(werte)
+        alpha = bild.getchannel("A")
+        from PIL import ImageChops
+        bild.putalpha(ImageChops.multiply(alpha, verlauf.resize((w, h))))
+    bild = bild.crop((round(kasten[0] * w), round(kasten[1] * h), round(kasten[2] * w), round(kasten[3] * h)))
+    if breite and bild.width != breite:
+        bild = bild.resize((breite, round(bild.height * breite / bild.width)), Image.LANCZOS)
+    os.makedirs(os.path.join(OUTPUT_DIR, "studio"), exist_ok=True)
+    ziel = os.path.join(OUTPUT_DIR, "studio", f"shot-mischung_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{name}.png")
+    bild.save(ziel)
+    return ziel
+
+
+def kopf_kasten(pfad):
+    """Kopf in einem freigestellten Bild als Anteile (links, oben, rechts, hals): oben der Scheitel, unten die
+    schmalste Stelle des Umrisses unter dem Kinn (vor den Schultern). Ohne Gesichtserkenner, nur über die Breite
+    des Umrisses je Zeile – trägt für Fotomodell und „Gesicht vorne“, wo die Figur ungefähr von vorne steht."""
+    from PIL import Image
+    with Image.open(pfad) as im:
+        maske = im.getchannel("A").point(lambda v: 255 if v > 128 else 0)
+    w, h = maske.size
+    px = maske.load()
+    zeilen = []
+    for y in range(h):
+        xs = [x for x in range(0, w, 2) if px[x, y]]
+        zeilen.append((xs[0], xs[-1]) if xs else None)
+    oben = next((y for y, z in enumerate(zeilen) if z), None)
+    if oben is None:
+        return None
+    breit, hals, enge = 0, None, None
+    for y in range(oben, h):
+        if not zeilen[y]:
+            continue
+        b = zeilen[y][1] - zeilen[y][0]
+        if enge is None:
+            if b > breit:
+                breit = b
+            elif b < 0.75 * breit and y - oben > 0.5 * breit:  # unter dem Kinn wird der Umriss schmal
+                enge, hals = b, y
+        elif b < enge:
+            enge, hals = b, y
+        elif b > 1.1 * breit:  # Schultern
+            break
+    kopf = sorted((z[0] + z[1]) / 2 for z in zeilen[oben:hals or h] if z)
+    mitte = kopf[len(kopf) // 2]
+    return ((mitte - breit / 2) / w, oben / h, (mitte + breit / 2) / w, (hals or h) / h)
+
+
+def kopf_rahmen(kopf, rand):
+    """Ausschnitt um den Kopf (Anteile) mit Rand (seitlich, oben, unten) in Anteilen der Kopfbreite bzw. -höhe."""
+    links, oben, rechts, hals = kopf
+    b, hoehe = rechts - links, hals - oben
+    return (max(0.0, links - rand[0] * b), max(0.0, oben - rand[1] * hoehe),
+            min(1.0, rechts + rand[0] * b), min(1.0, hals + rand[2] * hoehe))
+
+
+def hals_rahmen(kopf, rand):
+    """Ausschnitt um den Hals (Anteile): seitlich wie kopf_rahmen, oben und unten vom Hals aus in Kopfhöhen."""
+    links, oben, rechts, hals = kopf
+    b, hoehe = rechts - links, hals - oben
+    return (max(0.0, links - rand[0] * b), max(0.0, hals - rand[1] * hoehe),
+            min(1.0, rechts + rand[0] * b), min(1.0, hals + rand[2] * hoehe))
+
+
+def shot_mischung_prompt(s, vorne):
+    """Englischer Text eines Platzes in der Mischung."""
+    if vorne:
+        return SHOT_MISCHUNG_NAH_VORNE + SHOT_MISCHUNG_NAH_REF + SHOT_MISCHUNG_FIGUR
+    name = str(s.get("name") or "detail").strip()
+    vorspann = SHOT_MISCHUNG_ART.get(s["art"], SHOT_MISCHUNG_ART["detail"]).replace(
+        "{name}", SHOT_MISCHUNG_DETAIL.get(name.lower(), name))
+    if s["art"] == "ganz":
+        return vorspann + SHOT_MISCHUNG_GANZ_REF + SHOT_MISCHUNG_STOFF + SHOT_MISCHUNG_FIGUR
+    if s["art"] == "fuesse":
+        return vorspann + SHOT_MISCHUNG_GANZ_REF + SHOT_MISCHUNG_FIGUR
+    if s["art"] == "gesicht":
+        return vorspann + SHOT_MISCHUNG_HAAR + SHOT_MISCHUNG_NAH_REF + SHOT_MISCHUNG_FIGUR
+    return vorspann + SHOT_MISCHUNG_NAH_REF + SHOT_MISCHUNG_FIGUR
+
+
+def shot_blatt_zeichnen(felder, titel, beschriftung=True):
+    """Das Blatt (PIL-Bild, 3840×2160) aus fertigen Feldern [{name, art, pfad, platz: {x, y, w, h}}] – Anteile des
+    Blatts. Freigestellte (RGBA) auf die Alpha-Kante beschnitten und eingepasst: ganze Figuren unten bündig und alle
+    im selben Maßstab (dem kleinsten), Gesichter mittig, beide mit weichem Schatten. Details als Kachel mit hellem
+    Rand. Unter jedem Platz mittig sein Name (ist dort kein Platz: unten im Feld), rechts unten der Titel.
+    beschriftung=False: ohne jeden Text – die Fassung für die KI (Text auf Vorlagen wird gern mit abgemalt)."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    breite, hoehe = SHOT_BLATT_GROESSE
+    blatt = Image.new("RGB", SHOT_BLATT_GROESSE, SHOT_BLATT_FARBE)
+    try:
+        schrift = ImageFont.truetype(SHOT_BLATT_SCHRIFT, SHOT_BLATT_SCHRIFT_PX)
+    except OSError:
+        schrift = ImageFont.load_default(SHOT_BLATT_SCHRIFT_PX)
+
+    def kasten(platz):
+        x, y = float(platz.get("x", 0)), float(platz.get("y", 0))
+        w, h = float(platz.get("w", 0)), float(platz.get("h", 0))
+        return (round(x * breite), round(y * hoehe), round((x + w) * breite), round((y + h) * hoehe))
+
+    bilder = []
+    for feld in felder:
+        im = Image.open(feld["pfad"])
+        im.load()
+        frei = feld.get("art") in SHOT_BLATT_FREI and (im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info)
+        if frei:
+            im = im.convert("RGBA")
+            rand = im.getchannel("A").getbbox()
+            if rand:
+                im = im.crop(rand)
+        else:
+            im = im.convert("RGB")
+        bilder.append((feld, im, kasten(feld.get("platz") or {}), frei))
+
+    # alle ganzen Figuren im selben Maßstab: der kleinste, mit dem jede in ihren Platz passt
+    figuren = [min((k[2] - k[0]) / im.width, (k[3] - k[1]) / im.height)
+               for feld, im, k, frei in bilder if frei and feld.get("art") == "ganz"]
+    figur_mass = min(figuren) if figuren else None
+
+    gesetzt = []
+    for feld, im, (x0, y0, x1, y1), frei in bilder:
+        if not frei:  # Kachel: der Rand gehört in den Platz
+            x0, y0, x1, y1 = x0 + 4, y0 + 4, x1 - 4, y1 - 4
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            continue
+        mass = figur_mass if frei and feld.get("art") == "ganz" else min((x1 - x0) / im.width, (y1 - y0) / im.height)
+        im = im.resize((max(1, round(im.width * mass)), max(1, round(im.height * mass))), Image.LANCZOS)
+        x = x0 + ((x1 - x0) - im.width) // 2
+        y = y1 - im.height if feld.get("art") == "ganz" else y0 + ((y1 - y0) - im.height) // 2
+        if frei:
+            schatten = Image.new("RGBA", im.size, (0, 0, 0, 0))
+            schatten.putalpha(im.getchannel("A").point(lambda v: int(v * 0.25)))
+            schatten = schatten.filter(ImageFilter.GaussianBlur(18))
+            blatt.paste(schatten, (x + 14, y + 18), schatten)
+            blatt.paste(im, (x, y), im)
+        else:
+            blatt.paste(Image.new("RGB", (im.width + 8, im.height + 8), SHOT_BLATT_KACHEL_RAND), (x - 4, y - 4))
+            blatt.paste(im, (x, y))
+        gesetzt.append((feld, (x, y, x + im.width, y + im.height)))
+
+    zeichnen = ImageDraw.Draw(blatt)
+    # was schon auf dem Blatt steht (Kacheln mit ihrem Rand) – ein Name darunter darf nichts davon überdecken
+    belegt = [(x0 - 4, y0 - 4, x1 + 4, y1 + 4) for _, (x0, y0, x1, y1) in gesetzt]
+    for nummer, (feld, (x0, y0, x1, y1)) in enumerate(gesetzt if beschriftung else []):
+        name = str(feld.get("name") or "").strip()
+        if not name:
+            continue
+        l, o, r, u = zeichnen.textbbox((0, 0), name, font=schrift)
+        lx, ly = (x0 + x1 - (r - l)) // 2 - l, y1 + 10
+        unten = (lx, ly + o, lx + r - l, ly + u)
+        passt = unten[3] <= hoehe - 6 and not any(
+            i != nummer and unten[0] < p[2] and unten[2] > p[0] and unten[1] < p[3] and unten[3] > p[1]
+            for i, p in enumerate(belegt))
+        if not passt:  # kein Platz darunter: unten mittig im Feld, auf einem Streifen der Blattfarbe
+            ly = y1 - (u - o) - 16 - o
+            zeichnen.rounded_rectangle((lx - 8, ly + o - 6, lx + r - l + 8, ly + u + 6), radius=6, fill=SHOT_BLATT_FARBE)
+        zeichnen.text((lx, ly), name, fill=SHOT_BLATT_TEXT_FARBE, font=schrift)
+    if beschriftung:
+        zeichnen.text((breite - 60, hoehe - 30), f"{titel} · Charakter-Sheet", fill=(90, 90, 88), font=schrift,
+                      anchor="rs")
+    return blatt
+
+
+def shot_blatt_shots(body):
+    """Die Plätze aus dem Auftrag, geprüft: Bilder nur unter OUTPUT_DIR, Lage als Zahlen."""
+    roh = body.get("shots")
+    if not isinstance(roh, list) or not roh:
+        raise ValueError("Es ist noch kein Platz gerendert – erst „Shots rendern“.")
+    shots = []
+    for i, s in enumerate(roh[:SHOT_BLATT_MAX], 1):
+        if not isinstance(s, dict):
+            continue
+        platz = s.get("platz") if isinstance(s.get("platz"), dict) else {}
+        try:
+            platz = {k: min(max(float(platz.get(k, 0)), 0.0), 1.0) for k in ("x", "y", "w", "h")}
+        except (TypeError, ValueError):
+            raise ValueError(f"Platz {i}: die Lage auf dem Blatt ist ungültig.") from None
+        art = str(s.get("art") or "")
+        shot = {"id": str(s.get("id") or f"platz{i}")[:60], "name": str(s.get("name") or f"Platz {i}")[:60],
+                "art": art if art in SHOT_BLATT_ART_TEXT else "detail", "platz": platz,
+                "bild": url_to_path(s.get("bild")), "ki": url_to_path(s.get("ki")), "frei": url_to_path(s.get("frei"))}
+        if not shot["bild"] and not shot["ki"]:
+            raise ValueError(f"„{shot['name']}“: das Blender-Bild fehlt – erst „Shots rendern“.")
+        shots.append(shot)
+    if not shots:
+        raise ValueError("Es ist noch kein Platz gerendert – erst „Shots rendern“.")
+    return shots
+
+
+def enqueue_shot_blatt(body):
+    shots = shot_blatt_shots(body)  # Fehler sofort im Studio, nicht erst, wenn der Auftrag dran ist
+    figur = re.sub(r"\s+", " ", str(body.get("figur") or "")).strip()[:600]
+    titel = safe_name(str(body.get("titel") or ""), 60) or "Charakter-Sheet"
+    request_id = str(uuid.uuid4())
+    chain_jobs[request_id] = {"status": "queued", "art": "shot-blatt"}
+    with render_lock:
+        render_queue.append({"id": request_id, "model": "local/tool/shot-blatt", "body": {},
+                             "run": lambda job: run_shot_blatt(job, shots, figur, titel)})
+        render_lock.notify_all()
+    return request_id
+
+
+def run_shot_blatt(job, shots, figur, titel):
+    state = chain_jobs[job["id"]]
+    mischung = shot_mischung_an(titel)
+    vorne_id = None
+    if mischung:  # Bilder aus der alten s2-Einstellung neu rechnen
+        bekannt = shot_mischung_bekannt()
+        for s in shots:
+            if s["ki"] and os.path.realpath(s["ki"]) not in bekannt:
+                s["ki"], s["frei"] = None, None
+        gesichter = [s for s in shots if s["art"] == "gesicht"]
+        vorne_id = next((s["id"] for s in gesichter if s["id"] == "gesicht" or "vorne" in s["name"].lower()),
+                        gesichter[0]["id"] if gesichter else None)
+    offen = [s for s in shots if not s["ki"] or (s["art"] in SHOT_BLATT_FREI and not s["frei"])]
+    modell = None  # Mischung: {"voll", "eng", "sehreng"} – erst, wenn ein Platz es braucht
+    with render_lock:
+        render_running.update(schaetzung=SHOT_BLATT_SEKUNDEN * (len(offen) + (1 if mischung else 0)) + 10)
+    state.update(status="in_progress", schritt="startet …")
+    if KI_KISTE:
+        kiste_comfy_bereit()
+    protokoll = []
+    try:
+        for nummer, s in enumerate(shots, 1):
+            if job["id"] in canceled:
+                state["status"] = "canceled"
+                return
+            vorne = f"Platz {nummer} von {len(shots)}"
+            ist_vorne = mischung and s["id"] == vorne_id
+            prompt = shot_mischung_prompt(s, ist_vorne) if mischung else shot_blatt_prompt(s["art"], s["name"], figur)
+            englisch = ""
+            if not s["ki"] and mischung and modell is None:
+                quelle = next((t for t in shots if t["id"] == vorne_id), s)
+                state["schritt"] = "Fotomodell (s3) …"
+                foto = {"prompt": SHOT_MISCHUNG_ART["gesicht"] + SHOT_MISCHUNG_FIGUR,
+                        "source_image_url": pattern_link(quelle["bild"]), "verfahren": "s3",
+                        "seed": SHOT_BLATT_SEED, "resolution": "1 MP", "_uebersetzen": False}
+                voll = comfy_run_file(job, edit_workflow("veredeln", foto, False), "Fotomodell")
+                if not voll:
+                    state["status"] = "canceled"
+                    return
+                state["schritt"] = "Fotomodell: Kopf suchen …"
+                umriss = comfy_run_file(job, cutout_workflow({"source_image_url": pattern_link(voll)}, False),
+                                        "Fotomodell freistellen")
+                if not umriss:
+                    state["status"] = "canceled"
+                    return
+                kopf = kopf_kasten(umriss) or (0.3, 0.05, 0.7, 0.6)
+                modell = {"voll": voll,
+                          "eng": shot_ausschnitt(voll, kopf_rahmen(kopf, SHOT_MISCHUNG_REF_ENG), "fotomodell-eng"),
+                          "sehreng": shot_ausschnitt(voll, kopf_rahmen(kopf, SHOT_MISCHUNG_REF_SEHRENG),
+                                                     "fotomodell-sehreng", 700),
+                          "hals": shot_ausschnitt(voll, hals_rahmen(kopf, SHOT_MISCHUNG_REF_HALS), "fotomodell-hals")}
+                if job["id"] in canceled:
+                    state["status"] = "canceled"
+                    return
+            if not s["ki"]:
+                state["schritt"] = f"{vorne}: veredeln …"
+                veredeln = {"prompt": prompt, "source_image_url": pattern_link(s["bild"]), "verfahren": "s2",
+                            "seed": SHOT_BLATT_SEED, "resolution": "1 MP", "_uebersetzen": not mischung}
+                if mischung:
+                    if ist_vorne:
+                        # der Shot-Planer rendert „Gesicht vorne“ schon eng um den Kopf (Rahmen 84–100 %); nur
+                        # auf 1024 px bringen – ein zweiter Zuschnitt ließ nur Stirn und Augen übrig (08.12.2026)
+                        veredeln["source_image_url"] = pattern_link(shot_ausschnitt(
+                            s["bild"], (0.0, 0.0, 1.0, 1.0), "gesicht-vorne-eng", 1024))
+                    # ganze Figur und Schuhe: das ganze Fotomodell; die Kette: der Hals mit dem S-Anhänger;
+                    # sonst der Kopf (09.12.2026)
+                    kette = SHOT_MISCHUNG_DETAIL.get(str(s.get("name") or "").strip().lower()) == "necklace"
+                    ref = (modell["sehreng"] if ist_vorne else modell["voll"] if s["art"] in ("ganz", "fuesse")
+                           else modell["hals"] if kette else modell["eng"])
+                    veredeln["reference_image_urls"] = [pattern_link(ref)]
+                    if s["art"] == "gesicht" and not ist_vorne:
+                        veredeln["naehe"] = "locker"  # etwas weiter weg vom Render: keine Haarkante, keine Kieferfalte
+                ki = comfy_run_file(job, edit_workflow("veredeln", veredeln, False), f"{s['name']} veredeln")
+                if not ki:
+                    state["status"] = "canceled"
+                    return
+                s["ki"], s["frei"] = ki, None
+                if mischung:
+                    shot_mischung_merken(ki)
+                englisch = str(veredeln.get("Anweisung (englisch)") or "")
+            if s["art"] in SHOT_BLATT_FREI and not s["frei"]:
+                if job["id"] in canceled:
+                    state["status"] = "canceled"
+                    return
+                state["schritt"] = f"{vorne}: freistellen …"
+                frei = comfy_run_file(job, cutout_workflow({"source_image_url": pattern_link(s["ki"])}, False),
+                                      f"{s['name']} freistellen")
+                if not frei:
+                    state["status"] = "canceled"
+                    return
+                kopf = kopf_kasten(frei) if ist_vorne else None
+                if kopf:  # Kopf mit weich ausgeblendetem Hals
+                    kasten = kopf_rahmen(kopf, SHOT_MISCHUNG_VORNE_FREI)
+                    frei = shot_ausschnitt(frei, kasten, "gesicht-vorne-frei", ausblenden=(kopf[3], kasten[3]))
+                s["frei"] = frei
+            protokoll.append((s, prompt, englisch))
+        state["schritt"] = "setzt das Blatt zusammen …"
+        felder = [{"name": s["name"], "art": s["art"], "platz": s["platz"],
+                   "pfad": s["frei"] if s["art"] in SHOT_BLATT_FREI else s["ki"]} for s in shots]
+        ergebnis = shot_blatt_ablegen(shot_blatt_zeichnen(felder, titel),
+                                      shot_blatt_zeichnen(felder, titel, beschriftung=False),
+                                      felder, protokoll, figur, titel, mischung)
+        state.update(status="completed", schritt="fertig", url=ergebnis["url"], url_ohne_text=ergebnis["url_ohne_text"],
+                     projekt=ergebnis["projekt"],
+                     ablage=ergebnis["ablage"],
+                     felder=[{"id": s["id"], "ki": pattern_link(s["ki"]),
+                              "frei": pattern_link(s["frei"]) if s["frei"] else None} for s in shots])
+    except Exception as err:  # noqa: BLE001 – der Auftrag scheitert, die Warteschlange läuft weiter
+        state.update(status="failed", fehler=str(err)[:500])
+        print(f"[bruecke] Shot-Blatt {job['id']} gescheitert: {err}", flush=True)
+
+
+def shot_blatt_ablegen(blatt, blatt_ohne_text, felder, protokoll, figur, titel, mischung=False):
+    """Wie charakter_blatt_ablegen: Blatt (beschriftet zum Ansehen, ohne Text für die KI) nach output/studio,
+    Projekt (beide Blätter, Felder, Protokoll) unter
+    Ergebnisse/Workflows/Charakter-Sheet und ein Eintrag im Verlauf (Reiter „Charakter-Sheet“)."""
+    stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+    os.makedirs(os.path.join(OUTPUT_DIR, "studio"), exist_ok=True)
+    ziel = os.path.join(OUTPUT_DIR, "studio", f"shot-blatt_{stamp}.png")
+    blatt.save(ziel)
+    ziel_ohne_text = os.path.join(OUTPUT_DIR, "studio", f"shot-blatt_{stamp}_ohne-text.png")
+    blatt_ohne_text.save(ziel_ohne_text)
+    zeilen = [f"Charakter-Sheet „{titel}“ (Shot-Planer) – {time.strftime('%d.%m.%Y %H:%M')}", "",
+              f"Figur: {figur or '–'}",
+              (f"Mischung (Professorin): erst ein Fotomodell (s3 aus „Gesicht vorne“), dann je Platz die 3D-Ansicht "
+               f"veredeln (s2, Seed {SHOT_BLATT_SEED}, 1 MP, {KLEIN['name']}) mit dem Fotomodell als Bild 2 – ganze "
+               "Figur und Schuhe mit dem ganzen Fotomodell, Nahaufnahmen mit seinem eng beschnittenen Gesicht; feste "
+               "englische Texte (Figurtext des Shot-Planers wird hier nicht benutzt). „Gesicht vorne“ eng beschnitten, "
+               "Hals weich ausgeblendet. Ganze Figur und Gesicht danach freigestellt (BiRefNet)." if mischung else
+               f"Je Platz: 3D-Ansicht veredeln (s2 fotorealistisch, Seed {SHOT_BLATT_SEED}, 1 MP, {KLEIN['name']}); "
+               "ganze Figur und Gesicht danach freigestellt (BiRefNet)."), ""]
+    for nummer, (s, prompt, englisch) in enumerate(protokoll, 1):
+        zeilen.append(f"{nummer:02d} {s['name']} ({s['art']}): {prompt}")
+        if englisch:
+            zeilen.append(f"   englisch: {englisch}")
+    datei = os.path.join(OUTPUT_DIR, "studio", f"shot-blatt_{stamp}.txt")
+    with open(datei, "w") as fh:
+        fh.write("\n".join(zeilen) + "\n")
+    files = [(ziel, f"{titel} – Charakter-Sheet.png"),
+             (ziel_ohne_text, f"{titel} – Charakter-Sheet ohne Text (für KI).png")]
+    for nummer, feld in enumerate(felder, 1):
+        name = safe_name(feld["name"], 40) or f"Platz {nummer}"
+        files.append((feld["pfad"], f"Felder/{nummer:02d} {name}.png"))
+    files.append((datei, "Protokoll.txt"))
+    project = save_project(stamp, titel, None, ziel, files, ablauf="charakter-sheet", art="charakter")
+    change_state({"upsertRuns": [{
+        "id": f"shot-blatt-{stamp}", "requestId": f"shot-blatt-{stamp}", "surface": "image",
+        "modelId": "local-tool-charakter", "modelLabel": f"Charakter-Sheet · Shot-Planer + {KLEIN['name']} (lokal)",
+        "prompt": f"Charakter-Sheet „{titel}“ – {len(felder)} Plätze aus Blender" + (f" · {figur}" if figur else ""),
+        "settings": {"style": "Shot-Planer"},
+        "werkstatt": {"titel": "Charakter-Sheet", "icon": "idcard"}, "status": "completed",
+        "urls": [pattern_link(ziel)], "createdAt": int(time.time() * 1000),
+        "aspect": SHOT_BLATT_GROESSE[0] / SHOT_BLATT_GROESSE[1], "measured": True}]})
+    return {"url": pattern_link(ziel), "url_ohne_text": pattern_link(ziel_ohne_text), "projekt": project.get("id"),
+            "ablage": project_place(project)}
+
+
 # Lichtstudio Runde 6 (Hendrik 26.11.2026): Blender ist das Fotostudio, die KI das Fotomodell. Der Realismusregler
 # wählt im Studio eines von drei Verfahren (s1 „wie in Blender“, s2 „fotorealistisch“, s3 „neuer Mensch“); bei s3
 # entsteht erst ein Fotomodell (s3), dann jede Lichtstufe als „multiref“: Bild 1 = Clay-Render der Stufe (nur Licht,
@@ -4237,6 +5010,7 @@ KIND_DIRS = {"image": "KI-Bilder", "video": "KI-Videos", "code": "KI-Code", "3d"
 SYNC_KINDS = ("image", "video", "code", "3d")  # Bereiche, deren Verlauf sync_results unter Ergebnisse spiegelt
 MATERIAL_DIR = os.path.join(RESULTS_DIR, "KI-Arbeitsmaterial")
 MANIFEST = os.path.join(RESULTS_DIR, ".von-der-bruecke-verwaltet.json")
+API_DIR = os.path.join(RESULTS_DIR, "KI-API")  # Ergebnisse von Cloud-Diensten mit eigenem API-Schlüssel (Vivix …)
 state_lock = threading.Lock()
 
 
@@ -5340,6 +6114,9 @@ def result_paths(state):
             folders.append(os.path.join(top, safe_name(title, 60)))
         if run.get("projectId") in names:
             folders.append(os.path.join(top, "Projekte", names[run["projectId"]]))
+        modell = str(run.get("modelId") or "").lower()
+        if "vivix" in modell:  # mit API-Schlüssel gerechnet: auch unter KI-API, je Modell ein Ordner (Hendrik 08.12.)
+            folders.append(os.path.join(API_DIR, "Avatar A1" if "a1" in modell else "Video W1.2"))
         stamp = time.strftime("%Y-%m-%d %H-%M", time.localtime((run.get("createdAt") or 0) / 1000))
         urls = run.get("urls") or []
         for index, url in enumerate(urls):
@@ -9080,7 +9857,7 @@ def drop_project(project, trash):
     folder = project.get("ablage_ordner")  # Schalter „Ordner“: alle Dateien ausgepackt unter Workflows
     if folder and os.path.isdir(folder) and not os.path.islink(folder):
         to_trash(folder) if trash else shutil.rmtree(folder)
-    for suffix in (".pdf", ".zip", ".png", ".mp4", ".json"):
+    for suffix in (".pdf", ".zip", ".png", ".mp4", "-vergleich.jpg", ".json"):
         path = project_file(project["id"], suffix)
         if os.path.exists(path):
             os.remove(path)
@@ -9561,6 +10338,26 @@ def series_project(data, bilder):
     return {"projekt": stamp, "ablage": project_place(project).replace(os.path.expanduser("~"), "~", 1)}
 
 
+def vergleich_link(folder, own):
+    """08.12.2026 (Hendrik): das fertige Vergleichsbild eines Projektordners („00 Vergleich.jpg“) fürs Studio –
+    ein Klick aufs Projektbild zeigt es groß, bevor man den Ordner öffnet. Die Brücke gibt nur Dateien unter
+    ComfyUI/output aus, daher liegt neben dem Projekt ein harter Link darauf (kein Platz, bei Fehler eine Kopie)."""
+    src = os.path.join(folder, "00 Vergleich.jpg") if folder else None
+    if not src or not os.path.isfile(src):
+        return None
+    try:
+        if not os.path.exists(own) or os.stat(own).st_ino != os.stat(src).st_ino:
+            if os.path.exists(own):
+                os.remove(own)
+            try:
+                os.link(src, own)
+            except OSError:
+                shutil.copy2(src, own)
+    except OSError:
+        return None
+    return pattern_link(own) + f"?v={int(os.path.getmtime(src))}"
+
+
 def list_projects():
     """Die Projekte der Fashion-Werkstatt, neueste zuerst – nur, was unter Ergebnisse noch liegt."""
     out = []
@@ -9578,6 +10375,7 @@ def list_projects():
             continue
         own = lambda suffix: project_file(project["id"], suffix)  # noqa: E731
         out.append({
+            "vergleich": vergleich_link(folder, own("-vergleich.jpg")),
             "id": project["id"], "titel": project.get("titel", ""), "erstellt": project.get("erstellt"),
             "bild": pattern_link(own(".png")) if os.path.exists(own(".png")) else None,
             "pdf": pattern_link(own(".pdf")) if pdf and os.path.exists(own(".pdf")) else None,
@@ -9623,10 +10421,12 @@ def unpack_project(project, open_folder=True):
     return {"pfad": target.replace(os.path.expanduser("~"), "~", 1)}
 
 
-def open_project(project, folder):
+def open_project(project, folder, select=False):
     """Klick aufs erste Vorschaubild einer Ergebnis-Karte: der Ordner mit allen Dateien unter Workflows. Liegt das
     Projekt als Ordner dort, öffnet er sich; mit dem Schalter „Ordner“ wird ein ZIP dort daneben ausgepackt (einmal);
-    sonst zeigt der Dateimanager das ZIP – oder die Mappe, das Bild."""
+    sonst zeigt der Dateimanager das ZIP – oder die Mappe, das Bild. select: der Ordner selbst nicht geöffnet, sondern
+    markiert in seinem Überordner – zum Kopieren oder Verschieben (die Dateien darin sind zweite Namen der Originale,
+    halb Herausgezogenes macht nichts kaputt; ist der Ordner weg, verschwindet das Projekt aus der Liste)."""
     target = project.get("ablage_ordner")
     zipped = project.get("ablage_zip")
     if not (target and os.path.isdir(target)) and folder and zipped and os.path.exists(zipped):
@@ -9635,7 +10435,7 @@ def open_project(project, folder):
         project["ablage_ordner"] = target
         write_json(project_file(project["id"], ".json"), project)
     if target and os.path.isdir(target):
-        show_in_file_manager(target, folder=True)
+        show_in_file_manager(target, folder=not select)
         return {"pfad": target}
     shown = next((project[k] for k in ("ablage_zip", "ablage_pdf", "ablage_bild", "ablage_video")
                   if project.get(k) and os.path.exists(project[k])), None)
@@ -9671,6 +10471,8 @@ def project_action(data):
         return unpack_project(project)
     if data.get("aktion") == "oeffnen":  # Klick aufs erste Vorschaubild: der Ordner mit allen Dateien
         return open_project(project, data.get("datei") == "ordner")
+    if data.get("aktion") == "markieren":  # 08.12.2026 (Hendrik): „Ordner“-Kachel – eine Ebene höher, der Ordner markiert
+        return open_project(project, True, select=True)
     if data.get("aktion") == "herunterladen":  # wie „auspacken“, aber ohne den Ordner zu öffnen
         return unpack_project(project, open_folder=False)
     target = project.get(PROJECT_FILES.get(data.get("datei"), "ablage_pdf"))
@@ -12113,6 +12915,9 @@ def modell_ordner_waehlen(data):
     return {"pfad": done.stdout.strip()}
 
 
+MODELL_ZIELE = ("hand_links", "hand_rechts", "fuss_links", "fuss_rechts", "haende", "fuesse")
+
+
 def modell_reihe_werte(a):
     """Studio-Reihen (Brennweite, Einstellung, Tiefenschärfe, Position): die Kamera-Werte einer Aufnahme, geprüft –
     rahmen [von, bis] als Anteil der Figurhöhe, brennweite und kamera_fest in mm, neigung in Grad, blende als f-Zahl
@@ -12129,8 +12934,9 @@ def modell_reihe_werte(a):
         von, bis = zahl(rahmen[0], -4.0, 6.0), zahl(rahmen[1], -4.0, 6.0)  # Weit/Totale: viel Raum um die Figur
         if von is not None and bis is not None and bis - von >= 0.02:
             werte["rahmen"] = [round(von, 4), round(bis, 4)]
+    # fahrt: Mausrad (08.12.2026) – Meter entlang des Blicks vor (+) oder zurück (−), bei 1,7 m Figur
     for name, unten, oben in (("brennweite", 8, 400), ("kamera_fest", 8, 400), ("neigung", -89, 89),
-                              ("blende", 0.7, 64)):
+                              ("blende", 0.7, 64), ("fahrt", -40, 40)):
         wert = zahl(a.get(name), unten, oben)
         if wert is not None:
             werte[name] = round(wert, 3)
@@ -12145,6 +12951,9 @@ def modell_reihe_werte(a):
     # Einstellungs-Studio: Kamera auf Augenhöhe der Figur, nur zur Mitte des Rahmens geneigt (Normalsicht)
     if a.get("kamera_hoehe") == "augen":
         werte["kamera_hoehe"] = "augen"
+    # Nahaufnahme von Hand oder Fuß (08.12.2026): die Bildmitte sitzt auf dem Knochen (ZIEL_KNOCHEN in Blender)
+    if a.get("ziel") in MODELL_ZIELE:
+        werte["ziel"] = a["ziel"]
     return werte
 
 
@@ -12534,7 +13343,7 @@ def szene_kopie_laufen(blender, blend, ziel, auftrag):
 # Auftrag der Warteschlange und gibt die Karte frei: sobald ein anderer Auftrag wartet (sofort), nach
 # LIVE_LEERLAUF Sekunden ohne Änderung oder wenn das Studio sie beendet. Danach startet das Studio bei Bedarf eine neue.
 LIVE_LEERLAUF = 300  # 60 s waren zu kurz: wer das Bild ansieht und überlegt, wartete danach wieder auf den Start
-LIVE_ANSICHTEN = ("textur", "clay", "mesh", "flach")
+LIVE_ANSICHTEN = ("textur", "clay", "mesh", "flach", "grau")
 live_sitzungen = {}
 
 
@@ -12548,6 +13357,9 @@ STOFFSIM_CACHE = os.path.join(MODELL_OUT, "stoffsim-cache")
 STOFFSIM_VERSION = 1  # bei Änderungen an der Rechnung hochzählen: alte Ergebnisse gelten dann nicht mehr
 STOFFSIM_BEHALTEN = 12  # so viele Ergebnisse bleiben, die ältesten fliegen raus
 STOFFSIM_WARTE = 3.0  # Sekunden, ehe die Rechnung beginnt: wer am Regler zieht, bestellt nicht jeden Zwischenwert
+# Live-Vorschau (08.12.2026): zuerst eine grobe Fassung (daz_stoffsim.SCHNELL: 15 statt 40 Bilder, halbe Schritte, ohne
+# Selbstkollision), das Live-Bild zeigt sie sofort; die volle Rechnung kommt danach und ersetzt sie.
+STOFFSIM_GROB = "-grob"  # Endung des Schlüssels der groben Fassung
 stoffsim_jobs = {}  # Schlüssel → {"status": "laeuft" | "fehler", "text", "start"}
 stoffsim_lock = threading.Lock()
 stoffsim_platz = threading.Semaphore(1)  # nur eine Simulation zugleich (Arbeitsspeicher, ~9,5 GB)
@@ -12558,12 +13370,16 @@ def stoffsim_datei(key):
 
 
 def stoffsim_stand(key):
-    """Für das Studio: {"status": "laeuft" | "fertig" | "fehler"} (+ "text") oder None, wenn nichts bestellt ist."""
+    """Für das Studio: {"status": "laeuft" | "fertig" | "fehler"} (+ "text") oder None, wenn nichts bestellt ist.
+    Ist erst die grobe Fassung fertig: "fertig" mit ihrem Schlüssel und "grob": true (die volle läuft noch)."""
     if not key:
         return None
     if os.path.isfile(stoffsim_datei(key)):
         return {"status": "fertig", "schluessel": key}
     job = stoffsim_jobs.get(key)
+    if os.path.isfile(stoffsim_datei(key + STOFFSIM_GROB)):
+        return {"status": "fertig", "schluessel": key + STOFFSIM_GROB, "grob": True,
+                **({"voll": job["status"]} if job else {})}
     if job:
         return {"status": job["status"], "schluessel": key, **({"text": job["text"]} if job.get("text") else {})}
     return None
@@ -12589,7 +13405,8 @@ def stoffsim_gewollt(key):
 
 
 def stoffsim_rechnen(key, blend, auftrag):
-    """Thread: wartet kurz und auf den freien Platz, rechnet dann in einem CPU-Blender; Fehler bleiben ein Hinweis."""
+    """Thread: wartet kurz und auf den freien Platz, rechnet dann in einem CPU-Blender erst die grobe, dann die volle
+    Fassung (Live-Vorschau 08.12.2026); Fehler bleiben ein Hinweis."""
     time.sleep(STOFFSIM_WARTE)
     with stoffsim_platz:
         if not stoffsim_gewollt(key):  # inzwischen anderer Wert oder Sitzung zu: nicht mehr nötig
@@ -12597,37 +13414,51 @@ def stoffsim_rechnen(key, blend, auftrag):
                 stoffsim_jobs.pop(key, None)
             return
         os.makedirs(STOFFSIM_CACHE, exist_ok=True)
-        auftrag_datei = os.path.join(STOFFSIM_CACHE, key + ".auftrag.json")
-        logdatei = os.path.join(STOFFSIM_CACHE, key + ".log")
-        write_json(auftrag_datei, dict(auftrag, ziel=stoffsim_datei(key)))
-        blender = shutil.which("blender")
-        text = None
-        try:
-            if not blender:
-                raise RuntimeError("Blender wurde nicht gefunden.")
-            env = dict(modell_env(), LIBGL_ALWAYS_SOFTWARE="1")
-            with open(logdatei, "w") as protokoll:
-                proc = subprocess.run(["nice", "-n", "15", blender, "-b", blend, "--gpu-backend", "opengl", "-t", "4",
-                                       "--python-exit-code", "1", "--python", MODELL_SKRIPT, "--", "stoffsim",
-                                       auftrag_datei], cwd=STOFFSIM_CACHE, env=env, stdin=subprocess.DEVNULL,
-                                      stdout=protokoll, stderr=subprocess.STDOUT, timeout=900)
-            if proc.returncode != 0 or not os.path.isfile(stoffsim_datei(key)):
-                with open(logdatei) as fh:
-                    zeilen = [z for z in fh.read().splitlines() if z.startswith("FEHLER ")]
-                text = (zeilen[-1][7:] if zeilen else "Blender hat kein Ergebnis geliefert")[:300]
-        except (OSError, subprocess.SubprocessError, RuntimeError) as err:
-            text = str(err)[:300]
-        finally:
-            try:
-                os.remove(auftrag_datei)
-            except OSError:
-                pass
+        # die grobe Fassung zuerst (ein Fehler dort hält die volle nicht auf)
+        if not os.path.isfile(stoffsim_datei(key + STOFFSIM_GROB)):
+            stoffsim_einmal(key + STOFFSIM_GROB, blend, dict(auftrag, schnell=True))
+        if not stoffsim_gewollt(key):
+            with stoffsim_lock:
+                stoffsim_jobs.pop(key, None)
+            stoffsim_aufraeumen()
+            return
+        text = stoffsim_einmal(key, blend, auftrag)
         with stoffsim_lock:
             if text:
                 stoffsim_jobs[key] = {"status": "fehler", "text": text, "start": time.time()}
             else:
                 stoffsim_jobs.pop(key, None)
         stoffsim_aufraeumen()
+
+
+def stoffsim_einmal(key, blend, auftrag):
+    """Eine Rechnung in einem CPU-Blender → None (fertig, .npz liegt da) oder der Fehlertext."""
+    auftrag_datei = os.path.join(STOFFSIM_CACHE, key + ".auftrag.json")
+    logdatei = os.path.join(STOFFSIM_CACHE, key + ".log")
+    write_json(auftrag_datei, dict(auftrag, ziel=stoffsim_datei(key)))
+    blender = shutil.which("blender")
+    text = None
+    try:
+        if not blender:
+            raise RuntimeError("Blender wurde nicht gefunden.")
+        env = dict(modell_env(), LIBGL_ALWAYS_SOFTWARE="1")
+        with open(logdatei, "w") as protokoll:
+            proc = subprocess.run(["nice", "-n", "15", blender, "-b", blend, "--gpu-backend", "opengl", "-t", "4",
+                                   "--python-exit-code", "1", "--python", MODELL_SKRIPT, "--", "stoffsim",
+                                   auftrag_datei], cwd=STOFFSIM_CACHE, env=env, stdin=subprocess.DEVNULL,
+                                  stdout=protokoll, stderr=subprocess.STDOUT, timeout=900)
+        if proc.returncode != 0 or not os.path.isfile(stoffsim_datei(key)):
+            with open(logdatei) as fh:
+                zeilen = [z for z in fh.read().splitlines() if z.startswith("FEHLER ")]
+            text = (zeilen[-1][7:] if zeilen else "Blender hat kein Ergebnis geliefert")[:300]
+    except (OSError, subprocess.SubprocessError, RuntimeError) as err:
+        text = str(err)[:300]
+    finally:
+        try:
+            os.remove(auftrag_datei)
+        except OSError:
+            pass
+    return text
 
 
 def stoffsim_live(state, stoff):
@@ -12650,20 +13481,125 @@ def stoffsim_live(state, stoff):
                                    sorted(state.get("ausblenden") or []), stuecke],
                                   sort_keys=True).encode()).hexdigest()[:24]
     state["stoffsim_key"] = key
+    state["stoffsim_angewendet"] = None
     datei = stoffsim_datei(key)
     if os.path.isfile(datei):
         try:
             os.utime(datei)  # zuletzt gebraucht: bleibt beim Aufräumen
         except OSError:
             pass
+        state["stoffsim_angewendet"] = key
         return datei
+    grob = stoffsim_datei(key + STOFFSIM_GROB)
+    if os.path.isfile(grob):  # die volle Rechnung kommt noch (unten gestartet, falls nicht schon)
+        state["stoffsim_angewendet"] = key + STOFFSIM_GROB
     with stoffsim_lock:
         if key not in stoffsim_jobs:
             stoffsim_jobs[key] = {"status": "laeuft", "start": time.time()}
             auftrag = {"daz_pose": state["daz_pose"], "ausblenden": state.get("ausblenden") or [],
                        "stoffsim_werte": {r: w["sim"] for r, w in stuecke.items() if isinstance(w.get("sim"), dict)}}
             threading.Thread(target=stoffsim_rechnen, args=(key, state["blend"], auftrag), daemon=True).start()
-    return None
+    return grob if state["stoffsim_angewendet"] else None
+
+
+# --- Shot-Planer „Speed“ (08.12.2026) -------------------------------------------------------------------------
+# Die Figur EINMAL als GLB (blender/modell_aufnahmen.py „glb“: Pose und Modifier angewandt, vereinfacht, ohne
+# Materialien), daneben ein JSON mit unten/oben/vorne und den Zielpunkten – der Browser zeichnet sie mit three.js und
+# stellt die Kamera wie kamera_setzen. Ein eigener Blender auf der CPU (nice, llvmpipe, 4 Kerne – keine Grafikkarte,
+# kein Platz in der Warteschlange), wie die Stoffsimulation. Zwischenspeicher: output/studio/glb/<Hash der Angaben>.
+GLB_OUT = os.path.join(OUTPUT_DIR, "studio", "glb")
+GLB_VERSION = 1  # bei Änderungen am Export hochzählen: alte Dateien gelten dann nicht mehr
+GLB_BEHALTEN = 16  # so viele Figuren bleiben, die ältesten fliegen raus
+glb_jobs = {}  # Schlüssel → {"status": "laeuft" | "fehler", "text", "start"}
+glb_lock = threading.Lock()
+glb_platz = threading.Semaphore(1)  # nur ein Export zugleich
+
+
+def modell_glb(data):
+    """POST /local/modell-glb {pfad, blend, ausblenden, pose, daz_pose, mimik} (wie der Live-Start) → fertig:
+    {"status": "fertig", "glb": URL, "info": URL}; sonst {"status": "laeuft"} – das Studio fragt dann wieder (der
+    Export startet beim ersten Mal) – oder {"status": "fehler", "text"} (beim nächsten Aufruf neuer Versuch)."""
+    _, blend, _ = modell_quelle(data.get("pfad"), data.get("blend"))
+    blend, ersatz_aus = modell_ersatz(blend)
+    if not shutil.which("blender"):
+        raise ValueError("Blender ist auf diesem PC nicht installiert.")
+    auftrag = {"ausblenden": sorted({m for n in (data.get("ausblenden") or []) if isinstance(n, str)
+                                     for m in ersatz_aus.get(n, [n])})[:200],
+               **({"pose": "locker"} if data.get("pose") == "locker" else {}),
+               **({"daz_pose": data["daz_pose"]} if daz_pose_erlaubt(data.get("daz_pose")) else {}),
+               **({"mimik": data["mimik"]} if daz_mimik_erlaubt(data.get("mimik")) else {})}
+    info = os.stat(blend)
+    key = hashlib.sha1(json.dumps([GLB_VERSION, blend, info.st_mtime_ns, info.st_size,
+                                   os.path.getmtime(MODELL_SKRIPT), auftrag], sort_keys=True).encode()).hexdigest()[:20]
+    ordner = os.path.join(GLB_OUT, key)
+    glb, info_json = os.path.join(ordner, "figur.glb"), os.path.join(ordner, "figur.json")
+    if os.path.isfile(glb) and os.path.isfile(info_json):
+        try:
+            os.utime(ordner)  # zuletzt gebraucht: bleibt beim Aufräumen
+        except OSError:
+            pass
+        rel = os.path.relpath(ordner, OUTPUT_DIR)
+        stand = int(os.path.getmtime(glb))
+        return {"status": "fertig", "schluessel": key,
+                "glb": file_url({"subfolder": rel, "filename": "figur.glb"}) + f"?v={stand}",
+                "info": file_url({"subfolder": rel, "filename": "figur.json"}) + f"?v={stand}"}
+    with glb_lock:
+        job = glb_jobs.get(key)
+        if job and job["status"] == "fehler":
+            glb_jobs.pop(key, None)  # der Fehler wird einmal gemeldet, danach ein neuer Versuch
+            return {"status": "fehler", "text": job["text"]}
+        if not job:
+            glb_jobs[key] = {"status": "laeuft", "start": time.time()}
+            threading.Thread(target=glb_rechnen, args=(key, blend, auftrag), daemon=True).start()
+    return {"status": "laeuft", "schluessel": key,
+            "sekunden": round(time.time() - glb_jobs.get(key, {}).get("start", time.time()), 1)}
+
+
+def glb_rechnen(key, blend, auftrag):
+    """Thread: ein CPU-Blender exportiert die Figur; Fehler bleiben ein Hinweis für das Studio."""
+    with glb_platz:
+        ordner = os.path.join(GLB_OUT, key)
+        teil = ordner + ".teil"
+        shutil.rmtree(teil, ignore_errors=True)
+        os.makedirs(teil, exist_ok=True)
+        auftrag_datei = os.path.join(teil, "auftrag.json")
+        write_json(auftrag_datei, dict(auftrag, ziel=os.path.join(teil, "figur.glb"),
+                                       info=os.path.join(teil, "figur.json")))
+        text = None
+        try:
+            env = dict(modell_env(), LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe")
+            with open(os.path.join(teil, "protokoll.txt"), "w") as protokoll:
+                proc = subprocess.run(["nice", "-n", "10", shutil.which("blender"), "-b", blend, "--gpu-backend",
+                                       "opengl", "-t", "4", "--python-exit-code", "1", "--python", MODELL_SKRIPT,
+                                       "--", "glb", auftrag_datei], cwd=teil, env=env, stdin=subprocess.DEVNULL,
+                                      stdout=protokoll, stderr=subprocess.STDOUT, timeout=600)
+            if proc.returncode != 0 or not os.path.isfile(os.path.join(teil, "figur.glb")):
+                with open(os.path.join(teil, "protokoll.txt")) as fh:
+                    zeilen = [z for z in fh.read().splitlines() if z.startswith("FEHLER ")]
+                try:
+                    text = json.loads(zeilen[-1][7:]).get("text") if zeilen else None
+                except ValueError:
+                    text = None
+                text = f"Blender konnte die Figur nicht als 3D-Datei speichern: {text or 'kein Ergebnis'}"[:300]
+            else:
+                shutil.rmtree(ordner, ignore_errors=True)
+                os.replace(teil, ordner)
+        except subprocess.TimeoutExpired:
+            text = "Blender hat zu lange für die 3D-Datei gebraucht (über 10 Minuten)."
+        except (OSError, subprocess.SubprocessError) as err:
+            text = f"Die 3D-Datei ging nicht: {err}"[:300]
+        with glb_lock:
+            if text:
+                glb_jobs[key] = {"status": "fehler", "text": text, "start": time.time()}
+            else:
+                glb_jobs.pop(key, None)
+        try:  # aufräumen: nur die zuletzt gebrauchten Figuren bleiben
+            alle = sorted((os.path.join(GLB_OUT, d) for d in os.listdir(GLB_OUT) if not d.endswith(".teil")),
+                          key=os.path.getmtime, reverse=True)
+            for alt in alle[GLB_BEHALTEN:]:
+                shutil.rmtree(alt, ignore_errors=True)
+        except OSError:
+            pass
 
 
 def live_starten(data):
@@ -12721,7 +13657,8 @@ def live_bild(sid, data):
         raise ValueError("Die Größe muss aus zwei Zahlen bestehen.")
     if not (64 <= b <= 2048 and 64 <= h <= 2048):
         raise ValueError("Live-Größe: jede Seite 64 bis 2048 Pixel.")
-    licht = data.get("licht") if data.get("licht") in ("stufe1", "stufe2", "stufe3", "stufe4") else "stufe1"
+    # „studio“: das Studiolicht der fertigen Shots (Shot-Planer „Licht“, 08.12.2026)
+    licht = data.get("licht") if data.get("licht") in ("stufe1", "stufe2", "stufe3", "stufe4", "studio") else "stufe1"
     auftrag = {"licht": licht, "aufloesung": [b // 8 * 8, h // 8 * 8],
                "samples": max(1, min(64, int(data.get("samples") or 12))),
                "ansicht": data.get("ansicht") if data.get("ansicht") in LIVE_ANSICHTEN else "textur"}
@@ -12740,6 +13677,32 @@ def live_bild(sid, data):
             drehung = 0.0
         auftrag["kamera"] = {"art": kamera["art"], "drehung": drehung,
                              **({"teil": str(kamera.get("teil"))[:400]} if kamera["art"] == "teil" else {})}
+    elif isinstance(kamera, dict) and kamera.get("art") == "shot":
+        # Shot-Planer (08.12.2026): freie Kamera wie eine Aufnahme der Studio-Reihen – winkel 0–360 (0 = von vorne),
+        # neigung −89..89, rahmen [von, bis] als Anteil der Figurhöhe, brennweite 10–300 mm, ziel Hand/Fuß
+        try:
+            winkel = float(kamera.get("winkel") or 0)
+        except (TypeError, ValueError):
+            winkel = float("nan")
+        if not 0 <= winkel <= 360:
+            raise ValueError("Shot-Kamera: winkel muss zwischen 0 und 360 Grad liegen.")
+        rahmen = kamera.get("rahmen")
+        try:
+            von, bis = (float(x) for x in rahmen)
+        except (TypeError, ValueError):
+            raise ValueError("Shot-Kamera: rahmen muss aus zwei Zahlen [von, bis] bestehen.")
+        if not (-0.1 <= von < bis <= 1.1):
+            raise ValueError("Shot-Kamera: rahmen von < bis, beide zwischen -0,1 und 1,1.")
+        if kamera.get("ziel") not in (None, "") and kamera.get("ziel") not in MODELL_ZIELE:
+            raise ValueError("Shot-Kamera: unbekanntes ziel.")
+        werte = modell_reihe_werte({"rahmen": [von, bis], "neigung": kamera.get("neigung") or 0,
+                                    "brennweite": kamera.get("brennweite") or 50, "ziel": kamera.get("ziel"),
+                                    "fahrt": kamera.get("fahrt")})
+        if "rahmen" not in werte or "neigung" not in werte:
+            raise ValueError("Shot-Kamera: neigung −89 bis 89 Grad, rahmen mindestens 0,02 hoch.")
+        if not (10 <= werte.get("brennweite", 0) <= 300):
+            raise ValueError("Shot-Kamera: brennweite 10 bis 300 mm.")
+        auftrag["kamera"] = {"art": "shot", "winkel": round(winkel % 360, 2), **werte}
     stoff = data.get("stoff")
     if isinstance(stoff, dict) and len(json.dumps(stoff)) <= 20000:
         auftrag["stoff"] = {str(k)[:400]: v for k, v in list(stoff.items())[:40] if isinstance(v, dict)}
@@ -12758,7 +13721,8 @@ def live_bild(sid, data):
         state["zuletzt"] = time.time()
         state["bedingung"].notify_all()
     return {"nummer": auftrag["nummer"],
-            **({"stoffsim_netz": state["stoffsim_key"]} if auftrag.get("stoffsim_netz") else {})}
+            **({"stoffsim_netz": state.get("stoffsim_angewendet") or state["stoffsim_key"]}
+               if auftrag.get("stoffsim_netz") else {})}
 
 
 def live_ende(sid):
@@ -13965,6 +14929,31 @@ PAGE_STORAGE_SHIM = (b"<script>(function(){try{window.localStorage.getItem('x');
                      b"configurable:true})}catch(e){}})();</script>")
 
 
+# Hendrik 09.12.2026: „was läuft gerade“ – vor einem Neustart der Brücke abfragen (GET /local/beschaeftigt).
+# Die eigenen Aufträge der Brücke (Blatt, Kette, Vivix, Blender …) sieht die ComfyUI-Warteschlange nicht.
+BESCHAEFTIGT_STATUS = {"queued", "in_progress", "laeuft", "wartet", "training", "running"}
+
+
+def beschaeftigt():
+    """Zahl der laufenden oder wartenden eigenen Aufträge je Art (nur die mit mehr als 0)."""
+    arten = {"kette": chain_jobs, "vivix": vivix_jobs, "code": code_jobs, "muster": pattern_jobs,
+             "erweitern": extend_jobs, "vocals": vocals_jobs, "musik": musik_jobs, "modell": modell_jobs,
+             "stoffsim": stoffsim_jobs, "glb": glb_jobs, "3d": threed_jobs}
+    out = {}
+    for art, jobs in arten.items():
+        n = sum(1 for v in list(jobs.values()) if isinstance(v, dict) and str(v.get("status")) in BESCHAEFTIGT_STATUS)
+        if n:
+            out[art] = n
+    with render_lock:
+        n = len(render_queue) + (1 if render_running.get("id") else 0)
+    if n:
+        out["grafikkarte"] = n
+    n = sum(1 for v in list(text_jobs.values()) if isinstance(v, dict) and v.get("prozess"))
+    if n:
+        out["text"] = n
+    return {"summe": sum(out.values()), "arten": out}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ComfyBruecke/1"
 
@@ -14089,6 +15078,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_current_workflow()
         if not self.trusted():
             return self.fail(403, "Nicht erlaubt")
+        if path == "/local/beschaeftigt":  # vor einem Neustart: laufen noch eigene Aufträge?
+            return self.send_json(200, beschaeftigt())
         if path == "/local/state":
             with state_lock:
                 return self.send_json(200, with_locations(load_state()))
@@ -14174,7 +15165,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, garment3d_status(parts[2])))
         if len(parts) == 3 and parts[0] == "requests" and parts[2] == "status":
             return self.guarded(lambda: self.send_json(200, code_status(parts[1]) or chain_status(parts[1]) or
-                                                       status_of(parts[1])))
+                                                       vivix_status(parts[1]) or status_of(parts[1])))
+        if path == "/local/vivix/guthaben":  # Generieren-Knopf: Kosten und Kontostand (W und A)
+            return self.guarded(lambda: self.send_json(200, vivix_guthaben()))
         self.fail(404, "Unbekannte Adresse")
 
     def do_POST(self):
@@ -14206,6 +15199,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: (cancel(parts[1]), self.send_json(202, {"status": "canceled"})))
         if path == "/local/state":
             return self.guarded(lambda: self.send_json(200, change_state(self.read_body(), rolle)))
+        if path == "/local/vivix/schluessel":  # Rechner-Menü: Schlüssel löschen oder neu eintragen
+            return self.guarded(lambda: self.send_json(200, vivix_schluessel_aendern(self.read_body())))
         if path == "/local/einstellungen":
             return self.guarded(lambda: self.send_json(200, change_settings(self.read_body())))
         if path == "/local/app-symbole":
@@ -14295,6 +15290,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, {"id": enqueue_modell(self.read_body())}))
         if path == "/local/szene-kopie":  # „Blend“-Knopf: die Szene als Kopie bauen und in Blender öffnen
             return self.guarded(lambda: self.send_json(200, szene_kopie_oeffnen(self.read_body())))
+        if path == "/local/modell-glb":  # Shot-Planer „Speed“: die Figur als GLB für three.js
+            return self.guarded(lambda: self.send_json(200, modell_glb(self.read_body())))
         if path == "/local/live":  # Live-Blender: eine Sitzung starten
             return self.guarded(lambda: self.send_json(200, {"id": live_starten(self.read_body())}))
         if len(parts) == 4 and parts[:2] == ["local", "live"] and parts[3] == "bild":
@@ -14339,6 +15336,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.send_json(200, reference_sheet(self.read_body())))
         if path == "/local/charakter-blatt":  # Charakter-Workflow: Felder → Blatt + Ergebnis-Ordner
             return self.guarded(lambda: self.send_json(200, charakter_blatt_ablegen(self.read_body())))
+        if path == "/local/shot-blatt":  # Shot-Planer „Blatt fertigstellen“: veredeln, freistellen, Blatt (Warteschlange)
+            if ON_KISTE:
+                return self.fail(404, "An kiste rechnen nur die Modelle mit „(Labor)“ im Namen.")
+            return self.guarded(lambda: self.send_json(
+                200, {"request_id": enqueue_shot_blatt(self.read_body()), "status": "queued"}))
         if path == "/local/licht-uebertragen":
             return self.guarded(lambda: self.send_json(200, licht_uebertragen(self.read_body())))
         if path == "/local/tiefenschaerfe":  # Shooting: Hintergrund unscharf, Person scharf
@@ -14380,6 +15382,10 @@ class Handler(BaseHTTPRequestHandler):
                 200, {"request_id": submit_labor(model, self.read_body()), "status": "queued"}))
         if ON_KISTE and model in WORKFLOWS:
             return self.fail(404, "An kiste rechnen nur die Modelle mit „(Labor)“ im Namen.")
+        if model in ("vivix/w1.2", "vivix/a1") and not ON_KISTE:  # Cloud: kostet Vivix-Guthaben
+            starten = vivix_w_auftrag if model == "vivix/w1.2" else vivix_a_auftrag
+            return self.guarded(lambda: self.send_json(
+                200, {"request_id": starten(self.read_body()), "status": "queued"}))
         if model == "local/wan-2.2-5b-kette":
             return self.guarded(lambda: self.send_json(
                 200, {"request_id": enqueue_keyframes(model, self.read_body()), "status": "queued"}))

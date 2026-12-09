@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- the bridge's own renders */
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { PointerEvent as ReactPointerEvent } from "react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
@@ -16,11 +16,13 @@ import {
 } from "lucide-react"
 
 import {
+} from "@/generation/actions"
+import {
   endLiveBlender,
   loadLiveBlender,
   orderLiveBlender,
   startLiveBlender,
-} from "@/generation/actions"
+} from "@/generation/live-blender-client"
 import type {
   DazStoff,
   DazStoffSim,
@@ -31,6 +33,18 @@ import { cn } from "@/lib/utils"
 import { ZonenRegler } from "@/components/studio/zonen-regler"
 import type { ReglerZone } from "@/components/studio/zonen-regler"
 import { TeileKasten, ZugeschnittenBild } from "./blender-modelle-daz"
+import {
+  NochLeer,
+  versatzStil,
+  verschoben,
+  ZurueckKnopf,
+  webglMoeglich,
+} from "./maus-kamera"
+import type { MausKamera } from "./maus-kamera"
+import { SpeedVorschau } from "./speed-vorschau"
+import { LadeKreis } from "./lade-kreis"
+import { StatusLaufband } from "./status-laufband"
+import { shotVersatz, type FigurInfo } from "@/lib/studio/shot-planer"
 import { warte } from "@/lib/studio/helfer"
 
 /*
@@ -42,35 +56,45 @@ import { warte } from "@/lib/studio/helfer"
  * in the picture picks how it is drawn, the mouse (or the dial) turns the camera round the piece.
  */
 
-/** how the close-up is drawn: EEVEE with few samples (fast), more samples, or Cycles (≥ 32 samples) */
+/** how the close-up is drawn: grey clay (4 samples), 16 or 32 samples – all Cycles, which keeps the figure on the GPU */
 export type NahModus = "schnell" | "normal" | "fein"
 export const NAH_MODI: {
   id: NahModus
   name: string
   groesse: [number, number]
   samples: number
+  /** "grau": grey clay without fabrics, else as it is */
+  ansicht?: "grau"
   titel: string
+  /** about how long one picture takes (for the time in the status line) */
+  sekunden: number
 }[] = [
   {
     id: "schnell",
     name: "Schnell",
     groesse: [400, 500],
     samples: 4,
-    titel: "EEVEE mit wenigen Durchgängen – ein paar Sekunden",
+    ansicht: "grau",
+    sekunden: 1,
+    titel:
+      "Grau ohne Stoffe und Farben – nur Form und Faltenwurf, am schnellsten (etwa 1 Sekunde je Bild)",
   },
   {
     id: "normal",
     name: "Normal",
     groesse: [512, 640],
     samples: 16,
-    titel: "EEVEE, glatter – etwas länger",
+    sekunden: 3,
+    titel:
+      "Mit Stoffen und Farben, Cycles mit 16 Samples – etwa 3 Sekunden je Bild",
   },
   {
     id: "fein",
     name: "Fein",
     groesse: [512, 640],
     samples: 32,
-    titel: "Cycles mit echtem Licht – dauert am längsten",
+    sekunden: 3.5,
+    titel: "Cycles mit 32 Samples, am saubersten – etwa 3½ Sekunden je Bild",
   },
 ]
 
@@ -242,7 +266,8 @@ const SIM_FELDER: SimFeld[] = [
   },
 ]
 
-export type SimStand = "laeuft" | "fertig" | "fehler"
+/** „grob“ (Live-Vorschau 08.12.2026): die schnelle Fassung ist zu sehen, die volle Rechnung läuft noch */
+export type SimStand = "laeuft" | "grob" | "fertig" | "fehler"
 
 /** the cloth sliders of a dForce piece, in the zones style; start value = the manufacturer's value */
 function SimRegler({
@@ -312,6 +337,11 @@ function SimRegler({
             <span className="flex items-center gap-1.5 text-[#f0a050]">
               <Loader2 className="size-3 shrink-0 animate-spin" />
               Stoff wird simuliert …
+            </span>
+          ) : simStand === "grob" ? (
+            <span className="flex items-center gap-1.5 text-[#f0c090]">
+              <Loader2 className="size-3 shrink-0 animate-spin" />
+              Stoff grob zu sehen – fein kommt gleich
             </span>
           ) : simStand === "fertig" ? (
             <span className="flex items-center gap-1.5 text-emerald-300">
@@ -785,6 +815,8 @@ export type NahWahl = {
   teil?: string
   drehung: number
   modus: NahModus
+  /** Hendrik 08.12.2026: die ganze Figur mit der Kamera des Shot-Planers (Maus im Bild) statt „ganz“ + Drehung */
+  kamera?: MausKamera
 }
 
 export type NahStand = {
@@ -795,9 +827,14 @@ export type NahStand = {
   aktuell: boolean
   laeuft: boolean
   text?: string
+  /** when this picture was ordered (ms) – the time in the status line counts from there */
+  seit?: number
   fehler?: string
   /** Blender's note, e.g. the built figure does not wear the piece yet */
   hinweis?: string
+  /** the camera the picture shown was rendered with (whole figure with the mouse) – the picture follows the mouse
+      from it at once (shotVersatz) until Blender's new one is there */
+  bildKamera?: MausKamera
 }
 
 /**
@@ -806,16 +843,27 @@ export type NahStand = {
  * it is not wanted any more (switched off, another figure, the page closed); the bridge ends it itself after a while
  * without orders or when another job waits for the graphics card.
  */
+/** was die Brücke über die Stoffsimulation meldet (grob: die schnelle Fassung, „voll“: der Stand der vollen) */
+type SimMeldung = {
+  status?: Exclude<SimStand, "grob">
+  schluessel?: string
+  grob?: boolean
+  voll?: string
+}
+
 export function useNahbild({
   an,
   figur,
   wahl,
   stoff,
+  warten = false,
 }: {
   an: boolean
   figur: { pfad: string; blend: string; dazPose?: string } | null
   wahl: NahWahl | null
   stoff: Record<string, DazStoff> | undefined
+  /** the mouse is moving the camera and Speed shows it: Blender gets the picture only after letting go */
+  warten?: boolean
 }): NahStand {
   const sitzungAuftrag =
     an && figur?.blend
@@ -831,14 +879,19 @@ export function useNahbild({
     sitzungAuftrag && wahl
       ? {
           licht: "stufe3",
-          ansicht: "textur",
+          ansicht: modus.ansicht ?? "textur",
           groesse: modus.groesse,
           samples: modus.samples,
-          kamera: {
-            art: wahl.art,
-            drehung: Math.round(wahl.drehung),
-            ...(wahl.art === "teil" && wahl.teil ? { teil: wahl.teil } : {}),
-          },
+          kamera:
+            wahl.art === "ganz" && wahl.kamera
+              ? { art: "shot", ...wahl.kamera }
+              : {
+                  art: wahl.art,
+                  drehung: Math.round(wahl.drehung),
+                  ...(wahl.art === "teil" && wahl.teil
+                    ? { teil: wahl.teil }
+                    : {}),
+                },
           stoff: stoff ?? {},
         }
       : null
@@ -857,29 +910,33 @@ export function useNahbild({
     fuer: string
     sitzung: string
     hinweis?: string
+    kamera?: MausKamera
   } | null>(null)
   const [stand, setStand] = useState<{
     fuer: string
     laeuft: boolean
     text?: string
+    seit?: number
     fehler?: string
   } | null>(null)
   const sitzung = useRef<{ id: string; fuer: string } | null>(null)
   /** the bridge's note on the simulation: shown, and while it runs the status is watched on (see below) */
   const simMelden = (
-    s: { status?: SimStand; schluessel?: string } | undefined,
+    s: SimMeldung | undefined,
     id: string
   ) => {
-    setSimStand(s?.status)
-    if (s?.status === "laeuft") setSimBeobachten(id)
-    else if (
+    // die grobe Fassung ist fertig, die volle läuft noch: zeigen und weiter beobachten
+    const grob = s?.status === "fertig" && !!s.grob && s.voll === "laeuft"
+    setSimStand(grob ? "grob" : s?.status)
+    if (
       s?.status === "fertig" &&
       s.schluessel &&
       simAngewendet.current !== s.schluessel
     ) {
-      setSimBeobachten(null)
       setSimFertig(s.schluessel)
-    } else setSimBeobachten(null)
+      setSimBeobachten(grob ? id : null)
+    } else if (s?.status === "laeuft" || grob) setSimBeobachten(id)
+    else setSimBeobachten(null)
   }
   const startet = useRef<{ fuer: string; warten: Promise<string> } | null>(null)
   const lauf = useRef<{ fuer: string } | null>(null)
@@ -922,21 +979,23 @@ export function useNahbild({
   }
 
   useEffect(() => {
-    if (!sitzungAuftrag || !bestellung || bild?.fuer === key) return
+    if (!sitzungAuftrag || !bestellung || bild?.fuer === key || warten) return
     if (lauf.current?.fuer === key) return
     const auftrag = sitzungAuftrag
     const fuer = sitzungKey
     const order = bestellung
+    const kameraBestellt = wahl?.art === "ganz" ? wahl.kamera : undefined
     // a slider being dragged: only its last value is ordered
     const t = window.setTimeout(() => {
       const meiner = { fuer: key }
+      const seit = Date.now()
       lauf.current = meiner
       const istMeiner = () => lauf.current === meiner
       const zeigen = (text: string) =>
         setStand((alt) =>
           alt?.fuer === key && alt.text === text
             ? alt
-            : { fuer: key, laeuft: true, text }
+            : { fuer: key, laeuft: true, text, seit }
         )
       zeigen("wartet auf Blender")
       void (async () => {
@@ -965,7 +1024,7 @@ export function useNahbild({
                 bild?: { nummer: number; url: string; hinweis?: string }
                 fehler?: { nummer?: number; text?: string } | string
                 fortschritt?: { nummer: number; x: number; y: number }
-                stoffsim?: { status?: SimStand; schluessel?: string }
+                stoffsim?: SimMeldung
               }
               if (!istMeiner()) return
               simMelden(st.stoffsim, id)
@@ -984,6 +1043,7 @@ export function useNahbild({
                   fuer: key,
                   sitzung: fuer,
                   hinweis: st.bild.hinweis,
+                  kamera: kameraBestellt,
                 })
                 setStand(null)
                 return
@@ -1022,7 +1082,7 @@ export function useNahbild({
     return () => window.clearTimeout(t)
     // the order is its key
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [key, warten])
 
   // the simulation runs on after the picture is shown: ask the bridge now and then until it is done
   useEffect(() => {
@@ -1032,7 +1092,7 @@ export function useNahbild({
       void (async () => {
         try {
           const st = (await loadLiveBlender(simBeobachten)) as {
-            stoffsim?: { status?: SimStand; schluessel?: string }
+            stoffsim?: SimMeldung
           }
           if (!weg) simMelden(st.stoffsim, simBeobachten)
         } catch {
@@ -1074,10 +1134,14 @@ export function useNahbild({
     aktuell: !!passend && passend.fuer === key,
     laeuft: !!meins?.laeuft,
     text: meins?.text,
+    seit: meins?.seit,
     fehler: meins?.fehler,
     hinweis: passend?.hinweis,
+    bildKamera: passend?.kamera,
   }
 }
+
+const nieAendern = () => () => {}
 
 /**
  * The close-up in place of the Vorlage's picture: „Schnell | Normal | Fein“ top left, „Zurücksetzen“ top right once
@@ -1091,6 +1155,11 @@ export function NahBild({
   onModus,
   drehung,
   onDrehung,
+  kamera,
+  speed,
+  zieht,
+  onZurueck,
+  nebenbei,
 }: {
   stand: NahStand
   /** what is shown: the piece's name, or „Ganze Figur“ */
@@ -1099,7 +1168,40 @@ export function NahBild({
   onModus: (modus: NahModus) => void
   drehung: number
   onDrehung: (drehung: number) => void
+  /** Hendrik 08.12.2026: the whole figure with the mouse of the Shot-Planer (maus-kamera.tsx) – the mouse sits on the
+      picture's parent; here only what it shows. Without: „ganz“/„teil“ turned by dragging sideways, as before. */
+  kamera?: MausKamera
+  /** Speed: the figure as GLB – drawn at once while the camera moves, until Blender's picture for it is there */
+  speed?: { glb: string; info: FigurInfo } | null
+  /** the mouse is down on the picture */
+  zieht?: boolean
+  /** „Zurück“ top right: the camera back to the start (only given when it was moved) */
+  onZurueck?: () => void
+  /** what else Blender does for this page right now (e.g. „Blender zeichnet das Vorlagenbild … Sample 1 von 32“) –
+      shown in the picture with the close-up's own status; `seit`/`dauer` for its time (StatusLaufband) */
+  nebenbei?: { text: string; seit?: number; dauer?: number } | null
 }) {
+  const webgl = useSyncExternalStore(nieAendern, webglMoeglich, () => false)
+  const modusZeit = (NAH_MODI.find((m) => m.id === modus) ?? NAH_MODI[0]).sekunden
+  // so lange dauert ein Nahbild ungefähr (öffnet Blender die Figur erst, gut 15 s mehr) – für Restzeit und Ladekreis
+  const nahDauer =
+    ((stand.text && /öffnet/.test(stand.text) ? 15 : 0) + modusZeit) * 1000
+  // the camera of the Blender picture shown: Speed is drawn while the camera differs from it, the mouse is down
+  // or Blender has no picture yet (then Speed is better than an empty area)
+  const kKey = kamera ? JSON.stringify(kamera) : ""
+  const [bildKamera, setBildKamera] = useState(kKey)
+  if (stand.aktuell && stand.bild && bildKamera !== kKey) setBildKamera(kKey)
+  const speedZeigen =
+    !!speed &&
+    !!kamera &&
+    webgl &&
+    (!!zieht || bildKamera !== kKey || !stand.bild)
+  // Hendrik 08.12.2026: without Speed the last picture follows the mouse at once (moved and scaled), the empty edge
+  // shows a dark checkerboard; Blender's picture for the new camera comes after letting go
+  const versatz =
+    kamera && stand.bild && stand.bildKamera && !speedZeigen
+      ? shotVersatz(stand.bildKamera, kamera)
+      : null
   const zug = useRef<{ x: number; start: number; id: number } | null>(null)
   const runden = (g: number) => (((Math.round(g / 5) * 5) % 360) + 360) % 360
   const halten = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -1120,31 +1222,59 @@ export function NahBild({
   }
   return (
     <div
-      onPointerDown={halten}
-      onPointerMove={ziehen}
-      onPointerUp={los}
-      onPointerCancel={los}
+      {...(kamera
+        ? {}
+        : {
+            onPointerDown: halten,
+            onPointerMove: ziehen,
+            onPointerUp: los,
+            onPointerCancel: los,
+          })}
       className="group/nah relative aspect-[4/5] w-full cursor-grab touch-none overflow-hidden rounded-lg bg-black/40 select-none active:cursor-grabbing"
     >
       {stand.bild ? (
-        <img
-          key={stand.bild}
-          src={stand.bild}
-          alt={`Nahbild: ${titel}`}
-          draggable={false}
-          className={cn(
-            "absolute inset-0 size-full animate-in object-cover transition-opacity duration-300 fade-in",
-            !stand.aktuell && "opacity-60"
-          )}
-        />
+        <>
+          {verschoben(versatz) ? <NochLeer /> : null}
+          <div className="absolute inset-0" style={versatzStil(versatz)}>
+            <img
+              key={stand.bild}
+              src={stand.bild}
+              alt={`Nahbild: ${titel}`}
+              draggable={false}
+              className={cn(
+                "absolute inset-0 size-full animate-in object-cover transition-opacity duration-300 fade-in",
+                !stand.aktuell && !verschoben(versatz) && "opacity-60"
+              )}
+            />
+          </div>
+        </>
       ) : (
         <span className="absolute inset-0 flex items-center justify-center px-6 text-center text-[11px] text-q-text-tertiary">
-          {stand.fehler ? "" : "Das Nahbild wird vorbereitet …"}
+          {stand.fehler || stand.laeuft || nebenbei
+            ? ""
+            : "Das Nahbild wird vorbereitet …"}
         </span>
       )}
+      {speed && kamera && webgl ? (
+        // stays loaded while Blender's picture is shown (back at once on the next move)
+        <div
+          className={cn(
+            "absolute inset-0",
+            !speedZeigen && "invisible"
+          )}
+        >
+          <SpeedVorschau
+            glb={speed.glb}
+            info={speed.info}
+            kamera={kamera}
+            breiteZuHoehe={4 / 5}
+            className="block size-full"
+          />
+        </div>
+      ) : null}
 
       {/* the render mode, always there */}
-      <div className="absolute top-2 left-2 flex overflow-hidden rounded-md border border-white/15 bg-black/70 text-[10px] backdrop-blur-sm">
+      <div className="absolute top-2 left-2 flex h-7 overflow-hidden rounded-md border border-white/15 bg-black/70 text-[11px] backdrop-blur-sm">
         {NAH_MODI.map((m) => (
           <button
             key={m.id}
@@ -1153,7 +1283,7 @@ export function NahBild({
             onClick={() => onModus(m.id)}
             title={m.titel}
             className={cn(
-              "px-1.5 py-0.5 transition-colors",
+              "flex items-center px-2 transition-colors",
               modus === m.id
                 ? "bg-[#f5b56a] font-bold text-black"
                 : "text-white/75 hover:bg-white/10 hover:text-white"
@@ -1163,7 +1293,11 @@ export function NahBild({
           </button>
         ))}
       </div>
-      {drehung ? (
+      {kamera ? (
+        onZurueck ? (
+          <ZurueckKnopf onClick={onZurueck} />
+        ) : null
+      ) : drehung ? (
         <button
           type="button"
           onClick={() => onDrehung(0)}
@@ -1181,9 +1315,50 @@ export function NahBild({
         </span>
       ) : null}
 
-      {/* bottom: what is shown and how far it is; under the mouse the dial */}
-      <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2 pt-6 pb-1.5">
-        <label className="flex items-center gap-1.5 text-[10px] text-white opacity-0 transition-opacity duration-200 group-focus-within/nah:opacity-100 group-hover/nah:opacity-100">
+      {/* Hendrik 08.12.2026: while something loads, the circle in the middle and at the bottom what is happening –
+          both orange, the circle fills by the expected time (09.12.2026), gone when it is done */}
+      {stand.laeuft ? (
+        <LadeKreis text={stand.text} seit={stand.seit} dauer={nahDauer} />
+      ) : nebenbei ? (
+        <LadeKreis
+          text={nebenbei.text}
+          seit={nebenbei.seit}
+          dauer={nebenbei.dauer}
+        />
+      ) : null}
+
+      {/* bottom: the status; for a piece its name and under the mouse the dial */}
+      <div
+        className={cn(
+          "absolute inset-x-0 bottom-0 flex flex-col gap-1 px-2 pt-6 pb-1.5",
+          !kamera &&
+            "bg-gradient-to-t from-black/85 via-black/50 to-transparent"
+        )}
+      >
+        {/* Hendrik 08.12.2026: the time left in front, orange while Blender renders, running through the picture
+            when it does not fit in one line */}
+        {speedZeigen ? (
+          <StatusLaufband text="Speed – Blender folgt nach dem Loslassen" />
+        ) : stand.laeuft && stand.text ? (
+          <StatusLaufband
+            text={stand.text}
+            seit={stand.seit}
+            dauer={nahDauer}
+          />
+        ) : null}
+        {nebenbei ? (
+          <StatusLaufband
+            text={nebenbei.text}
+            seit={nebenbei.seit}
+            dauer={nebenbei.dauer}
+          />
+        ) : null}
+        <label
+          className={cn(
+            "flex items-center gap-1.5 text-[10px] text-white opacity-0 transition-opacity duration-200 group-focus-within/nah:opacity-100 group-hover/nah:opacity-100",
+            kamera && "hidden"
+          )}
+        >
           <RotateCw aria-hidden className="size-3.5 shrink-0" />
           <input
             type="range"
@@ -1199,15 +1374,12 @@ export function NahBild({
             {drehung}°
           </span>
         </label>
-        <div className="flex min-h-4 items-center gap-1.5 text-[10px]">
-          <span className="truncate font-semibold text-white">{titel}</span>
-          {stand.laeuft ? (
-            <span className="ml-auto flex shrink-0 items-center gap-1 text-[#f0c090]">
-              <Loader2 className="size-3 animate-spin" />
-              {stand.text}
-            </span>
-          ) : null}
-        </div>
+        {/* the whole figure needs no name (Hendrik 08.12.2026); a piece keeps its own */}
+        {kamera ? null : (
+          <span className="truncate text-[10px] font-semibold text-white">
+            {titel}
+          </span>
+        )}
         {stand.fehler ? (
           <span className="text-[10px] leading-snug text-red-300">
             {stand.fehler}

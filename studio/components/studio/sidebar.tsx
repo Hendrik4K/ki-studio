@@ -1,8 +1,7 @@
-/* eslint-disable @next/next/no-img-element */
 "use client"
 
 /**
- * Die Seitenleiste: alle Bereiche (StudioView, WORK_SURFACES), Abläufe der Werkstatt, Projekte, Maschinen
+ * Die Seitenleiste: alle Bereiche (StudioView, WORK_SURFACES), Abläufe der Werkstatt, Maschinen (der Bereich „Projekte“ ist seit 08.12.2026 entfernt, Hendrik)
  * (dieser PC / kiste). Ein neuer Bereich wird hier eingetragen und in layouts/studio.tsx angezeigt
  * (siehe ARCHITEKTUR.md).
  */
@@ -26,6 +25,7 @@ import {
   Loader2,
   PanelLeftClose,
   Settings,
+  UserRound,
   X,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
@@ -36,6 +36,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { listProjects, projectAction } from "@/generation/actions"
+import { useActive } from "@/generation/stores/active"
 import { appSymbolSrc, useAppSymbol } from "@/lib/studio/app-symbol"
 import { PcWechsler } from "@/components/studio/pc-wechsler"
 import {
@@ -57,8 +58,7 @@ import {
 import { cn } from "@/lib/utils"
 
 import { IconTile, type IconTileGradient } from "./icon-tile"
-import type { MyProjectsProject } from "./my-projects"
-import { ProjectActions, ProjectCreateModal } from "./project-dialogs"
+import { ProjectActions } from "./project-dialogs"
 import { AddEntryButton, AddEntryDialog, EntryIcon } from "./workshop-entries"
 
 /** The sidebar's scroll bar only while it scrolls (Hendrik 21.11.2026): not even on hover.
@@ -79,7 +79,7 @@ function showScrollbarBriefly(event: { currentTarget: HTMLElement }) {
  * group of workspaces per machine (this PC, the lab PC "kiste"), then the
  * project list with hover actions. Collapses to a 56px icon rail.
  */
-export type Machine = "local" | "labor"
+export type Machine = "local" | "labor" | "vivix"
 export type WorkSurface = "image" | "video" | "code" | "3d"
 
 export type StudioView =
@@ -93,6 +93,8 @@ export type StudioView =
   | { kind: "project"; projectId: string }
   /** the local translation of prompts: setting, model, latest translations */
   | { kind: "translation" }
+  /** KI-Vergleiche: model comparisons and portfolio runs from Ergebnisse/KI-Vergleiche */
+  | { kind: "vergleiche" }
   /** Modelltraining: train an own character as a LoRA (model-training.tsx) */
   | { kind: "training" }
   /** Musik: songs with vocals (ACE-Step 1.5) and the songwriter on this PC */
@@ -115,11 +117,46 @@ export const MACHINES: { id: Machine; title: string }[] =
     : process.env.NEXT_PUBLIC_KI_STANDORT === "kiste"
     ? [{ id: "labor", title: "Dieser PC (kiste)" }]
     : process.env.NEXT_PUBLIC_LABOR_PAUSIERT === "1"
-      ? [{ id: "local", title: "Dieser PC" }]
+      ? [
+          { id: "local", title: "Dieser PC" },
+          { id: "vivix", title: "Vivix-Cloud" },
+        ]
       : [
           { id: "local", title: "Dieser PC" },
           { id: "labor", title: "Labor-PC kiste" },
+          // Hendrik 08.12.2026: Cloud-Video mit eigenem Guthaben – nur der Bereich Video
+          { id: "vivix", title: "Vivix-Cloud" },
         ]
+
+/** Which work surfaces a machine offers: Vivix only makes videos. */
+export function surfacesOf(machine: Machine) {
+  return machine === "vivix"
+    ? WORK_SURFACES.filter((surface) => surface.id === "video")
+    : WORK_SURFACES
+}
+
+/** Vivix-Cloud (Hendrik 08.12.2026): „Video W1.2“ und darunter „Avatar A1“ als eigene Zeilen –
+    beide im Bereich Video, jede wählt beim Klick ihr Modell. */
+const VIVIX_ZEILEN: {
+  modelId: string
+  title: string
+  icon?: LucideIcon
+  gradient?: IconTileGradient
+}[] = [
+  { modelId: "vivix-w1.2", title: "Video W1.2" },
+  { modelId: "vivix-a1", title: "Avatar A1", icon: UserRound, gradient: "purple" },
+]
+
+/** The rows of a machine in the sidebar: its work surfaces, Vivix one row per model. */
+function rowsOf(machine: Machine) {
+  if (machine !== "vivix")
+    return surfacesOf(machine).map((surface) => ({
+      ...surface,
+      modelId: undefined as string | undefined,
+    }))
+  const video = WORK_SURFACES.find((surface) => surface.id === "video")!
+  return VIVIX_ZEILEN.map((zeile) => ({ ...video, ...zeile }))
+}
 
 export const WORK_SURFACES: {
   id: WorkSurface
@@ -147,16 +184,6 @@ export interface StudioSidebarProps {
   logo?: ReactNode
   view: StudioView
   onViewChange: (view: StudioView) => void
-  projects: MyProjectsProject[]
-  onCreateProject: (name: string) => void | Promise<void>
-  onRenameProject: (projectId: string, name: string) => void | Promise<void>
-  onDeleteProject: (projectId: string) => void | Promise<void>
-  /** "Anheften": on top of the list, and it stays when „Projekte“ is folded in */
-  onPinProject?: (projectId: string, pinned: boolean) => void
-  /** "Archivieren": below the others, with the archive box – nothing is deleted */
-  onHideProject?: (projectId: string, hidden: boolean) => void
-  /** "Auflösen": the project leaves the list for good, its generations stay */
-  onDissolveProject?: (projectId: string) => void
   collapsed: boolean
   onCollapsedChange: (collapsed: boolean) => void
   /** Workspaces with a running generation (see `workspaceKey`): they get the
@@ -680,13 +707,6 @@ export function StudioSidebar({
   logo,
   view,
   onViewChange,
-  projects,
-  onCreateProject,
-  onRenameProject,
-  onDeleteProject,
-  onPinProject,
-  onHideProject,
-  onDissolveProject,
   collapsed,
   onCollapsedChange,
   busy = [],
@@ -776,9 +796,6 @@ export function StudioSidebar({
   const offenGespeichert = useSeitenleisteKlappen((state) => state.offen)
   const setWorkflowsOffen = useSeitenleisteKlappen((state) => state.setOffen)
   const workflowsOffen = awake && offenGespeichert
-  const projekteGespeichert = useSeitenleisteKlappen((state) => state.projekteOffen)
-  const setProjekteOffen = useSeitenleisteKlappen((state) => state.setProjekteOffen)
-  const projekteOffen = awake && projekteGespeichert
   // the folding moves only after the page woke up – the remembered state stands there at once
   const [bereit, setBereit] = useState(false)
   useEffect(() => {
@@ -788,6 +805,8 @@ export function StudioSidebar({
   }, [awake])
   // the areas' own glyphs (Speichereinstellungen › Symbol ändern)
   const glyphs = useStudioSymbols((state) => state.bereiche)
+  const activeModel = useActive((state) => state.model)
+  const setActiveModel = useActive((state) => state.setModel)
   const inWorkshop = view.kind === "fashion"
   const openFlow = (id: string) => {
     useFashionFlows.getState().setActive(id)
@@ -961,17 +980,6 @@ export function StudioSidebar({
       />
     </>
   )
-  // Projekte like the workflows (Hendrik 03.12.2026): pinned first, then the rest, the archived ones
-  // below; folded in only the pinned ones (and the one being looked at, so it never vanishes)
-  const projektSichtbar = (p: MyProjectsProject) =>
-    projekteOffen ||
-    (!p.hidden && !!p.pinned) ||
-    (view.kind === "project" && view.projectId === p.id)
-  const projektOrdnung = [
-    ...projects.filter((p) => !p.hidden && p.pinned),
-    ...projects.filter((p) => !p.hidden && !p.pinned),
-    ...projects.filter((p) => p.hidden),
-  ]
   return (
     <aside
       className={cn(
@@ -1050,20 +1058,23 @@ export function StudioSidebar({
                 ) : null}
               </span>
             ) : null}
-            {WORK_SURFACES.map((surface) => {
+            {rowsOf(machine.id).map((surface) => {
               const key = workspaceKey(machine.id, surface.id)
-              const isBusy = busy.includes(key)
+              // Vivix: the row of the model in use (both rows share the work surface Video)
+              const ownModel = !surface.modelId || activeModel === surface.modelId
+              const isBusy = busy.includes(key) && ownModel
               // „Bild“: the number of open jobs in place of its icon (Runde 5 Punkt 23)
               const anzahl =
                 isBusy && surface.id === "image" ? (offen[key] ?? 0) : 0
               return (
                 <Row
-                  key={key}
+                  key={surface.modelId ?? key}
                   collapsed={collapsed}
                   selected={
                     view.kind === "workspace" &&
                     view.machine === machine.id &&
-                    view.surface === surface.id
+                    view.surface === surface.id &&
+                    ownModel
                   }
                   busy={isBusy}
                   progress={progress[key]}
@@ -1078,19 +1089,24 @@ export function StudioSidebar({
                       />
                     ) : undefined
                   }
-                  onClick={() =>
+                  onClick={() => {
+                    if (surface.modelId) setActiveModel(surface.modelId)
                     onViewChange({
                       kind: "workspace",
                       machine: machine.id,
                       surface: surface.id,
                     })
-                  }
+                  }}
                   start={
                     anzahl > 0 ? (
                       <ZahlSymbol anzahl={anzahl} />
                     ) : (
                       <IconTile
-                        as={areaGlyph(glyphs[surface.id], surface.icon)}
+                        as={
+                          // Avatar A1 keeps its own figure; the others the area's glyph
+                          VIVIX_ZEILEN.find((zeile) => zeile.modelId === surface.modelId)
+                            ?.icon ?? areaGlyph(glyphs[surface.id], surface.icon)
+                        }
                         gradient={surface.gradient}
                       />
                     )
@@ -1209,114 +1225,17 @@ export function StudioSidebar({
           />
           {workshop}
         </div>
-
-        <div className="flex flex-col">
-          <KlappKopf
-            titel="Projekte"
-            offen={projekteOffen}
-            collapsed={collapsed}
-            onToggle={() => setProjekteOffen(!projekteOffen)}
-            zuText="Einklappen – nur die angehefteten Projekte bleiben stehen"
-            aufText="Ausklappen – alle Projekte, auch die archivierten, und das Plus für neue"
-          />
-          {projektOrdnung.map((project) => (
-            <Klappe
-              key={project.id}
-              offen={projektSichtbar(project)}
-              animiert={bereit}
-            >
-              <Row
-                collapsed={collapsed}
-                selected={
-                  view.kind === "project" && view.projectId === project.id
-                }
-                onClick={() =>
-                  onViewChange({ kind: "project", projectId: project.id })
-                }
-                ariaLabel={
-                  project.name +
-                  (project.pinned ? " (angeheftet)" : "") +
-                  (project.hidden ? " (archiviert)" : "")
-                }
-                start={
-                  // archived: the archive box with the green „Freigeben“; no red pin any more
-                  project.hidden ? (
-                    <FreigebenSymbol
-                      collapsed={collapsed}
-                      title={project.name}
-                      onFreigeben={
-                        onHideProject
-                          ? () => onHideProject(project.id, false)
-                          : undefined
-                      }
-                    />
-                  ) : (
-                    <span className="flex size-6 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-white/5 text-[11px] font-semibold text-muted-foreground">
-                      {project.cover ? (
-                        <img
-                          src={project.cover}
-                          alt=""
-                          className="size-full object-cover"
-                        />
-                      ) : (
-                        project.name.slice(0, 1).toUpperCase()
-                      )}
-                    </span>
-                  )
-                }
-                title={project.name}
-                meta={project.generationCount.toLocaleString("de-DE")}
-                action={
-                  <ProjectActions
-                    projectName={project.name}
-                    pinned={project.pinned}
-                    hidden={project.hidden}
-                    onPin={
-                      onPinProject
-                        ? (pinned) => onPinProject(project.id, pinned)
-                        : undefined
-                    }
-                    onHide={
-                      onHideProject
-                        ? (hidden) => onHideProject(project.id, hidden)
-                        : undefined
-                    }
-                    onDissolve={
-                      onDissolveProject
-                        ? () => onDissolveProject(project.id)
-                        : undefined
-                    }
-                    onRename={(name) => onRenameProject(project.id, name)}
-                    onDelete={() => onDeleteProject(project.id)}
-                  />
-                }
-              />
-            </Klappe>
-          ))}
-          <Klappe offen={projekteOffen} animiert={bereit}>
-            {projects.length === 0 && !collapsed ? (
-              <p className="px-1.5 py-1 text-xs text-muted-foreground">
-                Noch keine Projekte.
-              </p>
-            ) : null}
-            <div className="pt-0.5">
-              <ProjectCreateModal
-                onCreate={onCreateProject}
-                trigger={
-                  <AddEntryButton
-                    collapsed={collapsed}
-                    label="Neues Projekt"
-                    title="Neues Projekt anlegen"
-                  />
-                }
-              />
-            </div>
-          </Klappe>
-        </div>
       </nav>
 
       <PcWechsler
         collapsed={collapsed}
+        onVivix={
+          MACHINES.some((machine) => machine.id === "vivix")
+            ? () => onViewChange({ kind: "workspace", machine: "vivix", surface: "video" })
+            : undefined
+        }
+        vivixAktiv={view.kind === "workspace" && view.machine === "vivix"}
+        onPc={() => onViewChange({ kind: "home" })}
         symbolSrc={appSymbolSrc(symbolVersion)}
         verbindung={link}
         onOpenStorage={() => {

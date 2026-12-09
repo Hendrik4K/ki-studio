@@ -167,16 +167,65 @@ def ausgewertete_punkte(ob):
 
 
 def zuordnung(von, nach):
-    """Für jeden Punkt in „nach“ die Nummer des gleichen Punkts in „von“ (KD-Baum)."""
-    baum = kdtree.KDTree(len(von))
-    for i, p in enumerate(von.tolist()):
-        baum.insert(p, i)
-    baum.balance()
-    nummer = np.empty(len(nach), dtype=np.int64)
-    abstand = np.empty(len(nach))
-    finde = baum.find
-    for i, p in enumerate(nach.tolist()):
-        _, nummer[i], abstand[i] = finde(p)
+    """Für jeden Punkt in „nach“ die Nummer des gleichen Punkts in „von“.
+    Schnell (08.12.2026, 14 s → ~3 s bei 6,4 Mio. Punkten): beide auf ein 10-µm-Raster gerundet und über das Raster
+    gefunden (Zellnummer als eine Zahl, darum schnell sortierbar). Nur sichere Treffer zählen: näher als 1 µm, Zelle
+    nur einmal belegt, kein anderer Punkt mit demselben Treffer. Der Rest (~1 %) wie früher über den KD-Baum, der
+    aber nur die Punkte der Nachbarzellen eines 20-µm-Rasters enthält. Ergebnis wie beim KD-Baum über alles: der nächste
+    Punkt und sein Abstand, solange er näher als 20 µm liegt (weiter weg bricht hauptteil ohnehin ab)."""
+    raster, grob, rand = 1e-5, 2e-5, 2
+    unten = np.minimum(von.min(axis=0), nach.min(axis=0))
+
+    def schluessel(p, zelle):
+        q = np.floor((p - unten) / zelle).astype(np.int64) + rand if zelle == grob else \
+            np.round((p - unten) / zelle).astype(np.int64) + rand
+        if q.max() >= (1 << 21) - rand:
+            return None
+        return (q[:, 0] << 42) | (q[:, 1] << 21) | q[:, 2]
+
+    k_von, k_nach = schluessel(von, raster), schluessel(nach, raster)
+    if k_von is None or k_nach is None:  # Figur größer als 20 m – kann nicht sein, sicherheitshalber alles einzeln
+        sicher = np.zeros(len(nach), dtype=bool)
+        nummer = np.full(len(nach), -1, dtype=np.int64)
+        abstand = np.full(len(nach), np.inf)
+    else:
+        reihe = np.argsort(k_von)
+        sortiert = k_von[reihe]
+        doppelt = np.zeros(len(sortiert), dtype=bool)
+        gleich = sortiert[1:] == sortiert[:-1]
+        doppelt[1:] |= gleich
+        doppelt[:-1] |= gleich
+        stelle = np.clip(np.searchsorted(sortiert, k_nach), 0, len(sortiert) - 1)
+        getroffen = (sortiert[stelle] == k_nach) & ~doppelt[stelle]
+        nummer = np.where(getroffen, reihe[stelle], -1).astype(np.int64)
+        abstand = np.full(len(nach), np.inf)
+        abstand[getroffen] = np.linalg.norm(nach[getroffen] - von[nummer[getroffen]], axis=1)
+        # echte Paare liegen < 0,6 µm auseinander, manche Nachbarpunkte der Figur nur ~5 µm
+        sicher = getroffen & (abstand <= 1e-6)
+        wie_oft = np.bincount(nummer[sicher], minlength=len(von))
+        sicher &= wie_oft[np.maximum(nummer, 0)] == 1
+    rest = np.flatnonzero(~sicher)
+    if len(rest):
+        g_von, g_rest = schluessel(von, grob), schluessel(nach[rest], grob)
+        if g_von is None or g_rest is None:
+            kandidaten = np.arange(len(von))
+        else:
+            versatz = np.array([(dx << 42) + (dy << 21) + dz
+                                for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)], dtype=np.int64)
+            nachbarn = np.unique((g_rest[:, None] + versatz[None, :]).ravel())
+            kandidaten = np.flatnonzero(np.isin(g_von, nachbarn))
+        baum = kdtree.KDTree(max(len(kandidaten), 1))
+        for i, p in zip(kandidaten.tolist(), von[kandidaten].tolist()):
+            baum.insert(p, i)
+        baum.balance()
+        finde = baum.find
+        for i, p in zip(rest.tolist(), nach[rest].tolist()):
+            _, n, d = finde(p)
+            if n is None:
+                nummer[i], abstand[i] = 0, np.inf
+            else:
+                nummer[i], abstand[i] = n, d
+    log("Zuordnung: %d über das Raster, %d einzeln" % (len(nach) - len(rest), len(rest)))
     return nummer, abstand
 
 
@@ -279,7 +328,7 @@ def hauptteil():
     if len(blender_glatt) != len(glatt):
         raise SystemExit("Punktzahl nach der Unterteilung passt nicht")
     nummer, abstand = zuordnung(glatt, blender_glatt)
-    eindeutig = len(np.unique(nummer)) == len(nummer)
+    eindeutig = bool((np.bincount(nummer, minlength=len(glatt)) <= 1).all())  # schneller als np.unique
     log("Abgleich eigene Unterteilung ↔ Blender: größter Abstand %.2e m, eindeutig: %s" % (abstand.max(), eindeutig))
     if abstand.max() > 2e-5 or not eindeutig:
         raise SystemExit("Eigene Unterteilung weicht von Blender ab – Abbruch, nichts gespeichert.")

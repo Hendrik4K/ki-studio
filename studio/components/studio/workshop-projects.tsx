@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils"
 
 import { Fsk18Ergebnis } from "./fsk18"
 import { GenerationTile, type CardAction } from "./generation-card"
+import { ProjektVorschau } from "./projekt-vorschau"
 import { VideoBadge } from "./video-badge"
 import { WaveText } from "./wave-text"
 
@@ -532,6 +533,11 @@ function CoverTile({ project, slideshow }: { project: Project; slideshow: boolea
   const folder = useFashionFlows((s) => s.packen === "ordner")
   const slides = useSlides(project, slideshow)
   const open = () => openFiles(project, folder)
+  // Hendrik 08.12.2026: the picture first shows the comparison sheet big (else the cover), the
+  // folder opens from there – the green head above still opens it at once
+  const [preview, setPreview] = useState(false)
+  const closePreview = useCallback(() => setPreview(false), [])
+  const previewUrl = project.vergleich ?? project.bild
   return (
     <div className="wp-tile relative isolate flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-black ring-1 ring-white/10">
       <button
@@ -549,11 +555,23 @@ function CoverTile({ project, slideshow }: { project: Project; slideshow: boolea
         />
         <button
           type="button"
-          aria-label={`Ordner mit den Dateien öffnen: ${project.titel}`}
-          onClick={open}
+          aria-label={
+            previewUrl
+              ? `Vorschau zeigen: ${project.titel}`
+              : `Ordner mit den Dateien öffnen: ${project.titel}`
+          }
+          onClick={previewUrl ? () => setPreview(true) : open}
           className="absolute inset-0 z-10 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
         />
       </div>
+      {preview && previewUrl ? (
+        <ProjektVorschau
+          url={previewUrl}
+          titel={project.titel}
+          oeffnen={open}
+          schliessen={closePreview}
+        />
+      ) : null}
     </div>
   )
 }
@@ -569,7 +587,10 @@ function ZipTile({ project }: { project: Project }) {
       // at least one full turn, so a quick download still shows it happened
       await Promise.all([
         folder
-          ? projectAction(project.id, "herunterladen", "zip").catch(
+          ? // Hendrik 08.12.2026: no download any more – the file manager one level up, the
+            // project's folder marked, to copy or move it out (its files are second names of
+            // the originals, nothing breaks; a folder taken away drops out of this list)
+            projectAction(project.id, "markieren", "ordner").catch(
               () => undefined
             )
           : downloadMedia(project.zip!, project.zip_name ?? undefined).catch(
@@ -594,7 +615,7 @@ function ZipTile({ project }: { project: Project }) {
         aria-busy={busy}
         aria-label={
           folder
-            ? `Als Ordner in Downloads: ${project.titel}`
+            ? `Ordner zum Kopieren oder Verschieben zeigen: ${project.titel}`
             : `ZIP herunterladen: ${project.titel}`
         }
         className="relative -mt-px flex aspect-[4/5] w-full cursor-pointer flex-col items-center justify-center gap-2.5 p-3 text-center focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-inset"
@@ -608,7 +629,7 @@ function ZipTile({ project }: { project: Project }) {
             <>
               Ordner
               <br />
-              herunterladen
+              kopieren / verschieben
             </>
           ) : (
             <>
@@ -621,9 +642,9 @@ function ZipTile({ project }: { project: Project }) {
         <span className="text-q-caption-sm-regular text-q-text-tertiary">
           {busy
             ? folder
-              ? "wird ausgepackt …"
+              ? "Dateimanager öffnet …"
               : "wird geladen …"
-            : `${project.dateien.length + 1} Dateien · ${folder ? "nach Downloads" : megabytes(project.zip_groesse)}`}
+            : `${project.dateien.length + 1} Dateien · ${folder ? "im Dateimanager markiert" : megabytes(project.zip_groesse)}`}
         </span>
       </button>
     </div>
@@ -807,14 +828,17 @@ export function ProjectResult({
   project,
   onDelete,
   onShowAll,
+  breite = 340,
 }: {
   project: Project
   onDelete: (id: string) => void
   /** „Alle Projekte“ at the bottom of the card: the projects page in place of the canvas */
   onShowAll?: () => void
+  /** width in px – the Charakter-Sheet shows it twice as big (Hendrik 08.12.2026) */
+  breite?: number
 }) {
   return (
-    <div className="flex w-[340px] flex-col gap-3 rounded-2xl border border-primary/40 bg-[#141414]/95 p-3 shadow-[0_0_24px_-6px_color-mix(in_oklab,var(--primary)_45%,transparent)]">
+    <div style={{ width: breite }} className="flex flex-col gap-3 rounded-2xl border border-primary/40 bg-[#141414]/95 p-3 shadow-[0_0_24px_-6px_color-mix(in_oklab,var(--primary)_45%,transparent)]">
       {/* only "Ergebnis" (its letters lift now and then) and how many files – name, date and
           kind are in the tooltip */}
       {/* Hendrik 22.11.2026 (Runde 2, Punkt 16): „Ergebnis“ big and heavy like the page's title

@@ -30,6 +30,9 @@ RUHE = 10  # danach so viele Bilder stillhalten, damit der Stoff sich setzt
 QUALITAET = 8  # Cloth-Schritte je Bild
 KOLL_QUALITAET = 3
 SELBST = True  # Selbstkollision, wenn dForce sie vorsieht: Falten bleiben, Saum ruhig (Angie: +9 s, 26.11.)
+# Live-Vorschau (08.12.2026): eine grobe Fassung für die schnelle Antwort – weniger Bilder, weniger Schritte, ohne
+# Selbstkollision. Das Studio zeigt sie sofort und lässt danach die volle Rechnung nachkommen.
+SCHNELL = {"bilder": 12, "ruhe": 3, "qualitaet": 4, "koll": 2, "selbst": False}
 TYP_SIM = "studio/modifier/dynamic_simulation"
 TYP_WERTE = "studio/simulation_settings/dynamic_simulation"
 # Von-Hand-Werte aus dem Studio (daz_stoff.SIM_GRENZEN) → dForce-Kanal (Runde 6, 26.11.2026)
@@ -258,7 +261,8 @@ def _einfrieren(ob, sim_mod):
     ob["ki_stoffsim"] = True
 
 
-def stoffsim(rig, body, sichtbar=None, bilder=BILDER, ruhe=RUHE, nur=None, netz_danach=True, log=log, werte=None):
+def stoffsim(rig, body, sichtbar=None, bilder=BILDER, ruhe=RUHE, nur=None, netz_danach=True, log=log, werte=None,
+             qualitaet=QUALITAET, koll=KOLL_QUALITAET, selbst=SELBST):
     """Cloth für die sichtbaren dForce-Stücke an der Figur. Gibt einen Bericht (dict) zurück.
     nur = Liste von .duf-Pfaden (sonst alle dForce-Stücke); netz_danach = Kleidungs-Netz-Shrinkwraps behalten.
     werte = {Stück-.duf: {"steif", "dichte", "dehnung", "reibung"}} von Hand statt Herstellerwerte; ohne Angabe die
@@ -347,7 +351,7 @@ def stoffsim(rig, body, sichtbar=None, bilder=BILDER, ruhe=RUHE, nur=None, netz_
             with bpy.context.temp_override(object=ob, active_object=ob):
                 bpy.ops.object.modifier_move_to_index(modifier=sim.name, index=arm + 1)
             s = sim.settings
-            s.quality = QUALITAET
+            s.quality = qualitaet
             s.mass = cw["mass"]
             s.tension_stiffness = s.compression_stiffness = cw["tension_stiffness"]
             s.shear_stiffness = cw["shear_stiffness"]
@@ -376,9 +380,9 @@ def stoffsim(rig, body, sichtbar=None, bilder=BILDER, ruhe=RUHE, nur=None, netz_
                     s.vertex_group_mass = g.name
                     s.pin_stiffness = 1.0
             c = sim.collision_settings
-            c.collision_quality = KOLL_QUALITAET
+            c.collision_quality = koll
             c.distance_min = cw["abstand"]
-            c.use_self_collision = SELBST and cw["selbst"]
+            c.use_self_collision = selbst and cw["selbst"]
             c.self_distance_min = 0.002
             c.friction = cw["reibung"]
             sim.point_cache.frame_start = start

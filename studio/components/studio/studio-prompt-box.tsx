@@ -7,6 +7,15 @@
  * Regeln je Werkzeug (welche Bilder es braucht): TOOL_PICTURE_USE, TOOL_SLOT_TEXT; Videogrößen: VIDEO_SIZES.
  */
 
+import { useVivixKnopf } from "@/components/studio/vivix-kosten"
+import {
+  bildfeldBild,
+  istVivixW12,
+  VivixBildfeld,
+  VivixDauer,
+  VivixEingabe,
+  VivixTempo,
+} from "@/components/studio/vivix-bedienung"
 import {
   useEffect,
   useLayoutEffect,
@@ -115,6 +124,7 @@ import { DropGlow } from "./drop-glow"
 import { BritishFlag, GermanFlag, NoFlag } from "./language-flags"
 import { PromptBox, type PromptBoxSurface } from "./prompt-box"
 import { Ticker, tickerSpeedAt } from "./ticker"
+import { useDockBreite } from "./dock-breite"
 import { TransparentPill } from "./transparent-pill"
 import { WaveText } from "./wave-text"
 import { SettingsDialog, settingLabel } from "./settings-dialog"
@@ -169,6 +179,8 @@ export interface StudioPromptBoxProps {
   onMediaAdd: (role: MediaRole | "auto", selection: AssetSelection[]) => void
   onMediaRemove: (id: string) => void
   onMediaRoleChange: (id: string, role: ImageRole) => void
+  /** Several attachments at once (Vivix: swap a picture for its cut one, switch Start-/Endbild ⇄ Referenzen). */
+  onMediaChange?: (update: (current: MediaItem[]) => MediaItem[]) => void
   /** Images or videos dropped or pasted onto the dock (already uploaded); the caller decides their roles. */
   onMediaDrop?: (selection: AssetSelection[]) => void
   library: {
@@ -232,6 +244,7 @@ function modelIcon(model: ModelEntry): ReactNode {
 const RUNS_ON = {
   local: "Dieser PC",
   labor: "Labor-PC",
+  vivix: "Vivix-Cloud (kostet Credits)",
 } as const
 
 export type Fit = { tone: string; text: string }
@@ -272,7 +285,7 @@ export function modelDescription(model: ModelEntry): string {
   const { runsOn, vramGb, params } = model.info
   return [
     RUNS_ON[runsOn],
-    `${vramGb} GB VRAM`,
+    runsOn === "vivix" ? undefined : `${vramGb} GB VRAM`,
     params ? `${params} Parameter` : undefined,
   ]
     .filter(Boolean)
@@ -410,7 +423,8 @@ function SwitchRing() {
 /** "Z-Image-Turbo (lokal)" → name "Z-Image-Turbo", grey "(lokal · Nov. 2025)". */
 function modelName(model: ModelEntry): { name: string; suffix?: string } {
   if (!model.info) return { name: model.label }
-  const where = model.info.runsOn === "labor" ? "Labor" : "lokal"
+  const where =
+    model.info.runsOn === "labor" ? "Labor" : model.info.runsOn === "vivix" ? "Cloud" : "lokal"
   // a tool shows the AI model it runs on; the tool itself goes grey behind it
   if (model.tool?.engine)
     return {
@@ -418,7 +432,7 @@ function modelName(model: ModelEntry): { name: string; suffix?: string } {
       suffix: `(${where} · ${model.tool.title})`,
     }
   return {
-    name: model.label.replace(/\s*\((lokal|Labor)\)$/, ""),
+    name: model.label.replace(/\s*\((lokal|Labor|Cloud)\)$/, ""),
     suffix: `(${[where, model.info.released].filter(Boolean).join(" · ")})`,
   }
 }
@@ -440,6 +454,7 @@ export function PillSelect({
   label,
   header,
   popupClassName,
+  triggerClassName,
   side,
   switchKey,
   switchGroup,
@@ -470,6 +485,8 @@ export function PillSelect({
   header?: ReactNode
   /** e.g. a wider list when the options carry an extra line (Vocals) */
   popupClassName?: string
+  /** e.g. a pill as wide as the Generate button (Vivix-Tempo) */
+  triggerClassName?: string
   /** where the list opens; "top" where the pill sits high on the page (Vocals), like the dock's */
   side?: "top" | "bottom"
   /** the AI model it stands for: when it changes, the old name slides out to the left, the
@@ -524,6 +541,7 @@ export function PillSelect({
       <SelectTrigger
         bare
         aria-label={label}
+        className={triggerClassName}
         render={
           <PromptBox.Pill
             start={
@@ -1307,8 +1325,18 @@ const TOOL_SLOT_TEXT: Record<string, Partial<Record<MediaRole, SlotText>>> = {
   },
 }
 
+/** The same for a model without a tool (Vivix Avatar A1: a face speaks to a recording). */
+const MODEL_SLOT_TEXT: Record<string, Partial<Record<MediaRole, SlotText>>> = {
+  "vivix-a1": {
+    start: { title: "Gesicht", detail: "die Person, die spricht" },
+    audio: { title: "Sprachaufnahme", detail: "die Lippen folgen dem Ton" },
+  },
+}
+
 function slotText(model: ModelEntry, role: MediaRole): SlotText {
-  const own = model.tool ? TOOL_SLOT_TEXT[model.tool.id]?.[role] : undefined
+  const own =
+    (model.tool ? TOOL_SLOT_TEXT[model.tool.id]?.[role] : undefined) ??
+    MODEL_SLOT_TEXT[model.id]?.[role]
   if (own) return own
   const video = roleKind(role, model) === "video"
   switch (role) {
@@ -1701,6 +1729,8 @@ function MediaInputs({
     if (
       roleKind(item.role, model) !== "image" ||
       !hasReferenceImages ||
+      // Eingabe-Arten (Vivix): umgeschaltet wird im Dock, nicht je Bild
+      !!model.mediaModes ||
       imageRoles.length < 2
     )
       return null
@@ -2023,6 +2053,7 @@ export function StudioPromptBox({
   onMediaAdd,
   onMediaRemove,
   onMediaRoleChange,
+  onMediaChange,
   onMediaDrop,
   library,
   placeholder = "Beschreibe, was entstehen soll …",
@@ -2046,6 +2077,10 @@ export function StudioPromptBox({
   className = "w-[830px] max-w-full xl:w-[1160px]",
 }: StudioPromptBoxProps) {
   const system = useSystem()
+  const vivixKnopf = useVivixKnopf(model, settings, media, generating)
+  const vivixW12 = istVivixW12(model)
+  // Vivix: the picture in the field over Generate gets the cut/extend bubble too (also a reference)
+  const vivixBild = vivixW12 ? bildfeldBild(media, inputMode) : undefined
   const vramGb = system?.gpu ? nominalGb(system.gpu.vram[1]) : null
   const ramGb = system?.cpu ? nominalGb(system.cpu.ram[1]) : null
   const shownSettings = useShownSettings(model)
@@ -2059,6 +2094,8 @@ export function StudioPromptBox({
   // field (Hendrik 21.11.2026): measured, as the settings wrap on narrow windows.
   const lightFieldRef = useRef<HTMLDivElement>(null)
   const generateColumnRef = useRef<HTMLDivElement>(null)
+  // erst breiter, dann zweite Zeile: die Einstellungen unter dem Prompt (dock-breite.ts)
+  const actionsRef = useDockBreite()
   useLayoutEffect(() => {
     const light = lightFieldRef.current
     const column = generateColumnRef.current
@@ -2068,7 +2105,10 @@ export function StudioPromptBox({
       const below =
         column.getBoundingClientRect().bottom -
         light.getBoundingClientRect().bottom
-      column.style.paddingBottom = stacked ? "" : `${Math.max(0, below)}px`
+      // a control under Generate (Vivix tempo) sits in that room
+      const tail =
+        column.querySelector<HTMLElement>("[data-unter-generate]")?.offsetHeight ?? 0
+      column.style.paddingBottom = stacked ? "" : `${Math.max(0, below - tail)}px`
       // The gauges beside the dock: exactly as high as the folded dock, and they keep that
       // height while the picture strip is open (Hendrik 22.11.2026) – the dock from the light
       // field down, plus the top paddings it has when folded (its bottom ones are the same).
@@ -2157,7 +2197,7 @@ export function StudioPromptBox({
   const [keptShape, setKeptShape] = useState<string[]>([])
   const framed = media.filter(
     (item) =>
-      (item.role === "start" || item.role === "end") &&
+      (item.role === "start" || item.role === "end" || item === vivixBild) &&
       (item.kind ?? "image") === "image" &&
       isBridgeFile(item.url)
   )
@@ -2332,11 +2372,24 @@ export function StudioPromptBox({
           ratio={ratios[misfit.url]!}
           target={target}
           aspect={targetAspect}
-          label={misfit.role === "end" ? "Endbild" : "Startbild"}
+          label={
+            misfit.role === "end"
+              ? "Endbild"
+              : misfit.role === "reference"
+                ? "Referenzbild"
+                : "Startbild"
+          }
           onReplace={(url) =>
-            onMediaAdd(misfit.role, [
-              { id: url, src: url, kind: "image", name: misfit.name ?? url },
-            ])
+            // in its place (a reference keeps its number); without the helper as before
+            onMediaChange
+              ? onMediaChange((current) =>
+                  current.map((item) =>
+                    item.id === misfit.id ? { ...item, id: url, url } : item
+                  )
+                )
+              : onMediaAdd(misfit.role, [
+                  { id: url, src: url, kind: "image", name: misfit.name ?? url },
+                ])
           }
           onKeep={() => setKeptShape((urls) => [...urls, misfit.url])}
         />
@@ -2373,7 +2426,11 @@ export function StudioPromptBox({
           />
         </PromptBox.Panel>
       ) : null}
-      <PromptBox.Body>
+      <PromptBox.Body
+        // Vivix: a tall picture field over Generate makes that column the taller one – the text
+        // stays at the bottom, the box grows upwards (and the alignment below stays steady)
+        className={vivixW12 ? "self-end" : undefined}
+      >
         {strip ? (
           // folds smoothly: the box grows and shrinks upwards instead of jumping
           <div
@@ -2624,7 +2681,7 @@ export function StudioPromptBox({
           </p>
         ) : null}
         {notice}
-        <PromptBox.Actions className="flex-wrap">
+        <PromptBox.Actions ref={actionsRef} className="flex-wrap">
           <ReferencePicker
             {...{ model, inputMode, media, onMediaAdd, library }}
             hidden={stripShown}
@@ -2652,9 +2709,12 @@ export function StudioPromptBox({
                 value: entry.id,
                 label: name,
                 suffix,
+                // Vivix: die Seite heißt schon Vivix-Cloud – im Dock nur „Vivix W1.2“ (Hendrik 09.12.2026)
                 selectedLabel: entry.tool?.engine
                   ? `${entry.tool.engine} (${entry.info?.runsOn === "labor" ? "Labor" : "lokal"})`
-                  : entry.label,
+                  : entry.info?.runsOn === "vivix"
+                    ? name
+                    : entry.label,
                 description: entry.info?.unavailable ?? modelDescription(entry),
                 extra: <CapabilityBubbles model={entry} />,
                 aside: <StaerkenFaecher modelId={entry.id} />,
@@ -2673,6 +2733,9 @@ export function StudioPromptBox({
             })}
           />
           <LanguagePill model={model} />
+          {vivixW12 ? (
+            <VivixEingabe {...{ model, inputMode, media, onMediaChange }} />
+          ) : null}
           {/* Video with sound (LTX-2.5): a loudspeaker right in the dock switches the sound on/off */}
           {model.settings.ton?.type === "boolean" ? (
             <SoundPill
@@ -2692,6 +2755,8 @@ export function StudioPromptBox({
               its own bar at the top of the page instead. */}
           {shownSettings
             .filter((key) => !(model.surface === "code" && key === "preset"))
+            // own controls (Vivix: tempo under Generate, duration as a slider below)
+            .filter((key) => !model.dockFixed?.includes(key))
             // Code: only the settings of the kind chosen above (Website, Spiel or Code)
             .filter(
               (key) =>
@@ -2723,6 +2788,13 @@ export function StudioPromptBox({
                 onChange={(value) => onSettingChange(key, value)}
               />
             ))}
+          {model.dockFixed?.includes("duration") ? (
+            <VivixDauer
+              model={model}
+              value={settings.duration}
+              onChange={(value) => onSettingChange("duration", value)}
+            />
+          ) : null}
           {/* The workflow button unfolds the panel above the prompt (AI model, workflow,
               all settings); without one, the plain settings button. Tools like "remove
               background" have no settings: no empty dialog then. */}
@@ -2754,13 +2826,34 @@ export function StudioPromptBox({
         ref={generateColumnRef}
         className="relative flex shrink-0 flex-col self-stretch max-sm:w-full"
       >
-        <div className="mt-auto flex items-center max-sm:w-full">
+        <div
+          className={cn(
+            "mt-auto flex items-center max-sm:w-full",
+            // Vivix: the picture field sits on Generate, as wide as it
+            vivixW12 && "flex-col gap-2 max-sm:items-stretch"
+          )}
+        >
+          {vivixW12 ? (
+            <VivixBildfeld
+              {...{ model, settings, inputMode, media, library, onMediaAdd, onMediaRemove }}
+              unpassend={
+                !!vivixBild &&
+                !!target &&
+                !!ratios[vivixBild.url] &&
+                Math.abs(ratios[vivixBild.url]! / target - 1) > 0.03 &&
+                keptShape.includes(vivixBild.url)
+              }
+              onAnpassen={() =>
+                setKeptShape((urls) => urls.filter((url) => url !== vivixBild?.url))
+              }
+            />
+          ) : null}
           <PromptBox.Generate
             className="max-sm:flex-1"
-            cost={generating ? undefined : cost}
+            cost={generating ? undefined : (vivixKnopf.cost ?? cost)}
             onClick={generating ? onCancel : onGenerate}
             disabled={canceling || (!generating && generateDisabled)}
-            title={!generating && generateDisabled ? disabledReason : undefined}
+            title={!generating && generateDisabled ? disabledReason : vivixKnopf.title}
           >
             {canceling ? (
               // the label fills the button's width; the long word gets a smaller size
@@ -2768,10 +2861,19 @@ export function StudioPromptBox({
             ) : generating ? (
               "Cancel"
             ) : (
-              "Generate"
+              // Vivix: cost above, balance below, in stars
+              (vivixKnopf.inhalt ?? "Generate")
             )}
           </PromptBox.Generate>
         </div>
+        {vivixW12 ? (
+          <div data-unter-generate>
+            <VivixTempo
+              {...{ model, settings, media }}
+              onChange={(stufe) => onSettingChange("tempo", stufe)}
+            />
+          </div>
+        ) : null}
       </div>
       {aside != null ? (
         <PromptBox.Aside

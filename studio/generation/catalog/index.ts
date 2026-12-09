@@ -43,6 +43,7 @@ const NUR_KI_KISTE = new Set(["labor-tool-storyboard"])
 
 function aufKiste(models: ModelEntry[]): ModelEntry[] {
   return models.flatMap((model): ModelEntry[] => {
+    if (model.info?.runsOn === "vivix") return [] // Cloud mit Hendriks Guthaben: nur auf seinem PC
     if (model.info?.runsOn === "labor") {
       if (!KISTE_LABOR.has(model.id)) return []
       return [

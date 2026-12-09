@@ -22,15 +22,17 @@ import { ContextMenu } from "@base-ui/react/context-menu"
 
 import {
   cancelBlenderModel,
-  endLiveBlender,
   loadBlenderModelStatus,
-  loadLiveBlender,
   loadSceneCopyState,
   openSceneCopy,
-  orderLiveBlender,
   startBlenderModel,
-  startLiveBlender,
 } from "@/generation/actions"
+import {
+  endLiveBlender,
+  loadLiveBlender,
+  orderLiveBlender,
+  startLiveBlender,
+} from "@/generation/live-blender-client"
 import {
   LICHT_STUFEN,
   modelHidden,
@@ -1417,11 +1419,10 @@ function LichtKachel({
 
 /* ---------------------------------------------------------------- live */
 
-/** The quality slider beside the Live-Blender switch: the picture's size (5 : 4 like the plan), at the
-    top Cycles („Fein“). Measured 19.11.2026 (protokoll.txt in output/studio/blendermodell): EEVEE needs
-    about as long for 384×480 as for 1408×1408 – some 10 s a picture for the DAZ figure, 0.4 s for the
-    Professorin. The time goes into the figure, not the pixels: 640 px (the green dot) is sharp and no
-    slower. Only „Fein“ (Cycles) costs clearly more. */
+/** The quality slider beside the Live-Blender switch: the picture's size (5 : 4 like the plan) and its
+    samples, at the top „Fein“. Since 08.12.2026 every live picture is Cycles on the graphics card with
+    the figure kept there (blender/modell_aufnahmen.py): DAZ face 640 px 16 samples ~6 s, „Fein“ ~15 s,
+    Ton ~2 s (EEVEE before: ~10 s each, rebuilt the figure on the CPU for every picture). */
 const LIVE_QUALITAET = [
   { kurz: "320 px", groesse: [320, 256], qualitaet: "schnell", samples: 10 },
   { kurz: "480 px", groesse: [480, 384], qualitaet: "schnell", samples: 12 },
@@ -1459,7 +1460,7 @@ export function QualitaetsRegler({
   return (
     <div
       className="flex items-center gap-2"
-      title="Qualität der Live-Ansicht: links klein, rechts groß, ganz rechts „Fein“ (Cycles, langsamer). Der grüne Bereich in der Leiste: scharf und genauso schnell – die Zeit steckt in der Figur, nicht in den Pixeln. „Qual.“ leuchtet grün, wenn Blender offen und bereit ist."
+      title="Qualität der Live-Ansicht (Cycles auf der Grafikkarte): links klein und schnell, rechts groß, ganz rechts „Fein“ mit den meisten Samples (langsamer). Der grüne Punkt: scharf genug und flott (etwa 6 Sekunden je Bild). „Qual.“ leuchtet grün, wenn Blender offen und bereit ist."
     >
       <span
         aria-label={

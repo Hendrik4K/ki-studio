@@ -1,6 +1,13 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import type { ReactNode } from "react"
 import {
   Download,
@@ -81,12 +88,63 @@ export interface JustifiedGalleryProps {
     /** what it shows now, and what a click changes */
     title: string
   }
+  /** weitere Schalter links von „Nur erzeugte …“, z. B. „Wasserzeichen“ und bei Vivix „In Euro“ */
+  schalter?: KopfSchalterProps[]
   /** Modell-Vorschau aus dem Modell-Menü (`lib/studio/modell-vorschau.ts`): solange gesetzt, laufen
       die Kacheln Zeile für Zeile grau und zeigen dann `items` unter der Überschrift `titel`.
       `key` wechselt bei jedem neuen Zeigen, dann beginnt die Welle von vorn. */
   vorschau?: { key: string; titel: ReactNode; items: GalleryItem[] } | null
   /** rechts neben der Überschrift, z. B. „Alle / Bilder / Videos“ und die Modelle (Alle Generationen) */
   filter?: ReactNode
+}
+
+type KopfSchalterProps = {
+  on: boolean
+  onToggle: () => void
+  label: string
+  /** what it shows now, and what a click changes */
+  title: string
+  /** right beside the switch, e.g. „30 € = 27.550 Credits“ next to „In Euro“ */
+  extra?: ReactNode
+}
+
+/** A switch in the row above the feed („Nur erzeugte Bilder“, „Wasserzeichen“ …). */
+function KopfSchalter({
+  on,
+  onToggle,
+  label,
+  title,
+}: Omit<KopfSchalterProps, "extra">) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={onToggle}
+      title={title}
+      className={cn(
+        "flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors",
+        on
+          ? "border-primary/60 bg-primary/10 text-primary"
+          : "border-white/10 text-q-text-secondary hover:text-foreground"
+      )}
+    >
+      <span
+        className={cn(
+          "relative h-4 w-7 rounded-full transition-colors",
+          on ? "bg-primary" : "bg-white/15"
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-0.5 left-0.5 size-3 rounded-full bg-white shadow transition-transform",
+            on && "translate-x-3"
+          )}
+        />
+      </span>
+      {label}
+    </button>
+  )
 }
 
 /** The file of a result: the video itself, not its poster. */
@@ -138,6 +196,7 @@ export function JustifiedGallery({
   scope,
   toTop,
   onlyMade,
+  schalter,
   vorschau,
   filter,
 }: JustifiedGalleryProps) {
@@ -434,36 +493,14 @@ export function JustifiedGallery({
             <SquareCheckBig className="size-6" strokeWidth={1.75} />
           </button>
         ) : null}
-        {onlyMade ? (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={onlyMade.on}
-            onClick={onlyMade.onToggle}
-            title={onlyMade.title}
-            className={cn(
-              "flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors",
-              onlyMade.on
-                ? "border-primary/60 bg-primary/10 text-primary"
-                : "border-white/10 text-q-text-secondary hover:text-foreground"
-            )}
-          >
-            <span
-              className={cn(
-                "relative h-4 w-7 rounded-full transition-colors",
-                onlyMade.on ? "bg-primary" : "bg-white/15"
-              )}
-            >
-              <span
-                className={cn(
-                  "absolute top-0.5 left-0.5 size-3 rounded-full bg-white shadow transition-transform",
-                  onlyMade.on && "translate-x-3"
-                )}
-              />
-            </span>
-            {onlyMade.label}
-          </button>
-        ) : null}
+        {[...(schalter ?? []), ...(onlyMade ? [onlyMade] : [])].map(
+          ({ extra, ...eins }: KopfSchalterProps) => (
+            <Fragment key={eins.label}>
+              <KopfSchalter {...eins} />
+              {extra}
+            </Fragment>
+          )
+        )}
         <DensityControl value={gallery.density} onChange={gallery.setDensity} />
       </div>
     </header>

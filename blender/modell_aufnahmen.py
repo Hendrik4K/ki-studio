@@ -504,6 +504,40 @@ def augenkontakt(kamera, an):
     return getan
 
 
+# Kamera-Ziel für Nahaufnahmen außerhalb der Körpermitte: Knochennamen je Rig-Baukasten (Auto-Rig Pro, Rigify,
+# DAZ Genesis 8/9, Mixamo). Links/rechts aus Sicht der Figur.
+ZIEL_KNOCHEN = {
+    "hand_links": ("hand.l", "hand.L", "DEF-hand.L", "lHand", "l_hand", "mixamorig:LeftHand"),
+    "hand_rechts": ("hand.r", "hand.R", "DEF-hand.R", "rHand", "r_hand", "mixamorig:RightHand"),
+    "fuss_links": ("foot.l", "foot.L", "DEF-foot.L", "lFoot", "l_foot", "mixamorig:LeftFoot"),
+    "fuss_rechts": ("foot.r", "foot.R", "DEF-foot.R", "rFoot", "r_foot", "mixamorig:RightFoot"),
+}
+ZIEL_PAARE = {"haende": ("hand_links", "hand_rechts"), "fuesse": ("fuss_links", "fuss_rechts")}
+
+
+def ziel_punkt(name):
+    """Weltpunkt für aufnahme["ziel"] (hand_links, hand_rechts, fuss_links, fuss_rechts, haende, fuesse) in der
+    aktuellen Pose – oder None, wenn kein Rig den Knochen hat. Hand: Mitte der Finger (halbe Handknochenlänge hinter
+    dem Knochenende), Fuß: Mitte des Fußknochens auf Höhe des Ballens. Paare: Mitte zwischen beiden."""
+    if name in ZIEL_PAARE:
+        punkte = [ziel_punkt(n) for n in ZIEL_PAARE[name]]
+        return (punkte[0] + punkte[1]) / 2 if all(punkte) else None
+    namen = ZIEL_KNOCHEN.get(name)
+    if not namen:
+        return None
+    for rig in [o for o in szene.objects if o.type == "ARMATURE"]:
+        for knochen in namen:
+            pb = rig.pose.bones.get(knochen)
+            if pb is not None:
+                if name.startswith("hand"):
+                    lokal = pb.tail + (pb.tail - pb.head) * 0.5  # Mitte der Finger
+                else:
+                    lokal = (pb.head + pb.tail) / 2
+                    lokal.z = pb.tail.z  # Höhe des Fußballens: Schuh samt Sohle bleibt im Bild
+                return rig.matrix_world @ lokal
+    return None
+
+
 def kamera_setzen(aufnahme, unten, oben, vorne, breite_zu_hoehe):
     """Eine eigene Kamera für die Aufnahme: winkel 0 = von vorne, 90 = von der rechten Seite der Figur
     (im Uhrzeigersinn um sie herum, von oben gesehen), hoehe = Blick von Augenhöhe, von oben oder von unten.
@@ -515,6 +549,9 @@ def kamera_setzen(aufnahme, unten, oben, vorne, breite_zu_hoehe):
                            brennweite ändert dann nur den Ausschnitt (wie Zoomen am selben Standort)
       neigung (Grad)     – + von oben, − von unten, statt hoehe; die Kamera kreist um die Bildmitte
       kamera_hoehe       – "augen": die Kamera steht auf Augenhöhe und neigt sich nur zur Mitte des Rahmens
+      fahrt (m)          – Mausrad (Hendrik 08.12.2026): so weit fährt die Kamera danach entlang ihres Blicks vor
+                           (+) oder zurück (−), in Metern bei 1,7 m Figur; der Blick bleibt, sie darf auch durch
+                           die Figur hindurch
       blende (f-Zahl)    – Schärfentiefe mit Fokus auf die Augen, umgerechnet auf die echte Größe der Figur
                            (Rig-Baukästen bauen oft in Zentimetern, Blender rechnet die Unschärfe in Metern)"""
     groesse = oben.z - unten.z
@@ -527,6 +564,16 @@ def kamera_setzen(aufnahme, unten, oben, vorne, breite_zu_hoehe):
     z0, z1 = unten.z + von * groesse, unten.z + bis * groesse
     ziel = Vector(((unten.x + oben.x) / 2, (unten.y + oben.y) / 2, (z0 + z1) / 2))
     spanne = (z1 - z0) * 1.12  # etwas Luft über dem Kopf und unter den Füßen
+    if aufnahme.get("ziel"):
+        # Nahaufnahme von Hand oder Fuß: die Bildmitte sitzt auf dem Knochen, der Rahmen gibt nur die Größe vor
+        # (Anteil der Figurhöhe; ohne Rahmen 15 %)
+        punkt = ziel_punkt(str(aufnahme["ziel"]))
+        if punkt is not None:
+            ziel = punkt.copy()
+            if not (isinstance(rahmen, (list, tuple)) and len(rahmen) == 2):
+                spanne = 0.15 * groesse * 1.12
+        else:
+            print(f"Kamera-Ziel „{aufnahme['ziel']}“ nicht gefunden – Rahmen um die Körpermitte.")
 
     def abstand_fuer(linse):
         halb = math.atan(18.0 / linse)  # halber Bildwinkel über die eingepasste Seite
@@ -569,6 +616,11 @@ def kamera_setzen(aufnahme, unten, oben, vorne, breite_zu_hoehe):
         kamera.location = ziel + waagerecht * flach + Vector((0, 0, hoehe))
     kamera.rotation_euler = (ziel - kamera.location).to_track_quat("-Z", "Y").to_euler()
     daten.clip_start = abstand * 0.01
+    fahrt = float(aufnahme.get("fahrt") or 0)
+    if fahrt:
+        blick = (ziel - kamera.location).normalized()
+        kamera.location = kamera.location + blick * (fahrt * groesse / 1.7)
+        daten.clip_start = 0.01 * groesse / 1.7  # ganz nah an oder in der Figur: 1 cm
     daten.clip_end = max(abstand * 20, 60 * groesse / 1.7)  # Räume: die Halle ist 50 m lang
     blende = aufnahme.get("blende")
     if blende:
@@ -627,6 +679,12 @@ def flaechenlicht(name, richtung, ziel, abstand, energie, groesse, farbe=(1, 1, 
     licht.color = farbe
     obj.location = ziel + richtung.normalized() * abstand
     obj.rotation_euler = (ziel - obj.location).to_track_quat("-Z", "Y").to_euler()
+    # Hendrik 08.12.2026: die runden Leuchtflächen spiegelten sich als „Softboxen“ in der Brille – die Lampen
+    # leuchten weiter, erscheinen aber in keiner Spiegelung mehr (Cycles: Sichtbarkeit, EEVEE: Glanzanteil)
+    if hasattr(obj, "visible_glossy"):
+        obj.visible_glossy = False
+    if hasattr(licht, "specular_factor"):
+        licht.specular_factor = 0.0
     return obj
 
 
@@ -786,6 +844,9 @@ def belichtung_messen(augen, vorne, s):
         o.hide_render = True
     pfad = os.path.join(bpy.app.tempdir or "/tmp", f"ki-studio-messung-{os.getpid()}.exr")
     werte = []
+    engine_vorher = szene.render.engine
+    if engine_vorher == "BLENDER_WORKBENCH":  # Live „grau“/„flach“ als erstes Bild: gemessen wird mit EEVEE
+        szene.render.engine = "BLENDER_EEVEE"
     try:
         szene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage = kamera, 96, 120, 100
         bpy.ops.render.render()
@@ -806,6 +867,7 @@ def belichtung_messen(augen, vorne, s):
     except Exception as fehler:  # noqa: BLE001 – ohne Messung bleibt die Belichtung, wie sie ist
         melden(f"[licht] Belichtungsmesser: {fehler}")
     finally:
+        engine_setzen(engine_vorher)
         szene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, einst.file_format, \
             einst.color_depth = vorher
         schicht.material_override = override
@@ -1228,8 +1290,11 @@ def daz_stoffsim(auftrag):
         log = lambda *t: melden("[modell] Stoffsim: " + " ".join(map(str, t)))  # noqa: E731
         wahl = auftrag.get("stoffsim")
         hand = auftrag.get("stoffsim_werte")
+        # Live-Vorschau (08.12.2026): „schnell“ = die grobe Fassung (daz_stoffsim.SCHNELL) für die erste Antwort
+        from daz_stoffsim import SCHNELL
+        grob = SCHNELL if auftrag.get("stoffsim_schnell") else {}
         return stoffsim(rig, body, sichtbar=gerendert, nur=wahl if isinstance(wahl, list) else None, log=log,
-                        werte=hand if isinstance(hand, dict) else None)
+                        werte=hand if isinstance(hand, dict) else None, **grob)
     except Exception as fehler:  # noqa: BLE001
         melden(f"[modell] Stoffsimulation übersprungen: {fehler!r}")
         return {"fehler": repr(fehler)}
@@ -1286,21 +1351,39 @@ def mimik_setzen(mid):
     return True
 
 
+def engine_setzen(name):
+    """Render-Art nur umstellen, wenn sie sich wirklich ändert (08.12.2026): schon das Setzen auf denselben Wert wirft
+    in Blender die gemerkten Render-Daten weg (Persistent Data). Dann baut jedes Live-Bild Szene und Unterteilung der
+    Figur auf dem Prozessor neu auf (gemessen ~10 s je Bild, auch auf der Grafikkarte)."""
+    if szene.render.engine != name:
+        szene.render.engine = name
+
+
 def ansicht_setzen(ansicht):
     """Live-Blender im Licht-Studio (Hendrik 19.11.2026): wie die Figur aussieht – "clay" grau wie Ton (das Licht
     der Lampen gut zu sehen), "mesh" ihr Drahtgitter, "flach" nur die Farben ohne Licht (Workbench, sehr schnell);
     sonst wie sie ist. Gibt den Namen der Render-Art, wenn sie sich ändert."""
     if ansicht == "flach":
-        szene.render.engine = "BLENDER_WORKBENCH"
+        engine_setzen("BLENDER_WORKBENCH")
         szene.display.shading.light = "FLAT"
         szene.display.shading.color_type = "TEXTURE"
         return "Workbench (ohne Licht)"
+    if ansicht == "grau":  # Kleiderschrank „Schnell“ (08.12.2026): grau schattiert ohne Stoffe, Workbench
+        engine_setzen("BLENDER_WORKBENCH")
+        schatten = szene.display.shading
+        schatten.light, schatten.color_type = "STUDIO", "SINGLE"
+        schatten.single_color = (0.62, 0.6, 0.58)
+        schatten.show_cavity = schatten.show_shadows = False
+        szene.display.render_aa = "FXAA"
+        return "Workbench (grau)"
     if ansicht not in ("clay", "mesh"):
-        bpy.context.view_layer.material_override = None
+        if bpy.context.view_layer.material_override is not None:
+            bpy.context.view_layer.material_override = None
         return None
     vorhanden = bpy.data.materials.get(f"KI-Studio {ansicht}")
     if vorhanden is not None:  # die Live-Sitzung wechselt hin und her
-        bpy.context.view_layer.material_override = vorhanden
+        if bpy.context.view_layer.material_override != vorhanden:
+            bpy.context.view_layer.material_override = vorhanden
         return None
     stoff = bpy.data.materials.new(f"KI-Studio {ansicht}")
     stoff.use_nodes = True
@@ -1700,7 +1783,8 @@ def live_sitzung(auftrag):
     Bildern auf der Grafikkarte, nur die Lampen kommen neu. Meldet „BEREIT …“, je Bild „BILD {json}“ oder
     „FEHLER {json}“, am Schluss „ENDE“. Die Kamera: das Gesicht von vorne auf Augenhöhe, mit Blick in sie.
     Kleiderschrank (K3, 21.11.2026), nur wenn im Auftrag: "kamera" {"art": "ganz"|"teil", "teil": Kleidungs-.duf,
-    "drehung": Grad} statt des Gesichts (live_kamera_kleid; die Lampen drehen mit), "stoff" die Stoff-Regler je Stück
+    "drehung": Grad} oder Shot-Planer (08.12.2026) {"art": "shot", winkel, neigung, rahmen, brennweite, ziel} (über
+    kamera_setzen) statt des Gesichts (live_kamera_kleid; die Lampen drehen mit), "stoff" die Stoff-Regler je Stück
     (live_stoff) – BILD meldet dann ggf. einen "hinweis"."""
     texturen_reparieren()
     ausblenden = teile_ausblenden(auftrag.get("ausblenden") or [])
@@ -1761,9 +1845,16 @@ def live_sitzung(auftrag):
                 raise ValueError("Größe außerhalb von 64 bis 2048 Pixeln")
             szene.render.resolution_x, szene.render.resolution_y = aufl
             samples = max(1, min(256, int(befehl_.get("samples") or 12)))
-            # gemessen 19.11. (Warteschlange, DAZ-HD): Cycles 16–24 s je Bild, EEVEE 7 s – Live rendert mit EEVEE
-            # (Lampen, Wand und Welt bleiben dieselben), nur „Fein“ (ab 32 Samples) mit Cycles
-            engine = "CYCLES" if samples >= 32 else "BLENDER_EEVEE"
+            # Live rendert immer mit Cycles (08.12.2026, alle Studios mit Live-Blender): EEVEE und Workbench bauen in
+            # Blender vor JEDEM Bild Szene und Unterteilung der Figur auf dem Prozessor neu (~10 s, auch auf der
+            # Grafikkarte); Cycles mit Persistent Data behält die Figur auf der Karte, nur Kamera/Lampen kommen neu
+            # (gemessen Eight 400×500: EEVEE/Workbench 10,4–11 s, Cycles 4 Samples 1 s, 32 Samples 2,5–3,5 s).
+            # Früher (19.11.) war Cycles 16–24 s – da wurde render.engine je Bild neu gesetzt (engine_setzen).
+            wahl = befehl_.get("kamera") if isinstance(befehl_.get("kamera"), dict) else None
+            engine = "CYCLES"
+            ansicht_wunsch = befehl_.get("ansicht")
+            if ansicht_wunsch == "grau":  # Kleiderschrank „Schnell“: grau wie Ton, in Cycles (statt Workbench)
+                ansicht_wunsch = "clay"
             for mod, voll in multires:
                 stufe_ = voll if samples >= 32 else min(voll, 2)
                 if mod.render_levels != stufe_:
@@ -1773,10 +1864,11 @@ def live_sitzung(auftrag):
             LICHT_PLAN.clear()
             LICHT_PLAN.update(befehl_.get("lichter") or {})
             licht = befehl_.get("licht") if befehl_.get("licht") in LICHTER else "stufe1"
-            szene.render.engine = engine
+            # gleich die endgültige Render-Art („flach“/„grau“: Workbench) und nur bei Wechsel – sonst wirft Blender
+            # die gemerkten Render-Daten weg und rechnet Szene und Unterteilung je Bild neu (engine_setzen)
+            engine_setzen("BLENDER_WORKBENCH" if ansicht_wunsch in ("flach", "grau") else engine)
             # Kleiderschrank (K3): ganze Figur oder ein Stück, gedreht – die Lampen drehen mit; ohne "kamera" wie
-            # bisher das Gesicht mit den Lampen dafür
-            wahl = befehl_.get("kamera") if isinstance(befehl_.get("kamera"), dict) else None
+            # bisher das Gesicht mit den Lampen dafür (wahl steht oben)
             # Stoffsimulation (Runde 6, 26.11.2026): die Brücke rechnet sie einmal im Hintergrund (Befehl „stoffsim“) und
             # schickt den Pfad des fertigen Ergebnisses; ohne Pfad (noch nicht fertig, Wert geändert) das Netz wie vorher
             netz_wunsch = befehl_.get("stoffsim_netz") or None
@@ -1802,22 +1894,34 @@ def live_sitzung(auftrag):
                 except Exception as fehler:  # noqa: BLE001 – ohne Ergebnis weiter wie bisher
                     melden(f"[modell] Stoffsim auflegen: {fehler!r}")
             LIVE_BENUTZT.clear()
-            if wahl:
+            if wahl:  # Shot-Planer: keine "drehung" – die Lampen bleiben an der Figur, nur die Kamera wandert
                 licht_setzen(licht, unten, oben, live_gedreht(vorne, wahl.get("drehung")), merker)
             else:
                 licht_setzen(licht, u_auf, o_auf, vorne, merker)
             for obj in list(szene.objects):  # Lampen, die diese Stufe nicht hat, kommen weg
                 if obj.name.startswith("KI-Studio Licht") and obj.name not in LIVE_BENUTZT:
                     bpy.data.objects.remove(obj, do_unlink=True)
-            ansicht_setzen(befehl_.get("ansicht"))  # "flach" schaltet für dieses Bild auf Workbench
+            ansicht_setzen(ansicht_wunsch)  # "flach"/"grau" schalten für dieses Bild auf Workbench
             wahl_key = json.dumps(wahl, sort_keys=True) if wahl else None
             if seiten != aufl[0] / aufl[1] or kamera_fuer != wahl_key:  # neue Seitenverhältnisse/Wahl: neue Kamera
                 if kamera is not None:
                     augenkontakt(kamera, False)
+                    alte_daten = kamera.data
                     bpy.data.objects.remove(kamera, do_unlink=True)
+                    if alte_daten is not None and alte_daten.users == 0:  # keine Kamera-Daten ansammeln
+                        bpy.data.cameras.remove(alte_daten)
                 seiten = aufl[0] / aufl[1]
                 kamera_fuer = wahl_key
-                if wahl:
+                if wahl and wahl.get("art") == "shot":
+                    # Shot-Planer (08.12.2026): freie Kamera wie eine Aufnahme – winkel, neigung, rahmen, brennweite,
+                    # ziel (Hand/Fuß); Rahmen über die ganze Figur, nicht den Kopf-Ausschnitt
+                    # fahrt: Mausrad (Hendrik 09.12.2026) – fehlte hier, das Live-Bild sprang auf die Kamera ohne Zoom zurück
+                    shot = {k: wahl[k] for k in ("winkel", "neigung", "rahmen", "brennweite", "ziel", "fahrt")
+                            if k in wahl}
+                    kamera, hinweis = kamera_setzen(shot, unten, oben, vorne, seiten), None
+                    if shot.get("ziel") and ziel_punkt(str(shot["ziel"])) is None:
+                        hinweis = "Diese Figur hat keinen passenden Knochen – der Rahmen sitzt auf der Körpermitte."
+                elif wahl:
                     kamera, hinweis = live_kamera_kleid(wahl, unten, oben, vorne, seiten)
                 else:
                     kamera, hinweis = kamera_setzen(aufnahme, u_auf, o_auf, vorne, seiten), None
@@ -1838,7 +1942,7 @@ def live_sitzung(auftrag):
             melden("BILD " + json.dumps({"nummer": nummer, "datei": ziel, "sekunden": round(time.time() - start, 2),
                                          **({"hinweis": hinweis} if hinweis else {})}))
             # die Lampen einzeln – nur wenn sich mehr als die Helligkeit geändert hat (die rechnet das Studio)
-            if befehl_.get("teile") and engine == "BLENDER_EEVEE" and befehl_.get("ansicht") in (None, "textur", "clay"):
+            if befehl_.get("teile") and befehl_.get("ansicht") in (None, "textur", "clay"):
                 fuer = json.dumps([licht, aufl, samples, befehl_.get("ansicht"),
                                    {r: {k: v for k, v in w.items() if k != "hell"}
                                     for r, w in (befehl_.get("lichter") or {}).items()}], sort_keys=True)
@@ -1858,6 +1962,105 @@ def live_sitzung(auftrag):
             melden("FEHLER " + json.dumps({"nummer": befehl_.get("nummer"), "text": str(fehler)},
                                           ensure_ascii=False))
     melden("ENDE")
+
+
+# ---------------------------------------------------------------------------------------------- Speed-Vorschau
+
+GLB_DREIECKE = 140_000  # Ziel: unter ~150k Dreiecke, die Datei unter ~15 MB (der Browser zeichnet sie mit three.js)
+
+
+def glb_export(auftrag):
+    """Shot-Planer „Speed“ (08.12.2026): die sichtbare Figur einmal als GLB, damit der Browser die Kamera mit 60 fps
+    bewegt. Dieselbe Auswahl wie die Live-Sitzung (ausblenden, pose „locker“, daz_pose, mimik), Modifier und Pose
+    angewandt, vereinfacht (Decimate), ohne Materialien, Texturen, Lichter und Kameras – im Browser wird sie Clay.
+    Daneben ein JSON mit allem, was der Browser für dieselbe Kamera wie kamera_setzen braucht: unten, oben, vorne
+    (wie live_sitzung sie misst) und die Weltpunkte der Ziele – in Blender-Koordinaten (Z oben). Das GLB ist Y oben:
+    Blender (x, y, z) → GLB (x, z, −y)."""
+    start = time.time()
+    ausblenden = teile_ausblenden(auftrag.get("ausblenden") or [])
+    unten, oben, vorne = figur_rahmen(ausblenden)
+    if auftrag.get("pose") == "locker":
+        arme_anlegen(vorne)
+        unten, oben, vorne = figur_rahmen(ausblenden)
+    if auftrag.get("daz_pose") and daz_pose_setzen(auftrag["daz_pose"]):
+        unten, oben, vorne = figur_rahmen(ausblenden)
+    mimik_setzen(auftrag.get("mimik"))
+    daz_kleidung_netz()
+    bpy.context.view_layer.update()
+    ziele = {}
+    for name in (*ZIEL_KNOCHEN, *ZIEL_PAARE):
+        punkt = ziel_punkt(name)
+        if punkt is not None:
+            ziele[name] = [round(v, 5) for v in punkt]
+
+    # die Netze, wie sie im Bild stehen (Pose, Modifier, Formen), als neue Objekte ohne Materialien und UVs
+    dg = bpy.context.evaluated_depsgraph_get()
+    sammlung = bpy.data.collections.new("KI-Studio GLB")
+    szene.collection.children.link(sammlung)
+    neu, dreiecke = [], 0
+    for obj in list(szene.objects):
+        if obj.type != "MESH" or not gerendert(obj) or obj.name in ausblenden:
+            continue
+        if rolle(obj) not in ("person", "kleidung", "accessoire"):
+            continue
+        ev = obj.evaluated_get(dg)
+        netz = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=False, depsgraph=dg)
+        if not netz.polygons:
+            bpy.data.meshes.remove(netz)
+            continue
+        netz.transform(ev.matrix_world)
+        netz.materials.clear()
+        while netz.uv_layers:
+            netz.uv_layers.remove(netz.uv_layers[0])
+        while netz.color_attributes:
+            netz.color_attributes.remove(netz.color_attributes[0])
+        teil = bpy.data.objects.new(obj.name, netz)
+        sammlung.objects.link(teil)
+        neu.append(teil)
+        dreiecke += sum(len(p.vertices) - 2 for p in netz.polygons)
+    if not neu:
+        raise RuntimeError("In der Datei ist keine sichtbare Figur zu finden.")
+    anteil = min(1.0, int(auftrag.get("dreiecke") or GLB_DREIECKE) / max(dreiecke, 1))
+    if anteil < 1.0:
+        for teil in neu:
+            mod = teil.modifiers.new("KI-Studio vereinfachen", "DECIMATE")
+            mod.decimate_type = "COLLAPSE"
+            mod.ratio = anteil
+            mod.use_collapse_triangulate = True
+    # nur die neuen Objekte auswählen und exportieren
+    for obj in bpy.context.view_layer.objects:
+        obj.select_set(False)
+    for teil in neu:
+        teil.select_set(True)
+    bpy.context.view_layer.objects.active = neu[0]
+    ziel = auftrag["ziel"]
+    os.makedirs(os.path.dirname(ziel), exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=ziel, export_format="GLB", use_selection=True, export_apply=True,
+                              export_yup=True, export_materials="NONE", export_texcoords=False,
+                              export_normals=True, export_cameras=False, export_lights=False,
+                              export_animations=False, export_skins=False, export_morph=False,
+                              export_extras=False)
+    dg = bpy.context.evaluated_depsgraph_get()
+    fertig = 0
+    for teil in neu:
+        ev = teil.evaluated_get(dg)
+        fertig += sum(len(p.vertices) - 2 for p in ev.data.polygons)
+    info = {
+        "version": 1,
+        # kamera_setzen rechnet in Blender-Koordinaten (Z oben); das GLB ist Y oben: (x, y, z) → (x, z, −y)
+        "achsen": {"blender": "z-oben", "glb": "y-oben", "glb_aus_blender": ["x", "z", "-y"]},
+        "unten": [round(v, 5) for v in unten],
+        "oben": [round(v, 5) for v in oben],
+        "vorne": [round(v, 5) for v in vorne],
+        "ziele": ziele,
+        "dreiecke": fertig,
+        "dreiecke_vorher": dreiecke,
+        "teile": [t.name for t in neu],
+        "sekunden": round(time.time() - start, 1),
+    }
+    with open(auftrag["info"], "w") as fh:
+        json.dump(info, fh, ensure_ascii=False, indent=1)
+    return {**info, "datei": ziel, "mb": round(os.path.getsize(ziel) / 1e6, 2)}
 
 
 if befehl == "pruefen":
@@ -1903,6 +2106,15 @@ elif befehl == "rendern":
 elif befehl == "live":
     with open(argumente[0]) as fh:
         live_sitzung(json.load(fh))
+elif befehl == "glb":
+    # Shot-Planer „Speed“ (08.12.2026): Auftrag {ausblenden, pose, daz_pose, mimik, ziel: .glb, info: .json}
+    with open(argumente[0]) as fh:
+        auftrag = json.load(fh)
+    try:
+        melden("ERGEBNIS " + json.dumps(glb_export(auftrag), ensure_ascii=False))
+    except Exception as fehler:  # noqa: BLE001
+        melden("FEHLER " + json.dumps({"text": str(fehler)[:300]}, ensure_ascii=False))
+        raise SystemExit(2)
 elif befehl == "stoffsim":
     # Runde 6 (26.11.2026): die Stoffsimulation allein, auf der CPU, für die Live-Vorschau – Auftrag {daz_pose,
     # ausblenden, stoffsim_werte, ziel}; das Ergebnis (Punkte der simulierten Stücke) kommt als .npz nach "ziel"
@@ -1914,7 +2126,8 @@ elif befehl == "stoffsim":
         if not (auftrag.get("daz_pose") and daz_pose_setzen(auftrag["daz_pose"])):
             raise RuntimeError("keine DAZ-Pose gesetzt")
         daz_kleidung_netz()
-        bericht = daz_stoffsim({"stoffsim": True, "stoffsim_werte": auftrag.get("stoffsim_werte")})
+        bericht = daz_stoffsim({"stoffsim": True, "stoffsim_werte": auftrag.get("stoffsim_werte"),
+                                "stoffsim_schnell": auftrag.get("schnell") is True})
         if not bericht or bericht.get("fehler") or not bericht.get("stuecke"):
             raise RuntimeError(str((bericht or {}).get("fehler") or "keine dForce-Kleidung sichtbar"))
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "daz"))

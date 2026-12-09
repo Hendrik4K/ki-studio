@@ -21,9 +21,9 @@ export const useWatermark = create<WatermarkState>()(
   )
 )
 
-/** "FLUX.2 Klein 4B (lokal)" → "FLUX.2 Klein 4B" */
+/** "FLUX.2 Klein 4B (lokal)" → "FLUX.2 Klein 4B", "Vivix W1.2 (Cloud)" → "Vivix W1.2" */
 export function watermarkLabel(model?: string): string {
-  return (model ?? "").replace(/\s*\((lokal|Labor)\)\s*$/, "").trim()
+  return (model ?? "").replace(/\s*\((lokal|Labor|Cloud)\)\s*$/, "").trim()
 }
 
 /** What a download of this result is stamped with – only pictures, only with the switch on. */

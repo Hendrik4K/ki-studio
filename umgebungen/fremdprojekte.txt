@@ -1,9 +1,11 @@
-# Fremdprojekte: Ordner · Quelle · Commit
-ComfyUI · https://github.com/comfyanonymous/ComfyUI.git · e6515b16ed360b01bd6548bffaca193f88f181fb · 0 geänderte Dateien
+# Fremdprojekte: Ordner · Quelle · Commit (2026-12-09)
 chatgarment/ChatGarment · https://github.com/biansy000/ChatGarment.git · 798c34ac04319668aaa0e3a3a02d44284fbd70ec · 0 geänderte Dateien
 chatgarment/GarmentCodeRC · https://github.com/biansy000/GarmentCodeRC.git · e3d4476d6f9bcb0af5ee0eccd18b0433e3df398a · 0 geänderte Dateien
-musik/acestep.cpp · https://github.com/ServeurpersoCom/acestep.cpp.git · de858d8e1a94f0e1939cf9bdd8ff7d9631953077 · 0 geänderte Dateien
-musik/applio · https://github.com/IAHispano/Applio.git · 6f69726b140c615c8cc6831a7db8b7c5e48ba8af · 0 geänderte Dateien
+ComfyUI · https://github.com/comfyanonymous/ComfyUI.git · d7ccaa84794dd08136aaa27cb9ca005f64444fa9 · 0 geänderte Dateien
+forschung/ContourCraft-CG · https://github.com/biansy000/ContourCraft-CG.git · 2a8f84a4c9793b8df35f8baafab6f1bf649bb657 · 0 geänderte Dateien
 forschung/NvidiaWarp-GarmentCode · https://github.com/maria-korosteleva/NvidiaWarp-GarmentCode.git · 63baf6855efdd89b2834b74640f84b3bb0d86b50 · 0 geänderte Dateien
 forschung/warp-1.0.0b6 · https://github.com/NVIDIA/warp.git · 20db9c6569d423b2fb61c2a251f97e09cda43bc0 · 0 geänderte Dateien
-forschung/ContourCraft-CG · https://github.com/biansy000/ContourCraft-CG.git · 2a8f84a4c9793b8df35f8baafab6f1bf649bb657 · 0 geänderte Dateien
+modelltraining/musubi-tuner · https://github.com/kohya-ss/musubi-tuner.git · f8a1b03794a49239a3539015075f5123d6c07d66 · 0 geänderte Dateien
+musik/acestep.cpp · https://github.com/ServeurpersoCom/acestep.cpp.git · de858d8e1a94f0e1939cf9bdd8ff7d9631953077 · 0 geänderte Dateien
+musik/acestep.cpp/ggml · https://github.com/ServeurpersoCom/ggml.git · cc5df49a6b878db2b68b9a7b45976e279594627d · 0 geänderte Dateien
+musik/applio · https://github.com/IAHispano/Applio.git · 6f69726b140c615c8cc6831a7db8b7c5e48ba8af · 0 geänderte Dateien

@@ -9,7 +9,7 @@ Environment=HIP_VISIBLE_DEVICES=0 TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1 ROCP
 Environment=KI_ZUGANG_DATEI=%h/.config/ki-studio/zugang PYTHONUNBUFFERED=1
 # Flags wie auf Hendriks PC (comfyui-start.sh), Begründungen dort
 ExecStart=%h/ki-studio/ComfyUI/venv/bin/python main.py --listen 127.0.0.2 --port 8191 \
-    --disable-pinned-memory --disable-async-offload --reserve-vram 1.5 --disable-dynamic-vram --cache-ram 60
+    --disable-pinned-memory --disable-async-offload --reserve-vram 6 --disable-dynamic-vram --cache-ram 60
 # erst „gestartet“, wenn ComfyUI ohne Zugang 403 antwortet – sonst wird es sofort wieder beendet
 ExecStartPost=%h/.local/bin/ki-studio-dienst comfy-pruefen
 TimeoutStartSec=200

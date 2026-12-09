@@ -6,6 +6,7 @@ import { ShieldCheck } from "lucide-react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
+import { FSK18_COOKIE } from "@/lib/studio/fsk18-anatomie"
 import { cn } from "@/lib/utils"
 
 /**
@@ -41,7 +42,23 @@ export const useFsk18 = create<Schutz>()(
   )
 )
 
+/** The switch also goes to the server as a cookie (09.12.2026): with the protection off the DAZ figures are built
+    with their anatomy parts, with it on smooth (lib/studio/fsk18-anatomie.ts). Only in the browser, from an effect. */
+let cookieVerbunden = false
+function cookieSetzen(aus: boolean) {
+  document.cookie = `${FSK18_COOKIE}=${aus ? "aus" : "an"}; path=/; max-age=31536000; samesite=strict`
+}
+function cookieVerbinden() {
+  if (cookieVerbunden) return
+  cookieVerbunden = true
+  cookieSetzen(useFsk18.getState().aus)
+  useFsk18.subscribe((jetzt, vorher) => {
+    if (jetzt.aus !== vorher.aus) cookieSetzen(jetzt.aus)
+  })
+}
+
 function festLaden() {
+  cookieVerbinden()
   if (useFsk18.getState().geladen) return
   useFsk18.setState({ geladen: true })
   fetch("/api/goldener-workflow?schutz=1")
@@ -135,7 +152,9 @@ export function Fsk18Einstellung() {
           <p className="text-q-caption-sm-regular text-q-text-secondary">
             Figuren dürfen auch mit weniger Kleidung gebaut werden. Solange der
             Schutz an ist, liegt über jedem Bild einer Figur ohne Kleidung für
-            Oberkörper oder Hüfte ein „18“-Sticker, das Bild ist unscharf. In
+            Oberkörper oder Hüfte ein „18“-Sticker, das Bild ist unscharf, und
+            die 3D-Figuren sind ohne Geschlechtsmerkmale. Ist er aus, bekommen
+            sie ihre Anatomie-Teile, soweit die DAZ-Bibliothek sie hat. In
             der Fassung für den Professor und auf kiste ist der Schutz immer an
             und dieser Schalter fehlt.
           </p>

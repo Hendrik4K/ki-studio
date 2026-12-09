@@ -44,7 +44,7 @@ import { create } from "zustand"
 
 import { cn } from "@/lib/utils"
 import { BalkenRegler, Regler } from "./blender-modelle-stoff"
-import { useFsk18Fest } from "./fsk18"
+import { useFsk18An, useFsk18Fest } from "./fsk18"
 import { textListeLesen } from "@/lib/studio/helfer"
 
 /* ---------- sets ---------- */
@@ -2239,7 +2239,11 @@ export function DazAnziehen({
     if (n === vorschlag) delete neu[id]
     setze({ schichten: Object.keys(neu).length ? neu : undefined })
   }
-  const stuecke = bib.kleidung.filter((k) => !istSet(k, bib.kleidung))
+  // bikini, base bra, base briefs: only while the FSK-18 protection is off (Hendrik 09.12.2026)
+  const schutz = useFsk18An()
+  const stuecke = bib.kleidung.filter(
+    (k) => !istSet(k, bib.kleidung) && !(schutz && k.fsk18)
+  )
   /** K4 Punkt 15: a piece not worn put on right away in the layer clicked on its band */
   const anziehenInSchicht = (k: GwEintrag, n: number, vorschlag: number) => {
     if (laedt) return

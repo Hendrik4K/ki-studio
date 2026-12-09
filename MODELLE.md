@@ -15,8 +15,12 @@ Die Sprachmodelle (Code & Sprache) kommen über `ollama pull`, siehe umgebungen/
 
 | Modell | Datei auf dem PC |
 |---|---|
+| FLUX 3 Klein (int8) – 5,8 GB | `ComfyUI/models/diffusion_models/flux3-image-klein-int8-convrot.safetensors` |
 | FLUX.2 Klein 4B – 4,1 GB | `ComfyUI/models/diffusion_models/flux-2-klein-4b-fp8.safetensors` |
+| FLUX.2 Klein Base 4B (Base-Fassung) – 7,8 GB | `ComfyUI/models/diffusion_models/flux-2-klein-base-4b.safetensors` |
+| Krea 2 Stil-Referenz (LoRA) – 0,5 GB | `ComfyUI/models/loras/krea2_style_reference.safetensors` |
 | Krea 2 Turbo – 13,1 GB | `ComfyUI/models/diffusion_models/krea2_turbo_fp8_scaled.safetensors` |
+| Qwen-Image 2.1 Turbo (int8) – 7,3 GB | `ComfyUI/models/diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors` |
 | SDXL Base 1.0 – 6,9 GB | `ComfyUI/models/checkpoints/sd_xl_base_1.0.safetensors` |
 | SeedVR2 3B (KI-Hochskalieren) – 3,4 GB | `ComfyUI/models/diffusion_models/seedvr2_3b_fp8_e4m3fn.safetensors` |
 | Z-Image-Turbo – 12,3 GB | `ComfyUI/models/diffusion_models/z_image_turbo_bf16.safetensors` |
@@ -80,11 +84,14 @@ Die Sprachmodelle (Code & Sprache) kommen über `ollama pull`, siehe umgebungen/
 | FLUX.2 VAE – 0,3 GB | `ComfyUI/models/vae/flux2-vae.safetensors` |
 | Lucida (Hintergrund entfernen, Haare und feine Kanten) – 0,9 GB | `ComfyUI/models/background_removal/lucida.safetensors` |
 | MoGe 2 (Kamerawinkel und Tiefe schätzen) – 0,7 GB | `ComfyUI/models/geometry_estimation/moge_2_vitl_normal_fp16.safetensors` |
+| Qwen-Image 2.1 VAE – 0,7 GB | `ComfyUI/models/vae/qwen_image_2.1_vae_bf16.safetensors` |
 | Qwen-Image VAE (für Qwen-Image und Krea 2) – 0,3 GB | `ComfyUI/models/vae/qwen_image_vae.safetensors` |
 | Qwen3 4B Text-Encoder (für Z-Image und FLUX.2 Klein) – 8,0 GB | `ComfyUI/models/text_encoders/qwen_3_4b.safetensors` |
 | Qwen3-VL 4B Text-Encoder (für Krea 2) – 5,2 GB | `ComfyUI/models/text_encoders/qwen3vl_4b_fp8_scaled.safetensors` |
-| RT-DETR v4 (Personen im Video finden) – 0,2 GB | `ComfyUI/models/diffusion_models/rt_detr_v4-x-hgnet_fp32.safetensors` |
+| Qwen3-VL 4B Text-Encoder int8 (für FLUX 3 Klein) – 4,9 GB | `ComfyUI/models/text_encoders/qwen3vl_4b_int8_convrot.safetensors` |
+| Qwen3-VL 8B Text-Encoder int8 (für Qwen-Image 2.1) – 9,4 GB | `ComfyUI/models/text_encoders/qwen3vl_8b_int8_convrot.safetensors` |
 | RealESRGAN x4 (Hochskalieren, Fotos) – 0,1 GB | `ComfyUI/models/upscale_models/RealESRGAN_x4plus.safetensors` |
+| RT-DETR v4 (Personen im Video finden) – 0,2 GB | `ComfyUI/models/diffusion_models/rt_detr_v4-x-hgnet_fp32.safetensors` |
 | SAM 3.1 (Personen und Kleidung erkennen) – 1,7 GB | `ComfyUI/models/checkpoints/sam3.1_multiplex_fp16.safetensors` |
 | SeedVR2 VAE – 0,5 GB | `ComfyUI/models/vae/seedvr2_ema_vae_fp16.safetensors` |
 | TRELLIS.2 Form-VAE – 1,1 GB | `ComfyUI/models/vae/trellis_2_shape_vae_bf16.safetensors` |

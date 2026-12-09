@@ -43,6 +43,7 @@ const POLL_MS = 3000
 const CARD: Record<Machine, string> = {
   local: "Grafikkarte",
   labor: "Radeon Pro W7900",
+  vivix: "Vivix-Cloud",
 }
 const STATES: Record<string, { label: string; tone: string }> = {
   getrennt: {

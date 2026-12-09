@@ -50,6 +50,10 @@ export type ModelEntry = {
   requiredRoles?: MediaRole[]
   requirePrompt?: boolean
   settings: Record<string, SettingField>
+  /** Einstellungen mit einem eigenen, festen Regler im Dock (Vivix: Tempo unter Generate,
+      Dauer als Schieberegler – Hendrik 08.12.2026): gelten immer, ohne Häkchen, und stehen
+      nicht in „Alle Einstellungen“. */
+  dockFixed?: string[]
   /** Submit paths when the shared mapper is enough. Soul, Kling 3, and Seedance keep custom maps. */
   paths?: PlatformPaths
   /** Custom mapper; wins over `paths`. */
@@ -68,7 +72,7 @@ export type ModelEntry = {
 }
 
 export type ModelInfo = {
-  runsOn: "local" | "labor"
+  runsOn: "local" | "labor" | "vivix"
   vramGb: number
   /** e.g. "Dez. 2025" */
   released?: string

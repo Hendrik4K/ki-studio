@@ -321,6 +321,7 @@ import {
 } from "./kamera-weg-block"
 import { BlendeEditor, BlendeInfo } from "./blenden-leiste"
 import { KameraBogenEditor } from "./kamera-bogen-block"
+import { ShotLiveKopf, ShotPlanerBlock } from "./shot-planer-block"
 import {
   kameraFuerShot,
   KameraSkizzeEditor,
@@ -387,6 +388,7 @@ const ICONS: Record<BlockKind, LucideIcon> = {
   chfigur: User,
   chfelder: LayoutGrid,
   chblatt: IdCard,
+  chshots: Camera,
   kibild: ImagePlus,
   kameraskizze: Rotate3d,
   stil: Palette,
@@ -443,6 +445,8 @@ const CHARAKTER_WIDTH: Partial<Record<BlockKind, number>> = {
   // Runde 5c W3: wider – the Vorlage row fits, the pictures get bigger
   chfelder: 600,
   chblatt: 520,
+  // Shot-Planer (08.12.2026): oben Kamera, Liste und Live-Bild, darunter das 16:9-Blatt groß
+  chshots: 2100,
 }
 /** KI-Bild (AI Studio): the big picture and, under it, the archive in four columns */
 const KIBILD_WIDTH = 520
@@ -4147,6 +4151,12 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
         input[port.id] = from ? valueOf(from) : undefined
       }
 
+      // Shot-Planer: rechnet nur auf seine eigenen Knöpfe (Live-Bild, „Shots rendern“) – im Ablauf
+      // ist er einfach bereit, der Weg über die Fotos läuft ohne ihn
+      if (block.kind === "chshots") {
+        patch({ status: block.off ? "off" : "done", error: undefined })
+        return
+      }
       if (spec.inputs.length === 0) {
         // the Lichter are always ready: what is not set is the standard portrait light
         if (block.kind === "lichter") {
@@ -4182,7 +4192,12 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
             block.kind === "blendermodell"
               ? !!block.modell?.pruefung
               : !!block.raumAus || !!block.image
-          const used = current.links.some((l) => l.from === block.id)
+          // die Figur des Shot-Planers ist kein Schritt des Ablaufs: ohne Wahl kein Fehler
+          const used = current.links.some(
+            (l) =>
+              l.from === block.id &&
+              current.blocks.find((b) => b.id === l.to)?.kind !== "chshots"
+          )
           patch(
             ready
               ? { status: "done", error: undefined }
@@ -5274,6 +5289,8 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
     (a, b) => (!a || b.x > a.x ? b : a),
     undefined
   )
+  // Charakter-Sheet: the result box twice as big – the 16:9 sheet is readable (Hendrik 08.12.2026)
+  const resultBreite = active === "charakter-sheet" ? 680 : 340
   const resultAt = {
     x: Math.max(
       0,
@@ -5295,12 +5312,12 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
   }, [result])
   const width = Math.max(
     ...flow.blocks.map((b) => b.x + blockWidth(b, flow) + 160),
-    result ? resultAt.x + 300 + 40 : 0,
+    result ? resultAt.x + resultBreite + 40 : 0,
     900
   )
   const height = Math.max(
     ...flow.blocks.map((b) => b.y + 420),
-    result ? resultAt.y + 320 : 0,
+    result ? resultAt.y + resultBreite - 20 : 0,
     600
   )
   // how far the blocks and the result really reach (their height is only known on screen):
@@ -5811,6 +5828,7 @@ function Workshop({ records, submit, cancel, library, upload }: WorkshopProps) {
                         project={result}
                         onDelete={(id) => void removeProject(id)}
                         onShowAll={openProjects}
+                        breite={resultBreite}
                       />
                     </Fsk18Bereich.Provider>
                   </div>
@@ -6399,6 +6417,10 @@ function BlockCard({
           // Brennweiten-Studio: the series on or off, left in the header (Hendrik 19.11.2026)
           <ReiheSchalter block={block} disabled={running} onPatch={onPatch} />
         ) : null}
+        {block.kind === "chshots" ? (
+          // Shot-Planer: Live-Blender oben links im Kopf, wie bei der Beleuchtung (Hendrik 08.12.2026)
+          <ShotLiveKopf block={block} />
+        ) : null}
         {block.kind === "lichter" ? (
           // Tutorial Licht: Live-Blender left in the header, on the line of „Beleuchtung“ (Hendrik 19.11.2026)
           <LiveKopf />
@@ -6553,7 +6575,10 @@ function BlockCard({
         !gold &&
         // Lichtstudio and Vergleich: on the right only the bin – „Überspringen“ shows only while it
         // is on, so it can be switched off again (Hendrik 22.11.2026, Runde 3)
-        ((block.kind !== "lichtstufen" && block.kind !== "studioreihe") ||
+        ((block.kind !== "lichtstufen" &&
+          block.kind !== "studioreihe" &&
+          // Shot-Planer: nichts zu überspringen, er gibt nichts weiter
+          block.kind !== "chshots") ||
           block.skip) ? (
           <button
             type="button"
@@ -7107,6 +7132,13 @@ function BlockCard({
           />
         ) : block.kind === "chblatt" ? (
           <CharakterBlatt block={block} disabled={running} onPatch={onPatch} />
+        ) : block.kind === "chshots" ? (
+          <ShotPlanerBlock
+            block={block}
+            flow={flow}
+            disabled={running}
+            onPatch={onPatch}
+          />
         ) : block.off ? (
           <p className="text-q-caption-sm-regular text-q-text-tertiary">
             Ausgeschaltet – wird beim Ablauf übersprungen und gibt nichts

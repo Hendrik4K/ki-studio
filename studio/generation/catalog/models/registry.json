@@ -24,6 +24,11 @@
           "path": "local-wan.ts",
           "type": "registry:file",
           "target": "~/generation/catalog/models/local-wan.ts"
+        },
+        {
+          "path": "vivix.ts",
+          "type": "registry:file",
+          "target": "~/generation/catalog/models/vivix.ts"
         }
       ]
     },
@@ -96,6 +101,30 @@
           "path": "local-wan.ts",
           "type": "registry:file",
           "target": "~/generation/catalog/models/local-wan.ts"
+        }
+      ]
+    },
+    {
+      "name": "vivix",
+      "type": "registry:item",
+      "title": "Vivix W1.2 (Cloud)",
+      "description": "Vivix W1.2 (Cloud), Vivix A1 Avatar (Cloud) video model for Higgsfield app templates. Requires a template item (studio).",
+      "categories": [
+        "model",
+        "video"
+      ],
+      "meta": {
+        "ids": [
+          "vivix-w1.2",
+          "vivix-a1"
+        ],
+        "surface": "video"
+      },
+      "files": [
+        {
+          "path": "vivix.ts",
+          "type": "registry:file",
+          "target": "~/generation/catalog/models/vivix.ts"
         }
       ]
     }

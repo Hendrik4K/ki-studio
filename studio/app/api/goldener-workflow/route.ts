@@ -7,6 +7,7 @@ import path from "node:path"
 import { NextResponse } from "next/server"
 
 import { failure, readBody } from "@/generation/local-route"
+import { anatomieErlaubt } from "@/lib/server/fsk18-figur"
 import { fremd } from "@/lib/server/herkunft"
 
 /**
@@ -151,6 +152,13 @@ async function bibliothek(neu: boolean) {
     string,
     unknown
   >
+  // bikini, base bra, base briefs („fsk18“, daz_bibliothek.py): never with the protection fixed
+  if (SCHUTZ_FEST)
+    for (const [art, liste] of Object.entries(daten))
+      if (Array.isArray(liste))
+        daten[art] = (liste as Record<string, unknown>[]).filter(
+          (e) => e?.fsk18 !== true
+        )
   // pictures go through this route: the browser never gets a path it could open itself
   for (const liste of Object.values(daten))
     if (Array.isArray(liste))
@@ -503,8 +511,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     const stand = path.join(ARBEIT, `${id}.stand.json`)
     await fs.writeFile(
       auftragDatei,
-      // bedeckung_frei: only the server decides (never taken from the browser)
-      JSON.stringify({ ...auswahl, art, ausgabe: bild, bedeckung_frei: !SCHUTZ_FEST })
+      // bedeckung_frei and anatomie: only the server decides (never taken from the auswahl) – anatomie: the
+      // FSK-18 switch is off (its cookie, lib/server/fsk18-figur.ts), never with the protection fixed
+      JSON.stringify({
+        ...auswahl,
+        art,
+        ausgabe: bild,
+        bedeckung_frei: !SCHUTZ_FEST,
+        anatomie: await anatomieErlaubt(),
+      })
     )
     const kind = spawn(
       "python3",

@@ -29,6 +29,8 @@ Das Rezept (JSON) nennt Pfade relativ zur DAZ-Bibliothek ~/ki-studio/Bibliothek/
                      der Haut weg aufgebläht – mit der Form „Expand All“ des Herstellers (optional)
   stoff              {Kleidungs-.duf: {hell, satt, glanz, abstand, formen}} – Stoff-Regler je Stück aus dem
                      Kleiderschrank, siehe daz_stoff.py (optional)
+  anatomie           Liste von Anatomie-.duf (Geografts, z. B. „People/Genesis 9/Anatomy/Chrryt/CHT Eight 9 Anatomical
+                     Elements Female.duf“) – nur bei ausgeschaltetem FSK-18-Schutz (daz_auftrag.anatomie_teile, optional)
   gelenkkorrekturen  true/false – Genesis-9-JCMs für natürliche Gelenke, auch für Finger und Zehen, dazu die
                      eigenen Korrekturen des Charakters (z. B. Eight: CHTCBS…/CHTMCM…) (Standard: true)
 
@@ -318,6 +320,18 @@ def dual_lobe_farbe(objekte, pfad):
     return gefaerbt
 
 
+def anatomie_anfuegen(body, netze):
+    """Geografts (Anatomie-Teile) an den Körper: über Geometry Nodes (useGeoNodes), damit das Körper-Netz seine
+    Punkte behält – die HD-Feinform (daz_hd.py) und die Formen passen dann weiter. Klappt das nicht, bleiben die
+    Teile eigene Netze am Skelett (sichtbar, nur ohne verdeckte Körperflächen) – die Figur wird trotzdem fertig."""
+    try:
+        aktiv(body, netze)
+        r = bpy.ops.daz.merge_geografts(useGeoNodes=True)
+        log("Anatomie-Teile angefügt:", [o.name for o in netze], r)
+    except Exception as fehler:  # noqa: BLE001 – ohne Anfügen geht es weiter
+        log("Anatomie-Teile bleiben eigene Netze:", fehler)
+
+
 def main():
     args = argumente()
     rezept_pfad, ausgabe = args[0], args[1]
@@ -361,10 +375,17 @@ def main():
     schichten.update({k: int(v) for k, v in (rezept.get("schichten") or {}).items() if k in schichten})
     kleidung = sorted(rezept.get("kleidung", []), key=lambda rel: schichten[rel])
     stuecke = []  # (rel, [neue Objekte]) – für den Abstand
-    for rel in teile + kleidung + rezept.get("haar", []):
+    # FSK-18-Schutz aus (09.12.2026): Anatomie-Teile wie die Nachladeteile ans Skelett, vor der Kleidung
+    anatomie = list(rezept.get("anatomie") or [])
+    anatomie_netze = []
+    for rel in teile + anatomie + kleidung + rezept.get("haar", []):
         pfad = pfad_in_bibliothek(rel)
         if pfad:
             neu_teil = importiere(pfad, rig)
+            if rel in anatomie:
+                anatomie_netze += [o for o in neu_teil if o.type == "MESH"]
+                for o in anatomie_netze:
+                    o["ki_anatomie"] = rel
             if rel in schichten:
                 stuecke.append((rel, [o for o in neu_teil if o.type == "MESH"]))
                 for o in stuecke[-1][1]:  # welches Stück das Netz ist – für die Stoff-Regler (daz_stoff.py, K3)
@@ -397,6 +418,8 @@ def main():
     MORPHING.transferShapesToMeshes(bpy.context, body, gesicht, figurform, useDrivers=True, useOverwrite=False)
     MORPHING.transferShapesToMeshes(bpy.context, body, rest, alle_formen, useDrivers=True, useOverwrite=False)
     log("Formen übertragen:", len(figurform), "aufs Gesicht,", len(alle_formen), "auf", len(rest), "Kleidungsteile")
+    if anatomie_netze:
+        anatomie_anfuegen(body, anatomie_netze)
 
     for z in rezept.get("zusatzformen", []):
         ob = next((o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith(z["objekt"])), None)

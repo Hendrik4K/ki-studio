@@ -1265,6 +1265,432 @@ lights, ultra sharp, no logo.
 </details>
 
 <details>
+<summary><b>🪄 Qwen-Image 2.1 Turbo</b> · Qwen (Alibaba) · transparent images and editing · 14 GB VRAM</summary>
+<br>
+
+<p align="center"><img src="docs/demos/modelle/qwen-image-2-1-turbo.gif" width="100%" alt="Qwen-Image 2.1 Turbo: download, graphics card, prompt with the Transparent switch, a dragon sticker on the checkerboard, three more stickers in front of changing backgrounds, three edits (moonlit night, red hat, new text), 10 topics and 50 own results on the image wall"></p>
+
+**Qwen-Image 2.1** comes from Alibaba's Qwen team and was released on 20 September 2026, the fast **Turbo** version on 9 October 2026. There is no technical report with an author list yet. The Turbo version is done in 8 steps.
+
+What makes it special: **one single model both generates and edits.** And it can paint images with a **transparent background** (RGBA) straight from text, for example stickers, logos or cut-outs for collages. Semi-transparent things like glass or dragon wings stay semi-transparent. In KI-Studio you switch this on with the “Transparent” pill; editing works through “Bild bearbeiten” (edit image) with the AI model “Qwen-Image 2.1 Turbo”.
+
+It has **7 billion parameters**. Think of them as 7 billion tiny dials that were turned during training until the model knew where a subject ends and the background begins.
+
+To create the same images on your own graphics card you need **14 GB of VRAM** (measured peak over 19 runs up to 2 MP; at 1 MP usually 9 to 11 GB). Your PC needs **17.4 GB** of free space for the download (model 7.3 · text encoder 9.4 · VAE 0.7).
+
+**Speed:** typically 30 s per image (1 MP, median of 10 images), a transparent 2 MP sticker in 48 s. Editing at 1 MP: 90 to 92 s.
+
+**License, please read:** Qwen-Image 2.1 is released under the **Qwen Research License**. It allows **research and evaluation only, no commercial use**. The license does not clearly say whether the generated images may be used commercially. If you want to make money with it, you need a separate license from Qwen.
+
+**Official downloads:**
+- [Qwen-Image 2.1 Turbo on Hugging Face](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo) (Qwen Research License)
+- [Code and model card on GitHub](https://github.com/QwenLM/Qwen-Image-2.1)
+- [Files for ComfyUI](https://huggingface.co/Comfy-Org/Qwen-Image-2.1)
+
+**Transparent stickers**, exactly as they come out of the studio (PNG with a transparent background):
+
+<table>
+<tr>
+<td width="25%" align="center"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/sticker-cartoon-dragon.png" alt="Cartoon dragon, transparent background" width="100%"><br><sub><b>Cartoon dragon</b><br>Transparent · 2 MP · 48 s</sub></td>
+<td width="25%" align="center"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/sticker-glass-of-lemonade.png" alt="Glass of lemonade, transparent background" width="100%"><br><sub><b>Glass of lemonade</b><br>Transparent · 2 MP · 54 s</sub></td>
+<td width="25%" align="center"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/sticker-dandelion-clock.png" alt="Dandelion clock, transparent background" width="100%"><br><sub><b>Dandelion clock</b><br>Transparent · 2 MP · 52 s</sub></td>
+<td width="25%" align="center"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/sticker-retro-rocket-lokal.png" alt="Retro rocket “LOKAL”, transparent background" width="100%"><br><sub><b>Retro rocket “LOKAL”</b><br>Transparent · 2 MP · 54 s</sub></td>
+</tr>
+</table>
+
+<details open>
+<summary><b>The best images with their prompts</b>, all generated locally with Qwen-Image 2.1 Turbo (Nov–Dec 2026)</summary>
+<br>
+
+<table>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/040-yawning-tiger.jpg" alt="Yawning tiger" width="100%"></td>
+<td width="55%">
+
+**Yawning tiger**
+
+```text
+Wildlife photo of a tiger yawning widely, soft
+overcast light, sharp fur and eye detail.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/052-rooftop-garden-at-night.jpg" alt="Rooftop garden at night" width="100%"></td>
+<td width="55%">
+
+**Rooftop garden at night**
+
+```text
+A rooftop garden at night, warm lantern light,
+cinematic photo, rich detail in the shadows.
+```
+
+<sub>16:9 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/029-coffee-label-the-last-orbit.jpg" alt="Coffee label “THE LAST ORBIT”" width="100%"></td>
+<td width="55%">
+
+**Coffee label “THE LAST ORBIT”**
+
+```text
+A coffee bag label with the exact text "THE
+LAST ORBIT", playful script, clean and
+readable.
+```
+
+<sub>3:4 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/122-ferris-wheel-by-the-sea.jpg" alt="Ferris wheel by the sea" width="100%"></td>
+<td width="55%">
+
+**Ferris wheel by the sea**
+
+```text
+A ferris wheel by the sea at night, neon
+reflections on wet ground, cinematic photo,
+rich detail in the shadows.
+```
+
+<sub>16:9 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/111-lipstick-on-a-mirror.jpg" alt="Lipstick on a mirror" width="100%"></td>
+<td width="55%">
+
+**Lipstick on a mirror**
+
+```text
+Premium product photo of a lipstick in a gold
+case on a mirror, hard sunlight with sharp
+shadows, ultra sharp, no logo.
+```
+
+<sub>1:1 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/100-sea-otter-in-the-morning-mist.jpg" alt="Sea otter in the morning mist" width="100%"></td>
+<td width="55%">
+
+**Sea otter in the morning mist**
+
+```text
+Wildlife photo of a sea otter sitting on a
+mossy branch, misty morning, sharp fur and eye
+detail.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/101-smartwatch-on-water.jpg" alt="Smartwatch on water" width="100%"></td>
+<td width="55%">
+
+**Smartwatch on water**
+
+```text
+Premium product photo of a smartwatch with a
+metal band on rippled water, hard sunlight
+with sharp shadows, ultra sharp, no logo.
+```
+
+<sub>1:1 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/083-man-with-glasses-by-candlelight.jpg" alt="Man with glasses by candlelight" width="100%"></td>
+<td width="55%">
+
+**Man with glasses by candlelight**
+
+```text
+Close portrait of a man with glasses and grey
+stubble, candle light, natural skin texture
+with pores, calm expression, 85mm photo.
+```
+
+<sub>3:4 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/093-portrait-with-vitiligo.jpg" alt="Portrait with vitiligo" width="100%"></td>
+<td width="55%">
+
+**Portrait with vitiligo**
+
+```text
+Close portrait of a young woman with vitiligo,
+soft window light, natural skin texture with
+pores, direct confident gaze, 85mm photo.
+```
+
+<sub>3:4 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/041-keyboard-with-translucent-keys.jpg" alt="Keyboard with translucent keys" width="100%"></td>
+<td width="55%">
+
+**Keyboard with translucent keys**
+
+```text
+Premium product photo of a mechanical keyboard
+with translucent keys on a mirror, colored gel
+lights, ultra sharp, no logo.
+```
+
+<sub>1:1 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/027-low-poly-cat.jpg" alt="Low-poly cat" width="100%"></td>
+<td width="55%">
+
+**Low-poly cat**
+
+```text
+A cat on a windowsill in the style of low poly
+3D.
+```
+
+<sub>16:9 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/003-movie-poster-late-for-love.jpg" alt="Movie poster “LATE FOR LOVE”" width="100%"></td>
+<td width="55%">
+
+**Movie poster “LATE FOR LOVE”**
+
+```text
+A romantic comedy movie poster with the title
+"LATE FOR LOVE" in playful serif letters, two
+people running toward each other through a
+rainy Paris street holding umbrellas, pastel
+colors, tagline "Sometimes the train is just
+on time."
+```
+
+<sub>3:4 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/012-rooftop-garden-at-blue-hour.jpg" alt="Rooftop garden at blue hour" width="100%"></td>
+<td width="55%">
+
+**Rooftop garden at blue hour**
+
+```text
+A rooftop garden at night, blue hour
+afterglow, cinematic photo, rich detail in the
+shadows.
+```
+
+<sub>16:9 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/020-highland-cow.jpg" alt="Highland cow" width="100%"></td>
+<td width="55%">
+
+**Highland cow**
+
+```text
+Wildlife photo of a highland cow looking
+straight into the camera, soft overcast light,
+sharp fur and eye detail.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/031-smartwatch-on-a-mirror.jpg" alt="Smartwatch on a mirror" width="100%"></td>
+<td width="55%">
+
+**Smartwatch on a mirror**
+
+```text
+Premium product photo of a smartwatch with a
+metal band on a mirror, hard sunlight with
+sharp shadows, ultra sharp, no logo.
+```
+
+<sub>1:1 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/056-croissants-in-moody-light.jpg" alt="Croissants in moody light" width="100%"></td>
+<td width="55%">
+
+**Croissants in moody light**
+
+```text
+Food photo of croissants on a tray, dark moody
+light, appetizing, sharp detail.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/066-steaming-pho.jpg" alt="Steaming pho" width="100%"></td>
+<td width="55%">
+
+**Steaming pho**
+
+```text
+Food photo of a steaming bowl of pho, 45
+degree angle with steam, appetizing, sharp
+detail.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/067-mountain-lake-as-an-oil-painting.jpg" alt="Mountain lake as an oil painting" width="100%"></td>
+<td width="55%">
+
+**Mountain lake as an oil painting**
+
+```text
+A mountain lake in the style of an
+impressionist oil painting.
+```
+
+<sub>16:9 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/080-red-panda.jpg" alt="Red panda" width="100%"></td>
+<td width="55%">
+
+**Red panda**
+
+```text
+Wildlife photo of a red panda sitting on a
+mossy branch, misty morning, sharp fur and eye
+detail.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/102-gas-station-in-a-thunderstorm.jpg" alt="Gas station in a thunderstorm" width="100%"></td>
+<td width="55%">
+
+**Gas station in a thunderstorm**
+
+```text
+A desert gas station at night, a thunderstorm
+with lightning, cinematic photo, rich detail
+in the shadows.
+```
+
+<sub>16:9 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/120-koala-in-the-mist.jpg" alt="Koala in the mist" width="100%"></td>
+<td width="55%">
+
+**Koala in the mist**
+
+```text
+Wildlife photo of a koala sitting on a mossy
+branch, misty morning, sharp fur and eye
+detail.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/128-latte-art.jpg" alt="Latte art" width="100%"></td>
+<td width="55%">
+
+**Latte art**
+
+```text
+Close-up of a barista's hands pouring latte
+art into a cup, natural light, sharp detail on
+every finger, photo.
+```
+
+<sub>3:4 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/115-futuristic-train-station.jpg" alt="Futuristic train station" width="100%"></td>
+<td width="55%">
+
+**Futuristic train station**
+
+```text
+A futuristic train station, symmetrical front
+view, hard midday sun, architectural
+photography.
+```
+
+<sub>3:4 · 1 MP</sub>
+
+</td>
+</tr>
+<tr>
+<td width="45%"><img src="docs/bilder/modelle/qwen-image-2-1-turbo/116-poke-bowl-from-above.jpg" alt="Poke bowl from above" width="100%"></td>
+<td width="55%">
+
+**Poke bowl from above**
+
+```text
+Food photo of a colorful poke bowl, top-down
+flat lay, appetizing, sharp detail.
+```
+
+<sub>4:3 · 1 MP</sub>
+
+</td>
+</tr>
+</table>
+
+</details>
+
+</details>
+
+<details>
 <summary><b>🧊 TRELLIS.2</b> · Microsoft · turns an image into a 3D model · 9 GB VRAM</summary>
 <br>
 
@@ -1413,7 +1839,7 @@ First read WIEDERHERSTELLEN.md and MODELLE.md from the repo (they are in German)
 4. Suggest a small start: one image model (e.g. FLUX.2 Klein 4B) with text encoder and VAE.
    Name the size and official source of each file from umgebungen/modelle-quellen.tsv, only download after
    my OK and verify the SHA-256 checksum afterwards.
-5. Build the interface (copy studio/.env.example to studio/.env.local, pnpm install, pnpm build).
+5. Build the interface (create studio/.env.local as described in WIEDERHERSTELLEN.md, pnpm install, pnpm build).
 6. Start everything with ki-studio-start.sh and tell me how to open the studio in the browser.
 Don't touch any other folders and don't download anything from unofficial sources.
 ```

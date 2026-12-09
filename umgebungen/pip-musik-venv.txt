@@ -1,4 +1,4 @@
-# musik/venv · Python 3.14.8
+# musik/venv · Python 3.14.10
 anyio==4.16.0
 beartype==0.23.1
 BS-RoFormer==0.3.10
@@ -70,7 +70,6 @@ rotary-embedding-torch==0.9.1
 safetensors==0.8.0
 scikit-learn==1.9.1
 scipy==1.18.1
-setuptools==84.2.1
 soundfile==0.14.0
 soxr==1.1.0
 sphn==0.2.1

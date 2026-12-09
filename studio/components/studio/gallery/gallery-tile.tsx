@@ -19,6 +19,7 @@ import {
 import { showResultInFolder } from "@/generation/actions"
 import { MODELS } from "@/generation/catalog"
 import { useCodeBasis } from "@/generation/stores/code-basis"
+import { euroJeCredit, useEuroAnzeige } from "@/generation/stores/euro-anzeige"
 import {
   useWatermark,
   watermarkFor,
@@ -34,6 +35,7 @@ import type { GenerationDetail } from "@/components/studio/generation-detail"
 
 import { useRenderQueue } from "@/lib/studio/render-queue"
 import { modelPicture, useStudioSymbols } from "@/lib/studio/studio-symbole"
+import { vivixLaufPreis } from "@/lib/studio/vivix-preise"
 import { cn } from "@/lib/utils"
 
 import { ModelPictureTile } from "../symbol-picker"
@@ -345,6 +347,8 @@ function GalleryTileComponent({
 }: GalleryTileProps) {
   const [hovered, setHovered] = useState(false)
   const watermarkOn = useWatermark((state) => state.on)
+  const euroAn = useEuroAnzeige((state) => state.an)
+  const jeCredit = useEuroAnzeige(euroJeCredit)
   // the model's own picture (Speichereinstellungen) beside its name in the watermark
   const markModel = pictureModel(item.modelId, item.modelLabel)
   const ownPicture = useStudioSymbols((state) =>
@@ -430,6 +434,11 @@ function GalleryTileComponent({
   const markPicture = marked
     ? modelPicture(ownPicture, markModel?.icon)
     : undefined
+  // Vivix-Cloud, Schalter „In Euro“: was das Video ungefähr gekostet hat, links vom Modellnamen
+  const preis =
+    euroAn && item.status === "ready"
+      ? vivixLaufPreis(item.modelId, item.settings, jeCredit)
+      : undefined
 
   const actions = quiet ? [] : tileActions(item, { onDelete, onReuse })
 
@@ -495,25 +504,41 @@ function GalleryTileComponent({
             <ToolIcon className="size-3.5" />
           </span>
         ) : null}
-        {marked ? (
-          // „Modell-Wasserzeichen“ (Speichereinstellungen): which model made it, to compare
+        {marked || preis ? (
           <span
             className={cn(
-              "pointer-events-none absolute bottom-2 z-[2] flex max-w-[70%] items-center gap-1 rounded-full bg-black/50 py-0.5 text-[11px] font-semibold text-white/90 backdrop-blur-sm",
-              markPicture ? "pr-2 pl-0.5" : "px-2",
+              "pointer-events-none absolute bottom-2 z-[2] flex max-w-[80%] items-center gap-1",
               ToolIcon || item.werkstatt ? "left-10" : "left-2"
             )}
           >
-            {markPicture ? (
-              <ModelPictureTile
-                picture={markPicture}
-                className={cn(
-                  "size-4 rounded-full",
-                  markPicture.brand && "bg-transparent p-0.5"
-                )}
-              />
+            {preis ? (
+              <span
+                title="ungefähre Kosten dieses Videos"
+                className="shrink-0 rounded-full bg-primary/85 px-2 py-0.5 text-[11px] font-bold text-black backdrop-blur-sm"
+              >
+                {preis}
+              </span>
             ) : null}
-            <span className="truncate">{watermarkLabel(item.modelLabel)}</span>
+            {marked ? (
+              // „Modell-Wasserzeichen“ (Speichereinstellungen): which model made it, to compare
+              <span
+                className={cn(
+                  "flex min-w-0 items-center gap-1 rounded-full bg-black/50 py-0.5 text-[11px] font-semibold text-white/90 backdrop-blur-sm",
+                  markPicture ? "pr-2 pl-0.5" : "px-2"
+                )}
+              >
+                {markPicture ? (
+                  <ModelPictureTile
+                    picture={markPicture}
+                    className={cn(
+                      "size-4 shrink-0 rounded-full",
+                      markPicture.brand && "bg-transparent p-0.5"
+                    )}
+                  />
+                ) : null}
+                <span className="truncate">{watermarkLabel(item.modelLabel)}</span>
+              </span>
+            ) : null}
           </span>
         ) : null}
       </GenerationTile>

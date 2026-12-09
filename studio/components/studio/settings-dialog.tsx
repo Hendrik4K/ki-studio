@@ -102,6 +102,8 @@ export function SettingsList({
   const kind = String(values.preset ?? "Website")
   const entries = Object.entries(model.settings).filter(
     ([key]) =>
+      // own control in the dock (Vivix: tempo, duration) – not here
+      !model.dockFixed?.includes(key) &&
       !(model.surface === "code" && key === "preset") &&
       !(
         model.surface === "code" &&
