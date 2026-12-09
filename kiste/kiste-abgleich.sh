@@ -5,7 +5,7 @@
 #   kiste-abgleich.sh --wenn-neu      nur, wenn sich HEAD seit dem letzten Abgleich geändert hat (Timer)
 #   kiste-abgleich.sh --quelle DIR    einen vorbereiteten ki-studio-Ordner einspielen (Probe vor dem Commit): mit
 #                                     studio/ samt eigenständigem Build, comfy-bruecke.py, comfyui-erweiterung/,
-#                                     kiste/, app-symbole/, blender/, ordner-symbole.py, modelltraining/ (Skripte)
+#                                     kiste/, app-symbole/, blender/, ordner-symbole.py, kleidung3d/ (Skripte), modelltraining/ (Skripte)
 #
 # Gebaut wird HIER (nicht auf kiste: der PC wird geteilt, und dort braucht es kein npm). Die Oberfläche kommt als
 # eigenständige Fassung nach ~/ki-studio-app/releases/<stand> auf kiste; umgeschaltet wird über den Verweis
@@ -45,7 +45,7 @@ else
     # Code ohne Daten, immer aus dem committeten Stand: Studio, Brücke, Hilfsordner, ComfyUI-Erweiterung, kiste-Skripte
     Q="$ARBEIT/quelle"
     mkdir -p "$Q"
-    TEILE="studio comfy-bruecke.py app-symbole blender ordner-symbole.py comfyui-erweiterung kiste"
+    TEILE="studio comfy-bruecke.py app-symbole blender ordner-symbole.py comfyui-erweiterung kiste kleidung3d"
     # Modelltraining: nur, wenn es committet ist (venv, Modelle und Trainingsdaten sind nie im Repo)
     git -C "$REPO" ls-files --error-unmatch modelltraining/training.py >/dev/null 2>&1 && TEILE="$TEILE modelltraining"
     git -C "$REPO" archive HEAD $TEILE | tar -x -C "$Q"
@@ -93,6 +93,10 @@ scp -q "$Q/comfy-bruecke.py" "$KISTE:ki-studio/comfy-bruecke.py"
 # augen.json/aussehen.json tragen auf kiste die Pfade des Kontos hendrik4k – nicht mit den PC-Pfaden überschreiben
 rsync -a --exclude daz/augen.json --exclude daz/aussehen.json --exclude __pycache__ \
     "$Q/app-symbole" "$Q/blender" "$Q/ordner-symbole.py" "$KISTE:ki-studio/"
+# 3D-Kleidung: nur die Skripte; venv/ (eigene Umgebung) und ocio/ (Verknüpfung auf das Farbprofil) bleiben auf kiste
+if [ -f "$Q/kleidung3d/drapieren.py" ]; then
+    rsync -a --exclude venv --exclude ocio --exclude pycache --exclude __pycache__ "$Q/kleidung3d/" "$KISTE:ki-studio/kleidung3d/"
+fi
 if [ -f "$Q/modelltraining/training.py" ]; then
     # Skripte des Modelltrainings (und musubi-tuner/hf, falls dabei); venv/ und modelle/ werden auf kiste einmal
     # eingerichtet (siehe LIESMICH.md) und hier nie angefasst

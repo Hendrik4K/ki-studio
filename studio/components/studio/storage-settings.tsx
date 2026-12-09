@@ -28,6 +28,8 @@ import {
 } from "@/generation/actions"
 import { useWatermark } from "@/generation/stores/watermark"
 import { cn } from "@/lib/utils"
+import { useRolle } from "@/lib/studio/use-fernansicht"
+import { VIDEO01_NAME } from "@/lib/studio/zugang-namen"
 import { STUDIO_SIGNATURE } from "@/lib/studio/signature"
 import { areaGlyph, useStudioSymbols } from "@/lib/studio/studio-symbole"
 
@@ -104,8 +106,25 @@ function sizeLabel(gb: number): string {
     Hendrik 19.11.2026). */
 const MUSIK_SICHTBAR = process.env.NEXT_PUBLIC_KI_STANDORT === "ki-kiste"
 
-/** Speichereinstellungen: how new results are named – under Ergebnisse and when downloaded. */
+/** Speichereinstellungen – für Video 01 nur ein Hinweis: ändern darf sie nur Hendrik (die Brücke lehnt es ohnehin ab). */
 export function StorageSettingsPage() {
+  const rolle = useRolle()
+  if (rolle === "video01")
+    return (
+      <div className="mx-auto max-w-2xl p-8 text-sm text-muted-foreground">
+        <h1 className="mb-2 text-lg font-semibold text-foreground">Speichereinstellungen</h1>
+        <p>
+          Die Einstellungen von KI-Kiste ändert nur Hendrik. Deine Ergebnisse von {VIDEO01_NAME} liegen auf
+          KI-Kiste unter „Ergebnisse/KI-Bilder/{VIDEO01_NAME}“ bzw. „Ergebnisse/KI-Videos/{VIDEO01_NAME}“. Herunterladen
+          kannst du jedes Ergebnis direkt im Studio.
+        </p>
+      </div>
+    )
+  return <StorageSettingsInhalt />
+}
+
+/** Speichereinstellungen: how new results are named – under Ergebnisse and when downloaded. */
+function StorageSettingsInhalt() {
   const [aiNames, setAiNames] = useState<boolean | null>(null)
   const [areas, setAreas] = useState<Record<string, boolean>>({})
   const [places, setPlaces] = useState<Place[]>([])

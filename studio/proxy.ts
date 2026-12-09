@@ -28,6 +28,11 @@ const LOCAL_HOSTS = new Set(["127.0.0.1", "127.0.0.2", "localhost", "[::1]"])
 /** Pages (not the API, built files or images) get the device cookie. */
 const DEVICE_PATHS =
   /^\/(?!api|_next\/static|_next\/image|favicon\.ico|.*\.(?:svg|png|jpg|jpeg|gif|webp|ico)$)/
+/** Video 01 (Windows-Rechner über den Tunnel): erstellen und ansehen. Lesen (GET) darf es die Routen, schreiben nur
+    diese – alles andere (Werkstatt, Claude-Konsole, Einstellungen, Code …) bleibt Hendrik. Die Brücke prüft
+    zusätzlich selbst, was video01 dort darf (Kopfzeile X-KI-Rolle). */
+const VIDEO01_POST = /^\/api\/(?:upload|lebenszeichen|abbrechen)$/
+const VIDEO01_GESPERRT = /^\/(?:claude-konsole|zuschauer|api\/(?:claude-konsole|code-werkstatt|spiegel))(?:\/|$)/
 /** The viewer window on kiste only plays back – it may load nothing else of the studio. */
 const ZUSCHAUER_PATHS = /^\/(?:zuschauer$|api\/spiegel$|api\/app-symbol$|_next\/|favicon\.ico$)/
 
@@ -80,6 +85,16 @@ export async function proxy(request: NextRequest) {
       )
     if (rolle === "zuschauer" && !ZUSCHAUER_PATHS.test(request.nextUrl.pathname))
       return keinZugang("Das Zuschauerfenster zeigt nur die Live-Ansicht.")
+    if (rolle === "video01") {
+      const pfad = request.nextUrl.pathname
+      if (
+        VIDEO01_GESPERRT.test(pfad) ||
+        (pfad.startsWith("/api/") &&
+          request.method !== "GET" &&
+          !VIDEO01_POST.test(pfad))
+      )
+        return keinZugang("Das ist für Video 01 nicht freigeschaltet – nur Bilder und Videos erstellen und ansehen.")
+    }
   }
   const requestHeaders = new Headers(request.headers)
   requestHeaders.delete(ROLLE_HEADER) // never trust one sent along

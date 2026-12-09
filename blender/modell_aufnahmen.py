@@ -1255,6 +1255,11 @@ def daz_kleidung_netz():
     if body is None:
         return False
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "daz"))
+    try:  # Mavick-Stoppeln (Hair4) ohne Glanz, auch bei schon gebauten Figuren – unabhängig vom DAZ-Add-on
+        from daz_materialien import stoppel_matt
+        stoppel_matt(log=lambda *t: melden("[modell] " + " ".join(map(str, t))))
+    except Exception as fehler:  # noqa: BLE001
+        melden(f"[modell] Stoppel-Fix übersprungen: {fehler!r}")
     try:
         from daz_gemeinsam import importer, kleidung_netz
         importer()

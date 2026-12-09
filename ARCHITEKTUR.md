@@ -3,6 +3,8 @@
 Eine Landkarte für Menschen und KI-Helfer: welcher Bereich in welcher Datei steckt, welche Wege die Brücke
 anbietet und wo man etwas Neues einträgt. Stand: 28.11.2026. Hausregeln: `AGENTS.md` (im Hauptordner, nicht in
 git). Kurzer Einstieg für neue Sitzungen: `HANDOFF.md`. Was beim Aufräumen gefunden wurde: `AUFRAEUMEN.md`.
+Weg eines Auftrags und fest verdrahtete Stellen: `docs/STUDIO-AUFBAU.md`. Tempo auf kiste: `docs/TUNING-PLAN.md`.
+Neue Modelle erkennen und einbinden: `docs/MODELL-EINBINDEN.md` (Werkzeug `modell-einbinden/einbinden.py`).
 
 ## Das Ganze in einem Bild
 
@@ -144,6 +146,8 @@ Die Weiche ist `Handler.do_GET` / `do_POST` (lange `if path == …`-Ketten; fest
 ## So kommt etwas Neues dazu
 
 **Ein neues Bildmodell (ComfyUI):**
+0. Erst `python3 -I modell-einbinden/einbinden.py <Datei>` laufen lassen: erkennt Familie, Format und
+   Zusatzdateien und schreibt die Bausteine für die Schritte 1–3 vor.
 1. Brücke: eine Funktion `neues_workflow(body, model_file=None)` schreiben (Vorbild: `flux2_klein_workflow`),
    mit `require_files(...)` für die Modelldateien, und in `WORKFLOWS` als `"local/<id>"` eintragen.
 2. Studio: in `studio/generation/catalog/models/local-images.ts` einen Eintrag mit derselben `local/<id>` anlegen.

@@ -176,6 +176,59 @@ const laborLtx25: ModelEntry = {
   }),
 }
 
+/** MiniMax H3 Video (fl2va) on the lab PC "kiste": text, a start frame and/or an end frame to video with sound
+    (video + audio come out of one model). int8 weights, Turbo LoRA = 8 steps (bridge: minimax_h3_workflow).
+    Needs ~44 GB of the 48 GB card, so it only runs alone. Commercial use needs a MiniMax licence. */
+const laborMinimaxH3: ModelEntry = {
+  id: "labor-minimax-h3",
+  surface: "video",
+  label: "MiniMax H3 Video (Labor)",
+  roles: { start: 1, end: 1 },
+  requirePrompt: true,
+  settings: {
+    aspectRatio: {
+      type: "enum",
+      values: ["16:9", "9:16", "1:1"],
+      default: "16:9",
+    },
+    resolution: { type: "enum", values: ["480p", "768p"], default: "480p" },
+    qualitaet: {
+      type: "enum",
+      values: ["Turbo", "Standard"],
+      default: "Turbo",
+    },
+    duration: { type: "range", min: 5, max: 15, default: 5, step: 1 },
+    // MiniMax H3 always renders 24 frames per second
+    fps: { type: "enum", values: ["24 (fest)"], default: "24 (fest)" },
+    ton: { type: "boolean", default: true },
+    seed: SEED_FELD,
+  },
+  order: -4,
+  icon: "minimax",
+  info: {
+    runsOn: "labor",
+    vramGb: 44,
+    params: "int8",
+    strengths:
+      "Video mit Ton aus Text, einem Startbild oder Start- und Endbild – 480p oder 768p, 5 bis 15 Sekunden; Turbo mit 8, Standard mit 20 Schritten. Braucht fast die ganze Karte, darum läuft nichts daneben. Kommerzielle Nutzung braucht eine MiniMax-Lizenz.",
+  },
+  toPlatform: (plane) => ({
+    path: "labor/minimax-h3",
+    body: {
+      prompt: plane.prompt.text.trim(),
+      aspect_ratio: plane.settings.aspectRatio,
+      resolution: plane.settings.resolution,
+      qualitaet: plane.settings.qualitaet,
+      duration: plane.settings.duration,
+      fps: plane.settings.fps,
+      ton: plane.settings.ton,
+      start_image_url: plane.media.start?.[0]?.url,
+      end_image_url: plane.media.end?.[0]?.url,
+      ...seedBody(plane),
+    },
+  }),
+}
+
 const RESOLUTION = {
   type: "enum",
   values: ["480p", "720p"],
@@ -563,6 +616,7 @@ const models = [
   ...lockedTools,
   laborLtx25,
   laborWan14b,
+  laborMinimaxH3,
   laborStoryboard,
   ...videoTools,
 ]

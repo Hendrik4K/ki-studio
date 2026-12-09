@@ -548,6 +548,7 @@ def main():
         n = dual_lobe_farbe(ziele, pfad)
         if n:
             log("Haarfarbe (Dual Lobe) aus", os.path.basename(pfad), "auf", n, "Materialien")
+        daz_materialien.stoppel_matt(ziele, log=log)  # rasierte Seite nicht weiß (Mavick „Hair4“)
 
     # Augenfarbe und Nagellack fest in die Figur (dann haben sie alle Abläufe, die die .blend nutzen)
     if rezept.get("augen"):

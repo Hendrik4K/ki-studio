@@ -379,6 +379,8 @@ def enqueue_keyframes(model, body):
     frames = [url for url in body.get("keyframe_urls") or [] if url][:KEYFRAMES_MAX]
     wan_keyframes_workflow({**body, "keyframe_urls": frames[:2]})  # prüft Text, Bilder und Modelldateien vorab
     request_id = str(uuid.uuid4())
+    if body.get("_besitzer") == VIDEO01:
+        VIDEO01_IDS.add(request_id)
     chain_jobs[request_id] = {"status": "queued"}
     with render_lock:
         render_queue.append({"id": request_id, "model": model, "body": body,
@@ -1576,6 +1578,81 @@ def ltx25_workflow(body, on_labor=True):
     return save_video(workflow, ["dec", 0], "ltx25_sprechen" if speech else "ltx25", fps=float(fps), audio=audio)
 
 
+# MiniMax H3 Video (fl2va) lokal, int8 – nach der ComfyUI-Vorlage „Image to Video (MiniMax H3)“ (Subgraph): Start- und/oder
+# Endbild (oder nur Text), Bild und Ton entstehen gemeinsam. Turbo-LoRA = 8 Schritte, sonst 20; Sampler res_multistep, simple,
+# ohne CFG (BasicGuider). Text-Encoder: die int8-Fassung (die Vorlage nennt nvfp4_awq, das ist ein Nvidia-Format).
+# Kommerzielle Nutzung braucht eine MiniMax-Lizenz. Bedarf ~43 GB Grafikspeicher – nur allein auf der Karte.
+MINIMAX_H3 = {"unet": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+              "clip": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+              "vae": "minimax_h3_video_vae_fp16.safetensors", "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
+              "turbo": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"}
+MINIMAX_H3_SIZES = {  # Vielfache von 32
+    "480p": {"16:9": (832, 480), "9:16": (480, 832), "1:1": (576, 576)},
+    "768p": {"16:9": (1344, 768), "9:16": (768, 1344), "1:1": (768, 768)},
+}
+MINIMAX_H3_STUFEN = {"Turbo": 8, "Standard": 20}  # Schritte; „Turbo“ lädt die 8-Schritte-LoRA
+
+
+def minimax_h3_frames(seconds):
+    """Bildanzahl bei 24 fps auf das Raster 17·k + 5 aufgerundet (wie die Rechenformel der Vorlage)."""
+    n = max(5, round(seconds * 24))
+    return n + (5 - n % 17) % 17
+
+
+def minimax_h3_workflow(body, on_labor=True):
+    prompt = str(body.get("prompt") or "").strip()
+    if not prompt:
+        raise ValueError("Bitte beschreibe, was im Video passieren soll.")
+    start, end = body.get("start_image_url"), body.get("end_image_url")
+    stufe = str(body.get("qualitaet") or "Turbo")
+    steps = MINIMAX_H3_STUFEN.get(stufe, 8)
+    files = [("diffusion_models", MINIMAX_H3["unet"]), ("text_encoders", MINIMAX_H3["clip"]),
+             ("vae", MINIMAX_H3["vae"]), ("vae", MINIMAX_H3["audio_vae"])]
+    if steps == 8:
+        files.append(("loras", MINIMAX_H3["turbo"]))
+    require_files(files, "MiniMax H3 Video", on_labor)
+    sizes = MINIMAX_H3_SIZES.get(str(body.get("resolution")), MINIMAX_H3_SIZES["480p"])
+    width, height = sizes.get(str(body.get("aspect_ratio")), sizes["16:9"])
+    try:
+        seconds = float(body.get("duration") or 5)
+    except (TypeError, ValueError):
+        seconds = 5.0
+    frames = minimax_h3_frames(max(5.0, min(seconds, 15.0)))  # trainiert ~124–362 Bilder (5–15 s)
+    workflow = {
+        "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": MINIMAX_H3["unet"], "weight_dtype": "default"}},
+        "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": MINIMAX_H3["clip"], "type": "minimax", "device": "default"}},
+        "vvae": {"class_type": "VAELoader", "inputs": {"vae_name": MINIMAX_H3["vae"]}},
+        "avae": {"class_type": "VAELoader", "inputs": {"vae_name": MINIMAX_H3["audio_vae"]}},
+    }
+    model = ["unet", 0]
+    if steps == 8:
+        workflow["turbo"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+            "model": ["unet", 0], "lora_name": MINIMAX_H3["turbo"], "strength_model": 1.0}}
+        model = ["turbo", 0]
+    cond = {"clip": ["clip", 0], "vae": ["vvae", 0], "prompt": prompt, "width": width, "height": height, "length": frames}
+    if start:
+        workflow["start"] = {"class_type": "LoadImage", "inputs": {"image": upload_image(start, on_labor)}}
+        cond["first_frame"] = ["start", 0]
+    if end:
+        workflow["end"] = {"class_type": "LoadImage", "inputs": {"image": upload_image(end, on_labor)}}
+        cond["last_frame"] = ["end", 0]
+    workflow["cond"] = {"class_type": "MiniMaxH3ImageToVideo", "inputs": cond}
+    workflow["guider"] = {"class_type": "BasicGuider", "inputs": {"model": model, "conditioning": ["cond", 0]}}
+    workflow["sampler"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "res_multistep"}}
+    workflow["sigmas"] = {"class_type": "BasicScheduler", "inputs": {
+        "model": model, "scheduler": "simple", "steps": steps, "denoise": 1.0}}
+    workflow["noise"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": seed_of(body)}}
+    workflow["sample"] = {"class_type": "SamplerCustomAdvanced", "inputs": {
+        "noise": ["noise", 0], "guider": ["guider", 0], "sampler": ["sampler", 0], "sigmas": ["sigmas", 0],
+        "latent_image": ["cond", 1]}}
+    workflow["dec"] = {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vvae", 0]}}
+    audio = None
+    if body.get("ton") is not False:
+        workflow["adec"] = {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["sample", 0], "vae": ["avae", 0]}}
+        audio = ["adec", 0]
+    return save_video(workflow, ["dec", 0], "minimax_h3", fps=24.0, audio=audio)
+
+
 def ltx25_speech(url, on_labor):
     """Sprachaufnahme für LTX: auf ganze Sekunden (1–10) mit Stille aufgefüllt bzw. gekürzt, als WAV hochgeladen.
     Gibt den Namen für LoadAudio und die Sekunden zurück."""
@@ -1744,6 +1821,8 @@ def enqueue_storyboard(model, body):
     sections = storyboard_sections(body)
     kiste_bau(model, storyboard_check, dict(body, _vorschau=True))
     request_id = str(uuid.uuid4())
+    if body.get("_besitzer") == VIDEO01:
+        VIDEO01_IDS.add(request_id)
     chain_jobs[request_id] = {"status": "queued"}
     with render_lock:
         render_queue.append({"id": request_id, "model": model, "body": body,
@@ -4191,6 +4270,7 @@ LABOR_WORKFLOWS = {
     "labor/qwen-image-2512": ("Qwen-Image 2512", "Bildmodell", qwen_image_workflow),
     "labor/wan-2.2-14b": ("Wan 2.2 14B", "Videomodell", wan14b_workflow),
     "labor/ltx-2.5": ("LTX-2.5 22B", "Videomodell", ltx25_workflow),
+    "labor/minimax-h3": ("MiniMax H3 Video", "Videomodell", minimax_h3_workflow),
     "labor/flux2-dev": ("FLUX.2 dev 32B", "Bildmodell", flux2_dev_workflow),
     "labor/blender": ("Text zu Blender", "Codemodell", blender_workflow),
     # „3D-Ansicht veredeln“ braucht FLUX.2 Klein mit Startbild – das große Labor-Bearbeitungsmodell kann das nicht
@@ -4870,6 +4950,58 @@ def delete_upload(url):
     return {"geloescht": to_trash(path)}
 
 
+# --- Video 01: der Windows-Rechner über seinen eigenen SSH-Tunnel (Rolle video01) -------------------------
+# Das Studio schickt die vom Proxy geprüfte Rolle als X-KI-Rolle mit (nur mit dem Schlüssel, siehe trusted()).
+# video01 darf Bilder und Videos erstellen, alles ansehen und herunterladen; löschen, abbrechen und ändern nur, was
+# es selbst gemacht hat. Seine Ergebnisse liegen unter Ergebnisse/<Bereich>/Video 01/. Seine Aufträge starten nur,
+# wenn die Karte frei ist (ki-studio-dienst karte: Hendriks Tag, kein KI_User-Prozess) – sonst warten sie, und
+# Hendriks Aufträge dürfen an ihnen vorbei.
+VIDEO01 = "video01"
+VIDEO01_ORDNER = "Video 01"
+VIDEO01_IDS = set()  # Auftrags-Nummern von Video 01 (zum Abbrechen)
+VIDEO01_POST = {"/local/lebenszeichen", "/local/state", "/files/delete", "/files/generate-upload-url"}
+KARTE_DIENST = os.path.join(os.path.expanduser("~"), ".local", "bin", "ki-studio-dienst")
+_karte = {"zeit": 0.0, "wert": None}
+
+
+def video01_karte():
+    """Zustand der Karte für Video 01 (20 s zwischengespeichert). Ohne Antwort gilt sie als belegt."""
+    if time.time() - _karte["zeit"] < 20 and _karte["wert"]:
+        return _karte["wert"]
+    try:
+        r = subprocess.run([KARTE_DIENST, "karte"], capture_output=True, text=True, timeout=15)
+        wert = json.loads(r.stdout.strip().splitlines()[-1])["karte"]
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+        wert = {"frei": False, "grund": None, "text": "Zustand der Karte unbekannt – Aufträge warten."}
+    _karte.update(zeit=time.time(), wert=wert)
+    return wert
+
+
+def video01_eigen(state):
+    """Die Ergebnis-Adressen und Lauf-ids, die Video 01 gehören."""
+    runs = [r for r in state["runs"] if isinstance(r, dict) and r.get("besitzer") == VIDEO01]
+    return {r["id"] for r in runs}, {u for r in runs for u in r.get("urls") or []}
+
+
+def delete_files(body, rolle=None):
+    """Erzeugte Dateien eines gelöschten Projekts in den Papierkorb – nur innerhalb von ComfyUI/output.
+    Video 01 nur seine eigenen."""
+    prefix = f"http://{HOST}:{PORT}/files/"
+    deleted = 0
+    eigene = video01_eigen(load_state())[1] if rolle == VIDEO01 else None
+    for url in body.get("urls") or []:
+        if not isinstance(url, str) or not url.startswith(prefix):
+            continue
+        if eigene is not None and url not in eigene:
+            continue
+        full = os.path.realpath(os.path.join(OUTPUT_DIR, unquote(urlparse(url).path)[len("/files/"):]))
+        if full.startswith(OUTPUT_DIR + os.sep) and os.path.isfile(full) and to_trash(full):
+            deleted += 1
+            code_jobs.pop(os.path.splitext(os.path.basename(full))[0], None)
+    print(f"[bruecke] {deleted} Datei(en) in den Papierkorb verschoben", flush=True)
+    return deleted
+
+
 # --- Projekte und Verlauf zentral, Ergebnis-Ordner ---------------------------------------
 
 KIND_DIRS = {"image": "KI-Bilder", "video": "KI-Videos", "code": "KI-Code", "3d": "KI-3D",
@@ -5122,9 +5254,19 @@ def to_trash(path):
     return done
 
 
-def change_state(body):
+def change_state(body, rolle=None):
     with state_lock:
         state = load_state()
+        alt_besitzer = {r["id"]: r["besitzer"] for r in state["runs"] if isinstance(r, dict) and r.get("besitzer")}
+        if rolle == VIDEO01:
+            # Video 01: nur eigene Läufe löschen oder ändern, neue gehören ihm; Projekte bleiben Hendriks
+            eigen_ids = video01_eigen(state)[0]
+            bekannt = {r["id"] for r in state["runs"] if isinstance(r, dict)}
+            body = {
+                "deleteRuns": [i for i in body.get("deleteRuns") or [] if i in eigen_ids],
+                "upsertRuns": [dict(r, besitzer=VIDEO01) for r in body.get("upsertRuns") or []
+                               if isinstance(r, dict) and (r.get("id") in eigen_ids or r.get("id") not in bekannt)],
+            }
         # Im Studio gelöschte Ergebnisse: ihre Dateien wandern danach in den Papierkorb (siehe unten)
         doomed = set(body.get("deleteRuns") or [])
         doomed_urls = [u for r in state["runs"] if isinstance(r, dict) and r.get("id") in doomed
@@ -5149,6 +5291,9 @@ def change_state(body):
                  and run.get("id") not in known and not run.get("titel")
                  and run.get("surface") in ("image", "video", "code")]
         state["runs"] = merge_by_id(state["runs"], runs, set(state["deletedRuns"]))
+        for run in state["runs"]:  # wem ein Lauf gehört, bleibt – auch wenn ein anderes Fenster ihn zurückschreibt
+            if isinstance(run, dict) and run.get("id") in alt_besitzer:
+                run["besitzer"] = alt_besitzer[run["id"]]
         state["runs"].sort(key=lambda r: r.get("createdAt") or 0, reverse=True)
         state["projects"] = merge_by_id(state["projects"], body.get("upsertProjects") or [], set(state["deletedProjects"]))
         write_json(DATA_FILE, state)
@@ -5966,6 +6111,8 @@ def result_paths(state):
         if run.get("status") != "completed" or run.get("surface") not in SYNC_KINDS:
             continue
         top = kind_folder(run.get("surface"))
+        if run.get("besitzer") == VIDEO01:  # Ergebnisse von Video 01: eigener Unterordner
+            top = os.path.join(top, VIDEO01_ORDNER)
         title = tool_title(run.get("modelId"))
         folders = [top]
         if title:
@@ -7847,7 +7994,7 @@ def life_sign():
 
 kiste_gestartet = {"zeit": 0.0}
 # so viel Grafikspeicher brauchen die großen Modelle auf kiste (GB, mit etwas Luft)
-KISTE_BEDARF_GB = {"labor/flux2-dev": 38, "labor/wan-2.2-14b": 30, "labor/ltx-2.5": 34,
+KISTE_BEDARF_GB = {"labor/flux2-dev": 38, "labor/wan-2.2-14b": 30, "labor/ltx-2.5": 34, "labor/minimax-h3": 44,
                    # gemessen 21.11.2026: Video freistellen (BiRefNet) 8,3 GB, Schärfer (SeedVR2, 5 s → 1080p) 24 GB
                    "labor/tool/video-freistellen": 10, "labor/tool/schaerfer": 26}
 
@@ -8043,7 +8190,7 @@ def retry_edit(request_id, entry, files):
 # Wie lange jedes Modell braucht, merkt sie sich (dauer.json) und schätzt daraus den Fortschritt.
 DURATION_FILE = os.path.join(STUDIO_DIR, "dauer.json")
 DEFAULT_SECONDS = {"image": 25, "video": 300, "chatgarment": 110, "kleidung3d": 70,
-                   "labor/ltx-2.5": 150,  # kiste, 720p/5 s (21.11.2026); danach zählen die echten Läufe
+                   "labor/ltx-2.5": 150,  "labor/minimax-h3": 300,  # kiste, 720p/5 s (21.11.2026); danach zählen die echten Läufe
                    "labor/tool/video-freistellen": 120, "labor/tool/schaerfer": 620}  # kiste, 5-s-Video (21.11.2026)
 render_queue = []  # wartende Aufträge, der erste ist als nächster dran
 render_lock = threading.Condition()
@@ -8098,6 +8245,8 @@ def enqueue_render(model, body, build):
         note_style_job(request_id, model)  # eigener Stil des Werkzeugs: Ergebnis wird sein Beispielbild
     except (OSError, ValueError, KeyError):
         pass
+    if body.get("_besitzer") == VIDEO01:
+        VIDEO01_IDS.add(request_id)
     with render_lock:
         render_queue.append({"id": request_id, "model": model, "body": body, "build": build})
         render_lock.notify_all()
@@ -8151,13 +8300,35 @@ def wait_for_memory(job):
     return True
 
 
+render_zuletzt = {"modell": None}  # Weg des zuletzt sauber fertigen ComfyUI-Auftrags (für modell_behalten)
+
+
+def modell_behalten(model, body, vorher):
+    """Messhilfe für das Tuning auf KI-Kiste (docs/TUNING-PLAN.md, Messreihe M1): Ein Auftrag mit
+    "_modell_behalten": true lässt das Modell des vorigen Auftrags in der Karte, wenn der denselben Weg hatte und
+    sauber fertig wurde – statt vor dem Auftrag alles auszuladen. Das Studio schickt das Feld nie (parseSettings
+    verwirft es), nur die Messreihen tun es. Nie bei Werkzeugen und Übersetzung: die fragen Gemma (zweites Programm
+    auf der Karte). Nur auf KI-Kiste (48 GB); auf dem PC bleibt es beim Ausladen (Pixelmüll-Befund vom 2.11.2026)."""
+    return (KI_KISTE and body.get("_modell_behalten") is True and vorher == model
+            and "/tool/" not in model and not body.get("_uebersetzen"))
+
+
 def render_worker():
     down_since = None
     while True:
         with render_lock:
             while not render_queue:
                 render_lock.wait()
-            job = render_queue[0]
+            mit_video01 = any(j.get("body", {}).get("_besitzer") == VIDEO01 for j in render_queue)
+        frei = video01_karte().get("frei") if mit_video01 else True  # außerhalb der Sperre (Unterprozess)
+        with render_lock:
+            job = next((j for j in render_queue if frei or j.get("body", {}).get("_besitzer") != VIDEO01), None)
+            if job is None:  # nur Aufträge von Video 01, und die Karte ist belegt: später noch einmal schauen
+                render_lock.wait(timeout=30)
+                continue
+            if render_queue[0] is not job:  # Hendriks Auftrag zieht an wartenden von Video 01 vorbei
+                render_queue.remove(job)
+                render_queue.insert(0, job)
         try:
             while not comfy_idle():  # auch Aufträge aus ComfyUI selbst abwarten
                 time.sleep(1)
@@ -8183,6 +8354,8 @@ def render_worker():
             body, model = job["body"], job["model"]
             render_running.update(id=job["id"], model=model, key=duration_key(model, body), start=time.time(),
                                   schaetzung=estimate_seconds(model, body))
+            # was der vorige Auftrag geladen hat – gilt nur, wenn er mit demselben Weg sauber fertig wurde
+            vorher, render_zuletzt["modell"] = render_zuletzt["modell"], None
         try:
             if job.get("run"):  # kein ComfyUI-Auftrag (Schnittmuster mit ChatGarment)
                 job["run"](job)
@@ -8197,7 +8370,8 @@ def render_worker():
             # getestet am 2.11.2026). Frisch geladen rechnet jedes Bild sauber. Auch nach Vocals, 3D
             # oder einem Neustart der Brücke – dann weiß sie nicht, was noch in der Karte liegt; vor
             # allem ein 720p-Video braucht den ganzen Grafikspeicher.
-            comfy("POST", "/free", {"unload_models": True, "free_memory": True})
+            if not modell_behalten(model, body, vorher):
+                comfy("POST", "/free", {"unload_models": True, "free_memory": True})
             free_ollama_vram()
             # Rücksicht auf andere Programme: Ist gerade zu wenig Arbeitsspeicher frei, wartet der Auftrag, statt
             # ihn sich zu nehmen (17.11.2026 war der Speicher voll, Linux beendete ComfyUI samt Desktop)
@@ -8238,6 +8412,7 @@ def render_worker():
                     if (entry.get("status") or {}).get("status_str") == "success":
                         remember_duration(render_running["key"], time.time() - render_running["start"])
                         remember_result_time(entry, time.time() - render_running["start"])
+                        render_zuletzt["modell"] = model
                     break
                 time.sleep(1)
         except ComfyDown:
@@ -8259,6 +8434,7 @@ def render_worker():
             # der Desktop teilt sich die Karte – zweimal „amdgpu: Not enough memory for command submission“
             # und die Desktop-Sitzung stürzte ab. Vor jedem Auftrag wird ohnehin frisch geladen, das kostet nichts.
             if leer:
+                render_zuletzt["modell"] = None
                 try:
                     comfy("POST", "/free", {"unload_models": True, "free_memory": True})
                 except Exception:  # noqa: BLE001 – ComfyUI gerade weg: nichts zu tun
@@ -14811,7 +14987,7 @@ class Handler(BaseHTTPRequestHandler):
         except http.cookies.CookieError:
             return None
         teile = (wert.value if wert else "").split(".")
-        if (len(teile) != 4 or teile[0] != "v1" or teile[1] not in ("fern", "zuschauer", "vor-ort")
+        if (len(teile) != 4 or teile[0] != "v1" or teile[1] not in ("fern", "zuschauer", "vor-ort", VIDEO01)
                 or not teile[2].isdigit() or int(teile[2]) < time.time()):
             return None
         soll = hmac.new(ZUGANG.encode(), f"cookie.{teile[1]}.{teile[2]}".encode(), hashlib.sha256).hexdigest()
@@ -14822,7 +14998,7 @@ class Handler(BaseHTTPRequestHandler):
         (DNS-Rebinding), erreicht zwar den Port, schickt aber ihren eigenen Namen als Host – die wird abgewiesen."""
         return ON_KISTE or self.headers.get("Host") in LOCAL_HOSTS
 
-    def read_body(self):
+    def _read_body(self):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
         body = json.loads(raw) if raw else {}
@@ -14968,6 +15144,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self.trusted():
             return self.fail(403, "Nicht erlaubt")
         parts = path.strip("/").split("/")
+        rolle = self.headers.get("X-KI-Rolle") if ZUGANG else None  # nur mit Schlüssel (trusted) gesetzt
+        self.besitzer = None  # dieselbe Verbindung (keep-alive) trägt mehrere Anfragen
+        if rolle == VIDEO01:
+            nein = self.video01_sperre(path, parts)
+            if nein:
+                return self.fail(403, nein)
         if path == "/local/lebenszeichen":
             life_sign()
             return self.send_json(200, {"ok": True})
@@ -14983,7 +15165,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(202, {"status": "canceled"})
             return self.guarded(lambda: (cancel(parts[1]), self.send_json(202, {"status": "canceled"})))
         if path == "/local/state":
-            return self.guarded(lambda: self.send_json(200, change_state(self.read_body())))
+            return self.guarded(lambda: self.send_json(200, change_state(self.read_body(), rolle)))
         if path == "/local/vivix/schluessel":  # Rechner-Menü: Schlüssel löschen oder neu eintragen
             return self.guarded(lambda: self.send_json(200, vivix_schluessel_aendern(self.read_body())))
         if path == "/local/einstellungen":
@@ -15138,6 +15320,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.guarded(lambda: self.text_job(suggest_description))
         if path == "/local/prompt-verbessern":
             return self.guarded(lambda: self.text_job(improve_prompt))
+        if path == "/files/delete":
+            return self.guarded(lambda: self.send_json(200, {"deleted": delete_files(self.read_body(), rolle)}))
         if path == "/files/generate-upload-url":
             return self.guarded(lambda: self.send_json(200, create_upload(self.read_body())))
         if path in ("/labor/start", "/labor/stop"):
@@ -15179,6 +15363,26 @@ class Handler(BaseHTTPRequestHandler):
             # in die Warteschlange; render_worker übersetzt, baut und schickt ab, wenn er dran ist
             self.send_json(200, {"request_id": enqueue_render(model, self.read_body(), build), "status": "queued"})
         self.guarded(submit)
+
+    def video01_sperre(self, path, parts):
+        """None, wenn Video 01 das darf, sonst der Grund. Erlaubt: Bild-/Video-Aufträge (mit Besitzer), Hochladen,
+        Stand (nur eigene Läufe), eigene Dateien löschen, eigene Aufträge abbrechen."""
+        if len(parts) == 3 and parts[0] == "requests" and parts[2] == "cancel":
+            return None if parts[1] in VIDEO01_IDS else "Video 01 kann nur eigene Aufträge abbrechen."
+        if path in VIDEO01_POST:
+            return None
+        model = path.strip("/")
+        if model in LABOR_WORKFLOWS or model == "labor/ltx-2.5-storyboard" or (
+                not path.startswith(("/files/", "/labor/")) and workflow_builder(model)):  # kiste: local/… sind die Erzeuger
+            self.besitzer = VIDEO01
+            return None
+        return "Das ist für Video 01 nicht freigeschaltet – nur Bilder und Videos erstellen und ansehen."
+
+    def read_body(self):
+        body = self._read_body()
+        if getattr(self, "besitzer", None):
+            body["_besitzer"] = self.besitzer
+        return body
 
     def text_job(self, run):
         """Sofort-Auftrag der Werkstatt: mit „auftrag“ in der Anfrage über /requests/<auftrag>/cancel abbrechbar."""

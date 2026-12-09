@@ -121,7 +121,7 @@ def reihe_laufen(nr, schluessel, titel, body, varianten, prompt_basis, ki_texte,
     if r["status"] == "completed":
         bilder = (r["antwort"].get("ergebnis") or {}).get("bilder") or []
         for i, b in enumerate(bilder):
-            kurz = varianten[i]["kurz"] if i < len(varianten) else str(i + 1)
+            kurz = (varianten[i]["kurz"] if i < len(varianten) else str(i + 1)).replace("/", "∕")  # f/1.4 → kein Unterordner
             pfad_ = g.laden(b.get("url"), os.path.join(ziel, "Blender", f"{i + 1:02d} {kurz} – Blender.png"))
             renders.append({"url": b.get("url"), "datei": pfad_, "kurz": kurz})
     meta["blender"] = renders

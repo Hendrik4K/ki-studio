@@ -29,7 +29,7 @@ import { statusFault } from "./status-fault"
 import type { StatusResult } from "./platform"
 import { toPlatform } from "./to-platform"
 import { anatomieFigurPruefen } from "../lib/server/fsk18-figur"
-import { desktopErlaubt } from "../lib/studio/zugang-anfrage"
+import { anfrageRolle, desktopErlaubt } from "../lib/studio/zugang-anfrage"
 import {
   istProfessorinDatei,
   profAusblenden,
@@ -860,7 +860,11 @@ async function localClient() {
   const baseUrl = process.env.HF_API_BASE_URL
   if (!baseUrl) throw new Error("HF_API_BASE_URL fehlt auf dem Server")
   const stored = await readStoredCredentials()
-  return createPlatformClient({ apiKey: stored?.apiKey ?? "lokal", baseUrl })
+  return createPlatformClient({
+    apiKey: stored?.apiKey ?? "lokal",
+    baseUrl,
+    rolle: await anfrageRolle(),
+  })
 }
 
 async function readStoredCredentials() {
@@ -873,7 +877,7 @@ async function readCredentials() {
   if (!stored) throw new MissingCredentialsError()
   const baseUrl = process.env.HF_API_BASE_URL
   if (!baseUrl) throw new Error("HF_API_BASE_URL fehlt auf dem Server")
-  return { ...stored, baseUrl }
+  return { ...stored, baseUrl, rolle: await anfrageRolle() }
 }
 
 /** Asking after (or cancelling) a run on this PC's own bridge needs no platform key – the
@@ -886,7 +890,11 @@ async function readStatusCredentials() {
     /^https?:\/\/(127\.0\.0\.[12]|localhost)(:\d+)?(\/|$)/.test(baseUrl)
   ) {
     const stored = await readStoredCredentials()
-    return { apiKey: stored?.apiKey ?? "lokal", baseUrl }
+    return {
+      apiKey: stored?.apiKey ?? "lokal",
+      baseUrl,
+      rolle: await anfrageRolle(),
+    }
   }
   return readCredentials()
 }

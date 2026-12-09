@@ -19,6 +19,7 @@ import {
   type Anwesenheit,
   type GpuPunkt,
 } from "@/components/studio/kiste-gpu-kurve"
+import type { Karte } from "@/components/studio/karte-hinweis"
 import { useRolle } from "@/lib/studio/use-fernansicht"
 import { useVivixGuthaben } from "@/lib/studio/use-vivix-guthaben"
 import { VivixMenuZeile, VivixSchluesselDialog } from "@/components/studio/vivix-schluessel"
@@ -37,6 +38,7 @@ type KisteStatus = {
     gpu_verlauf?: GpuPunkt[]
     zeit?: number
     anwesenheit?: Anwesenheit | null
+    karte?: Karte
   }
 }
 
@@ -100,6 +102,12 @@ export function PcWechsler({
           text: "SSH",
           detail: "Per SSH mit KI-Kiste verbunden – alles rechnet auf KI-Kiste.",
         }
+      : AUF_KISTE && rolle === "video01" && verbindung.text === "lokal"
+        ? {
+            ...verbindung,
+            text: "Video 01",
+            detail: "Von Video 01 über den SSH-Tunnel verbunden – alles rechnet auf KI-Kiste.",
+          }
       : vivixAktiv
         ? {
             ...verbindung,
@@ -120,7 +128,8 @@ export function PcWechsler({
   const wegTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Auf kiste darf nur die Fernansicht und wer davor sitzt den Zustand abfragen (nicht das Zuschauerfenster).
-  const kurveZeigen = !AUF_KISTE || rolle === "fern" || rolle === "vor-ort"
+  const kurveZeigen =
+    !AUF_KISTE || rolle === "fern" || rolle === "vor-ort" || rolle === "video01"
 
   const umklappen = () => {
     setAufgeklappt((alt) => {
@@ -311,6 +320,16 @@ export function PcWechsler({
             aria-label={aufgeklappt ? "Infos zuklappen" : "Infos aufklappen"}
           />
         </button>
+        {kiste?.kiste?.karte ? (
+          <p
+            className={
+              "pb-1 text-xs " +
+              (kiste.kiste.karte.frei ? "text-muted-foreground" : "font-medium text-amber-600")
+            }
+          >
+            {kiste.kiste.karte.text}
+          </p>
+        ) : null}
         {punkte.length ? (
           <KisteGpuKurve punkte={punkte} jetzt={jetzt} />
         ) : (

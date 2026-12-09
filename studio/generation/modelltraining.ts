@@ -7,6 +7,7 @@ import {
   decodeCredentials,
   toAuthorizationHeader,
 } from "./credentials"
+import { anfrageRolle } from "../lib/studio/zugang-anfrage"
 
 /**
  * Modelltraining (eigene Charaktere als LoRA für FLUX.2 Klein): die Seite spricht über diese Server-Aktionen mit der
@@ -21,6 +22,8 @@ async function bridge(
   path: string,
   body?: Record<string, unknown>
 ): Promise<unknown> {
+  if ((await anfrageRolle()) === "video01")
+    throw new Error("Modelltraining ist für Video 01 nicht freigeschaltet.")
   const baseUrl = process.env.HF_API_BASE_URL
   if (!baseUrl) throw new Error("HF_API_BASE_URL fehlt auf dem Server")
   const jar = await cookies()
