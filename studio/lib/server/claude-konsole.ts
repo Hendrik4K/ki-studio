@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process"
+import { spawn } from "node:child_process"
 import { constants } from "node:fs"
 import * as fs from "node:fs/promises"
 import { homedir } from "node:os"
@@ -24,8 +24,9 @@ import {
 import { studioChats, konsoleChats, sessionId } from "./claude-konsole-chats"
 import { SicherungsFehler, sichernGezielt, vollSichern, vorDateiaenderung, aenderungen, vergleich, rueckgaengig, verlaufLaden, verlaufListe, verlaufSpeichern, type Sicherung } from "./claude-konsole-dateien"
 import { vorschauFuer } from "./claude-konsole-vorschau"
+import { startAgentProzess } from "./claude-konsole-agent"
 
-const HAUSREGELN = "Du läufst über Hendriks Claude-Konsole (claude -p), eventuell mit bezahltem API-Guthaben – arbeite sparsam. Erkläre alles auf Deutsch, Hendrik ist Linux-Einsteiger; sag bei jeder Änderung, wie man sie rückgängig macht, und sichere vorher unter ~/ki-studio/sicherungen/. Bauen, Brücke oder Oberfläche neu starten und committen macht nur der Hauptchat Ki-studio: schreib am Ende, was gebaut oder neu gestartet werden muss. Vor sudo, Downloads und allem auf dem Labor-PC kiste fragen; auf kiste nichts rechnen ohne Hendriks Ja. Grafikkarte nur über die Warteschlange der Brücke, freie Blender-Tests nur auf der CPU. Keine Schlüssel oder Passwörter eintragen, private Dateien bleiben privat."
+const HAUSREGELN = "Du läufst über Hendriks Claude-Konsole (API über das Agent SDK), eventuell mit bezahltem API-Guthaben – arbeite sparsam. Erkläre alles auf Deutsch, Hendrik ist Linux-Einsteiger; sag bei jeder Änderung, wie man sie rückgängig macht, und sichere vorher unter ~/ki-studio/sicherungen/. Bauen, Brücke oder Oberfläche neu starten und committen macht nur der Hauptchat Ki-studio: schreib am Ende, was gebaut oder neu gestartet werden muss. Vor sudo, Downloads und allem auf dem Labor-PC kiste fragen; auf kiste nichts rechnen ohne Hendriks Ja. Grafikkarte nur über die Warteschlange der Brücke, freie Blender-Tests nur auf der CPU. Keine Schlüssel oder Passwörter eintragen, private Dateien bleiben privat."
 const MODUSREGELN: Record<KonsoleModus, string> = {
   chat: " Chat-Modus: Du kannst Dateien lesen, suchen und im Web nachsehen, aber weder Dateien ändern noch Shell-Befehle ausführen; diese Werkzeuge sind technisch gesperrt. Wenn eine Änderung nötig ist, beschreibe sie und bitte Hendrik, in den Bearbeiten-Modus zu wechseln.",
   bearbeiten: " Bearbeiten-Modus: Jede Datei wird automatisch unmittelbar vor deiner Änderung gesichert; Änderungen an großen, privaten oder externen Dateien können abgelehnt werden. Shell-Befehle, die etwas ändern könnten, laufen nur nach einer Vollsicherung des Projektordners; in sehr großen Ordnern nutze stattdessen Edit/Write.",
@@ -102,7 +103,6 @@ type Ledger = {
   entries: Entry[]
 }
 type Job = Omit<KonsoleJob, "naechster"> & {
-  child?: ChildProcess
   stoppen?: () => void
   /** Schreibt eine weitere Nutzernachricht in die laufende Claude-Code-Sitzung (stream-json). false = gerade nicht möglich. */
   nachschieben?: (text: string) => boolean
@@ -409,6 +409,12 @@ async function senden(data: Record<string, unknown>) {
     fail("Bitte eine Anfrage mit höchstens 100.000 Zeichen eingeben.")
   const model = CLAUDE_MODELLE.find((item) => item.id === data.modell)?.id
   const effort = CLAUDE_EFFORT.find((item) => item === data.effort)
+  if (data.max_budget_usd !== undefined && (!number(data.max_budget_usd) || data.max_budget_usd <= 0))
+    fail("Das Auftragsbudget muss eine positive Zahl in USD sein.")
+  const taskBudget = typeof data.max_budget_usd === "number" ? data.max_budget_usd : Infinity
+  if (data.timeout_minutes !== undefined && (!number(data.timeout_minutes) || data.timeout_minutes > 240))
+    fail("Das Zeitlimit muss zwischen 0 und 240 Minuten liegen (0 = ohne Zeitlimit).")
+  const taskMinutes = typeof data.timeout_minutes === "number" ? data.timeout_minutes : 30
   if (!model || !effort)
     fail("Ungültiges Modell oder ungültiger Thinking-Grad.")
   // Ohne ausdrückliche Wahl gilt der sichere Chat-Modus (keine Änderungen möglich).
@@ -531,11 +537,11 @@ async function senden(data: Record<string, unknown>) {
     for (const decide of job.entscheiden?.values() ?? []) decide(false)
     stopAttempt?.()
   }
-  const timeout = setTimeout(() => {
-    emit("hinweis", "Zeitlimit von 30 Minuten erreicht.")
+  const timeout = taskMinutes === 0 ? undefined : setTimeout(() => {
+    emit("hinweis", `Zeitlimit von ${taskMinutes} Minuten erreicht.`)
     job.stoppen?.()
-  }, 30 * 60_000)
-  timeout.unref()
+  }, taskMinutes * 60_000)
+  timeout?.unref()
 
   type Attempt = {
     success: boolean
@@ -578,17 +584,17 @@ async function senden(data: Record<string, unknown>) {
       else args.push("--session-id", job.session!)
       if (zugang === "api") args.push("--max-budget-usd", remaining!.toFixed(2))
       job.zugang = zugang
-      const child = spawn(CLI, args, {
+      const child = zugang === "api" ? startAgentProzess(args, cliEnvironment(secret), project, CLI) : spawn(CLI, args, {
         cwd: project,
-        env: cliEnvironment(zugang === "api" ? secret : undefined),
+        env: cliEnvironment(),
         stdio: ["pipe", "pipe", "pipe"],
         detached: true,
       })
-      job.child = child
       const initialize = randomUUID()
       let initialized = false
       let idle = false
       let resultSeen = false
+      const resultIds = new Set<string>()
       let failed = false
       let rejected = false
       let resetsAt: number | undefined
@@ -865,8 +871,12 @@ async function senden(data: Record<string, unknown>) {
             streamed = false
             return
           }
-          // Ein weiteres Ergebnis zählt nur, wenn seit dem letzten eine Nachricht nachgeschoben wurde.
-          if (event.type !== "result" || (resultSeen && !nachschubOffen)) return
+          if (event.type !== "result") return
+          // SDK streaming may finish several accepted messages after stdin closes.
+          // Each distinct result updates cumulative cost; replays never count twice.
+          const resultId = typeof event.uuid === "string" ? event.uuid : undefined
+          if (resultId ? resultIds.has(resultId) : resultSeen && !nachschubOffen) return
+          if (resultId) resultIds.add(resultId)
           streamText("", true)
           resultSeen = true
           nachschubOffen = false
@@ -915,7 +925,6 @@ async function senden(data: Record<string, unknown>) {
         streamText("", true)
         if (!stopped && killTimer) clearTimeout(killTimer)
         stopAttempt = undefined
-        job.child = undefined
         job.nachschieben = undefined
         resolve({
           success: initialized && resultSeen && !failed && code === 0,
@@ -979,7 +988,7 @@ async function senden(data: Record<string, unknown>) {
           fail(
             "Für API-Nutzung bitte einen eigenen API-Schlüssel speichern."
           )
-        remaining = remainingUsd(await ledger())
+        remaining = Math.min(remainingUsd(await ledger()), taskBudget)
         if (remaining < 0.01)
           fail(
             "API-Budget aufgebraucht. Nach dem Abo-Reset kann es mit dem Abo weitergehen."

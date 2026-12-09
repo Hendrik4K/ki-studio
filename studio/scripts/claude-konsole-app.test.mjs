@@ -47,6 +47,8 @@ const { StudioBegleitdienste } = load(
         return "Fernspiegel"
       },
     },
+    // Hinweis „Karte belegt“ (kiste): in der Konsole nie, sonst unsichtbar
+    "@/components/studio/karte-hinweis": { KarteHinweis: () => null },
   }
 )
 for (const route of ["/claude-konsole", "/claude-konsole/"]) {
@@ -83,6 +85,8 @@ assert.match(html, /^<main[^>]*><section>Claude-Konsole<\/section><\/main>$/)
 
 const page = load("app/claude-konsole/page.tsx", {
   "@/components/studio/claude-konsole-app": { ClaudeKonsoleApp },
+  // Eigene Farben der Konsole (nur Stylesheet, im Test ohne Bedeutung)
+  "./konsole.css": {},
 })
 assert.equal(page.metadata.title, "Claude-Konsole")
 assert.equal(page.metadata.applicationName, "Claude-Konsole")

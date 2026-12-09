@@ -1,0 +1,40 @@
+/* Claude-Konsole: Farben und Schrift wie im Code-Tab der Claude-Desktop-App (dunkel, warmes Grau, Ton-Orange).
+   Gilt nur, solange die Konsolen-Seite offen ist (html:has(.ck-app)), damit das Studio unverändert bleibt.
+   Auch Auswahlmenüs (Portale im body) bekommen so dieselben Farben. */
+html:has(.ck-app) {
+  --background: #262624;
+  --foreground: #f5f4ef;
+  --card: #30302e;
+  --card-foreground: #f5f4ef;
+  --popover: #30302e;
+  --popover-foreground: #f5f4ef;
+  --primary: #d97757;
+  --primary-foreground: #ffffff;
+  --secondary: #30302e;
+  --secondary-foreground: #f5f4ef;
+  --muted: #30302e;
+  --muted-foreground: #a6a39a;
+  --accent: #3a3a37;
+  --accent-foreground: #f5f4ef;
+  --border: rgb(222 220 209 / 0.12);
+  --input: rgb(222 220 209 / 0.15);
+  --ring: rgb(217 119 87 / 0.6);
+  --ck-sidebar: #1f1e1d;
+  --ck-feld: #30302e;
+  --ck-blase: #3a3a37;
+  --ck-ton: #d97757;
+  --ck-ton-hell: #e38b6d;
+  background: var(--background);
+}
+html:has(.ck-app) body {
+  background: var(--background);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", var(--font-inter), sans-serif;
+}
+.ck-app ::selection {
+  background: rgb(217 119 87 / 0.35);
+}
+/* Feine, unauffällige Scrollleisten wie in der Desktop-App */
+.ck-app * {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(222 220 209 / 0.18) transparent;
+}

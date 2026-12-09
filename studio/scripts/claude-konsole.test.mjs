@@ -36,11 +36,17 @@ function rig(plans, options={}) {
   const calls=[]
   const dateiCalls={gezielt:0,voll:0,vor:[]}
   let now=1795050000000
+  const timeouts=[]
   class Clock extends Date {static now(){return now}}
-  const context=vm.createContext({exports:{},Buffer,Map,Promise,Date:Clock,setTimeout,clearTimeout,process:{env:{ANTHROPIC_API_KEY:'ambient-key',ANTHROPIC_AUTH_TOKEN:'ambient-token',ANTHROPIC_BASE_URL:'https://wrong',CLAUDE_CODE_USE_BEDROCK:'1'},kill(){}}})
+  const context=vm.createContext({exports:{},Buffer,Map,Promise,Date:Clock,setTimeout:(fn,ms)=>{timeouts.push(ms);return setTimeout(fn,ms)},clearTimeout,process:{env:{ANTHROPIC_API_KEY:'ambient-key',ANTHROPIC_AUTH_TOKEN:'ambient-token',ANTHROPIC_BASE_URL:'https://wrong',CLAUDE_CODE_USE_BEDROCK:'1'},kill(){}}})
   const contract={exports:{}}
   vm.runInNewContext(contractCode,contract)
   context.require=name=>{
+    if(name==='./claude-konsole-agent') return {startAgentProzess(args,env,cwd,cli){
+      const child=context.require('node:child_process').spawn(cli,args,{env,cwd})
+      calls.at(-1).sdk=true
+      return child
+    }}
     if(name==='./claude-konsole-chats') return { sessionId:v=>typeof v==='string' && /^[a-f0-9-]{36}$/i.test(v), studioChats:async()=>options.studioChats??[], konsoleChats:async(file)=>JSON.parse(files.get(file)??'[]') }
     if(name==='./claude-konsole-dateien') return { SicherungsFehler:MockSicherungsFehler,
       sichernGezielt:async()=>{dateiCalls.gezielt++;if(options.gezieltError)throw options.gezieltError;return {}},
@@ -84,7 +90,7 @@ function rig(plans, options={}) {
   const tick=()=>new Promise(r=>setImmediate(r))
   async function start(extra={}) {return api({...input,...extra})}
   async function finish(id){for(let i=0;i<100;i++){await tick();const j=await api({aktion:'status',id});if(j.status!=='laeuft'){await tick();return j}}throw new Error('job hung')}
-  return {api,calls,dateiCalls,context,files,start,finish,tick,advance(ms){now+=ms},get state(){return context.claudeKonsole},now:()=>now}
+  return {api,calls,dateiCalls,context,files,timeouts,start,finish,tick,advance(ms){now+=ms},get state(){return context.claudeKonsole},now:()=>now}
 }
 const ok=(cost=9)=>({type:'result',subtype:'success',total_cost_usd:cost,result:'fertig'})
 const bad={type:'result',subtype:'error_during_execution',is_error:true,total_cost_usd:0,errors:['request failed']}
@@ -104,6 +110,28 @@ async function beenden(r,started,callIndex=0){
  return r.finish(started.id)
 }
 const snapErr=new MockSicherungsFehler('Der gewählte Projektordner enthält mehr als 10.000 Dateien. Bitte Studio-Code wählen.')
+await test('Explizit unbegrenzter Auftrag erhält keinen pauschalen 30-Minuten-Abbruch',async()=>{
+ const r=rig([{events:[ok()]}]);await r.finish((await r.start({timeout_minutes:0})).id)
+ assert.ok(!r.timeouts.includes(1800000))
+ const normal=rig([{events:[ok()]}]);await normal.finish((await normal.start()).id);assert.ok(normal.timeouts.includes(1800000))
+ for(const timeout_minutes of [-1,'0',Infinity,241]){const bad=rig([]);await assert.rejects(bad.start({timeout_minutes}));assert.equal(bad.calls.length,0)}
+})
+await test('Einzelauftrag begrenzt SDK-Budget zusätzlich zum Restbudget',async()=>{
+ const r=rig([{events:[ok(0.01)]}]);await r.api({aktion:'api-modus',aktiv:true})
+ await r.finish((await r.start({max_budget_usd:5})).id)
+ const args=r.calls[0].args;assert.equal(args[args.indexOf('--max-budget-usd')+1],'5.00')
+ for(const max_budget_usd of [0,-1,'5',Infinity]){
+  const invalid=rig([]);await assert.rejects(invalid.start({max_budget_usd}));assert.equal(invalid.calls.length,0)
+ }
+})
+await test('API-Guthaben läuft über Agent SDK; Abo bleibt beim eigenen CLI-Zugang',async()=>{
+ const api=rig([{events:[ok(0.01)]}]);await api.api({aktion:'api-modus',aktiv:true})
+ assert.equal((await api.finish((await api.start()).id)).status,'fertig')
+ assert.equal(api.calls[0].sdk,true,'API branch must start the official SDK adapter')
+ assert.equal(api.calls[0].opts.env.ANTHROPIC_API_KEY,secret)
+ const abo=rig([{events:[ok()]}]);await abo.finish((await abo.start()).id)
+ assert.notEqual(abo.calls[0].sdk,true);assert.equal(abo.calls[0].opts.env.ANTHROPIC_API_KEY,undefined)
+})
 await test('Normales Chatten braucht keine Projektsicherung, auch wenn der Ordner riesig ist',async()=>{
  const r=rig([{events:[ok()]}],{snapshotError:snapErr})
  const j=await r.finish((await r.start()).id)
@@ -334,6 +362,13 @@ await test('Kiste-Hook wartet auf Nein und umgeht keine Freigabe',async()=>{
 await test('Doppelte Ergebnisereignisse buchen API-Kosten nur einmal',async()=>{
  const r=rig([{events:[limit(),bad],code:1},{events:[ok(0.25),ok(999)]}])
  const j=await r.finish((await r.start()).id);assert.equal(j.kosten_usd,0.25);assert.equal(JSON.parse(r.files.get(ledgerFile)).spent_usd,0.25)
+})
+await test('Mehrere SDK-Ergebnisse buchen den letzten kumulativen Stand einmal; doppelte UUID wird ignoriert',async()=>{
+ const r=rig([{events:[{...ok(0.01),uuid:'turn-1'},{...ok(0.02),uuid:'turn-2'},{...ok(0.03),uuid:'turn-3'},{...ok(999),uuid:'turn-3'}]}])
+ await r.api({aktion:'api-modus',aktiv:true})
+ const j=await r.finish((await r.start()).id)
+ assert.equal(j.kosten_usd,0.03)
+ const ledger=JSON.parse(r.files.get(ledgerFile));assert.equal(ledger.spent_usd,0.03);assert.equal(ledger.entries.length,1)
 })
 await test('Ungültige Ordner, Modelle und Bildpfade starten keine CLI',async()=>{
  const r=rig([])

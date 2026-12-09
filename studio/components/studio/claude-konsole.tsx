@@ -2,26 +2,16 @@
 
 import { useEffect, useRef, useState } from "react"
 import Image from "next/image"
-import { AppWindow, ArrowUp, ChevronDown, FilePlus2, Folder, FolderOpen, KeyRound, Laptop, ListPlus, Loader2, Mic, PanelRightClose, PanelRightOpen, Pencil, Plus, ScanSearch, Send, Square, Trash2, X, Zap } from "lucide-react"
+import { AppWindow, ArrowUp, FilePlus2, Folder, FolderOpen, KeyRound, Laptop, ListPlus, Loader2, Mic, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Plus, ScanSearch, Send, Square, SquarePen, Trash2, X, Zap } from "lucide-react"
 
 import { ClaudeAntwort } from "./claude-konsole-antwort"
-import { Abschnitt, bloecke, FrageKarte, FreigabeKarte, KleineWahl, SchrittGruppe } from "./claude-konsole-teile"
+import { KonsoleChatliste } from "./claude-konsole-chatliste"
+import { Abschnitt, bloecke, ClaudeStern, FrageKarte, FreigabeKarte, KleineWahl, SchrittGruppe } from "./claude-konsole-teile"
 import { KonsoleVorschauFenster } from "./claude-konsole-vorschau"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogBody } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectGroupLabel,
-  SelectItem,
-  SelectItemContent,
-  SelectItemDescription,
-  SelectItemText,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   cancelVocals,
   loadVocalsStatus,
@@ -186,6 +176,8 @@ export function ClaudeKonsole({
   const [kontext, setKontext] = useState<KonsoleKontext | undefined>()
   // Seitenmenü: auf breiten Fenstern offen, auf schmalen erst auf Wunsch.
   const [panel, setPanel] = useState(false)
+  // Chatliste links wie in der Desktop-App: auf breiten Fenstern offen, auf schmalen als Überlagerung.
+  const [liste, setListe] = useState(false)
   // Website-Vorschau (früher im Bereich „Code“) und gespeicherter Änderungsverlauf des Ordners
   const [vorschau, setVorschau] = useState(false)
   const [vorschauNeu, setVorschauNeu] = useState(0)
@@ -231,7 +223,10 @@ export function ClaudeKonsole({
     const objectUrls = urls.current
     const generation = speechGeneration
     const clockTimer = setInterval(() => setClock(Date.now()), 1000)
-    const panelFrame = requestAnimationFrame(() => setPanel(window.matchMedia("(min-width: 1024px)").matches))
+    const panelFrame = requestAnimationFrame(() => {
+      setPanel(window.matchMedia("(min-width: 1280px)").matches)
+      setListe(window.matchMedia("(min-width: 1024px)").matches)
+    })
     void api<{ studio: KonsoleChat[]; konsole: KonsoleChat[] }>("chats").then(next => {
       if (current) setChats(next)
     }).catch((error: unknown) => { if (current) setFehler(fehlerText(error)) })
@@ -947,81 +942,66 @@ export function ClaudeKonsole({
 
   return (
     <section aria-label="Claude-Konsole" className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      {liste && (
+        <>
+          <button type="button" aria-label="Chatliste schließen" className="fixed inset-0 z-20 bg-black/40 lg:hidden" onClick={() => setListe(false)} />
+          <aside aria-label="Chatliste" className="fixed inset-y-0 left-0 z-30 w-64 max-w-[85vw] shrink-0 border-r border-white/[0.06] bg-[var(--ck-sidebar)] lg:static lg:z-auto">
+            <KonsoleChatliste
+              chats={chats}
+              aktiv={chatWert}
+              gesperrt={blocked}
+              laeuft={laeuft}
+              onWahl={(chat) => { if (!blocked) { chooseChat(chat); if (!window.matchMedia("(min-width: 1024px)").matches) setListe(false) } }}
+              onNeu={() => { if (!blocked) neuerChat() }}
+              onSchliessen={() => setListe(false)}
+            />
+          </aside>
+        </>
+      )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Kopfzeile wie in der Desktop-App: Chattitel mit Auswahl links, Zugang und Seitenmenü rechts */}
-        <header className="flex h-12 shrink-0 items-center gap-1 border-b border-white/10 px-3">
-          <Select
-            value={chatWert}
-            disabled={blocked}
-            onValueChange={(value) => {
-              if (blocked) return
-              const chat = alleChats.find(item => `${item.quelle}:${item.id}` === value)
-              if (chat) chooseChat(chat)
-            }}
+        {/* Kopfzeile wie im Code-Tab der Desktop-App: Chattitel und Ordner links, Zugang und Seitenleisten rechts */}
+        <header className="flex h-12 shrink-0 items-center gap-1 px-3">
+          {!liste && (
+            <>
+              <Button variant="ghost" size="icon-sm" aria-label="Chatliste öffnen" title="Chatliste öffnen" onClick={() => setListe(true)}><PanelLeftOpen aria-hidden="true" /></Button>
+              <Button variant="ghost" size="icon-sm" aria-label="Neuer Chat" title="Neuer Chat" disabled={blocked} onClick={neuerChat}><SquarePen aria-hidden="true" /></Button>
+            </>
+          )}
+          <h1 className="min-w-0 truncate px-1 text-sm font-medium" title={aktuellerTitel}>{aktuellerTitel}</h1>
+          <button
+            type="button" disabled={blocked}
+            aria-label={`Projektordner: ${ordner}. Ordner auswählen`}
+            title={blocked ? "Ordnerwechsel erst nach Ende der laufenden Anfrage" : "Projektordner auswählen"}
+            onClick={() => { setPfadEntwurf(ordner); setPfadDialog(true) }}
+            className="hidden min-w-0 shrink items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground disabled:cursor-not-allowed sm:flex"
           >
-            <SelectTrigger
-              bare
-              aria-label={`Aktueller Chat: ${aktuellerTitel}. Chat auswählen`}
-              title={aktuellerTitel}
-              className="flex h-8 min-w-0 max-w-[min(32rem,60vw)] items-center gap-1.5 rounded-md px-2 text-sm font-medium transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-white/60 disabled:opacity-60"
-            >
-              <span className="min-w-0 truncate">{aktuellerTitel}</span>
-              <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            </SelectTrigger>
-            <SelectContent align="start" className="max-h-96 w-96 max-w-[calc(100vw-2rem)]">
-              {chatWert && !aktuellerChat && <SelectItem value={chatWert}>{aktuellerTitel}</SelectItem>}
-              <SelectGroup>
-                <SelectGroupLabel>Konsolen-Chats</SelectGroupLabel>
-                {!chats.konsole.length && <SelectItem value="konsole-leer" disabled>Noch keine gespeicherten Konsolen-Chats</SelectItem>}
-                {chats.konsole.map(chat => (
-                  <SelectItem key={chat.id} value={`konsole:${chat.id}`} label={chat.titel}>
-                    <SelectItemContent className="min-w-0">
-                      <SelectItemText className="truncate">{chat.titel}</SelectItemText>
-                      <SelectItemDescription>{new Date(chat.datum).toLocaleString("de-DE")} · {usd(chat.kosten_usd)}</SelectItemDescription>
-                    </SelectItemContent>
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-              <SelectGroup>
-                <SelectGroupLabel>Chats aus dem KI-Studio (als Kopie fortsetzen)</SelectGroupLabel>
-                {!chats.studio.length && <SelectItem value="studio-leer" disabled>Keine lokalen Projekt-Chats gefunden</SelectItem>}
-                {chats.studio.map(chat => (
-                  <SelectItem key={chat.id} value={`studio:${chat.id}`} label={chat.titel}>
-                    <SelectItemContent className="min-w-0">
-                      <SelectItemText className="truncate">{chat.titel}</SelectItemText>
-                      <SelectItemDescription>{new Date(chat.datum).toLocaleString("de-DE")}</SelectItemDescription>
-                    </SelectItemContent>
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <Button variant="ghost" size="icon-sm" aria-label="Neuer Chat" title="Neuer Chat" disabled={blocked} onClick={neuerChat}><Plus aria-hidden="true" /></Button>
-          <div className="flex min-w-0 flex-1 justify-center px-2">
-            {/* Zugang: eine Blase gleitet zwischen API-Guthaben (orange) und Abo (türkis). Zeigt den tatsächlich aktiven Zugang. */}
-            <div role="radiogroup" aria-label="Zugang" title={zugangTitel} className="relative grid w-64 max-w-full shrink grid-cols-2 rounded-xl bg-white/[0.07] p-1 text-xs">
-              <span aria-hidden="true" className={`pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-lg shadow-md transition-[transform,background-color] duration-300 ease-out motion-reduce:transition-none ${apiActive ? "translate-x-0 bg-orange-500" : "translate-x-full bg-teal-500"}`} />
-              <div className="relative flex min-w-0 items-center">
-                <button type="button" role="radio" aria-checked={apiActive} disabled={zugangGesperrt}
-                  onClick={() => zugangWechseln(true)}
-                  className={`min-w-0 flex-1 truncate rounded-lg py-1 pl-2 text-center transition-colors disabled:cursor-not-allowed ${apiActive ? "font-semibold text-white" : "text-orange-400 hover:text-orange-300"}`}>
-                  API-Guthaben{apiActive && !manualApi ? ` · ${countdown}` : ""}
-                </button>
-                <button type="button" aria-label={stand?.schluessel ? `API-Schlüssel ändern (gespeichert, endet auf …${stand.ende})` : "API-Schlüssel eingeben"}
-                  title={stand?.schluessel ? `API-Schlüssel gespeichert (…${stand.ende}) – ändern oder entfernen` : "API-Schlüssel eingeben"}
-                  onClick={() => { setSecret(""); setSchluesselOffen(true) }}
-                  className={`mr-0.5 grid size-6 shrink-0 place-items-center rounded-md transition-colors hover:bg-black/20 focus-visible:outline-2 focus-visible:outline-white/60 ${apiActive ? "text-white" : stand?.schluessel ? "text-orange-400" : "text-orange-400/60"}`}>
-                  <KeyRound aria-hidden="true" className="size-3.5" />
-                </button>
-              </div>
-              <button type="button" role="radio" aria-checked={!apiActive} disabled={zugangGesperrt}
-                onClick={() => zugangWechseln(false)}
-                className={`relative rounded-lg py-1 text-center transition-colors disabled:cursor-not-allowed ${!apiActive ? "font-semibold text-white" : "text-teal-400 hover:text-teal-300"}`}>
-                Abo
+            <Folder aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="truncate">{ordner.replace(/^\/home\/[^/]+/, "~")}</span>
+          </button>
+          <div className="flex-1" />
+          {/* Zugang: eine Blase gleitet zwischen API-Guthaben (Ton-Orange) und Abo (türkis). Zeigt den tatsächlich aktiven Zugang. */}
+          <div role="radiogroup" aria-label="Zugang" title={zugangTitel} className="relative grid w-[17rem] max-w-[40vw] shrink grid-cols-[1.35fr_1fr] rounded-lg bg-white/[0.06] p-0.5 text-xs">
+            <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0.5 rounded-md transition-[left,width,background-color] duration-300 ease-out motion-reduce:transition-none ${apiActive ? "left-0.5 w-[calc(57.4%-0.25rem)] bg-[var(--ck-ton)]" : "left-[57.4%] w-[calc(42.6%-0.125rem)] bg-teal-600"}`} />
+            <div className="relative flex min-w-0 items-center">
+              <button type="button" role="radio" aria-checked={apiActive} disabled={zugangGesperrt}
+                onClick={() => zugangWechseln(true)}
+                className={`min-w-0 flex-1 truncate rounded-md py-1 pl-2 text-center transition-colors disabled:cursor-not-allowed ${apiActive ? "font-medium text-white" : "text-[var(--ck-ton-hell)] hover:text-foreground"}`}>
+                API-Guthaben{apiActive && !manualApi ? ` · ${countdown}` : ""}
+              </button>
+              <button type="button" aria-label={stand?.schluessel ? `API-Schlüssel ändern (gespeichert, endet auf …${stand.ende})` : "API-Schlüssel eingeben"}
+                title={stand?.schluessel ? `API-Schlüssel gespeichert (…${stand.ende}) – ändern oder entfernen` : "API-Schlüssel eingeben"}
+                onClick={() => { setSecret(""); setSchluesselOffen(true) }}
+                className={`mr-0.5 grid size-6 shrink-0 place-items-center rounded-md transition-colors hover:bg-black/20 focus-visible:outline-2 focus-visible:outline-white/60 ${apiActive ? "text-white" : stand?.schluessel ? "text-[var(--ck-ton-hell)]" : "text-[var(--ck-ton-hell)]/60"}`}>
+                <KeyRound aria-hidden="true" className="size-3.5" />
               </button>
             </div>
+            <button type="button" role="radio" aria-checked={!apiActive} disabled={zugangGesperrt}
+              onClick={() => zugangWechseln(false)}
+              className={`relative rounded-md py-1 text-center transition-colors disabled:cursor-not-allowed ${!apiActive ? "font-medium text-white" : "text-teal-400 hover:text-foreground"}`}>
+              Abo
+            </button>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5 pl-1">
             <Button variant="ghost" size="icon-sm" aria-pressed={vorschau} aria-label={vorschau ? "Website-Vorschau schließen" : "Website-Vorschau öffnen"} title="Website-Vorschau des Projektordners" className={vorschau ? "bg-white/10" : ""} onClick={() => setVorschau(!vorschau)}>
               <AppWindow aria-hidden="true" />
             </Button>
@@ -1032,18 +1012,19 @@ export function ClaudeKonsole({
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto" role="log" aria-label="Chatverlauf" aria-live="polite">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-7 px-6 pt-4 pb-10">
             {!beitraege.length && (
-              <div className="py-16 text-center">
-                <p className="text-lg font-medium">Was soll Claude tun?</p>
+              <div className="py-20 text-center">
+                <ClaudeStern className="mx-auto mb-4 size-8" />
+                <p className="text-2xl font-normal tracking-tight">Was soll Claude tun?</p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {modus === "chat" ? "Chat-Modus: Claude liest und erklärt, ändert aber nichts." : "Bearbeiten-Modus: Claude darf Dateien ändern; jede wird vorher gesichert."}
                   {" "}Ordner: {ordner.replace(/^\/home\/[^/]+/, "~")}
                 </p>
                 <div className="mt-6 flex flex-wrap justify-center gap-2">
-                  <Button variant="outline" size="sm" disabled={blocked} onClick={() => { setModus("chat"); setPrompt(PRUEF_AUFTRAG); requestAnimationFrame(() => field.current?.focus()) }}><ScanSearch aria-hidden="true" />Code prüfen</Button>
-                  <Button variant="outline" size="sm" disabled={blocked} onClick={() => { setWebsiteName(""); setWebsiteText(""); setWebsiteDialog(true) }}><FilePlus2 aria-hidden="true" />Neue Website anlegen</Button>
-                  <Button variant="outline" size="sm" onClick={() => setVorschau(true)}><AppWindow aria-hidden="true" />Vorschau öffnen</Button>
+                  <Button variant="outline" size="sm" className="rounded-full" disabled={blocked} onClick={() => { setModus("chat"); setPrompt(PRUEF_AUFTRAG); requestAnimationFrame(() => field.current?.focus()) }}><ScanSearch aria-hidden="true" />Code prüfen</Button>
+                  <Button variant="outline" size="sm" className="rounded-full" disabled={blocked} onClick={() => { setWebsiteName(""); setWebsiteText(""); setWebsiteDialog(true) }}><FilePlus2 aria-hidden="true" />Neue Website anlegen</Button>
+                  <Button variant="outline" size="sm" className="rounded-full" onClick={() => setVorschau(true)}><AppWindow aria-hidden="true" />Vorschau öffnen</Button>
                 </div>
               </div>
             )}
@@ -1051,31 +1032,31 @@ export function ClaudeKonsole({
               const teile = bloecke(beitrag.events)
               const aktiv = laeuft && beitrag.id === jobId
               return (
-                <article key={beitrag.id} className="flex flex-col gap-3 text-sm">
+                <article key={beitrag.id} className="flex flex-col gap-3 text-[15px] leading-7">
                   <div className="ml-auto flex max-w-[85%] flex-col items-end gap-2">
                     {!!beitrag.bilder?.length && <div className="flex flex-wrap justify-end gap-2" aria-label="Bilder zur Anfrage">
                       {beitrag.bilder.map(image => <Image key={image.url} unoptimized src={image.url} alt={image.name} width={160} height={160} className="max-h-40 max-w-56 rounded-lg object-contain" />)}
                     </div>}
-                    <p className="rounded-2xl bg-white/[0.07] px-4 py-2.5 break-words whitespace-pre-wrap">{beitrag.frage}</p>
+                    <p className="rounded-2xl bg-[var(--ck-blase)] px-4 py-2 break-words whitespace-pre-wrap">{beitrag.frage}</p>
                   </div>
                   {teile.map((teil, i) => teil.art === "text"
                     ? <ClaudeAntwort key={i} text={teil.text} />
                     : teil.art === "schritte"
                       ? <SchrittGruppe key={i} events={teil.events} aktiv={aktiv && i === teile.length - 1 && !freigaben.length} />
-                      : <p key={i} className={teil.art === "fehler" ? "rounded-lg border border-red-400/30 bg-red-400/5 p-2 text-xs whitespace-pre-wrap text-red-300" : "text-xs whitespace-pre-wrap text-muted-foreground"}>{teil.text}</p>)}
+                      : <p key={i} className={teil.art === "fehler" ? "rounded-lg border border-red-400/30 bg-red-400/5 px-3 py-2 text-[13px] leading-6 whitespace-pre-wrap text-red-300" : "text-xs leading-5 whitespace-pre-wrap text-muted-foreground"}>{teil.text}</p>)}
                   {beitrag.kosten !== undefined && (
-                    <p className="-mt-2 self-end text-[11px] tabular-nums text-orange-300/80" title="Tatsächliche API-Kosten dieser Anfrage laut Claude Code (alle Schritte zusammen). Einzelne Schritte meldet Claude Code nicht mit Preis.">
+                    <p className="-mt-2 self-end text-[11px] tabular-nums text-[var(--ck-ton-hell)]/80" title="Tatsächliche API-Kosten dieser Anfrage laut Claude Code (alle Schritte zusammen). Einzelne Schritte meldet Claude Code nicht mit Preis.">
                       API-Kosten dieser Anfrage: {usd(beitrag.kosten)}
                     </p>
                   )}
                   {!!beitrag.dateien?.length && (
-                    <button type="button" onClick={() => setPanel(true)} className="self-start rounded-md border border-white/10 px-2 py-1 text-xs text-muted-foreground hover:text-foreground">
+                    <button type="button" onClick={() => setPanel(true)} className="self-start rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground">
                       {beitrag.dateien.length === 1 ? "1 Datei geändert" : `${beitrag.dateien.length} Dateien geändert`} · Vergleich und Rücknahme im Seitenmenü
                     </button>
                   )}
                   {aktiv && teile.at(-1)?.art !== "schritte" && (
-                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Loader2 aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
+                    <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                      <ClaudeStern laeuft={!freigaben.length} className="size-4" />
                       {freigaben.length ? "Wartet auf dich …" : "Claude arbeitet …"}
                     </p>
                   )}
@@ -1089,7 +1070,7 @@ export function ClaudeKonsole({
           </div>
         </div>
 
-        <div className="shrink-0 px-4 pb-3">
+        <div className="shrink-0 px-6 pb-3">
           <div className={`relative mx-auto w-full max-w-3xl ${schluesselOffen ? "min-h-48" : ""}`}>
             {schluesselOffen && (
               // Schlüsselfeld liegt groß über Chatfeld und Diktierbereich. Der Schlüssel bleibt verdeckt und geht nur an den lokalen Server.
@@ -1134,7 +1115,7 @@ export function ClaudeKonsole({
               </div>
             )}
             <div
-              className="rounded-2xl border border-white/15 bg-white/[0.04] px-3 pt-3 pb-2 shadow-lg focus-within:border-white/30"
+              className="rounded-[20px] border border-white/10 bg-[var(--ck-feld)] px-3 pt-3 pb-2 shadow-[0_4px_24px_rgba(0,0,0,0.25)] transition-colors focus-within:border-white/20"
               onDragOver={(event) => event.preventDefault()}
               onDrop={(event) => { event.preventDefault(); addImages(Array.from(event.dataTransfer.files)) }}
             >
@@ -1209,7 +1190,7 @@ export function ClaudeKonsole({
                 maxLength={100_000}
                 aria-label="Deine Anfrage. Bilder hier ablegen oder einfügen."
                 disabled={eingabeGesperrt}
-                className="max-h-64 min-h-10 w-full resize-none bg-transparent px-1 text-sm outline-none [field-sizing:content] placeholder:text-muted-foreground"
+                className="max-h-64 min-h-12 w-full resize-none bg-transparent px-1.5 text-[15px] leading-6 outline-none [field-sizing:content] placeholder:text-muted-foreground/80"
                 placeholder={aufnahme ? "Hört zu …" : diktat ?? (laeuft ? "Weitere Nachricht – kommt in die Warteschlange …" : "Antworten oder neue Aufgabe …")}
                 onChange={(event) => setPrompt(event.target.value)}
                 onSelect={(event) => { cursor.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }}
@@ -1221,17 +1202,38 @@ export function ClaudeKonsole({
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() }
                 }}
               />
-              <div className="flex items-center gap-1">
+              {/* Werkzeugleiste im Feld wie in der Desktop-App: links Anhänge und Modus, rechts Modell, Denken, Diktat und Senden. */}
+              <div className="flex flex-wrap items-center gap-0.5">
                 <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(event) => { addImages(Array.from(event.target.files ?? [])); event.target.value = "" }} />
-                <Button variant="ghost" size="icon-sm" aria-label="Bilder hinzufügen" title="Bilder hinzufügen (PNG, JPG, WebP, bis 10 MB, höchstens 12)" disabled={busy || laeuft} onClick={() => picker.current?.click()}><Plus /></Button>
+                <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Bilder hinzufügen" title="Bilder hinzufügen (PNG, JPG, WebP, bis 10 MB, höchstens 12)" disabled={busy || laeuft} onClick={() => picker.current?.click()}><Plus /></Button>
+                {/* Diese Wahl gilt für die nächste Nachricht; die laufende Anfrage behält ihre Einstellungen (siehe Hinweis unten). */}
+                <KleineWahl titel="Modus" value={modus} onChange={(value) => { const next = value === "bearbeiten" ? "bearbeiten" : "chat"; setModus(next); if (next === "chat") setAuto(false) }} disabled={busy || !stand} items={[
+                  { value: "chat", label: "Chat (nur lesen)", beschreibung: "Claude kann lesen, suchen und im Web nachsehen. Keine Dateiänderung, keine Shell-Befehle." },
+                  { value: "bearbeiten", label: "Bearbeiten", beschreibung: "Dateien werden einzeln vor jeder Änderung gesichert. Shell-Befehle brauchen eine Vollsicherung." },
+                ]} />
+                <Button
+                  variant="ghost" size="xs" aria-pressed={autoAktiv} disabled={busy || !stand || modus !== "bearbeiten"}
+                  title={modus !== "bearbeiten"
+                    ? "Nur im Bearbeiten-Modus möglich. Im Chat-Modus bleibt alles nur lesend."
+                    : autoAktiv
+                      ? "An: Lesen, Dateien anlegen/ändern, Entwicklungsbefehle und Tests im Projektordner laufen ohne Rückfrage. Heikles (sudo, Downloads, Internet, Löschen mit rm -r, git push, Geheimnisse, Pfade außerhalb) fragt weiter. Gilt ab der nächsten Nachricht."
+                      : "Aus: Claude fragt vor Befehlen nach. Einschalten, damit normale Projektarbeit ohne Rückfrage läuft."}
+                  onClick={() => setAuto(!auto)}
+                  className={autoAktiv ? "bg-amber-500/90 font-semibold text-black hover:bg-amber-500" : "text-muted-foreground"}
+                >
+                  <Zap aria-hidden="true" />Alles erlauben{autoAktiv ? " · an" : ""}
+                </Button>
                 {(diktat || aufnahme) && <Button variant="ghost" size="sm" onClick={stopDictation}>Diktat abbrechen</Button>}
+                <div className="flex-1" />
                 {aufnahme && (
                   // Tonwelle: wandert von rechts nach links und blendet links weich aus.
-                  <canvas ref={welleCanvas} width={360} height={48} role="img" aria-label="Aufnahme läuft – Tonwelle" className="ml-auto h-6 w-[180px] max-w-[40vw]" />
+                  <canvas ref={welleCanvas} width={360} height={48} role="img" aria-label="Aufnahme läuft – Tonwelle" className="h-6 w-[180px] max-w-[40vw]" />
                 )}
+                <KleineWahl titel="Modell" value={modell} onChange={setModell} disabled={busy || !stand} items={CLAUDE_MODELLE.map(item => ({ value: item.id, label: item.titel }))} />
+                <KleineWahl titel="Thinking-Grad (Ziffernblock 1–5)" value={effort} onChange={setEffort} disabled={busy || !stand} items={CLAUDE_EFFORT.map((value, i) => ({ value, label: `${EFFORT_TEXT[value]} · Num ${i + 1}` }))} />
                 <Button
                   variant="ghost" size="icon-sm"
-                  className={aufnahme ? "bg-red-500/25 text-red-300 shadow-[0_0_12px_2px_rgba(239,68,68,0.55)] ring-1 ring-red-400/60 hover:bg-red-500/35 motion-safe:animate-pulse" : "ml-auto"}
+                  className={aufnahme ? "bg-red-500/25 text-red-300 shadow-[0_0_12px_2px_rgba(239,68,68,0.55)] ring-1 ring-red-400/60 hover:bg-red-500/35 motion-safe:animate-pulse" : "text-muted-foreground"}
                   disabled={busy || !!diktat}
                   aria-pressed={aufnahme}
                   aria-label={aufnahme ? "Aufnahme beenden und transkribieren" : "Diktieren"}
@@ -1243,45 +1245,24 @@ export function ClaudeKonsole({
                 {laeuft ? (
                   <>
                     {!!prompt.trim() && (
-                      <Button size="icon-sm" className="rounded-full bg-foreground text-background hover:bg-foreground/85" aria-label="In die Warteschlange" title="In die Warteschlange (Enter) – wird nach der laufenden Anfrage gesendet oder per „Jetzt senden“ sofort" disabled={eingabeGesperrt} onClick={send}><ListPlus /></Button>
+                      <Button size="icon-sm" className="ml-0.5 rounded-lg bg-[var(--ck-ton)] text-white hover:bg-[var(--ck-ton-hell)]" aria-label="In die Warteschlange" title="In die Warteschlange (Enter) – wird nach der laufenden Anfrage gesendet oder per „Jetzt senden“ sofort" disabled={eingabeGesperrt} onClick={send}><ListPlus /></Button>
                     )}
-                    <Button variant="outline" size="icon-sm" className="rounded-full" aria-label="Stopp" title="Anfrage stoppen" disabled={busy} onClick={() => void action(async () => { await api("stopp", { id: jobId }) })}><Square /></Button>
+                    <Button variant="outline" size="icon-sm" className="ml-0.5 rounded-lg" aria-label="Stopp" title="Anfrage stoppen" disabled={busy} onClick={() => void action(async () => { await api("stopp", { id: jobId }) })}><Square className="fill-current" /></Button>
                   </>
                 ) : (
-                  <Button size="icon-sm" className="rounded-full bg-foreground text-background hover:bg-foreground/85" aria-label="Senden" title="Senden (Enter)" disabled={eingabeGesperrt || !prompt.trim()} onClick={send}>
+                  <Button size="icon-sm" className="ml-0.5 rounded-lg bg-[var(--ck-ton)] text-white hover:bg-[var(--ck-ton-hell)] disabled:bg-white/10 disabled:text-muted-foreground disabled:opacity-100" aria-label="Senden" title="Senden (Enter)" disabled={eingabeGesperrt || !prompt.trim()} onClick={send}>
                     {busy ? <Loader2 className="motion-safe:animate-spin" /> : <ArrowUp />}
                   </Button>
                 )}
               </div>
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-0.5">
-              {/* Diese Wahl gilt für die nächste Nachricht; die laufende Anfrage behält ihre Einstellungen (siehe Hinweis rechts). */}
-              <KleineWahl titel="Modell" value={modell} onChange={setModell} disabled={busy || !stand} items={CLAUDE_MODELLE.map(item => ({ value: item.id, label: item.titel }))} />
-              <KleineWahl titel="Thinking-Grad (Ziffernblock 1–5)" value={effort} onChange={setEffort} disabled={busy || !stand} items={CLAUDE_EFFORT.map((value, i) => ({ value, label: `${EFFORT_TEXT[value]} · Num ${i + 1}` }))} />
-              <KleineWahl titel="Modus" value={modus} onChange={(value) => { const next = value === "bearbeiten" ? "bearbeiten" : "chat"; setModus(next); if (next === "chat") setAuto(false) }} disabled={busy || !stand} items={[
-                { value: "chat", label: "Chat (nur lesen)", beschreibung: "Claude kann lesen, suchen und im Web nachsehen. Keine Dateiänderung, keine Shell-Befehle." },
-                { value: "bearbeiten", label: "Bearbeiten", beschreibung: "Dateien werden einzeln vor jeder Änderung gesichert. Shell-Befehle brauchen eine Vollsicherung." },
-              ]} />
-              <Button
-                variant="ghost" size="xs" aria-pressed={autoAktiv} disabled={busy || !stand || modus !== "bearbeiten"}
-                title={modus !== "bearbeiten"
-                  ? "Nur im Bearbeiten-Modus möglich. Im Chat-Modus bleibt alles nur lesend."
-                  : autoAktiv
-                    ? "An: Lesen, Dateien anlegen/ändern, Entwicklungsbefehle und Tests im Projektordner laufen ohne Rückfrage. Heikles (sudo, Downloads, Internet, Löschen mit rm -r, git push, Geheimnisse, Pfade außerhalb) fragt weiter. Gilt ab der nächsten Nachricht."
-                    : "Aus: Claude fragt vor Befehlen nach. Einschalten, damit normale Projektarbeit ohne Rückfrage läuft."}
-                onClick={() => setAuto(!auto)}
-                className={autoAktiv ? "bg-amber-500/90 font-semibold text-black hover:bg-amber-500" : "text-muted-foreground"}
-              >
-                <Zap aria-hidden="true" />Alles erlauben{autoAktiv ? " · an" : ""}
-              </Button>
-              <span role="status" className="ml-auto truncate px-2 text-[11px] text-muted-foreground">
-                {kurzInfo
-                  ? <span className="font-medium text-foreground">{kurzInfo}</span>
-                  : laeuft && laufInfo
-                    ? `Läuft: ${laufInfo.modus === "bearbeiten" ? "Bearbeiten" : "Chat"}${laufInfo.auto ? " · Alles erlauben" : ""} · ${EFFORT_TEXT[laufInfo.effort as keyof typeof EFFORT_TEXT] ?? laufInfo.effort} · Enter reiht ein`
-                    : "Enter senden · Shift+Enter neue Zeile"}
-              </span>
-            </div>
+            <p role="status" className="mt-1.5 truncate px-2 text-center text-[11px] text-muted-foreground">
+              {kurzInfo
+                ? <span className="font-medium text-foreground">{kurzInfo}</span>
+                : laeuft && laufInfo
+                  ? `Läuft: ${laufInfo.modus === "bearbeiten" ? "Bearbeiten" : "Chat"}${laufInfo.auto ? " · Alles erlauben" : ""} · ${EFFORT_TEXT[laufInfo.effort as keyof typeof EFFORT_TEXT] ?? laufInfo.effort} · Enter reiht ein`
+                  : "Enter senden · Shift+Enter neue Zeile"}
+            </p>
           </div>
         </div>
       </div>
@@ -1294,8 +1275,8 @@ export function ClaudeKonsole({
 
       {panel && (
         <>
-          <button type="button" aria-label="Seitenmenü schließen" className="fixed inset-0 z-20 bg-black/40 lg:hidden" onClick={() => setPanel(false)} />
-          <aside aria-label="Seitenmenü" className="fixed inset-y-0 right-0 z-30 flex w-80 max-w-[90vw] flex-col overflow-hidden border-l border-white/10 bg-[#141414] px-4 pt-3 lg:static lg:z-auto lg:max-w-none lg:bg-transparent">
+          <button type="button" aria-label="Seitenmenü schließen" className="fixed inset-0 z-20 bg-black/40 xl:hidden" onClick={() => setPanel(false)} />
+          <aside aria-label="Seitenmenü" className="fixed inset-y-0 right-0 z-30 flex w-80 max-w-[90vw] shrink-0 flex-col overflow-hidden border-l border-white/[0.06] bg-[var(--ck-sidebar)] px-4 pt-3 xl:static xl:z-auto xl:max-w-none">
             {seitenmenue}
           </aside>
         </>

@@ -8,6 +8,8 @@ if (process.env.NODE_ENV === "development") watchModels()
 
 const nextConfig: NextConfig = {
   agentRules: false,
+  // Keep the SDK's runtime files and subprocess resolution in the Node package.
+  serverExternalPackages: ["@anthropic-ai/claude-agent-sdk"],
   // KI-Kiste: kiste-abgleich.sh baut auf diesem PC eine eigenständige Fassung für den Labor-PC
   ...(process.env.KI_STANDALONE === "1" ? { output: "standalone" as const } : {}),
   // The studio may not be framed by other pages (clickjacking: invisible frame, user clicks "delete").

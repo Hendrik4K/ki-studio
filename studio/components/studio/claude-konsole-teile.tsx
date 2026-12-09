@@ -58,38 +58,67 @@ function zusammenfassung(events: KonsoleEreignis[]) {
   return teile.join(" · ")
 }
 
+/** Claudes Stern in Ton-Orange; dreht sich langsam, solange Claude arbeitet (wie in der Desktop-App). */
+export function ClaudeStern({ laeuft = false, className = "" }: { laeuft?: boolean; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={`shrink-0 text-[var(--ck-ton,#d97757)] ${laeuft ? "motion-safe:animate-[spin_3s_linear_infinite]" : ""} ${className}`}>
+      {Array.from({ length: 8 }, (_, i) => (
+        <rect key={i} x="11" y="2" width="2" height="8" rx="1" fill="currentColor" transform={`rotate(${i * 45} 12 12)`} />
+      ))}
+    </svg>
+  )
+}
+
+function SchrittZeile({ event, laeuft }: { event: KonsoleEreignis; laeuft: boolean }) {
+  const [offen, setOffen] = useState(false)
+  const Symbol = SYMBOL[artVon(event)]
+  const lang = (event.detail?.length ?? 0) > 70 || event.detail?.includes("\n")
+  return (
+    <li className="min-w-0">
+      <button
+        type="button"
+        disabled={!lang}
+        aria-expanded={lang ? offen : undefined}
+        onClick={() => setOffen(!offen)}
+        className="group flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] transition-colors enabled:hover:bg-white/[0.04] focus-visible:outline-2 focus-visible:outline-[var(--ck-ton,#d97757)] disabled:cursor-default"
+      >
+        {laeuft
+          ? <Loader2 aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin" />
+          : <Symbol aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
+        <span className="shrink-0 font-medium text-foreground/90">{event.werkzeug ?? event.text}</span>
+        {event.detail && <span title={event.detail} className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground">{event.detail}</span>}
+        {lang && <ChevronRight aria-hidden="true" className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${offen ? "rotate-90" : ""}`} />}
+      </button>
+      {offen && event.detail && (
+        <pre className="mt-1 mb-1.5 ml-7 max-h-60 overflow-auto rounded-lg border border-white/[0.08] bg-black/25 px-3 py-2 font-mono text-[12px] leading-5 break-all whitespace-pre-wrap text-foreground/85">{event.detail}</pre>
+      )}
+    </li>
+  )
+}
+
+/** Werkzeugaufrufe wie im Code-Tab der Desktop-App: eine Zusammenfassungszeile, aufklappbar zu einzelnen Zeilen. */
 export function SchrittGruppe({ events, aktiv }: { events: KonsoleEreignis[]; aktiv: boolean }) {
   const [offen, setOffen] = useState(false)
+  const letzter = events.at(-1)
   return (
-    <div className="text-sm">
+    <div className="-mx-1.5 leading-5">
       <button
         type="button"
         aria-expanded={offen}
         onClick={() => setOffen(!offen)}
-        className="flex items-center gap-1.5 rounded-md py-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-white/60"
+        className="flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[13px] text-muted-foreground transition-colors hover:bg-white/[0.04] hover:text-foreground focus-visible:outline-2 focus-visible:outline-[var(--ck-ton,#d97757)]"
       >
-        {aktiv && <Loader2 aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />}
-        <span>{zusammenfassung(events)}</span>
-        {offen ? <ChevronDown aria-hidden="true" className="size-3.5" /> : <ChevronRight aria-hidden="true" className="size-3.5" />}
+        {aktiv && <ClaudeStern laeuft className="size-3.5" />}
+        <span className="truncate">{zusammenfassung(events)}</span>
+        <ChevronRight aria-hidden="true" className={`size-3.5 shrink-0 transition-transform ${offen ? "rotate-90" : ""}`} />
       </button>
-      {offen && (
-        <ol className="mt-1 space-y-1 border-l border-white/10 pl-3">
-          {events.map((event, i) => {
-            const Symbol = SYMBOL[artVon(event)]
-            return (
-              <li key={i} className="flex min-w-0 items-start gap-2 text-xs text-muted-foreground">
-                <Symbol aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-                <span className="shrink-0">{event.werkzeug ?? event.text}</span>
-                {event.detail && (
-                  <code title={event.detail} className="min-w-0 truncate font-mono text-[0.95em] text-foreground/80">
-                    {event.detail}
-                  </code>
-                )}
-              </li>
-            )
-          })}
+      {offen ? (
+        <ol className="mt-0.5 space-y-px">
+          {events.map((event, i) => <SchrittZeile key={i} event={event} laeuft={aktiv && i === events.length - 1} />)}
         </ol>
-      )}
+      ) : aktiv && letzter ? (
+        <ol className="mt-0.5"><SchrittZeile event={letzter} laeuft /></ol>
+      ) : null}
     </div>
   )
 }
@@ -120,7 +149,7 @@ export function bloecke(events: KonsoleEreignis[]): Block[] {
 
 function Karte({ symbol, titel, children }: { symbol: ReactNode; titel: string; children: ReactNode }) {
   return (
-    <section role="alert" className="rounded-xl border border-white/15 bg-white/[0.04] p-4 text-sm shadow-lg">
+    <section role="alert" className="rounded-2xl border border-white/10 bg-[var(--ck-feld,#30302e)] p-4 text-sm shadow-[0_4px_24px_rgba(0,0,0,0.25)]">
       <h2 className="mb-3 flex items-center gap-2 font-medium">
         {symbol}
         {titel}
@@ -242,12 +271,12 @@ export function FreigabeKarte({
 }) {
   return (
     <Karte symbol={<ShieldQuestion aria-hidden="true" className="size-4 text-amber-300" />} titel={`Claude möchte ${item.werkzeug} verwenden`}>
-      <pre className="max-h-48 overflow-auto rounded-lg bg-black/30 p-2 font-mono text-xs break-all whitespace-pre-wrap">{item.befehl}</pre>
+      <pre className="max-h-48 overflow-auto rounded-lg border border-white/[0.08] bg-black/25 px-3 py-2 font-mono text-xs leading-5 break-all whitespace-pre-wrap">{item.befehl}</pre>
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onEntscheidung(false)}>
           Ablehnen
         </Button>
-        <Button variant="outline" size="sm" disabled={disabled} onClick={() => onEntscheidung(true)}>
+        <Button size="sm" className="bg-[var(--ck-ton,#d97757)] text-white hover:bg-[var(--ck-ton-hell,#e38b6d)]" disabled={disabled} onClick={() => onEntscheidung(true)}>
           Einmal erlauben
         </Button>
       </div>
@@ -296,9 +325,9 @@ export function KleineWahl({
 
 export function Abschnitt({ titel, rechts, children }: { titel: string; rechts?: ReactNode; children: ReactNode }) {
   return (
-    <section className="border-b border-white/10 py-4 first:pt-1 last:border-b-0">
+    <section className="border-b border-white/[0.06] py-4 first:pt-1 last:border-b-0">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-xs font-medium text-muted-foreground">{titel}</h2>
+        <h2 className="text-[11px] font-medium tracking-wide text-muted-foreground">{titel}</h2>
         {rechts}
       </div>
       {children}
