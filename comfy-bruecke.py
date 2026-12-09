@@ -3461,6 +3461,8 @@ SHOT_MISCHUNG_HAAR = ("Her hair is real human hair, smoothly combed back into a 
 SHOT_MISCHUNG_REF_SEHRENG = (0.0, 0.0, 0.06)   # Fotomodell-Gesicht für „Gesicht vorne“: Haar bis Kinn
 SHOT_MISCHUNG_REF_ENG = (0.1, 0.03, 0.18)      # … für Gesicht 35°
 SHOT_MISCHUNG_VORNE_FREI = (0.15, 0.0, 0.35)   # „Gesicht vorne“ freigestellt: Kopf mit Hals, ab dem Hals ausgeblendet
+SHOT_MISCHUNG_REF_HALS = (0.35, 0.15, 0.9)     # für die Kette: seitlich, über und unter dem Hals – mit dem ganzen Bild
+                                               # übernahm die KI dessen Porträt-Ausschnitt (Test 09.12.2026)
 SHOT_MISCHUNG_LISTE = os.path.join(OUTPUT_DIR, "studio", "shot-mischung.json")  # Bilder, die schon Mischung sind
 
 
@@ -3550,6 +3552,14 @@ def kopf_rahmen(kopf, rand):
     links, oben, rechts, hals = kopf
     b, hoehe = rechts - links, hals - oben
     return (max(0.0, links - rand[0] * b), max(0.0, oben - rand[1] * hoehe),
+            min(1.0, rechts + rand[0] * b), min(1.0, hals + rand[2] * hoehe))
+
+
+def hals_rahmen(kopf, rand):
+    """Ausschnitt um den Hals (Anteile): seitlich wie kopf_rahmen, oben und unten vom Hals aus in Kopfhöhen."""
+    links, oben, rechts, hals = kopf
+    b, hoehe = rechts - links, hals - oben
+    return (max(0.0, links - rand[0] * b), max(0.0, hals - rand[1] * hoehe),
             min(1.0, rechts + rand[0] * b), min(1.0, hals + rand[2] * hoehe))
 
 
@@ -3739,7 +3749,8 @@ def run_shot_blatt(job, shots, figur, titel):
                 modell = {"voll": voll,
                           "eng": shot_ausschnitt(voll, kopf_rahmen(kopf, SHOT_MISCHUNG_REF_ENG), "fotomodell-eng"),
                           "sehreng": shot_ausschnitt(voll, kopf_rahmen(kopf, SHOT_MISCHUNG_REF_SEHRENG),
-                                                     "fotomodell-sehreng", 700)}
+                                                     "fotomodell-sehreng", 700),
+                          "hals": shot_ausschnitt(voll, hals_rahmen(kopf, SHOT_MISCHUNG_REF_HALS), "fotomodell-hals")}
                 if job["id"] in canceled:
                     state["status"] = "canceled"
                     return
@@ -3753,10 +3764,11 @@ def run_shot_blatt(job, shots, figur, titel):
                         # auf 1024 px bringen – ein zweiter Zuschnitt ließ nur Stirn und Augen übrig (08.12.2026)
                         veredeln["source_image_url"] = pattern_link(shot_ausschnitt(
                             s["bild"], (0.0, 0.0, 1.0, 1.0), "gesicht-vorne-eng", 1024))
-                    # Gesichter bekommen den Kopf des Fotomodells, alles andere das ganze Bild – Kette und Hand
-                    # sehen dort auch Anhänger und Haut (09.12.2026)
-                    ref = (modell["sehreng"] if ist_vorne else
-                           modell["eng"] if s["art"] == "gesicht" else modell["voll"])
+                    # ganze Figur und Schuhe: das ganze Fotomodell; die Kette: der Hals mit dem S-Anhänger;
+                    # sonst der Kopf (09.12.2026)
+                    kette = SHOT_MISCHUNG_DETAIL.get(str(s.get("name") or "").strip().lower()) == "necklace"
+                    ref = (modell["sehreng"] if ist_vorne else modell["voll"] if s["art"] in ("ganz", "fuesse")
+                           else modell["hals"] if kette else modell["eng"])
                     veredeln["reference_image_urls"] = [pattern_link(ref)]
                     if s["art"] == "gesicht" and not ist_vorne:
                         veredeln["naehe"] = "locker"  # etwas weiter weg vom Render: keine Haarkante, keine Kieferfalte
