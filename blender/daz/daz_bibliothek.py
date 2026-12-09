@@ -26,7 +26,11 @@ TYP = re.compile(rb'"type"\s*:\s*"([a-z_]+)"')
 # Hausregel: geschmackvoll – Unterwäsche, Bikini und Anatomie-Teile werden nicht angeboten
 # Spitzen-Unterwäsche (JMR Susane, SITB Bra) ist seit 20.11.2026 wieder da (Hendrik): Sie zählt nicht als Bedeckung
 # (daz_auftrag.py), eine Figur nur in Unterwäsche liegt im Studio unter dem FSK-18-Sticker.
-TABU = ("bikini", "/g9 base bra", "base briefs", "anatomical", "/anatomy/", "gens", "nipple",
+# Seit 09.12.2026 (Hendrik): Bikini, G9 Base Bra und Base Briefs (FSK18_TEILE) werden mit „fsk18“ markiert statt
+# weggelassen – das Studio zeigt sie nur bei ausgeschaltetem FSK-18-Schutz, mit festem Schutz (kiste, Professor-Fassung)
+# schickt der Server sie gar nicht erst (app/api/goldener-workflow).
+FSK18_TEILE = ("bikini", "/g9 base bra", "base briefs")
+TABU = ("anatomical", "/anatomy/", "gens", "nipple",
         # durchsichtige Material-Varianten („Opacity“) und „!Full Load“-Sets (alle Teile auf einmal) nicht anbieten
         "opacity", "!full load")
 # Teilposen und gespiegelte Posen bleiben in der Liste, aber in eigenen Gruppen
@@ -240,6 +244,8 @@ def lesen(wurzel):
                 continue
             pfad = os.path.join(ordner, datei)
             eintrag = {"id": rel, "name": schoen(datei[:-4]), "ordner": wurzel, "bild": bild_von(pfad)}
+            if any(t in klein for t in FSK18_TEILE):
+                eintrag["fsk18"] = True
             teile = rel.split("/")
             if "/characters/" in klein:
                 if len(teile) == 4 and typ_von(pfad) in ("character", "figure", "scene_subset", "scene"):

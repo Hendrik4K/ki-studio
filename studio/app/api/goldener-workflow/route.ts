@@ -152,6 +152,13 @@ async function bibliothek(neu: boolean) {
     string,
     unknown
   >
+  // bikini, base bra, base briefs („fsk18“, daz_bibliothek.py): never with the protection fixed
+  if (SCHUTZ_FEST)
+    for (const [art, liste] of Object.entries(daten))
+      if (Array.isArray(liste))
+        daten[art] = (liste as Record<string, unknown>[]).filter(
+          (e) => e?.fsk18 !== true
+        )
   // pictures go through this route: the browser never gets a path it could open itself
   for (const liste of Object.values(daten))
     if (Array.isArray(liste))

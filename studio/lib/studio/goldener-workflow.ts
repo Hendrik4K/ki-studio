@@ -22,6 +22,8 @@ export type GwEintrag = {
   varianten?: GwVariante[]
   /** a figure with a bought HD level: its file (see daz_hd.py) */
   hd?: string
+  /** bikini, base bra, base briefs (09.12.2026): offered only while the FSK-18 protection is off */
+  fsk18?: boolean
   /** a piece of clothing: its suggested layer 0–4 (daz_bibliothek.schicht_vorschlag) – 0 underwear,
       1 tight, 2 normal, 3 over it, 4 outside/accessories */
   schicht?: number
