@@ -16,6 +16,7 @@ Aufgebaut habe ich es während meines Studiums, damit andere es nutzen können. 
 <summary><b>⚡ FLUX 3 Klein</b> · Black Forest Labs · erzeugt und bearbeitet · 8 GB VRAM</summary>
 <br>
 
+<p align="center"><img src="docs/demos/modelle/flux-3-klein.gif" width="100%" alt="FLUX 3 Klein: Download, Grafikkarte, Prompt, echtes Bild in 94 Sekunden, Bearbeiten auf den Mond, roter Panda, Papierfigur, Kegel, Fashion- und Charakter-Sheet, danach 124 eigene Ergebnisse auf der Bilderwand"></p>
 
 **FLUX 3 Klein** (Black Forest Labs) erschien im Oktober 2026. Wie viele Menschen daran gearbeitet haben, hat Black Forest Labs nicht veröffentlicht, einen technischen Bericht gibt es bisher nicht. Es ist vor allem zum **Bearbeiten** gebaut: Man schreibt eine Anweisung wie „setz das Motiv auf den Mond“, und das Modell ändert genau das. Es malt auch Bilder aus Text, bis 4 MP, und kann bis zu 10 Vorlagen zu einem Bild verbinden. Im Studio entstehen damit auch Fashion- und Charakter-Sheets.
 
@@ -37,6 +38,7 @@ Damit du dieselben Bilder auf deiner Grafikkarte erzeugen kannst, brauchst du **
 <summary><b>📸 Krea 2 Turbo</b> · Krea · Fotos, die echt aussehen · 13 GB VRAM</summary>
 <br>
 
+<p align="center"><img src="docs/demos/modelle/krea2-turbo.gif" width="100%" alt="Krea 2 Turbo: Download, Grafikkarte, Prompt, Surferin in 118 Sekunden, 14 Themen von Essen bis Sport, danach 177 eigene Ergebnisse auf der Bilderwand"></p>
 
 **Krea 2 Turbo** (Krea) erschien im Juni 2026. Auf dem technischen Bericht stehen 17 Menschen aus dem Forschungsteam von Krea. Das Modell wurde von Grund auf neu trainiert. Wie lange das Training gedauert hat, hat Krea nicht veröffentlicht. Es erzeugt Bilder bis 2 MP und ist besonders stark bei Fotorealismus (Haut, Licht, Essen) und Stilvorlagen.
 
