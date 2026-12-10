@@ -18,6 +18,7 @@ import {
 
 import type { CardAction } from "@/components/studio/generation-card"
 import { ReuseButton } from "@/components/studio/reuse-button"
+import { LizenzFahne } from "@/components/studio/lizenz-fahne"
 import { FadeScroll } from "@/components/studio/fade-scroll"
 import { Button } from "@/components/ui/button"
 import { loadResultInfo, showResultInFolder } from "@/generation/actions"
@@ -49,6 +50,8 @@ export interface GenerationDetail {
   location?: string
   /** Has a transparent background (a cut-out): shown on a checkerboard. */
   transparent?: boolean
+  /** rote Fahne: „Nicht weitergeben/veröffentlichen – Lizenz: …“ (eingeschränktes Modell) */
+  lizenz?: string
 }
 
 export interface GenerationDetailRow {
@@ -121,6 +124,12 @@ function defaultRows(
 ): GenerationDetailRow[] {
   const rows: GenerationDetailRow[] = []
   if (g.model) rows.push({ id: "model", label: "Modell", value: g.model })
+  if (g.lizenz)
+    rows.push({
+      id: "lizenz",
+      label: "Lizenz",
+      value: <span className="text-red-400">{g.lizenz}</span>,
+    })
   rows.push({
     id: "type",
     label: "Art",
@@ -231,8 +240,12 @@ export function GenerationDetailModal({
   // the duration goes up to the generation's own rows, the seed to the top of the file's
   const duration = info?.find((row) => row.label === "Dauer")?.wert
   const seed = info?.find((row) => row.label === "Seed")
+  // „Lizenz“ steht schon oben (rote Fahne), wenn das Studio sie kennt
   const fileRows = (info ?? []).filter(
-    (row) => row.label !== "Dauer" && row.label !== "Seed"
+    (row) =>
+      row.label !== "Dauer" &&
+      row.label !== "Seed" &&
+      !(row.label === "Lizenz" && generation.lizenz)
   )
   const detailRows = rows ?? defaultRows(generation, !info?.length, duration)
   const openTab = () => window.open(generation.src, "_blank", "noopener")
@@ -356,6 +369,9 @@ export function GenerationDetailModal({
               its buttons docked right under it – folded, the prompt beside them */}
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 p-4 md:p-6">
             <div className="flex shrink-0 items-center gap-3">
+              {generation.lizenz ? (
+                <LizenzFahne text={generation.lizenz} />
+              ) : null}
               <span className="text-base font-bold">Generation</span>
               {closeButton}
             </div>

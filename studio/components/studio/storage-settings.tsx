@@ -36,6 +36,7 @@ import { areaGlyph, useStudioSymbols } from "@/lib/studio/studio-symbole"
 import { AppSymbolSection } from "./app-symbol-section"
 import { RamSection, type RamInfo } from "./ram-section"
 import { Fsk18Einstellung } from "./fsk18"
+import { LizenzFahne } from "./lizenz-fahne"
 import { type IconTileGradient } from "./icon-tile"
 import { AreaSymbolButton, ModelPictures } from "./symbol-picker"
 
@@ -61,6 +62,8 @@ type Place = {
   groesse_gb?: number
   /** a link with the folder's name on the desktop points here */
   schreibtisch?: boolean
+  /** Hochschul- oder Website-Ordner: Ergebnisse mit roter Fahne kommen hier nicht hinein (Brücke) */
+  weitergabe?: string | null
 }
 
 type StoredSettings = {
@@ -552,6 +555,12 @@ function PlaceRow({
               ? ` · ${place.frei_gb.toLocaleString("de-DE")} GB frei`
               : ""}
           </span>
+          {place.weitergabe ? (
+            <span className="flex items-center gap-1.5 text-xs text-red-400">
+              <LizenzFahne text={place.weitergabe} klein />
+              <span className="min-w-0">{place.weitergabe}</span>
+            </span>
+          ) : null}
         </div>
         {place.eigener ? (
           <button

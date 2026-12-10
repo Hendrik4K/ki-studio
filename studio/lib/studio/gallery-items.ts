@@ -3,6 +3,7 @@ import { MODELS } from "@/generation/catalog"
 import type { AssetLibraryItem } from "@/lib/studio/uploads"
 
 import type { RunRecord } from "./history"
+import { lizenzFahne } from "./lizenz-fahne"
 
 /** "local-tool-freistellen" → "freistellen", also for the tool on another AI model
     ("local-tool-hochskalieren~realesrgan" → "hochskalieren"); undefined for generators. */
@@ -26,6 +27,8 @@ export function isTransparentResult(
 /** One feed tile per result URL; a running or failed run is a single placeholder tile. */
 export function runToGalleryItems(run: RunRecord): GalleryItem[] {
   const tool = runTool(run.modelId)
+  // rote Fahne: nach dem Modell und dem, was die Brücke im Verlauf eingetragen hat
+  const lizenz = lizenzFahne(run.modelId, run.lizenz)
   const base = {
     runId: run.id,
     ...(run.projectId ? { projectId: run.projectId } : {}),
@@ -41,6 +44,7 @@ export function runToGalleryItems(run: RunRecord): GalleryItem[] {
     groupLabel: "",
     ...(tool ? { tool } : {}),
     ...(run.werkstatt ? { werkstatt: run.werkstatt } : {}),
+    ...(lizenz ? { lizenz } : {}),
   }
   if (run.status !== "completed") {
     return [

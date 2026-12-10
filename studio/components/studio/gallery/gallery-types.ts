@@ -28,6 +28,8 @@ export interface GalleryItem {
   werkstatt?: { titel: string; icon: string }
   /** Path of the saved file under Ergebnisse, when the bridge reported one. */
   location?: string
+  /** rote Fahne: „Nicht weitergeben/veröffentlichen – Lizenz: …“ (eingeschränktes Modell) */
+  lizenz?: string
   groupId: string
   groupLabel: string
 }

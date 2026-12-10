@@ -32,6 +32,9 @@ export interface RunRecord {
   createdAt: number
   /** Where each result lies under ~/ki-studio/Ergebnisse; filled in by the bridge, never stored. */
   savedAs?: string[]
+  /** rote Fahne: Kennungen eingeschränkter Modelle (lib/studio/eingeschraenkte-modelle.json), von der
+      Brücke eingetragen – das Ergebnis nicht weitergeben oder veröffentlichen */
+  lizenz?: string[]
 }
 
 /** Browser-local history from before the bridge kept it; moved over once, then cleared. */

@@ -130,6 +130,8 @@ import { WaveText } from "./wave-text"
 import { SettingsDialog, settingLabel } from "./settings-dialog"
 import { SeedFeld } from "./seed-feld"
 import { StaerkenFaecher } from "./staerken-faecher"
+import { LizenzFahne } from "./lizenz-fahne"
+import { lizenzFahne } from "@/lib/studio/lizenz-fahne"
 import { ModelIcon } from "./symbol-picker"
 import {
   WorkflowButton,
@@ -331,9 +333,12 @@ function modelCapabilities(model: ModelEntry): string[] {
 function CapabilityBubbles({ model }: { model: ModelEntry }) {
   const items = modelCapabilities(model)
   const dauer = modellDauer(model)
-  if (!items.length && !dauer) return null
+  // rote Fahne: eingeschränkte Lizenz – nur ein Hinweis, das Modell bleibt wählbar
+  const fahne = lizenzFahne(model.id)
+  if (!items.length && !dauer && !fahne) return null
   return (
     <span className="mt-1.5 flex max-w-80 flex-wrap items-center gap-1">
+      {fahne ? <LizenzFahne text={fahne} klein /> : null}
       {items.map((item) => (
         <span
           key={item}

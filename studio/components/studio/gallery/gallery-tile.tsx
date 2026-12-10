@@ -42,6 +42,7 @@ import { ModelPictureTile } from "../symbol-picker"
 import { TOOL_ICONS } from "../tool-bar"
 import { EntryIcon } from "../workshop-entries"
 import { VideoBadge } from "../video-badge"
+import { LizenzFahne } from "../lizenz-fahne"
 import type { TileRect } from "./justified-engine"
 import type { GalleryItem, LoadTier } from "./gallery-types"
 import { isLocalFile } from "@/lib/studio/helfer"
@@ -97,6 +98,7 @@ export function detailOf(item: GalleryItem): GenerationDetail {
     settings: item.settings,
     location: item.location,
     transparent: isTransparentResult(item),
+    lizenz: item.lizenz,
   }
 }
 
@@ -483,6 +485,13 @@ function GalleryTileComponent({
           <span
             aria-hidden
             className="pointer-events-none absolute inset-0 z-[2] rounded-[inherit] shadow-[inset_0_0_0_3px_var(--primary)]"
+          />
+        ) : null}
+        {item.lizenz && item.status === "ready" ? (
+          // rote Fahne (eingeschränkte Lizenz): oben links über dem Bild, der Grund im Tooltip – kein Wasserzeichen
+          <LizenzFahne
+            text={item.lizenz}
+            className="absolute top-2 left-2 z-[3]"
           />
         ) : null}
         {item.werkstatt ? (
