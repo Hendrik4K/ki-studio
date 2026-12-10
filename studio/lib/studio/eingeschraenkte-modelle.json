@@ -1,0 +1,62 @@
+{
+  "zweck": "Die EINE Liste der Modelle mit Lizenz-Einschränkung (rote Fahne). Gelesen vom Studio (lib/studio/lizenz-fahne.ts) und von der Brücke, der Code-Werkstatt und den Skripten (lizenz_fahne.py). Keine Sperre: die Modelle bleiben für lokale Tests nutzbar, ihre Ergebnisse werden nur markiert und bei Hochschul- oder Website-Ausgaben ausgelassen.",
+  "stand": "2026-12-10",
+  "fahne": "Nicht weitergeben/veröffentlichen – Lizenz: {grund}",
+  "weitergabe_ordner": [
+    "hochschul",
+    "professor",
+    "praktikum",
+    "dozent",
+    "abgabe",
+    "website",
+    "webseite",
+    "homepage",
+    "public_html"
+  ],
+  "modelle": [
+    {
+      "kennung": "minimax-h3-video",
+      "name": "MiniMax H3 Video",
+      "grund": "MiniMax-Lizenz schließt EU, UK, Südkorea und USA aus",
+      "regionen": ["EU", "UK", "Südkorea", "USA"],
+      "bedingung": "In den genannten Regionen nicht erlaubt; nur lokaler Labor-Test, Ergebnisse nicht weitergeben.",
+      "quelle": "Faktenblatt KI-Modelle Hendrik4K (PC: Desktop/AI Coding/Projekte/Professor – Material/Faktenblatt-KI-Modelle-Hendrik4K.md), Auftrag vom 10.12.2026",
+      "studio_modelle": ["labor-minimax-h3"],
+      "dateien": ["minimax_h3_fl2va", "minimax_h3_fl2v_turbo", "minimax_h3_video_vae", "minimax_h3_audio_vae"],
+      "namen": ["minimax_h3", "minimax-h3"]
+    },
+    {
+      "kennung": "minimax-h3-image",
+      "name": "MiniMax H3 Image",
+      "grund": "MiniMax-Lizenz schließt EU, UK, Südkorea und USA aus",
+      "regionen": ["EU", "UK", "Südkorea", "USA"],
+      "bedingung": "In den genannten Regionen nicht erlaubt; nur lokaler Labor-Test, Ergebnisse nicht weitergeben.",
+      "quelle": "Faktenblatt KI-Modelle Hendrik4K (PC: Desktop/AI Coding/Projekte/Professor – Material/Faktenblatt-KI-Modelle-Hendrik4K.md), Auftrag vom 10.12.2026",
+      "studio_modelle": [],
+      "dateien": ["minimax_h3_image"],
+      "namen": ["minimax_h3", "minimax-h3"]
+    },
+    {
+      "kennung": "qwen-image-2.1",
+      "name": "Qwen-Image 2.1 Turbo",
+      "grund": "nur Forschung/Evaluation (Qwen Research License)",
+      "regionen": [],
+      "bedingung": "Nur für Forschung und Evaluation; keine Veröffentlichung oder Weitergabe der Ergebnisse.",
+      "quelle": "Faktenblatt KI-Modelle Hendrik4K (PC: Desktop/AI Coding/Projekte/Professor – Material/Faktenblatt-KI-Modelle-Hendrik4K.md), Auftrag vom 10.12.2026; Modellbeschreibung im Studio („Qwen Research License“)",
+      "studio_modelle": ["local-qwen-image-2.1", "local-tool-bearbeiten~qwen21"],
+      "dateien": ["qwen_image_2.1_"],
+      "namen": ["qwen21", "qwen-image-2.1", "qwen_image_2.1", "qwen-image 2.1", "qwen image 2.1"]
+    },
+    {
+      "kennung": "4x-ultrasharp-v2",
+      "name": "4x-UltraSharp V2",
+      "grund": "CC BY-NC-SA (nicht kommerziell, nur mit Namensnennung und unter gleichen Bedingungen)",
+      "regionen": [],
+      "bedingung": "Keine kommerzielle Nutzung; Weitergabe nur mit Namensnennung und unter derselben Lizenz.",
+      "quelle": "Faktenblatt KI-Modelle Hendrik4K (PC: Desktop/AI Coding/Projekte/Professor – Material/Faktenblatt-KI-Modelle-Hendrik4K.md), Auftrag vom 10.12.2026",
+      "studio_modelle": ["local-tool-hochskalieren", "labor-tool-hochskalieren"],
+      "dateien": ["4x-ultrasharpv2"],
+      "namen": ["ultrasharp"]
+    }
+  ]
+}
