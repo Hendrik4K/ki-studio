@@ -1520,6 +1520,8 @@ export function StudioTemplate({
                   String(r.settings.preset ?? "Website") !== codeKind
                 )
             )
+            // Demo-Videos (settings.demo) ganz unten, nicht zwischen den eigenen (Hendrik 10.12.2026)
+            .sort((a, b) => Number(a.settings.demo === true) - Number(b.settings.demo === true))
             .flatMap(runToGalleryItems)
         : [],
     [runs.records, workspace, activeTool, onlyMade, codeKind, model.id]
