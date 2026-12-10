@@ -105,7 +105,7 @@ type StageMode = {
   caption?: string
 }
 
-/** Examples of the styles (public/beispiele/stile/<tool>/<style>-1.webp …), made with FLUX 3 Klein
+/** Examples of the styles (beispiele/stile/<tool>/<style>-1.webp …, local only: ~/ki-studio/Lokale-Vorschau), made with FLUX 3 Klein
     from the same three pictures, so only the style differs (21.11.2026). `order` picks the inputs. */
 const STILE = "/beispiele/stile"
 const CHARAKTER_EINGANG = [
@@ -411,6 +411,10 @@ function FadeImg({ src, className }: { src: string; className: string }) {
         aria-hidden
         draggable={false}
         onAnimationEnd={() => setBefore(null)}
+        // Beispiele von Modellen mit Umsatzgrenze liegen nur lokal (app/api/lokale-vorschau): fehlt eines, leer statt kaputt
+        onError={(event) => {
+          event.currentTarget.style.visibility = "hidden"
+        }}
         className={cn(
           className,
           before && "animate-in duration-500 fade-in motion-reduce:animate-none"

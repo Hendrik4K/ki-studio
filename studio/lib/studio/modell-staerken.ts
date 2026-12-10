@@ -1,11 +1,12 @@
 /** Stärken-Fächer im Modell-Menü: je Bildmodell eine Handvoll Beispielbilder aus dem Dauerlauf
-    (30.11.–01.12.2026, Hendriks Auswahl). Die Bilder liegen fest in `public/modell-staerken/<ordner>/`,
-    die Liste mit Titeln in `public/modell-staerken/staerken.json`. Alles ausgesuchte, bekleidete Motive
+    (30.11.–01.12.2026, Hendriks Auswahl). Bilder und Liste (`staerken.json`) liegen seit 10.12.2026 nur
+    lokal unter `~/ki-studio/Lokale-Vorschau/modell-staerken/` (nicht im Repo, Lizenzen mit Umsatzgrenze) und
+    kommen über `/modell-staerken/*` → app/api/lokale-vorschau. Ohne den Ordner gibt es keinen Fächer. Alles ausgesuchte, bekleidete Motive
     ohne Markenbezug – deshalb ohne FSK-18-Hülle. */
 
 export type StaerkenBild = { datei: string; titel: string }
 
-/** Modell-ID aus dem Katalog → Ordner unter public/modell-staerken. Modelle ohne Eintrag zeigen keinen Fächer. */
+/** Modell-ID aus dem Katalog → Ordner unter Lokale-Vorschau/modell-staerken. Modelle ohne Eintrag zeigen keinen Fächer. */
 export const STAERKEN_ORDNER: Readonly<Record<string, string>> = {
   "local-krea-2": "krea-2",
   "local-z-image-turbo": "z-image",

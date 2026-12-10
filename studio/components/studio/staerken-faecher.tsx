@@ -139,6 +139,10 @@ export function StaerkenFaecher({ modelId }: { modelId: string }) {
               title={bild.titel}
               loading="lazy"
               draggable={false}
+              // die Bilder liegen nur lokal (app/api/lokale-vorschau): fehlt eines, nicht als schwarzes Feld zeigen
+              onError={(event) => {
+                event.currentTarget.style.display = "none"
+              }}
               className="block h-11 w-auto max-w-16 rounded-[3px] border-2 border-white object-cover shadow-[0_2px_6px_rgba(0,0,0,0.55)] animate-in fade-in duration-700"
             />
           </span>
