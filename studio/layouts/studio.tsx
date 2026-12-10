@@ -1501,7 +1501,9 @@ export function StudioTemplate({
                 // not what the workflows made (Hendrik 21.11.2026)
                 !r.werkstatt &&
                 r.surface === workspace.surface &&
-                machineOf(r.modelId) === workspace.machine &&
+                (machineOf(r.modelId) === workspace.machine ||
+                  // Ausnahme: Demo-Videos von kiste auch auf „Dieser PC“ zeigen (Hendrik 10.12.2026)
+                  (r.settings.demo === true && workspace.machine === "local")) &&
                 // Vivix: „Video W1.2“ und „Avatar A1“ zeigen je nur ihre eigenen Videos (Hendrik 08.12.2026)
                 (workspace.machine !== "vivix" || r.modelId === model.id) &&
                 // A tool's tab shows only what that tool made; "Bild erzeugen" and "Bild
