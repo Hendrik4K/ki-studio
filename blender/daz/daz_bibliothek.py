@@ -403,7 +403,10 @@ def fremde_raeume():
                 daten = json.load(fh)
         zimmer = daten.get("zimmer", [])
         for z in zimmer:
-            z["bild"] = z.get("bild") if z.get("bild") and os.path.isfile(z["bild"]) else None
+            # die Karte trägt den Pfad des Rechners, der sie geschrieben hat (PC: /home/hendrik/…) – auf kiste
+            # (hendrik4k) liegt dasselbe Bild unter dem eigenen ki-studio (10.12.2026, sonst fehlte es dort)
+            bild = re.sub(r"^/home/[^/]+/ki-studio/", os.path.expanduser("~/ki-studio/"), z.get("bild") or "")
+            z["bild"] = bild if bild and os.path.isfile(bild) else None
         raeume.append({"id": "fremd/" + datei, "name": r.get("name") or datei[:-5], "ordner": "",
                        "bild": next((z["bild"] for z in zimmer if z.get("bild")), None), "fremd": True,
                        **({"bereit": True, "blend": blend, "zimmer": zimmer, "lampen": daten.get("lampen", []),

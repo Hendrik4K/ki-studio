@@ -100,14 +100,16 @@ wenn kiste gerade nichts rechnet. Die letzten drei Fassungen bleiben. Die Skript
 venv und die Modelle nicht. Timer: `ki-kiste-abgleich.timer` (stündlich,
 nur wenn sich HEAD geändert hat). Vor einem Commit: `--quelle <vorbereiteter Ordner>`.
 
-**Eine Quelle (seit 09.12.2026, Hendriks Ja):** GitHub `main` ist der einzige Code-Stand. Der Timer ist auf dem PC
-eingerichtet (`systemctl --user link kiste/systemd-hier/ki-kiste-abgleich.{service,timer}`, Timer aktiv).
-- Der Kiste-Chat baut keine eigenen Fassungen mehr und schaltet `current` nicht selbst um. Code-Änderungen auf kiste
-  committet er im Repo `~/Desktop/AI Coding/KI-Studio-Portfolio/ki-studio` und gibt sie per Git weiter (Push auf einen
-  Zweig `kiste/<thema>` oder Bundle in `notizen/von-kiste/`). Der PC führt sie mit `git merge` zusammen, nie per
-  Cherry-Pick oder Abschreiben (sonst entstehen doppelte Commits und die Linien laufen auseinander).
-- Vor eigener Arbeit zieht der Kiste-Chat sein Repo auf `origin/main` nach (`git pull --ff-only`).
-- Live-Änderungen auf kiste (Brücke, Dienste) erst committen, sonst überschreibt der nächste Abgleich sie.
+**Eine Quelle, entwickelt wird auf kiste (seit 10.12.2026, Hendriks Ja):** GitHub `main` ist der einzige Code-Stand.
+Studio-Entwicklung und Bild/Video-Arbeit laufen auf kiste (48 GB); der PC behält Dateien und fertige Projekte.
+- Auf kiste ist GitHub angemeldet (`~/.local/bin/gh`, Konto Hendrik4K, `gh auth setup-git`). Der Kiste-Chat arbeitet im
+  Repo `~/Desktop/AI Coding/KI-Studio-Portfolio/ki-studio`: vorher `git pull --ff-only`, kleine Commits, Push nach `main`.
+- Gebaut wird auf kiste selbst (Node unter `~/.local/opt/node-*`, Bauskripte in `~/ki-studio-app/bau/`), mit Sicherung
+  und Rückweg wie bisher, nicht während kiste rechnet.
+- Der PC holt nur noch: `git pull --ff-only` in `~/ki-studio` vor eigener Arbeit. Der Timer `ki-kiste-abgleich` (PC → kiste)
+  ist abgeschaltet; `kiste-abgleich.sh` nur noch von Hand, falls kiste einmal vom PC aus neu aufgesetzt werden muss.
+- Zusammenführen immer mit `git merge` oder `pull`, nie per Cherry-Pick oder Abschreiben (sonst doppelte Commits).
+- Live-Änderungen auf kiste (Brücke, Dienste) sofort committen und pushen.
 
 ## Nützlich
 
