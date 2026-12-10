@@ -4,6 +4,22 @@ Die Modelldateien selbst (rund 200 GB) liegen nicht im Repo. Diese Liste nennt j
 auf dem Original-PC – zum Wiederherstellen dieselben Dateien (Name und Ordner) neu herunterladen, meist von Hugging Face.
 Die Sprachmodelle (Code & Sprache) kommen über `ollama pull`, siehe umgebungen/system.txt.
 
+## Lizenz-Einschränkungen (rote Fahne, seit 10.12.2026)
+
+Einige Modelle dürfen nur lokal ausprobiert werden: MiniMax H3 Video und H3 Image (Lizenz schließt EU, UK, Südkorea
+und USA aus), Qwen-Image 2.1 Turbo (nur Forschung/Evaluation) und 4x-UltraSharp V2 (CC BY-NC-SA). Die Liste mit
+Kennung, Grund, Regionen/Bedingung und Quelle steht nur in `studio/lib/studio/eingeschraenkte-modelle.json`.
+Keine Sperre: Ergebnisse bekommen eine rote Fahne (Studio), das Feld „Lizenz-Fahne“ in den Datei-Metadaten und
+„lizenz“ im Verlauf; Hochschul- und Website-Ausgaben lassen sie standardmäßig aus
+(`python3 -I lizenz_fahne.py pruefen|kopieren …`).
+
+Internet beim lokalen Lauf (geprüft 10.12.2026 auf kiste, Quelltext und Verbindungen): Die ComfyUI-Knoten dieser
+Modelle (MiniMax H3, Qwen-Image 2.1, Upscale-Modell-Loader) laden nur lokale Dateien; die Tokenizer kommen aus
+ComfyUIs eigenem Ordner, es gibt keine Hugging-Face-Abfrage, keinen Lizenz-Check und keine Telemetrie in diesen
+Knoten. ComfyUI setzt selbst `HF_HUB_DISABLE_TELEMETRY=1` und `DO_NOT_TRACK=1`; der kopflose H3-Image-Lauf der
+Portfolio-Automatik läuft zusätzlich mit `HF_HUB_OFFLINE=1`. Nicht abgeschaltet: ComfyUIs Schalter `--offline`
+(sperrt Partner-/API-Knoten und das Internet für die ComfyUI-Oberfläche) ist im Dienst `ki-comfyui` nicht gesetzt.
+
 ## 3D
 
 | Modell | Datei auf dem PC |

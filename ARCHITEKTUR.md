@@ -142,6 +142,7 @@ Die Weiche ist `Handler.do_GET` / `do_POST` (lange `if path == …`-Ketten; fest
 | Leinwand-Bausteine und fertige Abläufe | `studio/lib/studio/fashion-flow.ts` (`BLOCK_KINDS`, `STUDIO_PRESETS`, `RETIRED_BLOCKS`) |
 | Bildgrößen | Brücke: `WAN_SIZES`, `WAN14_SIZES`, `LTX25_SIZES`, `TOOL_SIZES`; Studio: `VIDEO_SIZES` in `studio-prompt-box.tsx` |
 | Speichergrenzen (RAM/VRAM) | Brücke: `RAM_EMPFOHLEN`, `KISTE_BEDARF_GB`, `RAM_FREE_GB`, `COMFY_IDLE_VRAM`, `MODELL_RAUM_RAM_GB` … |
+| Modelle mit Lizenz-Einschränkung (rote Fahne) | nur `studio/lib/studio/eingeschraenkte-modelle.json`; gelesen von `studio/lib/studio/lizenz-fahne.ts` (Studio) und `lizenz_fahne.py` (Brücke, Code-Werkstatt, `forschung/portfolio.py`); auf kiste liegen beide Dateien als Kopie neben der Brücke |
 
 ## So kommt etwas Neues dazu
 
