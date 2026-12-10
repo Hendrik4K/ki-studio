@@ -83,12 +83,46 @@ def m(*teile):
     return os.path.join(MATERIAL, *teile)
 
 
+def _lizenz_fahne():
+    """lizenz_fahne.py aus dem Hauptordner (eine Liste für Studio, Brücke und Skripte) – None, wenn sie fehlt."""
+    import importlib.util
+    pfad = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lizenz_fahne.py")
+    if not os.path.isfile(pfad):
+        return None
+    spec = importlib.util.spec_from_file_location("lizenz_fahne", pfad)
+    modul = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modul)
+    return modul
+
+
+LIZENZ_FAHNE = _lizenz_fahne()
+# Das Portfolio ist eine Hochschul-Ausgabe: Ergebnisse mit roter Fahne (eingeschränkte Lizenz) bleiben draußen,
+# außer PORTFOLIO_MIT_MARKIERTEN=1 ist gesetzt (dann nur eine Warnung).
+MIT_MARKIERTEN = os.environ.get("PORTFOLIO_MIT_MARKIERTEN") == "1"
+
+
+def darf_hinein(quelle):
+    if not LIZENZ_FAHNE:
+        return True
+    treffer, beleg = LIZENZ_FAHNE.fuer_datei(quelle)
+    if not treffer:
+        return True
+    text = f"{quelle}: {LIZENZ_FAHNE.fahnen_text(treffer)} [{beleg}]"
+    print(("WARNUNG trotz roter Fahne übernommen – " if MIT_MARKIERTEN else "AUSGELASSEN (rote Fahne) – ") + text,
+          file=sys.stderr)
+    return MIT_MARKIERTEN
+
+
 def jpg(quelle, ziel, breite=1400):
     """Als JPEG verkleinert ablegen – hält das PDF schlank."""
+    if not darf_hinein(quelle):
+        return
     subprocess.run(["magick", quelle, "-resize", f"{breite}x{breite}>", "-quality", "86", ziel], check=True)
 
 
 def bilder_aus_video(video, ziel_muster, zeiten, breite=900):
+    if not darf_hinein(video):
+        return
     for i, t in enumerate(zeiten):
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(t), "-i", video, "-frames:v", "1",
                         "-vf", f"scale={breite}:-2", "-q:v", "3", ziel_muster % i], check=True)

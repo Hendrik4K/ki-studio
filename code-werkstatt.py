@@ -701,6 +701,15 @@ def schnell_check(root, liste):
             punkt(rel, "hoch", "Fehler", f"Datei fehlt: {ziel}",
                   f"{rel} verweist auf „{ziel}“, aber diese Datei gibt es im Ordner nicht. Der Link oder das Bild "
                   "funktioniert deshalb nicht.", f"Die Datei „{ziel}“ anlegen oder den Verweis korrigieren.")
+    # rote Fahne (10.12.2026): Bilder oder Videos aus Modellen mit eingeschränkter Lizenz gehören nicht auf eine Website
+    fahne = CFG.get("lizenz_fahne")
+    medien = [e["pfad"] for e in liste if e["pfad"].lower().endswith(fahne.MEDIEN)][:300] if fahne else []
+    for rel in medien:
+        treffer, beleg = fahne.fuer_datei(os.path.join(root, rel))
+        if treffer:
+            punkt(rel, "hoch", "Lizenz", "Ergebnis mit roter Fahne – nicht veröffentlichen",
+                  f"{fahne.fahnen_text(treffer)} (erkannt an: {beleg}). Diese Datei darf nicht auf eine Website.",
+                  "Die Datei aus dem Website-Ordner nehmen oder durch ein Ergebnis ohne Lizenz-Einschränkung ersetzen.")
     return punkte
 
 

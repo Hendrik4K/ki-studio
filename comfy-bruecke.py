@@ -4680,6 +4680,34 @@ def submit_code(model_path, body):
     return job_id
 
 
+# --- Rote Fahne (10.12.2026): Modelle mit Lizenz-Einschränkung (MiniMax H3, Qwen-Image 2.1, 4x-UltraSharp V2).
+# Die Liste steht an EINER Stelle (studio/lib/studio/eingeschraenkte-modelle.json, auf kiste als Kopie neben der
+# Brücke), gelesen von lizenz_fahne.py. Keine Sperre: Ergebnisse bekommen eine Markierung in Metadaten und Verlauf und
+# kommen nicht in Hochschul- oder Website-Ordner. Fehlt die Datei, läuft alles wie vorher, nur ohne Fahne.
+def _lizenz_fahne_laden():
+    pfad = os.path.join(STUDIO_DIR, "lizenz_fahne.py")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("lizenz_fahne", pfad)
+    modul = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modul)
+    return modul
+
+
+try:
+    lizenz_fahne = _lizenz_fahne_laden()
+    lizenz_fahne.liste()
+except Exception as err:  # noqa: BLE001 – ohne Fahne weiter, aber laut
+    print(f"[bruecke] Rote Fahne (lizenz_fahne.py) nicht geladen: {err}", flush=True)
+    lizenz_fahne = None
+
+
+def fahne_fuer_lauf(run):
+    """Kennungen der eingeschränkten Modelle eines Verlaufseintrags (nach seinem Studio-Modell) – [] ohne Fahne."""
+    if not lizenz_fahne or not isinstance(run, dict):
+        return []
+    return [e["kennung"] for e in lizenz_fahne.fuer_modell(run.get("modelId"))]
+
+
 # --- Code-Werkstatt (Bereich „Code“): Website-Ordner mit einem kleinen Code-Modell prüfen und ändern. Eigene Datei
 # code-werkstatt.py, damit hier wenig dazukommt. Auf der KI-Kiste (ki-kiste) seit 09.12.2026 auch (Hendriks Ja),
 # nur der Labor-Standort „kiste“ hat sie nicht.
@@ -4715,7 +4743,8 @@ try:
         code_werkstatt.einrichten(ollama=OLLAMA, ergebnisse=RESULTS_DIR, studio=STUDIO_DIR,
                                   einreihen=code_werkstatt_einreihen, austragen=code_werkstatt_austragen,
                                   grafik_frei=lambda: free_comfy_vram(),
-                                  zeigen=lambda pfad: show_in_file_manager(pfad, folder=True))
+                                  zeigen=lambda pfad: show_in_file_manager(pfad, folder=True),
+                                  lizenz_fahne=lizenz_fahne)
 except Exception as err:  # noqa: BLE001 – ein Fehler dort darf die Brücke nicht aufhalten
     print(f"[bruecke] Code-Werkstatt nicht geladen: {err}", flush=True)
     code_werkstatt = None
@@ -5295,6 +5324,14 @@ def change_state(body, rolle=None):
         for run in state["runs"]:  # wem ein Lauf gehört, bleibt – auch wenn ein anderes Fenster ihn zurückschreibt
             if isinstance(run, dict) and run.get("id") in alt_besitzer:
                 run["besitzer"] = alt_besitzer[run["id"]]
+        if lizenz_fahne:  # rote Fahne im Verlauf: Ergebnisse eingeschränkter Modelle tragen ihre Kennungen
+            for run in state["runs"]:
+                if isinstance(run, dict):
+                    kennungen = fahne_fuer_lauf(run)
+                    if kennungen:
+                        run["lizenz"] = kennungen
+                    else:
+                        run.pop("lizenz", None)
         state["runs"].sort(key=lambda r: r.get("createdAt") or 0, reverse=True)
         state["projects"] = merge_by_id(state["projects"], body.get("upsertProjects") or [], set(state["deletedProjects"]))
         write_json(DATA_FILE, state)
@@ -5479,7 +5516,9 @@ def place_info(kind):
             "anzeige": folder.replace(home, "~", 1) if folder.startswith(home) else folder,
             "standard": os.path.join(RESULTS_DIR, KIND_DIRS[kind]), "eigener": kind in places, "frei_gb": free,
             "groesse_gb": folder_size_gb(folder) if os.path.isdir(folder) else 0,
-            "schreibtisch": on_desktop(kind)}
+            "schreibtisch": on_desktop(kind),
+            # Hochschul- oder Website-Ordner: Ergebnisse mit roter Fahne lässt die Ablage dort aus
+            "weitergabe": lizenz_fahne.weitergabe_hinweis(folder) if lizenz_fahne else None}
 
 
 def relink_desktop(kind, old, new):
@@ -6123,6 +6162,8 @@ def result_paths(state):
         modell = str(run.get("modelId") or "").lower()
         if "vivix" in modell:  # mit API-Schlüssel gerechnet: auch unter KI-API, je Modell ein Ordner (Hendrik 08.12.)
             folders.append(os.path.join(API_DIR, "Avatar A1" if "a1" in modell else "Video W1.2"))
+        if fahne_fuer_lauf(run):  # rote Fahne: nie in einen Hochschul- oder Website-Ordner (eigener Speicherort)
+            folders = [f for f in folders if not lizenz_fahne.ist_weitergabe_ordner(f)]
         stamp = time.strftime("%Y-%m-%d %H-%M", time.localtime((run.get("createdAt") or 0) / 1000))
         urls = run.get("urls") or []
         for index, url in enumerate(urls):
@@ -6168,7 +6209,9 @@ def with_locations(state):
     for run in state["runs"]:
         saved = [where.get(url_to_path(url) or "") or where.get(project_zip(url_to_path(url)) or "")
                  for url in run.get("urls") or []]
-        runs.append({**run, "savedAs": [p.replace(home, "~", 1) if p else "" for p in saved]})
+        kennungen = fahne_fuer_lauf(run)  # rote Fahne auch für Einträge, die seit dem 10.12. niemand gespeichert hat
+        runs.append({**run, "savedAs": [p.replace(home, "~", 1) if p else "" for p in saved],
+                     **({"lizenz": kennungen} if kennungen else {})})
     return {**state, "runs": runs}
 
 
@@ -7250,7 +7293,10 @@ def workflow_models(workflow):
 def provenance(model, body, workflow):
     """Was in jedes Ergebnis geschrieben wird: Werkzeug bzw. Modell, KI-Modelle, Prompt, Einstellungen."""
     tool = model.rsplit("/tool/", 1)[1] if "/tool/" in model else None
+    # rote Fahne: lädt der Workflow ein eingeschränktes Modell, steht das in der Datei (kein Wasserzeichen im Bild)
+    fahne = lizenz_fahne.markierung(lizenz_fahne.fuer_workflow(workflow)) if lizenz_fahne else None
     return {
+        **({"Lizenz-Fahne": fahne} if fahne else {}),
         "Programm": "KI-Studio, " + ("Labor-PC kiste" if model.startswith("labor/") else "dieser PC"),
         "Werkzeug": TOOLS.get(tool, VIDEO_TOOLS.get(tool, (tool,)))[0] if tool else "Erzeugen",
         "KI-Modelle": workflow_models(workflow),
@@ -7423,6 +7469,9 @@ def result_info(url):
     def add(label, value):
         if value not in (None, "", [], {}):
             rows.append({"label": label, "wert": str(value)})
+    if lizenz_fahne:  # rote Fahne zuerst: aus den Metadaten, dem Workflow in der Datei oder ihrem Namen
+        fahne, _beleg = lizenz_fahne.fuer_datei(path)
+        add("Lizenz", lizenz_fahne.fahnen_text(fahne))
     add("Dauer", result_time(path))
     try:
         from PIL import Image
