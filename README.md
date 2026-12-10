@@ -1410,8 +1410,6 @@ Offiziell braucht TRELLIS.2 eine Nvidia-Karte mit 24 GB. Hier läuft es auf eine
 - 🟥 **Keine Nvidia-Karte nötig:** Alles läuft auf AMD mit ROCm statt CUDA, auch Werkzeuge wie TRELLIS.2, die eigentlich für Nvidia gebaut sind.
 - 🖥️ **Zwei Rechner, eine Warteschlange:** Alle Aufträge laufen nacheinander über eine Warteschlange. Theoretisch lässt sich ein Zweitrechner anschließen, so spricht eine Oberfläche mehrere Rechner an.
 
-<p align="center"><img src="docs/demos/video.gif" width="100%" alt="Demo: aus einem Prompt und einem Startbild rechnet der Labor-PC kurze Videos mit Ton – eine Kathedrale als Gewächshaus, eine Skelettuhr, eine schwebende Burg"></p>
-
 <p align="center"><img src="docs/demos/sprache.gif" width="100%" alt="Demo: eine Stimme wird aufgenommen, vom Labor-PC gelernt und gespeichert, spricht dann einen neuen Text; Regler für Gefühl, Alter und Tempo verändern das Gesicht"></p>
 
 <p align="center"><img src="docs/demos/mode.gif" width="100%" alt="Demo: aus dem Foto eines T-Shirts wird ein Schnittmuster, das Seite für Seite auf A4 gedruckt, genäht, verschickt und angezogen wird"></p>

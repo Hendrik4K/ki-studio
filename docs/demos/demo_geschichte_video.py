@@ -22,11 +22,9 @@ MITTE, CY = W / 2, H / 2 + 2
 GERAET = "Labor-PC · Pro W7900"
 
 # (Datei, Prompt kurz auf Deutsch, Ton?, ab Sekunde im Clip)
+# 10.12.2026: die bisherigen drei Beispiele entfernt (Startbilder aus einem entfernten Modell).
+# Neue Beispiele mit eigenen Startbildern eintragen, dann das GIF neu bauen.
 BEISPIELE = [
-    ("kathedrale", "Die Figur im roten Regenmantel geht langsam durch die Kathedrale, Staub im farbigen Licht, Farne wiegen sich", True, 0.6),
-    ("uhr", "Langsame Kamerafahrt um die schwebende Skelettuhr, die Zahnräder drehen sich, feiner Nebel", True, 0.6),
-    # ("editorial", "Das Model dreht langsam den Kopf zur Kamera, der Schatten wandert übers Gesicht, der Mantel weht", False, 0.6),
-    ("burg", "Langsame Fahrt auf die schwebende Burg zu, Wasserfälle stürzen ins Wolkenmeer, Luftschiffe ziehen vorbei", True, 0.6),
 ]
 
 # ---------- Zeitplan je Beispiel (Sekunden ab Beispielbeginn) ----------

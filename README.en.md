@@ -1410,8 +1410,6 @@ Officially TRELLIS.2 needs an Nvidia card with 24 GB. Here it runs on an **AMD c
 - 🟥 **No Nvidia card needed:** Everything runs on AMD with ROCm instead of CUDA, even tools like TRELLIS.2 that were built for Nvidia.
 - 🖥️ **Two computers, one queue:** All jobs run one after another through a single queue. In theory a second computer can be connected, so one interface can address several computers.
 
-<p align="center"><img src="docs/demos/video.gif" width="100%" alt="Demo: from a prompt and a start image the lab PC renders short videos with sound – a cathedral turned greenhouse, a skeleton watch, a floating castle"></p>
-
 <p align="center"><img src="docs/demos/sprache.gif" width="100%" alt="Demo: a voice is recorded, learned by the lab PC and saved, then speaks a new text; sliders for emotion, age and tempo change the face"></p>
 
 <p align="center"><img src="docs/demos/mode.gif" width="100%" alt="Demo: a photo of a T-shirt becomes a sewing pattern that is printed page by page on A4, sewn, shipped and worn"></p>
