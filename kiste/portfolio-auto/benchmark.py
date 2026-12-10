@@ -2,7 +2,7 @@
 """Benchmark der Bild- und Videomodelle auf kiste (28.11.2026, Hendrik: „erst die Bild- und Videomodelle benchmarken
 und damit feinste Ausstellungs- und Portfolio-Renders machen“).
 
-Baut auf Reihe 6 (portfolio.py: FLUX.2 dev 2 MP, FLUX 3 Klein 1 MP, LTX-2.5) und MiniMax H3 (minimax.py) auf und
+Baut auf Reihe 6 (portfolio.py: FLUX.2 dev 2 MP, FLUX 3 Klein 1 MP, LTX-2.5) auf und
 ergänzt, was zum Vergleich fehlt – mit denselben Prompts und demselben Seed:
   A  FLUX 3 Klein in 2 MP (gleiche Fläche wie FLUX.2 dev)            – 6 Motive
   B  Wan 2.2 14B Bild→Video, „Schnell“ (4 Schritte) und „Fein“ (8)    – dieselben 2 Startbilder wie LTX-2.5
@@ -13,6 +13,7 @@ Grafikspeicher, Speichernot oder Hitze (g.Messung). Ergebnis: <ordner>/benchmark
 
   python3 benchmark.py <ordner> [A] [B] [C]
 """
+import ast
 import json
 import os
 import re
@@ -21,11 +22,11 @@ import sys
 import time
 
 import gemeinsam as g
-import minimax
 import vergleich
 
 LOG = "benchmark.log"
 SEED = 20261122
+PORTFOLIO_PY = os.path.join(g.HOME, "claude-tests", "portfolio-2026-11-21", "portfolio.py")
 PORTFOLIO_ERG = os.path.join(g.HOME, "claude-tests", "portfolio-2026-11-21", "portfolio-ergebnisse.json")
 ENDE = ("completed", "failed", "canceled", "nsfw", "error", "fertig", "fehler")
 # dieselben Bewegungen wie LTX-2.5 in portfolio.py
@@ -82,6 +83,16 @@ def auftrag(name, route, body, bedarf_gb, allein=False, max_s=3600, status="/req
     return erg
 
 
+def portfolio_motive():
+    """BILDER aus portfolio.py lesen, ohne es auszuführen (nur das Wörterbuch-Literal)."""
+    with open(PORTFOLIO_PY, encoding="utf-8") as fh:
+        baum = ast.parse(fh.read())
+    for knoten in baum.body:
+        if isinstance(knoten, ast.Assign) and any(getattr(t, "id", "") == "BILDER" for t in knoten.targets):
+            return ast.literal_eval(knoten.value)
+    raise RuntimeError("BILDER nicht in portfolio.py gefunden")
+
+
 def main():
     ordner = os.path.abspath(sys.argv[1])
     teile = set(sys.argv[2:]) or {"A", "B", "C"}
@@ -96,7 +107,7 @@ def main():
         alle[e["name"]] = e
         json.dump(alle, open(pfad_json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
-    motive = minimax.portfolio_motive()
+    motive = portfolio_motive()
     if "A" in teile:
         for motiv, (prompt, seite) in motive.items():
             merken(auftrag(f"klein2mp_{motiv}", "local/flux2-klein-4b",
@@ -114,16 +125,10 @@ def main():
                                 "resolution": "720p", "duration": 5, "qualitaet": stufe, "seed": SEED}, 30,
                                allein=True, max_s=2 * 3600))
     if "C" in teile:
-        # die stärksten Bilder aus Reihe 6 und dem Showcase: in den Ausgabeordner der Brücke, dann SeedVR2 2×
+        # ausgewählte Bilder (BENCH_C_DATEIEN, mit „|“ getrennt): in den Ausgabeordner der Brücke, dann SeedVR2 2×
         quelle = os.path.join(g.COMFY_AUSGABE, "studio", "benchmark")
         os.makedirs(quelle, exist_ok=True)
         auswahl = [d for d in os.environ.get("BENCH_C_DATEIEN", "").split("|") if d and os.path.isfile(d)]
-        show = os.path.join(ordner, "..", "2026-11-28 Portfolio-Automatik (KI-Kiste)", "9 Showcase MiniMax H3")
-        for muster in (() if auswahl else ("01 Editorial-Porträt – seed 7_", "03 Architektur", "05 Concept-Art")):
-            treffer = sorted(f for f in os.listdir(show) if f.startswith(muster) and f.endswith(".png")) \
-                if os.path.isdir(show) else []
-            if treffer:
-                auswahl.append(os.path.join(show, treffer[0]))
         for nr, datei in enumerate(auswahl, 1):
             ziel = os.path.join(quelle, f"auswahl_{nr}.png")
             shutil.copy2(datei, ziel)
@@ -132,7 +137,7 @@ def main():
                 continue  # beim Weitermachen nach einer Pause nicht noch einmal rechnen
             merken(auftrag(f"seedvr2_{nr}_{os.path.basename(datei)[:20]}", "local/tool/hochskalieren",
                            {"source_image_url": url, "style": "SeedVR2", "factor": "2x"}, 16, allein=True))
-    # Blatt: je Motiv Klein 1 MP | Klein 2 MP | FLUX.2 dev 2 MP | MiniMax H3
+    # Blatt: je Motiv Klein 1 MP | Klein 2 MP | FLUX.2 dev 2 MP
     pe = g.json_datei(PORTFOLIO_ERG, {}) or {}
     rf6 = os.path.join(ordner, "..", "2026-11-28 Portfolio-Automatik (KI-Kiste)", "6 KI-Bild (Modellvergleich)")
     zeilen = []
@@ -141,9 +146,6 @@ def main():
             {"kurz": "FLUX 3 Klein 1 MP", "datei": os.path.join(rf6, f"{motiv} – flux2klein.png")},
             {"kurz": "FLUX 3 Klein 2 MP", "datei": next(iter(alle.get(f"klein2mp_{motiv}", {}).get("dateien") or []), None)},
             {"kurz": "FLUX.2 dev 2 MP", "datei": os.path.join(rf6, f"{motiv} – flux2dev.png")},
-            {"kurz": "MiniMax H3 4 MP", "datei": next((os.path.join(rf6, "minimax_h3", f) for f in sorted(
-                os.listdir(os.path.join(rf6, "minimax_h3"))) if f.startswith(motiv + "_")), None)
-             if os.path.isdir(os.path.join(rf6, "minimax_h3")) else None},
         ]))
     for _m, liste in zeilen:
         for x in liste:

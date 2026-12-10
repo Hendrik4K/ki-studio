@@ -6,8 +6,7 @@
  3. neue Fassung einspielen (bau/einspielen-<ID>.sh) – vorher Sicherung, zweimal leere Warteschlange prüfen;
     klappt die Prüfung danach nicht: alles zurück auf den alten Stand und anhalten. ComfyUI wird NIE neu gestartet.
  4. Dienste und Erreichbarkeit prüfen, Reihen-Werte aus dem Studio-Code lesen (reihen-dump.mjs)
- 5. Testreihen 1–4, 7 (reihen.py), dann 6 (portfolio.py, nur Modelle auf kiste), dann MiniMax H3 (minimax.py:
-    Spalte in Reihe 6 + Showcase-Reihe 9), dann 8 (Vergleichsblätter)
+ 5. Testreihen 1–4, 7 (reihen.py), dann 6 (portfolio.py, nur Modelle auf kiste), dann 8 (Vergleichsblätter)
  6. Bericht schreiben (bericht.py)
 Rückgabe 0 = durchgelaufen (einzelne fehlgeschlagene Tests stehen im Bericht), sonst kritischer Halt.
 """
@@ -121,13 +120,11 @@ def ki_bilder_auswerten(ordner):
     """Reihe 6: die Bilder von portfolio.py je Motiv nebeneinander (Spalten = Modelle)."""
     pfad = os.path.join(PORTFOLIO, "portfolio-ergebnisse.json")
     erg = g.json_datei(pfad, {}) or {}
-    minimax = g.json_datei(os.path.join(ordner, "minimax-ergebnisse.json"), {}) or {}
-    mm_motive = {a["motiv"] for a in minimax.get("auftraege", []) if a.get("teil") == "vergleich"}
-    if not erg and not minimax.get("ergebnisse"):
-        return {"status": "keine Ergebnisse von portfolio.py und MiniMax"}
+    if not erg:
+        return {"status": "keine Ergebnisse von portfolio.py"}
     ziel = os.path.join(ordner, "6 KI-Bild (Modellvergleich)")
     os.makedirs(ziel, exist_ok=True)
-    motive = sorted({k.split("_")[1] for k in erg if k.startswith("bild_")} | mm_motive)
+    motive = sorted({k.split("_")[1] for k in erg if k.startswith("bild_")})
     zeilen = []
     for motiv in motive:
         liste = []
@@ -136,8 +133,6 @@ def ki_bilder_auswerten(ordner):
             urls = [u for u in e.get("urls", []) if u.lower().endswith((".png", ".jpg", ".webp"))]
             datei = g.laden(urls[0], os.path.join(ziel, f"{motiv} – {kurz}.png")) if urls else None
             liste.append({"kurz": kurz, "datei": datei})
-        mm = (minimax.get("ergebnisse") or {}).get(f"vergleich_{motiv}", {})
-        liste.append({"kurz": "minimax_h3", "datei": next(iter(mm.get("dateien") or []), None)})
         zeilen.append((motiv, liste))
     blatt = vergleich.blatt(os.path.join(ziel, "00 Vergleich.jpg"), "KI-Bild: gleicher Prompt, verschiedene Modelle",
                             zeilen)
@@ -207,13 +202,6 @@ def main():
         schritt("Testreihe 6 (portfolio.py)", r.returncode == 0, f"Rückgabe {r.returncode}")
     except subprocess.TimeoutExpired:
         schritt("Testreihe 6 (portfolio.py)", False, "nach 10 h abgebrochen")
-    # MiniMax H3 (lokal, ohne Brücke): Vergleichsspalte für Reihe 6 + Showcase-Reihe 9 – ein Modell-Laden für beides
-    try:
-        r = subprocess.run([sys.executable, "-u", os.path.join(HIER, "minimax.py"), ordner], timeout=4 * 3600)
-        mm = g.json_datei(os.path.join(ordner, "minimax-ergebnisse.json"), {}) or {}
-        schritt("MiniMax H3 (Reihe 6 + Showcase 9)", r.returncode == 0, f"Rückgabe {r.returncode}: {mm.get('status')}")
-    except subprocess.TimeoutExpired:
-        schritt("MiniMax H3 (Reihe 6 + Showcase 9)", False, "nach 4 h abgebrochen")
     bericht()
     info = ki_bilder_auswerten(ordner)
     schritt("Testreihe 8 (Vergleich KI-Bild)", info.get("status") == "ok", json.dumps(info, ensure_ascii=False))
