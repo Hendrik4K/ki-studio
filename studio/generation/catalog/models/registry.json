@@ -80,7 +80,7 @@
       "name": "local-wan",
       "type": "registry:item",
       "title": "Wan 2.2 5B (lokal)",
-      "description": "Wan 2.2 5B (lokal), Wan 2.2 14B (Labor), LTX-2.5 22B (Labor), MiniMax H3 Video (Labor), Storyboard (Labor), Start- und Endframe (lokal) video model for Higgsfield app templates. Requires a template item (studio).",
+      "description": "Wan 2.2 5B (lokal), Wan 2.2 14B (Labor), LTX-2.5 22B (Labor), Storyboard (Labor), Start- und Endframe (lokal) video model for Higgsfield app templates. Requires a template item (studio).",
       "categories": [
         "model",
         "video"
@@ -90,7 +90,6 @@
           "local-wan-2.2-5b",
           "labor-wan-2.2-14b",
           "labor-ltx-2.5",
-          "labor-minimax-h3",
           "labor-tool-storyboard",
           "local-tool-startend"
         ],

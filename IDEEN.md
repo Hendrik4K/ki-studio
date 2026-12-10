@@ -93,6 +93,6 @@ Brücke nicht selbst nach (sie meldet nur, was fehlt).
   Mel-Band RoFormer + htdemucs_ft, Neue Stimme, Export), Meine Stimme (Applio 3.7.1). Ergebnisse unter
   Ergebnisse/KI-Musik, Modelle unter KI-Modelle/Musik.
 - Offen: optional XL-turbo (5,3 GB) für schnelle Entwürfe; Cooperative Matrix auf Mesa 26.2 noch einmal testen
-  (schneller, war in der Vorlage kaputt); MiniMax Music 3 als zweites Song-Modell testen, falls Deutsch klappt;
+  (schneller, war in der Vorlage kaputt);
   „Meine Stimme beim Erzeugen“ (Gesang gleich nach dem Song umwandeln) aus der Vorlage noch nicht übernommen.
 - Lizenzen vor Weitergabe prüfen: htdemucs_ft-Gewichte ohne klare Lizenz, Trainingsdaten des RoFormer unklar.

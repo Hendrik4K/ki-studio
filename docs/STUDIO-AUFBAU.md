@@ -170,7 +170,6 @@ Die Werkstatt nimmt nur, was in `LICHT_KIS`/`KI_WAHL` bzw. als feste ID in `fash
 | `KLEIN`, `FLUX2_KLEIN_SCHNELL`, `QWEN21`, `FLUX2_DEV`, `LTX25`, `S2V`, `MMAUDIO`, `FILM` | Dateinamen als Konstanten |
 | `WAN_TE`, `WAN_VAE`, `WAN_I2V_INT8`, `wan_files(kind)` | Wan 14B: Dateinamen werden aus Teilen zusammengesetzt (`wan2.2_{kind}_{half}_noise_14B_fp8_scaled…`) |
 | `flux2_klein_workflow` | erkennt „alte“ FLUX.2-Klein-Dateien am **Dateinamen** (`startswith("flux-2")`) |
-| `kiste/portfolio-auto/minimax.py` | MiniMax-H3-Dateien (`DATEIEN`) – MiniMax gibt es nicht in Brücke/Studio |
 | `KNOWN_MODELS`, `MODELLE.md` | Übersicht von Hand gepflegt |
 
 ### VRAM-Bedarf
@@ -180,7 +179,6 @@ Die Werkstatt nimmt nur, was in `LICHT_KIS`/`KI_WAHL` bzw. als feste ID in `fash
 | Katalog `info.vramGb` | nur Anzeige (z. B. FLUX.2 dev 36, LTX 30, Wan 14B 30) |
 | `KISTE_BEDARF_GB` (Brücke) | entscheidet auf kiste, ob gewartet wird: FLUX.2 dev 38, Wan 14B 30, LTX 34, Video freistellen 10, Schärfer 26; alle anderen `labor/tool/…` pauschal 30 |
 | `AUTO_FAMILIES[…]["extra_gb"]` | Zuschlag zur Dateigröße bei Auto-Modellen |
-| `minimax.py BEDARF_GB = 34` (+8 Puffer) | MiniMax |
 | `ki-comfyui.service` | `--reserve-vram 1.5`, `--cache-ram 60`, `MemoryHigh=56G`, `MemoryMax=64G` |
 | `RAM_FREE_GB = 16`, `RAM_EMPFOHLEN/RAM_OBERGRENZE` | Arbeitsspeicher-Grenzen der Brücke |
 
@@ -193,7 +191,6 @@ Die Werkstatt nimmt nur, was in `LICHT_KIS`/`KI_WAHL` bzw. als feste ID in `fash
 | `WAN_SIZES` (5B), `WAN14_SIZES` (480p/720p), `LTX25_SIZES` (480p/720p/1080p), `TOOL_SIZES`, `WAN_MEGAPIXELS` | feste Pixelgrößen je Stufe |
 | `VIDEO_SIZES` in `studio-prompt-box.tsx` | Vorschau-Größen im Studio (müssen zu den Brückentabellen passen) |
 | `LICHT_KIS` (`minMp`/`maxMp`), `LICHT_SEITE` | Werkstatt-Lichtstufen |
-| `minimax.py FLAECHE = 2048²` | MiniMax |
 
 ### Schritte, CFG, Sampler
 

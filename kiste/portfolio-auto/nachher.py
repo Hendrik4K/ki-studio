@@ -35,7 +35,6 @@ ORDNER = os.path.join(KV, "2026-11-30 Demo-Nacht (KI-Kiste)")
 VIDEOS = os.path.join(g.HOME, "ki-studio", "Ergebnisse", "KI-Videos")
 SHEETS = os.path.join(KV, "2026-11-29 Charakter-Sheets (KI-Kiste)")
 AUTO = os.path.join(KV, "2026-11-28 Portfolio-Automatik (KI-Kiste)")
-JAGD = os.path.join(KV, "2026-11-28 Nachtschicht (KI-Kiste)", "10 Seed-Jagd MiniMax")
 MARKE = os.path.expanduser("~/.local/state/tuning-fertig")
 DROPIN = os.path.expanduser("~/.config/systemd/user/ki-comfyui.service.d/tuning.conf")
 ENDE = os.environ.get("PA_ENDE")
@@ -131,11 +130,6 @@ VIDEO_RENDER = [
 VIDEO_EXTRAS = [
     ("clip_eight_mix2", "Eight Mix 2 – vom Blender-Modell zum Video (1080p)",
      lambda: startfoto("Eight – Mix 2"), DREHUNG, "9:16", False),
-    ("clip_fjord_villa", "Fjord-Villa zur blauen Stunde – Clip 1080p",
-     lambda: erstes(JAGD, "03 Architektur – seed 101_"),
-     "Slow cinematic drone push-in toward the cantilevered concrete villa above the fjord at blue hour, warm light "
-     "glowing through the floor-to-ceiling glass, thin mist drifting over the dark water, gentle ripples, the first "
-     "stars appearing. Quiet wind and soft lapping water.", "16:9", True),
     ("clip_amala", "Amala – vom Blender-Modell zum Video (1080p)", lambda: startfoto("Amala – GoldEye"), DREHUNG,
      "9:16", False),
     ("clip_fabrice", "Fabrice – vom Blender-Modell zum Video (1080p)", lambda: startfoto("Fabrice – Boyyy"), DREHUNG,

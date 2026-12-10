@@ -27,7 +27,6 @@ const KISTE_OHNE = new Set([
 const KISTE_LABOR = new Set([
   "labor-wan-2.2-14b",
   "labor-ltx-2.5",
-  "labor-minimax-h3",
   "labor-flux2-dev",
   // Video-Werkzeuge, deren Dateien auf kiste liegen (21.11.2026): Wan Animate 2, BiRefNet, Storyboard (LTX-2.5)
   "labor-tool-bewegung",

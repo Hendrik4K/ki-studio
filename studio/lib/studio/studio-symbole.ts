@@ -88,7 +88,6 @@ export const BRAND_ICONS: Record<string, string> = {
   ltx: "LTX",
   kling: "Kling",
   seedance: "Seedance",
-  minimax: "MiniMax",
   pixverse: "PixVerse",
   "happy-horse": "Happy Horse",
   grok: "Grok",

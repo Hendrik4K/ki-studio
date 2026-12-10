@@ -18,10 +18,10 @@ const context = { exports: {}, require: (name) => (name === './eingeschraenkte-m
 vm.runInNewContext(js, context)
 const { EINGESCHRAENKTE_MODELLE, einschraenkungenFuer, lizenzFahne } = context.exports
 
-// die vier Modelle aus dem Auftrag, jedes mit Grund, Regionen/Bedingung und Quelle
+// die Modelle aus dem Auftrag (MiniMax H3 am 10.12.2026 ganz entfernt), jedes mit Grund, Regionen/Bedingung und Quelle
 assert.deepEqual(
   EINGESCHRAENKTE_MODELLE.map((e) => e.kennung).sort(),
-  ['4x-ultrasharp-v2', 'minimax-h3-image', 'minimax-h3-video', 'qwen-image-2.1']
+  ['4x-ultrasharp-v2', 'qwen-image-2.1']
 )
 for (const e of EINGESCHRAENKTE_MODELLE)
   for (const feld of ['name', 'grund', 'regionen', 'bedingung', 'quelle', 'studio_modelle'])
@@ -30,7 +30,7 @@ for (const e of EINGESCHRAENKTE_MODELLE)
 // die Katalog-Kennungen gibt es wirklich (Werkzeuge: Standard-Engine ohne „~“, andere mit „~<key>“)
 const bilder = fs.readFileSync(hier('../generation/catalog/models/local-images.ts'), 'utf8')
 const videos = fs.readFileSync(hier('../generation/catalog/models/local-wan.ts'), 'utf8')
-assert.match(videos, /id: "labor-minimax-h3"/)
+assert.doesNotMatch(videos, /minimax/i)
 assert.match(bilder, /"local-qwen-image-2\.1"/)
 assert.match(bilder, /key: "qwen21"/)
 assert.match(bilder, /id: "hochskalieren"[\s\S]*?engines: \[ULTRASHARP,/, 'UltraSharp ist nicht mehr die Standard-Engine')
@@ -41,8 +41,8 @@ assert.equal(lizenzFahne('local-tool-hochskalieren~realesrgan'), undefined)
 assert.equal(einschraenkungenFuer('local-tool-hochskalieren')[0].kennung, '4x-ultrasharp-v2')
 assert.equal(einschraenkungenFuer('local-tool-bearbeiten~qwen21')[0].kennung, 'qwen-image-2.1')
 assert.equal(
-  lizenzFahne('labor-minimax-h3'),
-  'Nicht weitergeben/veröffentlichen – Lizenz: MiniMax-Lizenz schließt EU, UK, Südkorea und USA aus'
+  lizenzFahne('local-qwen-image-2.1'),
+  'Nicht weitergeben/veröffentlichen – Lizenz: nur Forschung/Evaluation (Qwen Research License)'
 )
 // was die Brücke im Verlauf einträgt („lizenz“), zählt auch ohne bekanntes Modell
 assert.match(lizenzFahne('irgendwas', ['qwen-image-2.1']), /nur Forschung\/Evaluation/)

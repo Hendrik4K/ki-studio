@@ -98,13 +98,6 @@ def _ltx2(kopf):
     return None
 
 
-def _minimax(kopf):
-    if "pdd_steps" in str(kopf.meta.get("config", "")) or (kopf.hat("adaln_t_table")
-                                                            and kopf.hat_anfang("token_refiner.")):
-        return {"familie": "minimax-h3"}
-    return None
-
-
 def _seedvr2(kopf):
     if all(kopf.hat_anfang(p) for p in ("vid_in.", "vid_out.", "emb_in.", "txt_in.")):
         return {"familie": "seedvr2", "hinweis": "SeedVR2 (Hochskalieren Bild/Video)"}
@@ -121,7 +114,7 @@ def _alt(kopf):
     return None
 
 
-HAUPT_REGELN = [_flux2, _flux3, _zimage, _krea2, _qwen_image, _wan, _ltx2, _minimax, _seedvr2, _alt]
+HAUPT_REGELN = [_flux2, _flux3, _zimage, _krea2, _qwen_image, _wan, _ltx2, _seedvr2, _alt]
 
 
 # --- Rolle (welcher ComfyUI-Ordner) --------------------------------------------------------------------------------
@@ -139,8 +132,6 @@ def _lora(kopf):
 
 def _textkodierer(kopf):
     m = kopf.meta
-    if "minimax_h3_te" in m:
-        return {"rolle": "textkodierer", "familie": "qwen3vl-32b-minimax"}
     if "gemma_config" in m or (kopf.hat_anfang("model.layers.") and kopf.hat_anfang("audio_projector")):
         breite = _breite(kopf, "model.embed_tokens.weight")
         return {"rolle": "textkodierer", "familie": {3840: "gemma4-12b", 1536: "gemma4-e2b"}.get(breite, "gemma4")}
@@ -165,8 +156,6 @@ def _vae(kopf):
         return {"rolle": "vae", "familie": "ltx2-audio-vae"}
     if not (kopf.hat_anfang("decoder.") and kopf.hat_anfang("encoder.")):
         return None
-    if kopf.hat_anfang("decoder.transformer_blocks"):
-        return {"rolle": "vae", "familie": "minimax-h3-vae"}
     d_in = kopf.form("decoder.conv_in.weight")
     if not (d_in or kopf.hat("decoder.conv1.weight")):
         return None  # Encoder/Decoder, aber keine Bild-VAE (z. B. RT-DETR, Personenerkennung)
@@ -291,16 +280,6 @@ FAMILIEN = {
                     ("vae", "ltx2-video-vae", "ltx-2.5-video-vae-bf16.safetensors", None),
                     ("vae", "ltx2-audio-vae", "ltx-2.5-audio-vae-bf16.safetensors", None)],
         "standard": {}, "aufloesungen": ["480p", "720p", "1080p"], "referenzen": 0, "sprache": None, "puffer_gb": 8,
-    },
-    "minimax-h3": {
-        "name": "MiniMax H3 Image", "art": "image", "auto": False,
-        "bruecke": {"vorlage": None, "datei_param": False, "weg": "labor"},
-        "braucht": [("text_encoders", "qwen3vl-32b-minimax", "qwen3vl_32b_minimax_h3_int8_convrot.safetensors", None),
-                    ("vae", "minimax-h3-vae", "minimax_h3_image_vae_fp16.safetensors", None)],
-        "standard": {"steps": [4, 12, 6, 1]}, "aufloesungen": ["4 MP"], "referenzen": 0, "sprache": None,
-        "puffer_gb": 8,
-        "achtung": "MiniMax H3 gibt es nur in der Portfolio-Automatik (kiste/portfolio-auto/minimax.py, eigener "
-                   "Prozess je Bild) – in der Brücke fehlt ein Workflow. Beim Laden ~42 GB VRAM.",
     },
     "seedvr2": {
         "name": "SeedVR2", "art": "werkzeug", "auto": False,

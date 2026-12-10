@@ -5,8 +5,7 @@ Lokaler GPU-Wächter für die Portfolio-Testreihen aus `PORTFOLIO-TESTPLAN.md`. 
 | Datei | Aufgabe |
 |---|---|
 | `waechter.py` | jede Minute 12 Proben: GPU < 5 %, KI_User < 3 s CPU/min, eigene Warteschlangen leer, ohne fremde Prozesse ≥ 30 GB VRAM frei; nach 60 Minuten am Stück startet er `ablauf.py` genau einmal |
-| `ablauf.py` | Vorbereitungen prüfen → kein Doppellauf → Fassung `kiste-20261124-69b9f55` einspielen (Home zeigt KI-Vergleiche) (mit Sicherung und Rückweg) → Dienste prüfen → Reihen 1–4, 7 → Reihe 6 (`portfolio.py`) → MiniMax H3 (`minimax.py`) → Vergleich |
-| `minimax.py` | MiniMax H3 Image lokal (ohne Brücke, wie der Bildvergleich vom 19.11.): Spalte in Reihe 6 + Showcase-Reihe 9 (6 Portfolio-Motive × 2 Seeds, ≈2048² Fläche); braucht ~42 GB freien VRAM, sonst übersprungen |
+| `ablauf.py` | Vorbereitungen prüfen → kein Doppellauf → Fassung `kiste-20261124-69b9f55` einspielen (Home zeigt KI-Vergleiche) (mit Sicherung und Rückweg) → Dienste prüfen → Reihen 1–4, 7 → Reihe 6 (`portfolio.py`) → Vergleich |
 | `reihen.py` | Blender-Render (`/local/modell`), KI (`/local/tool/veredeln`, FLUX Klein), Hybrid (`/local/licht-uebertragen`) |
 | `reihen-dump.mjs` | liest die Reihen-Werte direkt aus `studio/lib/studio/*.ts` |
 | `vergleich.py` | `00 Vergleich.jpg` (Zeilen Blender / KI / Hybrid) |

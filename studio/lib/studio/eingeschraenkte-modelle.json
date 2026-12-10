@@ -15,28 +15,6 @@
   ],
   "modelle": [
     {
-      "kennung": "minimax-h3-video",
-      "name": "MiniMax H3 Video",
-      "grund": "MiniMax-Lizenz schließt EU, UK, Südkorea und USA aus",
-      "regionen": ["EU", "UK", "Südkorea", "USA"],
-      "bedingung": "In den genannten Regionen nicht erlaubt; nur lokaler Labor-Test, Ergebnisse nicht weitergeben.",
-      "quelle": "Faktenblatt KI-Modelle Hendrik4K (PC: Desktop/AI Coding/Projekte/Professor – Material/Faktenblatt-KI-Modelle-Hendrik4K.md), Auftrag vom 10.12.2026",
-      "studio_modelle": ["labor-minimax-h3"],
-      "dateien": ["minimax_h3_fl2va", "minimax_h3_fl2v_turbo", "minimax_h3_video_vae", "minimax_h3_audio_vae"],
-      "namen": ["minimax_h3", "minimax-h3"]
-    },
-    {
-      "kennung": "minimax-h3-image",
-      "name": "MiniMax H3 Image",
-      "grund": "MiniMax-Lizenz schließt EU, UK, Südkorea und USA aus",
-      "regionen": ["EU", "UK", "Südkorea", "USA"],
-      "bedingung": "In den genannten Regionen nicht erlaubt; nur lokaler Labor-Test, Ergebnisse nicht weitergeben.",
-      "quelle": "Faktenblatt KI-Modelle Hendrik4K (PC: Desktop/AI Coding/Projekte/Professor – Material/Faktenblatt-KI-Modelle-Hendrik4K.md), Auftrag vom 10.12.2026",
-      "studio_modelle": [],
-      "dateien": ["minimax_h3_image"],
-      "namen": ["minimax_h3", "minimax-h3"]
-    },
-    {
       "kennung": "qwen-image-2.1",
       "name": "Qwen-Image 2.1 Turbo",
       "grund": "nur Forschung/Evaluation (Qwen Research License)",

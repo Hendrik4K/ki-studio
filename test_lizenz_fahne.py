@@ -14,9 +14,9 @@ spec.loader.exec_module(lf)
 
 
 class Liste(unittest.TestCase):
-    def test_vier_modelle_mit_pflichtfeldern(self):
+    def test_modelle_mit_pflichtfeldern(self):
         kennungen = {e["kennung"] for e in lf.modelle()}
-        self.assertEqual(kennungen, {"minimax-h3-video", "minimax-h3-image", "qwen-image-2.1", "4x-ultrasharp-v2"})
+        self.assertEqual(kennungen, {"qwen-image-2.1", "4x-ultrasharp-v2"})
         for e in lf.modelle():
             for feld in ("name", "grund", "regionen", "bedingung", "quelle", "studio_modelle", "dateien"):
                 self.assertIn(feld, e)
@@ -34,7 +34,6 @@ class Liste(unittest.TestCase):
 
 class Erkennen(unittest.TestCase):
     def test_modell(self):
-        self.assertEqual([e["kennung"] for e in lf.fuer_modell("labor-minimax-h3")], ["minimax-h3-video"])
         self.assertEqual([e["kennung"] for e in lf.fuer_modell("local-tool-hochskalieren")], ["4x-ultrasharp-v2"])
         self.assertEqual(lf.fuer_modell("local-tool-hochskalieren~realesrgan"), [])
         self.assertEqual([e["kennung"] for e in lf.fuer_modell("local-tool-bearbeiten~qwen21")], ["qwen-image-2.1"])
@@ -75,9 +74,9 @@ class Dateien(unittest.TestCase):
         return pfad
 
     def test_metadaten_name_und_ohne(self):
-        markiert = self.png("a.png", {"Lizenz-Fahne": lf.markierung(lf.fuer_modell("labor-minimax-h3"))})
+        markiert = self.png("a.png", {"Lizenz-Fahne": lf.markierung(lf.fuer_modell("local-tool-hochskalieren"))})
         frei = self.png("b.png", {"KI-Modelle": ["FLUX.2 Klein 4B"]})
-        nach_name = self.png("minimax_h3_00001_.png")
+        nach_name = self.png("qwen_image_2.1_00001_.png")
         self.assertEqual(lf.fuer_datei(markiert)[1], "Metadaten (Lizenz-Fahne)")
         self.assertEqual(lf.fuer_datei(frei), ([], ""))
         self.assertEqual(lf.fuer_datei(nach_name)[1], "Datei- oder Ordnername")

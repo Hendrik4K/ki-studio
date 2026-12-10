@@ -280,8 +280,8 @@ def notbremse(logdatei, abbruch_weg=None):
 
 def karte_allein(logdatei, rest_gb=4.5, warte_s=120):  # 29.11.: Anzeige + Leerlauf ~3,2 GB
     """Nur EIN Programm auf der Karte (28.11.2026): beide Abstürze von kiste (27.11. 13:42, 28.11. 02:40) kamen, als
-    zwei Prozesse gleichzeitig Grafikspeicher hielten (fremder Prozess + MiniMax; ComfyUI mit FLUX + Blender).
-    Vor Blender, 3D und MiniMax gibt ComfyUI deshalb alles ab, und es geht erst weiter, wenn die Karte fast leer ist."""
+    zwei Prozesse gleichzeitig Grafikspeicher hielten (fremder Prozess + großes Bildmodell; ComfyUI mit FLUX + Blender).
+    Vor Blender und 3D gibt ComfyUI deshalb alles ab, und es geht erst weiter, wenn die Karte fast leer ist."""
     tg = tag_grund()
     if tg:
         log(logdatei, f"{tg} – Auftrag übersprungen")
@@ -355,7 +355,7 @@ class Messung(threading.Thread):
         self.last_summe = self.n = 0
         self.tmax = {}
         self.zu_heiss = False
-        # Absturzschutz (28.11.2026, nach dem Absturz vom 27.11. 13:42, 1,5 min nach dem MiniMax-Start):
+        # Absturzschutz (28.11.2026, nach dem Absturz vom 27.11. 13:42, 1,5 min nach dem Start eines großen Bildmodells):
         # KI_User greift wieder auf die Karte zu oder der Arbeitsspeicher wird knapp → sofort abbrechen,
         # damit nie zwei große Prozesse gleichzeitig um VRAM/RAM kämpfen. fremd = Grund oder None.
         self.fremd = None

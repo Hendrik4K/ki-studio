@@ -394,8 +394,7 @@ def katalog_baustein(g, f, familie):
 def bruecken_dateinamen():
     """Alle Dateinamen, die Brücke und Automatik nennen (grob per Suchmuster – ohne die Brücke zu starten)."""
     namen = set()
-    for datei in [os.path.join(REPO, "comfy-bruecke.py"), *[os.path.join(REPO, "kiste", "portfolio-auto", n) for n in
-                                                             ("minimax.py", "gemeinsam.py")]]:
+    for datei in [os.path.join(REPO, "comfy-bruecke.py"), os.path.join(REPO, "kiste", "portfolio-auto", "gemeinsam.py")]:
         try:
             text = open(datei, encoding="utf-8").read()
         except OSError:

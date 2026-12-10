@@ -1578,81 +1578,6 @@ def ltx25_workflow(body, on_labor=True):
     return save_video(workflow, ["dec", 0], "ltx25_sprechen" if speech else "ltx25", fps=float(fps), audio=audio)
 
 
-# MiniMax H3 Video (fl2va) lokal, int8 – nach der ComfyUI-Vorlage „Image to Video (MiniMax H3)“ (Subgraph): Start- und/oder
-# Endbild (oder nur Text), Bild und Ton entstehen gemeinsam. Turbo-LoRA = 8 Schritte, sonst 20; Sampler res_multistep, simple,
-# ohne CFG (BasicGuider). Text-Encoder: die int8-Fassung (die Vorlage nennt nvfp4_awq, das ist ein Nvidia-Format).
-# Kommerzielle Nutzung braucht eine MiniMax-Lizenz. Bedarf ~43 GB Grafikspeicher – nur allein auf der Karte.
-MINIMAX_H3 = {"unet": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-              "clip": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-              "vae": "minimax_h3_video_vae_fp16.safetensors", "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
-              "turbo": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"}
-MINIMAX_H3_SIZES = {  # Vielfache von 32
-    "480p": {"16:9": (832, 480), "9:16": (480, 832), "1:1": (576, 576)},
-    "768p": {"16:9": (1344, 768), "9:16": (768, 1344), "1:1": (768, 768)},
-}
-MINIMAX_H3_STUFEN = {"Turbo": 8, "Standard": 20}  # Schritte; „Turbo“ lädt die 8-Schritte-LoRA
-
-
-def minimax_h3_frames(seconds):
-    """Bildanzahl bei 24 fps auf das Raster 17·k + 5 aufgerundet (wie die Rechenformel der Vorlage)."""
-    n = max(5, round(seconds * 24))
-    return n + (5 - n % 17) % 17
-
-
-def minimax_h3_workflow(body, on_labor=True):
-    prompt = str(body.get("prompt") or "").strip()
-    if not prompt:
-        raise ValueError("Bitte beschreibe, was im Video passieren soll.")
-    start, end = body.get("start_image_url"), body.get("end_image_url")
-    stufe = str(body.get("qualitaet") or "Turbo")
-    steps = MINIMAX_H3_STUFEN.get(stufe, 8)
-    files = [("diffusion_models", MINIMAX_H3["unet"]), ("text_encoders", MINIMAX_H3["clip"]),
-             ("vae", MINIMAX_H3["vae"]), ("vae", MINIMAX_H3["audio_vae"])]
-    if steps == 8:
-        files.append(("loras", MINIMAX_H3["turbo"]))
-    require_files(files, "MiniMax H3 Video", on_labor)
-    sizes = MINIMAX_H3_SIZES.get(str(body.get("resolution")), MINIMAX_H3_SIZES["480p"])
-    width, height = sizes.get(str(body.get("aspect_ratio")), sizes["16:9"])
-    try:
-        seconds = float(body.get("duration") or 5)
-    except (TypeError, ValueError):
-        seconds = 5.0
-    frames = minimax_h3_frames(max(5.0, min(seconds, 15.0)))  # trainiert ~124–362 Bilder (5–15 s)
-    workflow = {
-        "unet": {"class_type": "UNETLoader", "inputs": {"unet_name": MINIMAX_H3["unet"], "weight_dtype": "default"}},
-        "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": MINIMAX_H3["clip"], "type": "minimax", "device": "default"}},
-        "vvae": {"class_type": "VAELoader", "inputs": {"vae_name": MINIMAX_H3["vae"]}},
-        "avae": {"class_type": "VAELoader", "inputs": {"vae_name": MINIMAX_H3["audio_vae"]}},
-    }
-    model = ["unet", 0]
-    if steps == 8:
-        workflow["turbo"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
-            "model": ["unet", 0], "lora_name": MINIMAX_H3["turbo"], "strength_model": 1.0}}
-        model = ["turbo", 0]
-    cond = {"clip": ["clip", 0], "vae": ["vvae", 0], "prompt": prompt, "width": width, "height": height, "length": frames}
-    if start:
-        workflow["start"] = {"class_type": "LoadImage", "inputs": {"image": upload_image(start, on_labor)}}
-        cond["first_frame"] = ["start", 0]
-    if end:
-        workflow["end"] = {"class_type": "LoadImage", "inputs": {"image": upload_image(end, on_labor)}}
-        cond["last_frame"] = ["end", 0]
-    workflow["cond"] = {"class_type": "MiniMaxH3ImageToVideo", "inputs": cond}
-    workflow["guider"] = {"class_type": "BasicGuider", "inputs": {"model": model, "conditioning": ["cond", 0]}}
-    workflow["sampler"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "res_multistep"}}
-    workflow["sigmas"] = {"class_type": "BasicScheduler", "inputs": {
-        "model": model, "scheduler": "simple", "steps": steps, "denoise": 1.0}}
-    workflow["noise"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": seed_of(body)}}
-    workflow["sample"] = {"class_type": "SamplerCustomAdvanced", "inputs": {
-        "noise": ["noise", 0], "guider": ["guider", 0], "sampler": ["sampler", 0], "sigmas": ["sigmas", 0],
-        "latent_image": ["cond", 1]}}
-    workflow["dec"] = {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vvae", 0]}}
-    audio = None
-    if body.get("ton") is not False:
-        workflow["adec"] = {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["sample", 0], "vae": ["avae", 0]}}
-        audio = ["adec", 0]
-    return save_video(workflow, ["dec", 0], "minimax_h3", fps=24.0, audio=audio)
-
-
 def ltx25_speech(url, on_labor):
     """Sprachaufnahme für LTX: auf ganze Sekunden (1–10) mit Stille aufgefüllt bzw. gekürzt, als WAV hochgeladen.
     Gibt den Namen für LoadAudio und die Sekunden zurück."""
@@ -4270,7 +4195,6 @@ LABOR_WORKFLOWS = {
     "labor/qwen-image-2512": ("Qwen-Image 2512", "Bildmodell", qwen_image_workflow),
     "labor/wan-2.2-14b": ("Wan 2.2 14B", "Videomodell", wan14b_workflow),
     "labor/ltx-2.5": ("LTX-2.5 22B", "Videomodell", ltx25_workflow),
-    "labor/minimax-h3": ("MiniMax H3 Video", "Videomodell", minimax_h3_workflow),
     "labor/flux2-dev": ("FLUX.2 dev 32B", "Bildmodell", flux2_dev_workflow),
     "labor/blender": ("Text zu Blender", "Codemodell", blender_workflow),
     # „3D-Ansicht veredeln“ braucht FLUX.2 Klein mit Startbild – das große Labor-Bearbeitungsmodell kann das nicht
@@ -4680,7 +4604,7 @@ def submit_code(model_path, body):
     return job_id
 
 
-# --- Rote Fahne (10.12.2026): Modelle mit Lizenz-Einschränkung (MiniMax H3, Qwen-Image 2.1, 4x-UltraSharp V2).
+# --- Rote Fahne (10.12.2026): Modelle mit Lizenz-Einschränkung (Qwen-Image 2.1, 4x-UltraSharp V2).
 # Die Liste steht an EINER Stelle (studio/lib/studio/eingeschraenkte-modelle.json, auf kiste als Kopie neben der
 # Brücke), gelesen von lizenz_fahne.py. Keine Sperre: Ergebnisse bekommen eine Markierung in Metadaten und Verlauf und
 # kommen nicht in Hochschul- oder Website-Ordner. Fehlt die Datei, läuft alles wie vorher, nur ohne Fahne.
@@ -6364,7 +6288,7 @@ def guess_category(name, folder):
     lower = name.lower()
     if any(k in lower for k in ("hunyuan3d", "hy3dgen", "trellis", "triposplat", "moge", "3d")):
         return "3D"
-    if any(k in lower for k in ("wan", "ltx", "hunyuan_video", "hunyuanvideo", "minimax", "kandinsky")):
+    if any(k in lower for k in ("wan", "ltx", "hunyuan_video", "hunyuanvideo", "kandinsky")):
         return "Video"
     return FOLDER_CATEGORY.get(folder, "Bild" if folder in ("diffusion_models", "unet") else "Sonstige")
 
@@ -8044,9 +7968,7 @@ def life_sign():
 
 kiste_gestartet = {"zeit": 0.0}
 # so viel Grafikspeicher brauchen die großen Modelle auf kiste (GB, mit etwas Luft)
-# MiniMax H3: 40 statt 44 (09.12.2026, Hendriks Ja) – gemessen ~41 GB Spitze, ComfyUI lagert aus; mit 44 + 1,5 GB Luft
-# startete H3 auf der 45-GB-Karte nie, sobald andere 0,8 GB belegen.
-KISTE_BEDARF_GB = {"labor/flux2-dev": 38, "labor/wan-2.2-14b": 30, "labor/ltx-2.5": 34, "labor/minimax-h3": 40,
+KISTE_BEDARF_GB = {"labor/flux2-dev": 38, "labor/wan-2.2-14b": 30, "labor/ltx-2.5": 34,
                    # gemessen 21.11.2026: Video freistellen (BiRefNet) 8,3 GB, Schärfer (SeedVR2, 5 s → 1080p) 24 GB
                    "labor/tool/video-freistellen": 10, "labor/tool/schaerfer": 26}
 
@@ -8242,7 +8164,7 @@ def retry_edit(request_id, entry, files):
 # Wie lange jedes Modell braucht, merkt sie sich (dauer.json) und schätzt daraus den Fortschritt.
 DURATION_FILE = os.path.join(STUDIO_DIR, "dauer.json")
 DEFAULT_SECONDS = {"image": 25, "video": 300, "chatgarment": 110, "kleidung3d": 70,
-                   "labor/ltx-2.5": 150,  "labor/minimax-h3": 300,  # kiste, 720p/5 s (21.11.2026); danach zählen die echten Läufe
+                   "labor/ltx-2.5": 150,  # kiste, 720p/5 s (21.11.2026); danach zählen die echten Läufe
                    "labor/tool/video-freistellen": 120, "labor/tool/schaerfer": 620}  # kiste, 5-s-Video (21.11.2026)
 render_queue = []  # wartende Aufträge, der erste ist als nächster dran
 render_lock = threading.Condition()

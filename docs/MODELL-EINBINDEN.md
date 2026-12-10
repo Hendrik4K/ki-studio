@@ -12,7 +12,7 @@ Datei nach `KI-Modelle/Bild|Video` → `detect_family` liest den safetensors-Kop
 Grenzen:
 
 - nur vier Familien (FLUX.2 Klein, Z-Image, Krea 2, Wan 5B) – alle für den PC gedacht;
-- die großen kiste-Modelle (FLUX.2 dev, LTX, Wan 14B, Qwen-Image, MiniMax) können nicht automatisch dazukommen,
+- die großen kiste-Modelle (FLUX.2 dev, LTX, Wan 14B, Qwen-Image) können nicht automatisch dazukommen,
   weil ihre Workflow-Funktionen keine andere Datei annehmen (`model_file` fehlt);
 - nur Hauptmodelle; Textkodierer, VAE und LoRAs werden nicht erkannt, Zusatzdateien sind fest je Familie;
 - kein GGUF; Erkennungsregeln und Familien stehen doppelt (Brücke `AUTO_FAMILIES`, Studio `FAMILY_BASE`).
@@ -42,10 +42,9 @@ Regeln je Rolle, festgemacht an den echten Dateien auf kiste (alle 57 Dateiköpf
 | FLUX 3 Klein | `content_mode_blocks.image.*` + `txt_mode_blocks.*` |
 | Wan 2.2 | `patch_embedding.weight` `[Breite, Eingang, …]`: 3072 = 5B; 5120 = 14B, Eingang 16 = Text→Video, 36 = Bild→Video; `audio_injector` = S2V; `img_emb` = Animate |
 | LTX | Metadaten `config` mit `AVTransformer3DModel` |
-| MiniMax H3 | Metadaten `config` mit `pdd_steps` |
 | Qwen-Image | `transformer_blocks…add_k_proj`, `img_in` 64 breit; `__index_timestep_zero__` = Edit |
 | Textkodierer | Qwen3 4B (`embed_tokens` 2560), Qwen3-VL (`language_model` + `visual`), Qwen2.5-VL, Mistral (`tekken_model`), UMT5 (`encoder.block` + `shared`), Gemma 4 12B/E2B (Breite 3840/1536) |
-| VAE | FLUX.2 (`bn.running_mean`), Wan/Qwen (3D-Faltung, 16 oder 48 Kanäle), SeedVR2 (3D, Diffusers-Aufbau), LTX Bild/Ton, MiniMax |
+| VAE | FLUX.2 (`bn.running_mean`), Wan/Qwen (3D-Faltung, 16 oder 48 Kanäle), SeedVR2 (3D, Diffusers-Aufbau), LTX Bild/Ton |
 | LoRA | `lora_down`/`lora_up` bzw. `lora_A`/`lora_B`; Ziel aus den Schlüsseln (Wan, Qwen, FLUX) |
 | Format | Typ der meisten Gewichte: int8 (nativ auf der W7900), fp8 (nur nachgebildet – Warnung), bf16/fp16, GGUF-Typ |
 

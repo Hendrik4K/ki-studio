@@ -18,7 +18,6 @@ Protokoll von `ki-comfyui` („Prompt executed in …“).
 | FLUX 3 Klein | 2 MP | 27–29 s | 26–28 s | 16,3–16,8 GB | 94–100 °C | int8 |
 | FLUX.2 dev 32B | 2 MP | 320–351 s | – | – | – | **fp8 (nachgebildet)**, Textkodierer fp8 |
 | FLUX.2 dev 32B | 1 MP | **398–422 s** (langsamer als 2 MP!) | – | – | – | fp8 |
-| MiniMax H3 | ≈4 MP | ~75–95 s/Bild, davon ~40 s Laden von ~45 GB | – | ~42 GB beim Laden | – | int8 |
 | LTX-2.5 22B | 480p | 59–70 s | – | – | – | int8 |
 | LTX-2.5 22B | 720p | 157–161 s (zweimal 86 s, vermutl. kürzer) | 156 s | 31,9 GB | 99 °C | int8 |
 | LTX-2.5 22B | 1080p | 694–721 s | – | 33,9–36,8 GB | 101–102 °C | int8 |
@@ -41,13 +40,13 @@ Protokoll von `ki-comfyui` („Prompt executed in …“).
    ComfyUI 0.45.4 nicht mehr: Das Protokoll meldet `total RAM 65536 MB`, und `comfy/system_memory.py`
    (`virtual_memory_available`) rechnet „frei“ als `Grenze − eigener Verbrauch`. `--cache-ram 60` heißt also:
    „halte 60 von 64 GB frei“ → ComfyUI darf nur ~4 GB Modelle im RAM halten und wirft nach jedem Knoten die
-   älteren raus (`RAMPressureCache.ram_release`). Bei Wan (zwei 15-GB-Hälften), MiniMax (26 + 21 GB) und
+   älteren raus (`RAMPressureCache.ram_release`). Bei Wan (zwei 15-GB-Hälften) und
    FLUX.2 dev (35 + 18 GB) wird darum innerhalb eines Auftrags nachgeladen.
 3. **fp8 wird auf der W7900 nur nachgebildet.** ComfyUI meldet beim Laden: *native ops: w6a8_int8,
    int8_tensorwise, asym_w4a8_int8, convrot_w4a4 – emulated ops: float8_e4m3fn, nvfp4, float8_e5m2, mxfp8*.
    Auf kiste liegen noch als fp8: **FLUX.2 dev** (Modell und Textkodierer), **Wan 2.2 T2V** (Text zu Video und
    Kamerafahrt, mit LoRA), Wan S2V, Qwen-Image-Edit 2511, UMT5 (Wan-Textkodierer), FLUX.2 Klein 4B schnell.
-   Die int8-Dateien (FLUX 3 Klein, LTX, Wan I2V, SeedVR2, MiniMax) rechnen nativ.
+   Die int8-Dateien (FLUX 3 Klein, LTX, Wan I2V, SeedVR2) rechnen nativ.
 4. **Attention:** ComfyUI nutzt „pytorch attention“ (SDPA) mit `TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1`.
    Weder `flash_attn` noch `sageattention` sind in der venv. Wan 720p braucht 9× so lange wie 480p bei 2,25× so
    vielen Bildpunkten (Tokens 75 600 statt 32 760). Rein quadratische Attention erklärt ~5×, der Rest deutet auf
@@ -87,11 +86,11 @@ oder Speicher voll (beide Abstürze von kiste, 27. und 28.11., hatten diese Ursa
 | # | Idee | Wo | Nutzen (Schätzung) | Risiko | Aufwand |
 |---|---|---|---|---|---|
 | A | **Modell zwischen gleichen Aufträgen in der Karte lassen** (nicht `/free` bei gleichem Modell) | Brücke `render_worker` | Klein 1 MP: 16 → ~10 s; FLUX.2 dev: −30…−60 s pro Bild in Serien; LTX: −10…−20 s | mittel: alter Pixelmüll-Fehler (Gegentest mit gleichem Seed) | klein – **Messhilfe schon eingebaut** (`_modell_behalten`) |
-| B | **`--cache-ram` als Abstand innerhalb der 64 GB** (z. B. 24, dann 12 statt 60) | `ki-comfyui.service` | Wan: Hälften nicht nachladen; MiniMax: Textmodell nicht neu laden; FLUX.2 dev: −20…−40 s | mittel: näher an `MemoryHigh`/`MemoryMax` (Bremse/OOM) – darum stufenweise und `memory.events` mitschreiben | sehr klein (Schalter) |
+| B | **`--cache-ram` als Abstand innerhalb der 64 GB** (z. B. 24, dann 12 statt 60) | `ki-comfyui.service` | Wan: Hälften nicht nachladen; FLUX.2 dev: −20…−40 s | mittel: näher an `MemoryHigh`/`MemoryMax` (Bremse/OOM) – darum stufenweise und `memory.events` mitschreiben | sehr klein (Schalter) |
 | C | **int8 statt fp8** für FLUX.2 dev und Wan T2V | Modelldateien + Brücke | groß, aber unbekannt: fp8 → int8 war bei Wan I2V der Grund für den Wechsel am 21.11. | klein (Rückweg: alte Datei) | Datei besorgen oder umwandeln; prüfen, ob es sie gibt |
 | D | **Wan 480p + „Video schärfer“ statt 720p** | Studio-Ablauf | 720p/5 s: ~4100 s → 451 + ~600 s ≈ 1050 s (**beides schon gemessen**) | keins (nur Qualität vergleichen) | klein |
 | E | Attention-Verfahren für Wan/LTX | ComfyUI-Start | offen – erst M3/M4 zeigen, ob die Attention der Engpass ist | mittel (Paketinstallation in der venv) | mittel |
-| F | MiniMax: alle Prompts zuerst kodieren, dann alle Bilder | `comfy_kopflos.py` / `minimax.py` | ~40 s von ~85 s pro Bild (≈ −45 %) | klein, wenn Textmodell vor dem Bildteil ganz entladen wird | mittel |
+| F | (entfallen – betraf MiniMax H3, am 10.12.2026 entfernt) | – | – | – | – |
 | G | Echte Batches (`batch_size` > 1) | Workflows | nur bei kleinen Bildern: Klein 1 MP vielleicht −10…−25 % je Bild; bei 2 MP+ und Video ~0 (Karte schon 75–96 % ausgelastet) | klein | mittel (Brücke kennt nur `batch_size: 1`) |
 | H | Übersetzung mit Gemma auf der CPU statt GPU | Ollama-Option `num_gpu: 0` für Übersetzungen | spart das Aus-/Einladen der Karte vor übersetzten Aufträgen; Übersetzungen sind kurz | klein | klein |
 | I | Nächstes Modell vorab in den Seiten-Cache lesen (während das jetzige rechnet) | Brücke, CPU/Platte | Laden −5…−20 s bei großen Modellen | RAM wird mit anderen geteilt → nur wenn > 40 GB frei | klein |
@@ -212,12 +211,11 @@ Braucht eine kleine Brücken-Option für die gekachelte VAE (noch nicht gebaut).
 | Messreihen M0–M5 | `kiste/tuning/messreihen.py` | keine (nur `--liste`/`--trocken` ohne GPU getestet) |
 
 Nicht angefasst, weil die laufende Automatik sie nutzt: `ki-comfyui.service` (Schalter), Standardwerte der
-Workflows, `minimax.py`/`comfy_kopflos.py` (Idee F), `kiste/portfolio-auto/*`.
+Workflows, `comfy_kopflos.py`, `kiste/portfolio-auto/*`.
 
 ## 5. Danach (je nach Ergebnis)
 
 - A + B gut → `_modell_behalten` für Studio-Serien (Fotoserie, Lichtstufen, Seed-Jagd), `--cache-ram` dauerhaft.
 - C lohnt sich → int8-Fassungen von FLUX.2 dev / Wan T2V besorgen (nur mit Ja), `wan_files("t2v")` wie bei I2V
   auf int8 ohne LoRA umstellen.
-- F: MiniMax-Zwei-Phasen-Lauf in `comfy_kopflos.py` (nur wenn die Automatik nicht läuft).
 - Hitze: Wenn M3/M4 zeigen, dass der Takt bei > 100 °C fällt, Pausen zwischen langen Videos statt Dauerlast.

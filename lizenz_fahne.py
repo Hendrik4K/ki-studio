@@ -77,7 +77,7 @@ def fuer_kennungen(kennungen):
 
 
 def fuer_modell(modell_id):
-    """Studio-Modell (z. B. "labor-minimax-h3", "local-tool-hochskalieren") → betroffene Einträge."""
+    """Studio-Modell (z. B. "local-qwen-image-2.1", "local-tool-hochskalieren") → betroffene Einträge."""
     modell_id = str(modell_id or "")
     return [e for e in modelle() if modell_id in (e.get("studio_modelle") or [])]
 
@@ -141,7 +141,7 @@ def _metadaten(pfad):
 
 def fuer_datei(pfad):
     """Trägt diese Datei eine rote Fahne? → (Einträge, Beleg). Belege, stärkster zuerst: das Feld „Lizenz-Fahne“
-    in den Metadaten, die Modelldateien im eingebetteten Workflow, zuletzt Datei- oder Ordnername (z. B. minimax_h3/)."""
+    in den Metadaten, die Modelldateien im eingebetteten Workflow, zuletzt Datei- oder Ordnername (z. B. qwen_image_2.1_…)."""
     ki, workflow = _metadaten(pfad)
     fahne = ki.get(METADATEN_FELD)
     if isinstance(fahne, dict) and fuer_kennungen(fahne.get("Kennungen")):
