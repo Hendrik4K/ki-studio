@@ -1,4 +1,6 @@
-# <img src="docs/bilder/logo.png" height="34" alt=""> KI-Studio <a href="README.en.md"><img align="right" src="docs/bilder/flagge-gb.svg" height="22" alt="English" title="English"></a><a href="README.md"><img align="right" src="docs/bilder/flagge-de.svg" height="22" alt="Deutsch" title="Deutsch"></a><img align="right" src="docs/bilder/sprache.svg" height="22" alt="Language" title="Choose language">
+<p align="right"><a href="README.md"><img src="docs/bilder/flagge-de.svg" height="22" alt="Deutsch" title="Deutsch"></a> <a href="README.en.md"><img src="docs/bilder/flagge-gb.svg" height="22" alt="English" title="English"></a></p>
+
+# <img src="docs/bilder/logo.png" height="34" alt=""> KI-Studio
 
 **Electricity and one click on Install, that's all it takes: with KI-Studio, anyone gets local image and video models. The studio takes care of the interface, so even complex systems are easy to use.**
 
@@ -8,12 +10,12 @@ I built it during my studies so that others can use it. This lets people at educ
 
 <p align="center"><img src="https://img.shields.io/badge/Status-Proof%20of%20Concept-d1fe17" alt="Proof of Concept"> <img src="https://img.shields.io/badge/Linux-Fedora%2044-294172" alt="Fedora 44"> <img src="https://img.shields.io/badge/GPU-AMD%20%C2%B7%20ROCm%20%C2%B7%20no%20Nvidia-ED1C24" alt="AMD ROCm, no Nvidia"> <img src="https://img.shields.io/badge/Cloud-none-555" alt="No cloud"> <img src="https://img.shields.io/badge/Models-open%20%26%20local-4f8cff" alt="Open models"></p>
 
-<p align="center"><img src="docs/bilder/studio-start.gif" width="100%" alt="From an empty desktop into KI-Studio: double-click, ComfyUI loads, a prompt becomes an image"></p>
+<p align="center"><img src="docs/bilder/studio-start.gif" width="100%" alt="From the desktop into KI-Studio: double-click the icon, ComfyUI starts, Z-Image Turbo is picked in the studio and a German prompt is typed, after 68 seconds of real computing a glasshouse café with the sign “KI-STUDIO” appears in the gallery"></p>
 
-### 🧠 The local AI models
+### The local AI models
 
 <details>
-<summary><b>⚡ FLUX 3 Klein</b> · Black Forest Labs · generates and edits · 8 GB VRAM</summary>
+<summary><b>🧠 FLUX 3 Klein</b> · Black Forest Labs · generates and edits · 8 GB VRAM</summary>
 <br>
 
 <p align="center"><img src="docs/demos/modelle/flux-3-klein.gif" width="100%" alt="FLUX 3 Klein: download, graphics card, prompt, a real image in 94 seconds, edited onto the moon, red panda, paper figure, bowling pin, fashion and character sheet, then 124 own results on the image wall"></p>
@@ -35,7 +37,7 @@ To create the same images on your own graphics card you need **8 GB of VRAM**. Y
 </details>
 
 <details>
-<summary><b>📸 Krea 2 Turbo</b> · Krea · photos that look real · 13 GB VRAM</summary>
+<summary><b>🧠 Krea 2 Turbo</b> · Krea · photos that look real · 13 GB VRAM</summary>
 <br>
 
 <p align="center"><img src="docs/demos/modelle/krea2-turbo.gif" width="100%" alt="Krea 2 Turbo: download, graphics card, prompt, a surfer in 118 seconds, 14 topics from food to sport, then 177 own results on the image wall"></p>
@@ -60,7 +62,7 @@ To create the same images on your own graphics card you need **13 GB of VRAM**. 
 </details>
 
 <details>
-<summary><b>🔤 Z-Image Turbo</b> · Tongyi-MAI (Alibaba) · photos and text in images · 13 GB VRAM</summary>
+<summary><b>🧠 Z-Image Turbo</b> · Tongyi-MAI (Alibaba) · photos and text in images · 13 GB VRAM</summary>
 <br>
 
 <p align="center"><img src="docs/demos/modelle/z-image-turbo.gif" width="100%" alt="Z-Image Turbo: download, graphics card, prompt, a café with the sign “KLEINE PAUSE” in 55 seconds, 14 topics from animals to sport, then 93 own results on the image wall"></p>
@@ -493,7 +495,7 @@ lights, ultra sharp, no logo.
 </details>
 
 <details>
-<summary><b>🪄 Qwen-Image 2.1 Turbo</b> · Qwen (Alibaba) · transparent images and editing · 14 GB VRAM</summary>
+<summary><b>🧠 Qwen-Image 2.1 Turbo</b> · Qwen (Alibaba) · transparent images and editing · 14 GB VRAM</summary>
 <br>
 
 > [!IMPORTANT]
@@ -525,7 +527,7 @@ To create the same images on your own graphics card you need **14 GB of VRAM** (
 </details>
 
 <details>
-<summary><b>🧊 TRELLIS.2</b> · Microsoft · turns an image into a 3D model · 9 GB VRAM</summary>
+<summary><b>🧠 TRELLIS.2</b> · Microsoft · turns an image into a 3D model · 9 GB VRAM</summary>
 <br>
 
 <p align="center"><img src="docs/demos/modelle/trellis-2.gif" width="100%" alt="TRELLIS.2: download, graphics card, a photo is dragged into the studio, the model spins and gets sharper and sharper, then 8 own 3D models with their photo"></p>

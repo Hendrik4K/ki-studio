@@ -1,4 +1,6 @@
-# <img src="docs/bilder/logo.png" height="34" alt=""> KI-Studio <a href="README.en.md"><img align="right" src="docs/bilder/flagge-gb.svg" height="22" alt="English" title="English"></a><a href="README.md"><img align="right" src="docs/bilder/flagge-de.svg" height="22" alt="Deutsch" title="Deutsch"></a><img align="right" src="docs/bilder/sprache.svg" height="22" alt="Sprache" title="Sprache wählen">
+<p align="right"><a href="README.md"><img src="docs/bilder/flagge-de.svg" height="22" alt="Deutsch" title="Deutsch"></a> <a href="README.en.md"><img src="docs/bilder/flagge-gb.svg" height="22" alt="English" title="English"></a></p>
+
+# <img src="docs/bilder/logo.png" height="34" alt=""> KI-Studio
 
 **Strom und ein Klick auf Installieren, mehr braucht es nicht: Mit dem KI-Studio bekommt jeder lokale Bild- und Videomodelle. Das Studio übernimmt die Oberfläche, damit auch komplexe Systeme leicht zu benutzen sind.**
 
@@ -8,12 +10,12 @@ Aufgebaut habe ich es während meines Studiums, damit andere es nutzen können. 
 
 <p align="center"><img src="https://img.shields.io/badge/Status-Proof%20of%20Concept-d1fe17" alt="Proof of Concept"> <img src="https://img.shields.io/badge/Linux-Fedora%2044-294172" alt="Fedora 44"> <img src="https://img.shields.io/badge/GPU-AMD%20%C2%B7%20ROCm%20%C2%B7%20ohne%20Nvidia-ED1C24" alt="AMD ROCm, ohne Nvidia"> <img src="https://img.shields.io/badge/Cloud-keine-555" alt="Keine Cloud"> <img src="https://img.shields.io/badge/Modelle-offen%20%26%20lokal-4f8cff" alt="Offene Modelle"></p>
 
-<p align="center"><img src="docs/bilder/studio-start.gif" width="100%" alt="Vom leeren Desktop ins KI-Studio: Doppelklick, ComfyUI lädt, ein Prompt wird zum Bild"></p>
+<p align="center"><img src="docs/bilder/studio-start.gif" width="100%" alt="Vom Desktop ins KI-Studio: Doppelklick aufs Symbol, ComfyUI startet, im Studio wird Z-Image Turbo gewählt und ein deutscher Prompt getippt, nach 68 Sekunden echter Rechenzeit steht ein Glashaus-Café mit dem Schild „KI-STUDIO“ in der Galerie"></p>
 
-### 🧠 Die lokalen KI-Modelle
+### Die lokalen KI-Modelle
 
 <details>
-<summary><b>⚡ FLUX 3 Klein</b> · Black Forest Labs · erzeugt und bearbeitet · 8 GB VRAM</summary>
+<summary><b>🧠 FLUX 3 Klein</b> · Black Forest Labs · erzeugt und bearbeitet · 8 GB VRAM</summary>
 <br>
 
 <p align="center"><img src="docs/demos/modelle/flux-3-klein.gif" width="100%" alt="FLUX 3 Klein: Download, Grafikkarte, Prompt, echtes Bild in 94 Sekunden, Bearbeiten auf den Mond, roter Panda, Papierfigur, Kegel, Fashion- und Charakter-Sheet, danach 124 eigene Ergebnisse auf der Bilderwand"></p>
@@ -35,7 +37,7 @@ Damit du dieselben Bilder auf deiner Grafikkarte erzeugen kannst, brauchst du **
 </details>
 
 <details>
-<summary><b>📸 Krea 2 Turbo</b> · Krea · Fotos, die echt aussehen · 13 GB VRAM</summary>
+<summary><b>🧠 Krea 2 Turbo</b> · Krea · Fotos, die echt aussehen · 13 GB VRAM</summary>
 <br>
 
 <p align="center"><img src="docs/demos/modelle/krea2-turbo.gif" width="100%" alt="Krea 2 Turbo: Download, Grafikkarte, Prompt, Surferin in 118 Sekunden, 14 Themen von Essen bis Sport, danach 177 eigene Ergebnisse auf der Bilderwand"></p>
@@ -60,7 +62,7 @@ Damit du dieselben Bilder auf deiner Grafikkarte erzeugen kannst, brauchst du **
 </details>
 
 <details>
-<summary><b>🔤 Z-Image Turbo</b> · Tongyi-MAI (Alibaba) · Fotos und Schrift im Bild · 13 GB VRAM</summary>
+<summary><b>🧠 Z-Image Turbo</b> · Tongyi-MAI (Alibaba) · Fotos und Schrift im Bild · 13 GB VRAM</summary>
 <br>
 
 <p align="center"><img src="docs/demos/modelle/z-image-turbo.gif" width="100%" alt="Z-Image Turbo: Download, Grafikkarte, Prompt, Café mit dem Schild „KLEINE PAUSE“ in 55 Sekunden, 14 Themen von Tieren bis Sport, danach 93 eigene Ergebnisse auf der Bilderwand"></p>
@@ -493,7 +495,7 @@ lights, ultra sharp, no logo.
 </details>
 
 <details>
-<summary><b>🪄 Qwen-Image 2.1 Turbo</b> · Qwen (Alibaba) · transparente Bilder und Bearbeiten · 14 GB VRAM</summary>
+<summary><b>🧠 Qwen-Image 2.1 Turbo</b> · Qwen (Alibaba) · transparente Bilder und Bearbeiten · 14 GB VRAM</summary>
 <br>
 
 > [!IMPORTANT]
@@ -525,7 +527,7 @@ Damit du dieselben Bilder auf deiner Grafikkarte erzeugen kannst, brauchst du **
 </details>
 
 <details>
-<summary><b>🧊 TRELLIS.2</b> · Microsoft · macht aus einem Bild ein 3D-Modell · 9 GB VRAM</summary>
+<summary><b>🧠 TRELLIS.2</b> · Microsoft · macht aus einem Bild ein 3D-Modell · 9 GB VRAM</summary>
 <br>
 
 <p align="center"><img src="docs/demos/modelle/trellis-2.gif" width="100%" alt="TRELLIS.2: Download, Grafikkarte, ein Foto wird ins Studio gezogen, das Modell dreht sich und wird immer schärfer, danach 8 eigene 3D-Modelle mit ihrem Foto"></p>
